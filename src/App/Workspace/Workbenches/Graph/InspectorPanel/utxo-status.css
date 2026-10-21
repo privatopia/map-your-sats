@@ -1,0 +1,15 @@
+.utxo-status {
+  margin: 6px 0 10px;
+  font-size: 11px;
+}
+.utxo-status > div {
+  display: grid;
+  gap: 3px;
+  padding: 6px 8px;
+  border-left: 2px solid var(--color-rule);
+  line-height: 1.45;
+}
+.utxo-status small {
+  font-size: 11px;
+  color: var(--color-muted);
+}

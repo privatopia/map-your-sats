@@ -1,0 +1,370 @@
+.connection-scan[hidden] {
+  display: none;
+}
+.connection-scan p {
+  margin: 8px 0 0;
+}
+.connection-scan-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+.connection-scan-source {
+  margin-bottom: 8px;
+}
+.connection-scan-source h2 {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.connection-scan-source-identity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.connection-scan-source-identity .copy-control {
+  flex-shrink: 0;
+}
+.connection-scan-source-identity .icon-button {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+}
+.connection-scan-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 0;
+  margin: 0 0 8px;
+  border: 0;
+  min-width: 0;
+}
+.connection-scan label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+.connection-scan input,
+.connection-scan select {
+  width: 100%;
+  min-height: 32px;
+  padding-block: 5px;
+}
+.connection-scan-advanced {
+  grid-column: 1 / -1;
+}
+.connection-scan-custom-targets {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.connection-scan-custom-targets > button {
+  justify-self: start;
+}
+.connection-scan-picked-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+.connection-scan-picked-list button {
+  min-height: 28px;
+  padding: 3px 0;
+  font-family: var(--font-mono);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.connection-scan summary {
+  cursor: pointer;
+  min-height: 28px;
+}
+.connection-scan summary:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.connection-scan-advanced label {
+  margin-top: 8px;
+}
+.connection-scan button {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+}
+/* Scan completion belongs to the run, separate from result dismissal. */
+.connection-scan-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  margin-top: 12px;
+}
+.connection-scan-status > svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.connection-scan-status.is-complete {
+  color: var(--color-flow-output);
+}
+.connection-scan-status.is-warning {
+  color: var(--color-warning);
+}
+.connection-scan-status.is-error,
+.connection-scan-error {
+  color: var(--color-error);
+}
+.connection-scan-results-toolbar {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 12px 0 8px;
+}
+.connection-scan-result-filter {
+  flex: 1;
+}
+.connection-scan-clear {
+  flex-shrink: 0;
+  min-height: 32px;
+}
+.connection-scan-run-details {
+  margin-top: 4px;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.connection-scan-run-details summary {
+  color: var(--color-muted);
+}
+.connection-scan-run-details summary svg {
+  vertical-align: -2px;
+  margin-right: 2px;
+}
+.connection-scan-run-details dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 8px 0;
+}
+.connection-scan-run-details dt {
+  color: var(--color-muted);
+}
+.connection-scan-run-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* Each result owns a header, path body and trailing action footer. */
+.connection-scan-result {
+  min-width: 0;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  margin-top: 8px;
+}
+.connection-scan-result-heading {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 28px;
+  align-items: center;
+  gap: 6px;
+}
+.connection-scan-result-heading strong {
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.connection-scan-result.is-connection .connection-scan-result-heading > .wallet-help {
+  color: var(--color-flow-output);
+}
+.connection-scan-result.is-boundary .connection-scan-result-heading > .wallet-help {
+  color: var(--color-warning);
+}
+.connection-scan-result.is-failure .connection-scan-result-heading > .wallet-help {
+  color: var(--color-error);
+}
+.connection-scan-dismiss {
+  width: 28px;
+  height: 28px;
+  padding: 4px;
+}
+.connection-scan-result-nodes {
+  display: grid;
+  gap: 2px;
+  margin-top: 4px;
+}
+.connection-scan-result-node {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+.connection-scan-result-node button {
+  justify-content: flex-start;
+  text-align: left;
+  min-height: 28px;
+  padding: 3px 0;
+}
+.connection-scan-result-node button svg {
+  flex-shrink: 0;
+  color: var(--color-muted);
+}
+.connection-scan-result-node button span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.connection-scan-result-node small {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.connection-scan-result-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.connection-scan-result-actions button {
+  min-height: 30px;
+  gap: 4px;
+  padding: 4px 7px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.connection-scan-path-section {
+  margin-top: 10px;
+  border-top: 1px solid var(--color-rule);
+  padding-top: 6px;
+  font-size: var(--text-sm);
+}
+.connection-scan-path-heading {
+  font-weight: 600;
+}
+.connection-scan-path-heading > span {
+  margin-left: 6px;
+  font-weight: 400;
+  color: var(--color-muted);
+}
+.connection-scan-path-section label {
+  margin-top: 6px;
+}
+.connection-scan-path {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.connection-scan-path li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: baseline;
+  padding: 4px 0;
+  font-size: var(--text-xs);
+}
+.connection-scan-path li > :nth-child(2) {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.connection-scan-path li button {
+  justify-self: start;
+  padding: 2px 0;
+  min-height: 24px;
+  text-align: left;
+  font-size: inherit;
+}
+.connection-scan-path small,
+.connection-scan-path-creator small {
+  color: var(--color-muted);
+}
+.connection-scan-path-creator {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: var(--text-xs);
+}
+.connection-scan-path-creator > :first-child {
+  align-self: center;
+  display: inline-flex;
+}
+.connection-scan-path-creator > button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.connection-scan-path-creator button {
+  justify-self: start;
+  min-height: 24px;
+  padding: 2px 0;
+  text-align: left;
+  font-size: inherit;
+}
+.connection-scan-error {
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.connection-scan {
+  min-width: 0;
+}
+
+.connection-scan-result.is-endpoint .connection-scan-result-heading > .wallet-help {
+  color: var(--color-muted);
+}
+.connection-scan-meeting {
+  display: grid;
+  gap: 3px;
+  margin-top: 8px;
+  font-size: var(--text-sm);
+}
+.connection-scan-meeting > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.connection-scan-meeting > button {
+  justify-self: start;
+  min-height: 24px;
+  padding: 2px 0;
+  text-align: left;
+}
+
+.connection-scan-evidence-status {
+  color: var(--color-warning);
+}
+.connection-scan-recheck {
+  width: 30px;
+  padding: 5px;
+}
+.connection-scan-result-body p {
+  overflow-wrap: anywhere;
+}
+
+.connection-scan-path .text-button,
+.connection-scan-path-creator .text-button {
+  display: flex;
+  align-items: baseline;
+}
+.connection-scan-path-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.connection-scan-path-counts {
+  flex-shrink: 0;
+  white-space: pre;
+  color: var(--color-muted);
+}
+
+.connection-scan-result-heading > .wallet-help {
+  min-width: 24px;
+  min-height: 24px;
+  justify-self: start;
+}

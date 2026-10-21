@@ -1,0 +1,438 @@
+.help-tabs {
+  display: flex;
+  gap: 6px;
+  border-bottom: 1px solid var(--color-rule);
+  padding-bottom: 12px;
+}
+.help-tabs button[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+.help-content {
+  margin-top: 18px;
+  line-height: 1.8;
+}
+.help-content h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 22px 0 10px;
+}
+.help-content h3:first-child {
+  margin-top: 0;
+}
+.workflow-guide {
+  padding-left: 20px;
+}
+.workflow-guide li {
+  padding-left: 5px;
+  margin-bottom: 14px;
+}
+.shortcut-list > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--color-rule);
+  font-size: 12px;
+}
+.shortcut-list dd {
+  margin: 0;
+  text-align: right;
+}
+kbd {
+  font: 11px var(--font-mono);
+  padding: 3px 5px;
+  background: var(--color-raised);
+  border: 1px solid var(--color-rule);
+  border-radius: 3px;
+}
+.about-links {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.about-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+.graph-navigation,
+.graph-navigation-shell {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px;
+  background: color-mix(in srgb, var(--color-surface) 94%, transparent);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-md);
+  box-shadow: 0 3px 14px #0003;
+  font-size: 11px;
+}
+.graph-navigation button,
+.graph-camera-controls button {
+  min-height: 30px;
+  padding: 4px 7px;
+  font-size: 11px;
+}
+.graph-navigation label {
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+}
+.graph-navigation select {
+  width: 95px;
+  padding: 4px 24px 4px 8px;
+  font-size: 11px;
+}
+.graph-nav-caption {
+  display: none;
+}
+.graph-navigation .view-summary {
+  flex-basis: 100%;
+  color: var(--color-muted);
+  font-size: 10px;
+  padding: 0 3px;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1300px) {
+  .graph-nav-caption {
+    display: inline;
+  }
+}
+@media (max-width: 480px) {
+  .graph-navigation {
+    gap: 4px;
+    padding: 5px;
+  }
+  .graph-path-label {
+    display: none;
+  }
+}
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 200;
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  padding: 10px 16px;
+  transform: translateY(-150%);
+}
+.skip-link:focus {
+  transform: translateY(0);
+}
+/* Opening and deleting are separate buttons because buttons cannot nest, so the
+   entry carries the rule and the hover that make them read as one item. */
+.saved-entry {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid var(--color-rule);
+}
+.saved-entry:hover {
+  background: var(--color-hover);
+}
+.saved-entry .saved-row {
+  flex: 1;
+  min-width: 0;
+}
+.saved-entry .saved-row:hover {
+  background: none;
+}
+.saved-entry > .saved-delete {
+  padding: 8px;
+  flex-shrink: 0;
+  align-self: center;
+}
+.saved-search {
+  width: 100%;
+  margin: 12px 0;
+}
+.connection-action {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  min-height: 32px;
+}
+.connection-action:hover {
+  background: transparent;
+}
+html {
+  color-scheme: dark;
+}
+.modal,
+.inspector-scroll,
+.panel-body,
+.entity-list {
+  overscroll-behavior: contain;
+}
+button,
+a {
+  touch-action: manipulation;
+}
+@media (max-width: 760px) {
+  .help-tabs button {
+    padding: 6px 8px;
+  }
+}
+
+.filtered-graph-empty {
+  position: absolute;
+  inset: 60px 20px 55px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  text-align: center;
+  background: var(--color-paper);
+}
+.filtered-graph-empty p {
+  color: var(--color-muted);
+  max-width: 330px;
+}
+
+.identifier-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.identifier-row > code {
+  flex: 1;
+  min-width: 0;
+}
+.copy-control {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.copy-feedback {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  font-size: 10px;
+  background: var(--color-surface);
+  color: var(--color-accent);
+  white-space: nowrap;
+}
+.annotation-conflict {
+  border: 1px solid var(--color-rule);
+  padding: 10px;
+  font-size: 12px;
+  margin-bottom: 15px;
+}
+
+/* Compact, selectable identifiers keep the inspector's primary actions in reach. */
+.selection-facts {
+  margin: 8px 0;
+  display: grid;
+  gap: 4px;
+}
+.selection-facts > div {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+.selection-facts dt {
+  font-size: 11px;
+  color: var(--color-muted);
+}
+.selection-facts dd {
+  margin: 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.selection-facts-unlabeled > span:last-child {
+  grid-column: 2;
+}
+.selection-observation {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.selection-observation-time {
+  color: var(--color-muted);
+  font-size: 10px;
+}
+.selection-facts code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  min-width: 0;
+  user-select: text;
+}
+.selection-facts .text-button {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 20px;
+  padding: 0;
+  text-align: left;
+}
+.selection-facts .copy-control {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.selection-heading .selection-facts {
+  margin: 4px 0;
+  gap: 0;
+}
+.selection-heading .selection-facts > div {
+  min-height: 24px;
+}
+.selection-heading .copy-control .icon-button {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+}
+.selection-wallet-link {
+  width: 100%;
+  gap: 7px;
+  text-align: left;
+  white-space: normal;
+}
+.selection-wallet-link > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.selection-wallet-link > svg {
+  flex: none;
+}
+.annotation-heading,
+.annotation-utilities {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.annotation-heading {
+  justify-content: space-between;
+}
+.annotation-heading h3 {
+  margin: 0;
+  font-size: 12px;
+}
+.annotation-editor > label {
+  font-size: 11px;
+  color: var(--color-muted);
+}
+.annotation-editor .annotation-utilities .icon-picker-trigger,
+.annotation-editor .annotation-bookmark {
+  min-height: 28px;
+  padding: 3px 7px;
+  font-size: 11px;
+}
+.annotation-editor .annotation-bookmark {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  background: var(--color-raised);
+  cursor: pointer;
+}
+.annotation-bookmark input[type='checkbox'] {
+  width: 13px;
+  height: 13px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+.annotation-bookmark:focus-within {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.selection-facts code.outpoint-identity {
+  display: flex;
+  min-width: 0;
+}
+.outpoint-identity > .responsive-identifier {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.network-connections {
+  margin: 16px 0;
+}
+.network-connection-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--color-rule);
+  font-size: 12px;
+}
+.network-connection-row span {
+  color: var(--color-muted);
+  text-align: right;
+}
+
+.graph-navigation .view-summary:empty {
+  display: none;
+}
+
+.graph-navigation .graph-lock-selection .graph-nav-caption,
+.graph-navigation .graph-isolate-selection .graph-nav-caption {
+  display: inline;
+}
+.graph-navigation .graph-lock-selection.active,
+.graph-navigation .graph-isolate-selection.active {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-paper));
+}
+
+.graph-navigation-shell .graph-navigation {
+  display: contents;
+}
+.graph-camera-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-left: 1px solid var(--color-rule);
+  padding-left: 5px;
+}
+.graph-navigation-shell .view-summary:empty {
+  display: none;
+}
+
+.graph-navigation-shell {
+  flex-direction: column;
+  align-items: stretch;
+}
+.graph-navigation-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.graph-navigation-status {
+  min-width: 0;
+  border-top: 1px solid var(--color-rule);
+  padding: 5px 3px 1px;
+  color: var(--color-muted);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.graph-navigation-status .view-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

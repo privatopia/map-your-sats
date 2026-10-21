@@ -1,0 +1,21 @@
+.transaction-block-time {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--color-muted);
+}
+.transaction-block-time time {
+  overflow-wrap: anywhere;
+}
+.transaction-block-time-separated > .transaction-block-time-separator {
+  margin-inline: 6px;
+}
+.graph-card-facts dd > .transaction-block-time,
+.selection-facts dd > .transaction-block-time {
+  color: inherit;
+}
+.scan-evidence > li > .transaction-block-time {
+  padding-inline: 10px;
+}

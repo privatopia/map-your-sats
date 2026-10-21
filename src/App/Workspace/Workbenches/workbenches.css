@@ -1,0 +1,60 @@
+/* Keep the graph adapter mounted when moving between workbenches. */
+.app-shell [hidden] {
+  display: none !important;
+}
+.workbench-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  grid-area: navigation;
+}
+.workbench-nav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-color: transparent;
+  background: transparent;
+  font-size: var(--text-xs);
+}
+.workbench-nav button.active {
+  background: var(--color-raised);
+  color: var(--color-accent);
+  border-color: var(--color-rule);
+}
+/* Keep cross-workbench return beside the mode buttons. */
+.workbench-nav .workbench-return {
+  margin-left: 8px;
+  padding-left: 12px;
+  border-left: 1px solid var(--color-rule);
+  border-radius: 0;
+}
+.workbench-page {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.workbench-toolbar:not(.mode-graph) .lookup-controls {
+  display: none;
+}
+.graph-filter-status {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.graph-filter-status button {
+  padding: 3px 7px;
+  font-size: var(--text-xs);
+}
+@media (max-width: 600px) {
+  .workbench-nav {
+    flex-wrap: wrap;
+  }
+  .workbench-nav button {
+    padding: 6px 8px;
+  }
+  .workbench-nav .workbench-return {
+    font-size: 11px;
+  }
+}
