@@ -784,6 +784,15 @@ and adds no schema: results are a pure function of the snapshot, inherited
 context rather than proof of ownership, and missing evidence stays unknown.
 Rules and the editing paths are in the module README.
 
+The Provenance workbench lives under the Wallet area because it edits through
+Wallet's counterparty picker and the shared tag editors; it is a fourth
+workbench because it spans all wallets rather than one. Its selection is not
+saved (the view reopens in Wallet) and Graph's provenance highlight is
+session-only, so neither adds view schema. One snapshot cache shares the
+result between the workbench, Graph and Wallet records; a worker was rejected
+because cloning the result costs more than deriving it. Wallet review treats
+moves between workspace wallets as answered by inheritance.
+
 ## Analysis
 
 `analysisTools` in `src/Core/Workspace/Analysis/analysis.ts` is the public registry view.

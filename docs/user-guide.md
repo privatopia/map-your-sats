@@ -663,6 +663,56 @@ new input amounts can require a fee analysis to be rerun. Refreshing data is not
 the same as rerunning analysis. Findings never rewrite the observed graph, and annotations stay
 independent of them.
 
+## Provenance
+
+**Provenance** follows each coin across all wallets in the workspace. You label
+only the edges, who sent money in and who received money going out, plus a
+**KYC** or **noKYC** tag on each inflow. Every move between your own wallets,
+including change, inherits the senders and tags of the coins it spends, so
+those transactions never need labels. Inherited values come from your labels;
+they are not proof of ownership, and anything not labelled stays unknown.
+
+**Label inflows.** Open **Provenance → Inflows to label**. Each row is an
+incoming transaction that still needs a sender or a KYC classification, across
+every wallet, with its date, amount and receiving wallet. Click **Add a
+sender…** to pick or create a counterparty, and press **KYC** or **noKYC**
+(press the active one again to clear it). The tag button opens the full tag
+editor and, for a transaction paying several wallet outputs, lets you tag one
+output. A row leaves the list once it has both a sender and a classification;
+the bar shows how many inflows are labelled. With a row focused, ↑ and ↓ move
+between rows, **S** opens the sender picker and **1** / **2** set KYC / noKYC.
+**Oldest first** switches the order.
+
+**Label outflows.** **Outflows to label** lists payments to addresses outside
+your wallets that have no recipient yet, with the destination output and the
+sources that funded it. **Add a recipient…** opens the same picker, with the
+output choice separating payments from change; **R** opens it from the
+keyboard. **Collaborative** marks transactions that also spent outside inputs,
+where an output may belong to a co-spender.
+
+**Read coins, mixing and sources.** **Coins** lists current coins with their
+status: **KYC**, **noKYC**, **MIXED** (both), **+unknown** (one class plus
+unclassified value) or **UNKNOWN**. The totals at the top filter by status;
+the wallet menu narrows to one wallet. **Incomplete** means a funding
+transaction is not loaded, so more sources may apply. **Mixing** lists the
+transactions that first combined KYC and noKYC coins. **Sources** shows each
+sender with its tags, the value it still holds in current coins and the
+recipients its value reached. The arrow on any row opens the record in the
+inspector, and the graph button shows it on the graph without adding anything
+else. In Graph, **Highlight → KYC provenance** colors wallet outputs by status
+for the current session.
+
+In Wallet review, moves between your wallets no longer ask who sent or
+received them; the record shows the inherited senders instead. Transactions
+that also spend outside inputs still ask.
+
+**Export.** **Export inherited labels (BIP329)** downloads an unencrypted JSONL
+file with one `output` record per wallet output, such as
+`[MIXED] Coinbase, Joe`, current coins first, up to 10,000 records. Import it
+into Sparrow or another BIP329 wallet for coin control. Your workspace labels
+are not changed; importing the file into another wallet may replace labels
+you set there.
+
 ## Connection scans
 
 Select a transaction or output and open **Scan** in the Graph inspector. Choose

@@ -122,11 +122,21 @@ result is recomputed from the new snapshot.
   `createBatchTag` / `applyBatchTag`, on `tx:<txid>`, the received `out:` IDs or
   `addr:<address>`. Tagging the counterparty (`party:<uuid>`) classifies every
   inflow from it.
-- **Wallet Review.** Review is per wallet: `buildWalletReview`
-  (`Core/Workspace/Wallets/walletReview.ts`, the `counterparty-context` loop that
-  skips `record.direction === 'transfer'`) still asks "Who sent this?" /
-  "Who received this?" for cross-wallet moves and change, because the other
-  wallet looks external from one wallet's view. To auto-satisfy those, treat a
-  goal as satisfied when `result.transactions.get(txid)?.kind` is `internal`, or
-  for a `received` goal when the transaction has wallet inputs. The same
-  direction choice is made in `WalletCounterpartyContext`.
+- **Wallet Review.** Review is per wallet. `buildWalletReview`
+  (`Core/Workspace/Wallets/walletReview.ts`) asks "Who sent this?" /
+  "Who received this?" only when `counterpartyInherited` (`inheritance.ts`)
+  says inheritance does not answer it: a receipt funded only by wallet inputs
+  of any workspace wallet (change, cross-wallet moves) and a spend paying no
+  payable non-wallet output are satisfied. Transactions co-spending outside
+  inputs still ask. `WalletCounterpartyContext` uses the same rule and shows
+  the inherited senders read-only instead of a picker.
+
+## App
+
+- `App/Workspace/useWorkspaceProvenance.ts` shares one result per snapshot.
+- `App/Workspace/Workbenches/Wallet/Provenance/` is the Provenance workbench:
+  inflow/outflow worklists, coins, mixing events, sources and the BIP329
+  inherited-label export (`provenanceLabels.ts`). KYC/noKYC quick buttons call
+  `setProvenanceClass` (`provenanceTags.ts`).
+- Graph's **KYC provenance** highlight is session-only and colors wallet
+  outputs by `OutputProvenance.status`.

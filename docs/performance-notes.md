@@ -93,3 +93,19 @@ props. Deactivation still renders so the existing effect cancels pending scans
 and recovery. This reuses the component's existing in-memory settings and results;
 it adds no selection snapshot or persisted state. Initial mounts and internal
 state updates can still render while inactive.
+
+## Provenance derivation
+
+`computeProvenance` is synchronous. On the synthetic 30-wallet, 5,000-transaction
+fixture (`tests/fixtures/provenance-performance.ts`) it took 170 to 230 ms in
+Node, and the first Provenance page of 50 rows rendered in about 110 to 150 ms
+in jsdom; switching sections took about 25 ms. A worker was measured and
+rejected: structured cloning the inputs took about 50 ms and cloning the result
+back about 220 ms, more than deriving it. Instead one snapshot cache
+(`App/Workspace/useWorkspaceProvenance.ts`) keyed on the transactions, address
+UTXO observations, wallet definitions, annotations, tags and counterparties is
+shared by the Provenance workbench, Graph's provenance highlight and the
+inherited-sender hint in Wallet records. It derives only while one of them is
+shown and never for camera, selection or other view changes. Lists render 50
+rows per page. Each label edit still re-derives once, which is the remaining
+main-thread block at this size.
