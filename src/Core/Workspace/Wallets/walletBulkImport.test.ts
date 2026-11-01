@@ -1,0 +1,201 @@
+import { describe, expect, it, vi } from 'vitest';
+import { base58check } from '@scure/base';
+import { sha256 } from '@noble/hashes/sha2.js';
+import {
+  bulkWalletStatuses,
+  decideScriptType,
+  detectWalletScriptTypes,
+  inspectBulkWalletEntry,
+  parseBip329Wallets,
+  parseWalletLines,
+} from './walletBulkImport';
+import { deriveAddresses } from './walletDerivation';
+import type { Wallet } from './wallets';
+
+// Public BIP84 and SLIP132 test vectors (see walletDerivation.test.ts and docs/references.md).
+const zpub =
+  'zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs';
+const xpub =
+  'xpub6BosfCnifzxcFwrSzQiqu2DBVTshkCXacvNsWGYJVVhhawA7d4R5WSWGFNbi8Aw6ZRc1brxMyWMzG3DSSSSoekkudhUd9yLb6qx39T9nMdj';
+const xprv =
+  'xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi';
+// Bitcoin wiki's published WIF example.
+const wif = '5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ';
+const master =
+  'xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8';
+const base58 = base58check(sha256);
+function reversion(key: string, version: number): string {
+  const bytes = base58.decode(key);
+  new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).setUint32(0, version);
+  return base58.encode(bytes);
+}
+const wallet = (name: string, key: string, scriptType: Wallet['scriptType']): Wallet => ({
+  id: crypto.randomUUID(),
+  name,
+  key,
+  scriptType,
+  color: '#f7931a',
+  addresses: [],
+});
+
+describe('wallet list parsing', () => {
+  it('accepts |, tab and ; separators with surrounding whitespace', () => {
+    const entries = parseWalletLines(
+      [`  Savings |  ${zpub}  `, `Spending\t${xpub}\ttaproot`, `Old;${xpub};LEGACY`].join('\n'),
+    );
+    expect(entries).toEqual([
+      { line: 1, name: 'Savings', key: zpub },
+      { line: 2, name: 'Spending', key: xpub, scriptType: 'p2tr' },
+      { line: 3, name: 'Old', key: xpub, scriptType: 'p2pkh' },
+    ]);
+  });
+
+  it('skips comments and empty lines, keeping physical line numbers', () => {
+    const entries = parseWalletLines(
+      ['# my wallets', '', '   ', `A | ${zpub} | p2wpkh`, '  # indented', `B|${xpub}|nested`].join(
+        '\r\n',
+      ),
+    );
+    expect(entries.map((entry) => [entry.line, entry.name, entry.scriptType])).toEqual([
+      [4, 'A', 'p2wpkh'],
+      [6, 'B', 'p2sh-p2wpkh'],
+    ]);
+  });
+
+  it('maps every script type alias and reports unknown types and extra fields', () => {
+    const types = [
+      'legacy',
+      'nested',
+      'segwit',
+      'taproot',
+      'p2pkh',
+      'p2sh-p2wpkh',
+      'p2wpkh',
+      'p2tr',
+    ];
+    expect(
+      parseWalletLines(types.map((type) => `W | ${xpub} | ${type}`).join('\n')).map(
+        (entry) => entry.scriptType,
+      ),
+    ).toEqual(['p2pkh', 'p2sh-p2wpkh', 'p2wpkh', 'p2tr', 'p2pkh', 'p2sh-p2wpkh', 'p2wpkh', 'p2tr']);
+    const [unknown, extra] = parseWalletLines(`W | ${xpub} | bech32\nW | ${xpub} | p2tr | x`);
+    expect(unknown.error).toContain('Unknown script type');
+    expect(extra.error).toContain('at most three fields');
+  });
+
+  it('rejects private keys in any field and never keeps them', () => {
+    const entries = parseWalletLines(`Hot | ${xprv}\n${xprv} | swapped\nWif;${wif}`);
+    expect(entries).toHaveLength(3);
+    for (const entry of entries) {
+      expect(entry).toMatchObject({ privateKey: true, key: '', name: '' });
+      expect(JSON.stringify(entry)).not.toContain(xprv.slice(4, 30));
+    }
+    expect(JSON.stringify(entries)).not.toContain(wif);
+  });
+});
+
+describe('BIP329 wallet records', () => {
+  it('takes xpub records, labels and descriptor origins; skips everything else', () => {
+    const { entries, ignored } = parseBip329Wallets(
+      [
+        JSON.stringify({ type: 'xpub', ref: zpub, label: ' Savings ' }),
+        JSON.stringify({ type: 'tx', ref: 'a'.repeat(64), label: 'Rent' }),
+        JSON.stringify({
+          type: 'xpub',
+          ref: xpub,
+          label: 'Vault',
+          origin: 'tr([d34db33f/86h/0h/0h])',
+        }),
+        JSON.stringify({ type: 'xpub', ref: xpub, origin: "sh(wpkh([d34db33f/49'/0'/0']))" }),
+        'not json',
+        '',
+        JSON.stringify({ type: 'xpub', ref: xprv, label: 'Hot' }),
+      ].join('\n'),
+    );
+    expect(ignored).toBe(2);
+    expect(entries).toEqual([
+      { line: 1, name: 'Savings', key: zpub, scriptType: undefined },
+      { line: 3, name: 'Vault', key: xpub, scriptType: 'p2tr' },
+      { line: 4, name: '', key: xpub, scriptType: 'p2sh-p2wpkh' },
+      { line: 7, name: '', key: '', privateKey: true, error: 'Private key rejected' },
+    ]);
+  });
+});
+
+describe('bulk wallet validation', () => {
+  it('constrains SLIP132 encodings and rejects master or mismatched keys', () => {
+    expect(inspectBulkWalletEntry({ line: 1, name: 'A', key: zpub }, 'mainnet')).toMatchObject({
+      fixedType: 'p2wpkh',
+      scriptType: 'p2wpkh',
+    });
+    expect(
+      inspectBulkWalletEntry({ line: 1, name: 'A', key: zpub, scriptType: 'p2tr' }, 'mainnet')
+        .error,
+    ).toBe('zpub requires p2wpkh.');
+    expect(inspectBulkWalletEntry({ line: 1, name: 'A', key: master }, 'mainnet').error).toContain(
+      'master public key',
+    );
+    expect(inspectBulkWalletEntry({ line: 1, name: 'A', key: zpub }, 'testnet4').error).toContain(
+      'belongs to mainnet',
+    );
+    const plain = inspectBulkWalletEntry({ line: 1, name: 'A', key: xpub }, 'mainnet');
+    expect(plain.fixedType).toBeUndefined();
+    expect(plain.scriptType).toBeUndefined();
+  });
+
+  it('detects duplicates against the workspace (any encoding) and earlier rows', () => {
+    const asXpub = reversion(zpub, 0x0488b21e);
+    const rows = [
+      { line: 1, name: 'Again', key: asXpub, scriptType: 'p2wpkh' as const },
+      { line: 2, name: 'Other type', key: asXpub, scriptType: 'p2tr' as const },
+      { line: 3, name: 'Copy', key: asXpub, scriptType: 'p2tr' as const },
+      { line: 4, name: 'Undecided', key: xpub },
+      { line: 5, name: ' ', key: xpub, scriptType: 'p2pkh' as const },
+    ].map((entry) => inspectBulkWalletEntry(entry, 'mainnet'));
+    expect(bulkWalletStatuses(rows, [wallet('Savings', zpub, 'p2wpkh')], 'mainnet')).toEqual([
+      { kind: 'duplicate', existing: 'Savings' },
+      { kind: 'ready' },
+      { kind: 'duplicate', earlier: 'Other type' },
+      { kind: 'needs-type' },
+      { kind: 'invalid', message: 'Enter a wallet name.' },
+    ]);
+  });
+});
+
+describe('script type detection', () => {
+  const active = (type: Wallet['scriptType']) =>
+    new Set(deriveAddresses(xpub, 'mainnet', type, 1, 0, 1).map((item) => item.scripthash));
+
+  it('reports types whose first receive or change addresses have history, within 12 lookups', async () => {
+    const used = new Set([...active('p2tr'), ...active('p2pkh')]);
+    const lookup = vi.fn(async (_network: string, hash: string) =>
+      used.has(hash) ? [{ tx_hash: 'a'.repeat(64), height: 1 }] : [],
+    );
+    await expect(detectWalletScriptTypes(xpub, 'mainnet', { lookup })).resolves.toEqual([
+      'p2tr',
+      'p2pkh',
+    ]);
+    expect(lookup).toHaveBeenCalledTimes(12);
+  });
+
+  it('stops when cancelled', async () => {
+    const controller = new AbortController();
+    const lookup = vi.fn(async () => {
+      controller.abort();
+      return [];
+    });
+    await expect(
+      detectWalletScriptTypes(xpub, 'mainnet', { lookup, signal: controller.signal }),
+    ).rejects.toThrow();
+    expect(lookup).toHaveBeenCalledTimes(3);
+  });
+
+  it('decides between a single, several or no active type', () => {
+    expect(decideScriptType(['p2wpkh'])).toEqual({ kind: 'detected', scriptType: 'p2wpkh' });
+    expect(decideScriptType(['p2wpkh', 'p2tr'])).toEqual({
+      kind: 'ambiguous',
+      candidates: ['p2wpkh', 'p2tr'],
+    });
+    expect(decideScriptType([])).toEqual({ kind: 'no-activity' });
+  });
+});

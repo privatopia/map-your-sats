@@ -1,0 +1,273 @@
+import { parseExtendedPublicKey, type Network, type ScriptType } from '../../Bitcoin';
+import { fetchHistory } from '../../ChainData/api';
+import { deriveAddresses, inspectExtendedPublicKey } from './walletDerivation';
+import { MAX_WALLET_NAME_LENGTH, type Wallet } from './wallets';
+
+/** One wallet line or BIP329 `xpub` record before validation. Private material never
+ * survives parsing: the key is dropped and `privateKey` is set instead. */
+export interface BulkWalletEntry {
+  line: number;
+  name: string;
+  key: string;
+  scriptType?: ScriptType;
+  privateKey?: boolean;
+  error?: string;
+}
+
+/** A validated entry. `fixedType` is the type the key encoding requires (ypub/zpub). */
+export interface BulkWalletCandidate extends BulkWalletEntry {
+  bip32Key?: string;
+  fixedType?: ScriptType;
+}
+
+export const MAX_BULK_WALLET_ENTRIES = 100;
+const MAX_BULK_TEXT_BYTES = 5_000_000;
+export const WALLET_SCRIPT_TYPES: readonly ScriptType[] = [
+  'p2wpkh',
+  'p2tr',
+  'p2sh-p2wpkh',
+  'p2pkh',
+];
+
+const typeAliases: Record<string, ScriptType> = {
+  legacy: 'p2pkh',
+  p2pkh: 'p2pkh',
+  nested: 'p2sh-p2wpkh',
+  'p2sh-p2wpkh': 'p2sh-p2wpkh',
+  segwit: 'p2wpkh',
+  p2wpkh: 'p2wpkh',
+  taproot: 'p2tr',
+  p2tr: 'p2tr',
+};
+
+/** Extended private keys (any SLIP132 prefix) and WIF private keys. */
+function looksPrivate(value: string): boolean {
+  return (
+    /^[xyztuvYZUV]prv[1-9A-HJ-NP-Za-km-z]{100,}$/.test(value) ||
+    /^[5KLc9][1-9A-HJ-NP-Za-km-z]{50,51}$/.test(value)
+  );
+}
+
+function privateEntry(line: number): BulkWalletEntry {
+  return { line, name: '', key: '', privateKey: true, error: 'Private key rejected' };
+}
+
+function checkSize(text: string) {
+  if (new TextEncoder().encode(text).byteLength > MAX_BULK_TEXT_BYTES)
+    throw new Error('The wallet list exceeds 5 MB.');
+}
+
+/** Parse `Name | key`, `Name<TAB>key` or `Name;key`, with an optional third field for
+ * the script type. Blank lines and lines starting with # are ignored. */
+export function parseWalletLines(text: string): BulkWalletEntry[] {
+  checkSize(text);
+  const entries: BulkWalletEntry[] = [];
+  for (const [index, raw] of text.replace(/^﻿/, '').split(/\r?\n/).entries()) {
+    const content = raw.trim();
+    if (!content || content.startsWith('#')) continue;
+    const line = index + 1;
+    const separator = content.includes('\t') ? '\t' : content.includes('|') ? '|' : ';';
+    const fields = content.split(separator).map((field) => field.trim());
+    if (fields.some(looksPrivate)) {
+      entries.push(privateEntry(line));
+      continue;
+    }
+    if (fields.length === 1) fields.unshift('');
+    const [name, key, type, ...extra] = fields;
+    const entry: BulkWalletEntry = { line, name: name.slice(0, MAX_WALLET_NAME_LENGTH), key };
+    if (extra.length) entry.error = 'Use at most three fields: name, key and script type.';
+    else if (type) {
+      const scriptType = typeAliases[type.toLowerCase()];
+      if (scriptType) entry.scriptType = scriptType;
+      else entry.error = `Unknown script type “${type.slice(0, 20)}”.`;
+    }
+    entries.push(entry);
+  }
+  return entries;
+}
+
+function originScriptType(origin: unknown): ScriptType | undefined {
+  if (typeof origin !== 'string') return undefined;
+  const match = /^\s*(sh\(wpkh|wpkh|pkh|tr)\(/.exec(origin);
+  if (!match) return undefined;
+  return ({ 'sh(wpkh': 'p2sh-p2wpkh', wpkh: 'p2wpkh', pkh: 'p2pkh', tr: 'p2tr' } as const)[
+    match[1] as 'sh(wpkh' | 'wpkh' | 'pkh' | 'tr'
+  ];
+}
+
+/** Take the `xpub` records of a BIP329 JSONL file; the label becomes the wallet name and
+ * a descriptor `origin` such as `wpkh(...)` supplies the script type. */
+export function parseBip329Wallets(content: string): {
+  entries: BulkWalletEntry[];
+  ignored: number;
+} {
+  checkSize(content);
+  const entries: BulkWalletEntry[] = [];
+  let ignored = 0;
+  for (const [index, text] of content.replace(/^﻿/, '').split(/\r?\n/).entries()) {
+    if (!text.trim()) continue;
+    let row: unknown;
+    try {
+      row = JSON.parse(text);
+    } catch {
+      ignored++;
+      continue;
+    }
+    if (!row || typeof row !== 'object' || Array.isArray(row)) {
+      ignored++;
+      continue;
+    }
+    const record = row as Record<string, unknown>;
+    if (record.type !== 'xpub' || typeof record.ref !== 'string') {
+      ignored++;
+      continue;
+    }
+    const key = record.ref.trim();
+    if (looksPrivate(key)) {
+      entries.push(privateEntry(index + 1));
+      continue;
+    }
+    entries.push({
+      line: index + 1,
+      name:
+        typeof record.label === 'string'
+          ? record.label.trim().slice(0, MAX_WALLET_NAME_LENGTH)
+          : '',
+      key,
+      scriptType: originScriptType(record.origin),
+    });
+  }
+  return { entries, ignored };
+}
+
+/** Validate an entry's key for this network. Never throws. */
+export function inspectBulkWalletEntry(
+  entry: BulkWalletEntry,
+  network: Network,
+): BulkWalletCandidate {
+  if (entry.privateKey || entry.error) return entry;
+  if (!entry.key) return { ...entry, error: 'Missing extended public key.' };
+  try {
+    const parsed = parseExtendedPublicKey(entry.key, network);
+    const fixedType = inspectExtendedPublicKey(entry.key, network).suggestedScriptType;
+    if (fixedType && entry.scriptType && fixedType !== entry.scriptType)
+      return { ...entry, error: `${parsed.encoding.prefix} requires ${fixedType}.` };
+    return {
+      ...entry,
+      bip32Key: parsed.bip32Key,
+      fixedType,
+      scriptType: entry.scriptType ?? fixedType,
+    };
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : 'Invalid extended public key.';
+    if (/private key/i.test(message))
+      return { ...entry, key: '', privateKey: true, error: 'Private key rejected' };
+    return { ...entry, error: message };
+  }
+}
+
+/** Find the existing wallet with the same BIP32 key (in any encoding) and script type. */
+export function createWalletKeyIndex(wallets: readonly Wallet[], network: Network) {
+  const known = wallets.flatMap((wallet) => {
+    try {
+      return [{ wallet, bip32Key: parseExtendedPublicKey(wallet.key, network).bip32Key }];
+    } catch {
+      return [];
+    }
+  });
+  return {
+    /** Without a script type, any wallet sharing the key matches. */
+    find: (bip32Key: string, scriptType?: ScriptType) =>
+      known.find(
+        (item) =>
+          item.bip32Key === bip32Key && (!scriptType || item.wallet.scriptType === scriptType),
+      )?.wallet,
+  };
+}
+
+export function firstReceiveAddress(
+  key: string,
+  network: Network,
+  scriptType: ScriptType,
+): string | undefined {
+  try {
+    return deriveAddresses(key, network, scriptType, 0, 0, 1)[0].address;
+  } catch {
+    return undefined;
+  }
+}
+
+export type HistoryLookup = (
+  network: Network,
+  scripthash: string,
+  signal?: AbortSignal,
+) => Promise<readonly unknown[]>;
+
+/** Receive 0–1 and change 0 per script type: at most 12 lookups per key. */
+const DETECTION_ADDRESSES: readonly { branch: 0 | 1; count: number }[] = [
+  { branch: 0, count: 2 },
+  { branch: 1, count: 1 },
+];
+
+/** Script types whose first receive or change addresses have on-chain history. */
+export async function detectWalletScriptTypes(
+  key: string,
+  network: Network,
+  options: { signal?: AbortSignal; lookup?: HistoryLookup } = {},
+): Promise<ScriptType[]> {
+  const lookup = options.lookup ?? fetchHistory;
+  const found: ScriptType[] = [];
+  for (const scriptType of WALLET_SCRIPT_TYPES) {
+    options.signal?.throwIfAborted();
+    const addresses = DETECTION_ADDRESSES.flatMap(({ branch, count }) =>
+      deriveAddresses(key, network, scriptType, branch, 0, count),
+    );
+    const histories = await Promise.all(
+      addresses.map((address) => lookup(network, address.scripthash, options.signal)),
+    );
+    if (histories.some((history) => history.length > 0)) found.push(scriptType);
+  }
+  return found;
+}
+
+export type ScriptTypeDecision =
+  | { kind: 'detected'; scriptType: ScriptType }
+  | { kind: 'ambiguous'; candidates: ScriptType[] }
+  | { kind: 'no-activity' };
+
+export function decideScriptType(found: readonly ScriptType[]): ScriptTypeDecision {
+  if (found.length === 1) return { kind: 'detected', scriptType: found[0] };
+  if (found.length > 1) return { kind: 'ambiguous', candidates: [...found] };
+  return { kind: 'no-activity' };
+}
+
+export type BulkWalletStatus =
+  | { kind: 'ready' }
+  | { kind: 'needs-type' }
+  | { kind: 'duplicate'; existing?: string; earlier?: string }
+  | { kind: 'invalid'; message: string }
+  | { kind: 'private-key' };
+
+/** Row statuses in order; the first of several identical rows wins. */
+export function bulkWalletStatuses(
+  rows: readonly BulkWalletCandidate[],
+  existing: readonly Wallet[],
+  network: Network,
+): BulkWalletStatus[] {
+  const index = createWalletKeyIndex(existing, network);
+  const seen = new Map<string, string>();
+  return rows.map((row) => {
+    if (row.privateKey) return { kind: 'private-key' };
+    if (row.error || !row.bip32Key)
+      return { kind: 'invalid', message: row.error ?? 'Invalid key.' };
+    if (!row.name.trim()) return { kind: 'invalid', message: 'Enter a wallet name.' };
+    if (!row.scriptType) return { kind: 'needs-type' };
+    const match = index.find(row.bip32Key, row.scriptType);
+    if (match) return { kind: 'duplicate', existing: match.name };
+    const identity = `${row.bip32Key}:${row.scriptType}`;
+    const earlier = seen.get(identity);
+    if (earlier !== undefined) return { kind: 'duplicate', earlier };
+    seen.set(identity, row.name.trim());
+    return { kind: 'ready' };
+  });
+}

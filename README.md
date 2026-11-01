@@ -192,8 +192,8 @@ automatically and can be exported as encrypted files for backup or transfer.
 
 ## Limits
 
-- Wallet import supports single-key account keys at depth 3 with legacy, nested
-  SegWit, native SegWit and Taproot scripts. Descriptors, multisig, private keys,
+- Wallet import supports single-key account keys at depth 3 (or Electrum's
+  depth 1) with legacy, nested SegWit, native SegWit and Taproot scripts. Descriptors, multisig, private keys,
   signing and spending are out of scope.
 - Loaded data is a snapshot. Scans, history and expansion are bounded, and a
   partial result never proves that nothing else exists. A missing spend means

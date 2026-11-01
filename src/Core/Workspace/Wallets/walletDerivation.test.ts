@@ -7,6 +7,7 @@ import {
   inspectExtendedPublicKey,
   verifyDerivedAddresses,
 } from './walletDerivation';
+import { payments } from 'bitcoinjs-lib';
 import { addressToScriptHash } from '../../Bitcoin/index';
 
 // Public mathematical test fixtures from BIP84 (CC0), BIP86/BIP32 (BSD-2-Clause),
@@ -89,6 +90,7 @@ describe('watch-only wallet derivation', () => {
     expect(inspectExtendedPublicKey(vpub, 'testnet4')).toEqual({
       prefix: 'vpub',
       account: 0,
+      depth: 3,
       suggestedScriptType: 'p2wpkh',
     });
     expect(inspectExtendedPublicKey(xpub, 'mainnet').suggestedScriptType).toBeUndefined();
@@ -130,13 +132,62 @@ describe('watch-only wallet derivation', () => {
         'xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8',
         'mainnet',
       ),
-    ).toThrow('depth 3');
+    ).toThrow('master public key');
     expect(() => inspectExtendedPublicKey(zpub.slice(0, -1) + '1', 'mainnet')).toThrow('checksum');
     expect(() => deriveAddresses(xpub, 'mainnet', 'p2pkh', 0, 0, 1001)).toThrow('1–1000');
     expect(() => deriveAddresses(xpub, 'mainnet', 'p2pkh', 0, 0x7fffffff, 2)).toThrow(
       'non-hardened',
     );
     expect(() => deriveAddresses(xpub, 'mainnet', 'p2pkh', 0, -1, 20)).toThrow('non-hardened');
+  });
+});
+
+describe('Electrum depth-1 account keys', () => {
+  // Synthetic public seed; Electrum SegWit wallets export the m/0' key and derive
+  // receive (0) and change (1) branches directly beneath it.
+  const root = HDKey.fromMasterSeed(new Uint8Array(32).fill(7));
+  const account = root.derive("m/0'");
+  const xpubAtDepth1 = account.publicExtendedKey;
+  const zpubAtDepth1 = reversion(xpubAtDepth1, 0x04b24746);
+  const expected = (path: string) =>
+    payments.p2wpkh({ pubkey: root.derive(path).publicKey! }).address;
+
+  it('accepts a hardened depth-1 key and derives receive 0 and change 1 directly under it', () => {
+    expect(inspectExtendedPublicKey(zpubAtDepth1, 'mainnet')).toEqual({
+      prefix: 'zpub',
+      account: 0,
+      depth: 1,
+      suggestedScriptType: 'p2wpkh',
+    });
+    expect(
+      deriveAddresses(zpubAtDepth1, 'mainnet', 'p2wpkh', 0, 0, 2).map((item) => item.address),
+    ).toEqual([expected("m/0'/0/0"), expected("m/0'/0/1")]);
+    expect(deriveAddresses(zpubAtDepth1, 'mainnet', 'p2wpkh', 1, 0, 1)[0].address).toBe(
+      expected("m/0'/1/0"),
+    );
+    expect(deriveAddresses(xpubAtDepth1, 'mainnet', 'p2wpkh', 0, 0, 1)[0].address).toBe(
+      expected("m/0'/0/0"),
+    );
+    const derived = deriveAddresses(zpubAtDepth1, 'mainnet', 'p2wpkh', 0, 0, 3);
+    expect(() => verifyDerivedAddresses(zpubAtDepth1, 'mainnet', 'p2wpkh', derived)).not.toThrow();
+  });
+
+  it('keeps rejecting master keys, non-hardened depth-1 keys and other depths', () => {
+    expect(() => inspectExtendedPublicKey(root.publicExtendedKey, 'mainnet')).toThrow(
+      'master public key',
+    );
+    expect(() => inspectExtendedPublicKey(root.derive('m/0').publicExtendedKey, 'mainnet')).toThrow(
+      'depth 3',
+    );
+    expect(() =>
+      inspectExtendedPublicKey(root.derive("m/84'/0'").publicExtendedKey, 'mainnet'),
+    ).toThrow("Electrum's depth 1");
+    expect(() =>
+      inspectExtendedPublicKey(root.derive("m/84'/0'/0'/0").publicExtendedKey, 'mainnet'),
+    ).toThrow('account-level');
+    expect(
+      inspectExtendedPublicKey(root.derive("m/84'/0'/0'").publicExtendedKey, 'mainnet').depth,
+    ).toBe(3);
   });
 });
 

@@ -10,20 +10,35 @@ import {
 } from '../../Bitcoin/index';
 import type { DerivedAddress } from './wallets';
 
+/** Account keys sit at depth 3 (BIP44/49/84/86, e.g. m/84'/0'/0') or, for Electrum
+ * SegWit wallets, at depth 1 (m/0'). Either way, receive branch 0 and change branch 1
+ * are derived directly under the supplied key. */
 function parseAccountKey(key: string, network: Network) {
   const parsed = parseExtendedPublicKey(key, network);
+  if (parsed.node.depth === 0)
+    throw new Error(
+      "This is a master public key. Export the account public key instead (for example m/84'/0'/0').",
+    );
   if (![1, 3].includes(parsed.node.depth) || parsed.node.index < HARDENED_OFFSET)
-    throw new Error("Import an account-level public key at depth 3 (for example m/84'/0'/0').");
+    throw new Error(
+      "Import an account-level public key: depth 3 (for example m/84'/0'/0') or Electrum's depth 1 (m/0').",
+    );
   return parsed;
 }
 export function inspectExtendedPublicKey(
   key: string,
   network: Network,
-): { prefix: string; account: number; suggestedScriptType: ScriptType | undefined } {
+): {
+  prefix: string;
+  account: number;
+  depth: number;
+  suggestedScriptType: ScriptType | undefined;
+} {
   const { node, encoding } = parseAccountKey(key, network);
   return {
     prefix: encoding.prefix,
     account: node.index - HARDENED_OFFSET,
+    depth: node.depth,
     suggestedScriptType: encoding.script,
   };
 }
