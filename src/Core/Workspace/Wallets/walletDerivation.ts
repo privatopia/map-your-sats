@@ -12,7 +12,7 @@ import type { DerivedAddress } from './wallets';
 
 function parseAccountKey(key: string, network: Network) {
   const parsed = parseExtendedPublicKey(key, network);
-  if (parsed.node.depth !== 3 || parsed.node.index < HARDENED_OFFSET)
+  if (![1, 3].includes(parsed.node.depth) || parsed.node.index < HARDENED_OFFSET)
     throw new Error("Import an account-level public key at depth 3 (for example m/84'/0'/0').");
   return parsed;
 }
