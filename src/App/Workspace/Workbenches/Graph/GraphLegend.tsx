@@ -1,4 +1,13 @@
 import type { GraphFlowContext } from './Renderer/flowContext';
+import { provenanceStatusColor } from '../../../Controls/Display/provenanceStatus';
+import type { ProvenanceStatus } from '../../../../Core/Workspace/Provenance/provenance';
+
+const PROVENANCE_LEGEND: [ProvenanceStatus, string][] = [
+  ['kyc', 'KYC'],
+  ['nokyc', 'noKYC'],
+  ['mixed', 'MIXED'],
+  ['unknown', 'UNKNOWN'],
+];
 
 export function GraphLegend({
   dimensions,
@@ -6,12 +15,15 @@ export function GraphLegend({
   groupOutputs,
   demo,
   flowContext,
+  provenance = false,
 }: {
   dimensions: 2 | 3;
   showAddresses: boolean;
   groupOutputs: boolean;
   demo: boolean;
   flowContext?: GraphFlowContext;
+  /** Wallet outputs are colored by inherited KYC status. */
+  provenance?: boolean;
 }) {
   return (
     <>
@@ -47,6 +59,16 @@ export function GraphLegend({
             </span>
           </>
         )}
+        {provenance &&
+          PROVENANCE_LEGEND.map(([status, label]) => (
+            <span key={status}>
+              <i
+                className="entity-dot output"
+                style={{ backgroundColor: provenanceStatusColor(status) }}
+              />
+              {label}
+            </span>
+          ))}
         {showAddresses && (
           <span>
             <i className="entity-dot address" />

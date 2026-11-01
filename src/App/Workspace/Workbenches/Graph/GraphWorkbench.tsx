@@ -116,6 +116,8 @@ export function GraphWorkbench({ workspace }: { workspace: WorkspaceController }
     graphSelectedId,
     highlightedSelection,
     admittedGraph,
+    provenanceHighlight,
+    setProvenanceHighlight,
   } = workspace.graph.projection;
   const {
     history: addressHistory,
@@ -598,6 +600,7 @@ export function GraphWorkbench({ workspace }: { workspace: WorkspaceController }
                       showAddresses={appliedGraphRequest.showAddresses}
                       groupOutputs={groupOutputs}
                       demo={activeWorkspace.demo}
+                      provenance={appliedGraphRequest.highlightMode === 'provenance'}
                     />
                   )}
                   toolbar={({ motionToggle, groupOutputsToggle }) => (
@@ -609,6 +612,8 @@ export function GraphWorkbench({ workspace }: { workspace: WorkspaceController }
                       panelsCollapsed={panelsCollapsed}
                       onTogglePanels={toggleSidePanels}
                       onChange={changeGraphView}
+                      provenanceHighlight={provenanceHighlight}
+                      onProvenanceHighlight={setProvenanceHighlight}
                     />
                   )}
                   nodePresentation={batchPresentation}

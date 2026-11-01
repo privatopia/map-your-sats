@@ -3,6 +3,11 @@ import type { WalletMatch } from '../../../../Core/Workspace/Wallets/walletMatch
 import type { GraphData, GraphNode } from '../../GraphState/types';
 import type { Workspace } from '../../../../Core/Workspace/workspace';
 import type { WorkspaceTag } from '../../../../Core/Workspace/Annotations/annotations';
+import type { ProvenanceStatus } from '../../../../Core/Workspace/Provenance/provenance';
+import { provenanceStatusColor } from '../../../Controls/Display/provenanceStatus';
+
+/** Saved highlight modes plus the session-only provenance status mode. */
+export type GraphHighlightMode = NonNullable<Workspace['view']['highlightMode']> | 'provenance';
 
 export const EMPTY_GRAPH_ANNOTATIONS: Workspace['annotations']['entities'] = {};
 const EMPTY_WALLETS: Workspace['wallets']['definitions'] = [];
@@ -15,7 +20,8 @@ interface Inputs {
   tags: ReadonlyMap<string, WorkspaceTag[]>;
   matches: ReadonlyMap<string, WalletMatch>;
   wallets: Workspace['wallets']['definitions'];
-  mode: Workspace['view']['highlightMode'];
+  mode: GraphHighlightMode | undefined;
+  provenance?: ReadonlyMap<string, ProvenanceStatus>;
 }
 interface Metadata {
   presentation: ReadonlyMap<string, NodePresentation>;
@@ -39,7 +45,8 @@ export class GraphMetadataProjection {
       | undefined,
     tags: ReadonlyMap<string, WorkspaceTag[]>,
     matches: ReadonlyMap<string, WalletMatch>,
-    mode: Workspace['view']['highlightMode'],
+    mode: GraphHighlightMode | undefined,
+    provenance?: ReadonlyMap<string, ProvenanceStatus>,
   ): Metadata {
     const next: Inputs = {
       graph,
@@ -48,6 +55,7 @@ export class GraphMetadataProjection {
       matches,
       wallets: workspace?.wallets.definitions ?? EMPTY_WALLETS,
       mode,
+      provenance,
     };
     const before = this.previous;
     const structuralChange = before?.graph !== graph;
@@ -58,7 +66,8 @@ export class GraphMetadataProjection {
       before?.tags !== tags ||
       before.matches !== matches ||
       before.wallets !== next.wallets ||
-      before.mode !== mode
+      before.mode !== mode ||
+      (mode === 'provenance' && before.provenance !== provenance)
     ) {
       for (const id of this.nodes.keys()) candidates.add(id);
     } else if (before.annotations !== next.annotations) {
@@ -93,9 +102,15 @@ export class GraphMetadataProjection {
       const walletColor = match
         ? next.wallets.find((wallet) => match.walletIds.includes(wallet.id))?.color
         : undefined;
+      // Provenance colors wallet outputs by their inherited KYC status.
+      const status = mode === 'provenance' ? provenance?.get(id) : undefined;
       const appearance: NodePresentation = {
-        color: activeTags.length || match ? (activeTags[0]?.color ?? walletColor) : undefined,
-        highlight: activeTags.length || match ? true : undefined,
+        color: status
+          ? provenanceStatusColor(status)
+          : activeTags.length || match
+            ? (activeTags[0]?.color ?? walletColor)
+            : undefined,
+        highlight: status || activeTags.length || match ? true : undefined,
         tags: nodeTags.map((tag) => tag.name),
         label: annotation?.label ?? '',
         icon: annotation?.icon ?? '',

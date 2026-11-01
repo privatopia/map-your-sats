@@ -6,7 +6,12 @@ import {
   matchingWalletFilterNodeIds,
 } from './Filters/graphFilters';
 import { indexScanNeighbours } from './ConnectionScan/connectionScanNeighbours';
-import { EMPTY_GRAPH_ANNOTATIONS, GraphMetadataProjection } from './graphMetadata';
+import {
+  EMPTY_GRAPH_ANNOTATIONS,
+  GraphMetadataProjection,
+  type GraphHighlightMode,
+} from './graphMetadata';
+import { useWorkspaceProvenance } from '../../useWorkspaceProvenance';
 import { indexGraphFlow } from './Renderer/flowContext';
 import { graphUnconnectedOutputIds, graphTransactionOutputIds } from '../../GraphState/graphBranch';
 import {
@@ -17,7 +22,7 @@ import {
 import { EntityBadges } from '../../../Controls/Metadata/EntityBadges';
 import { buildWalletMatches } from '../../../../Core/Workspace/Wallets/walletMatches';
 import { tagNodeIds, buildTagIndex } from '../../Annotations/tagProjection';
-import { useCallback, useDeferredValue, useMemo } from 'react';
+import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 
 import { describeMatchScope } from './Filters/filterPresentation';
 import type { GraphFilters } from '../../../../Core/Workspace/view';
@@ -119,6 +124,14 @@ export function useGraphProjection({
   const workspaceWallets = activeWorkspace?.wallets.definitions;
   const workspaceWatchedAddresses = activeWorkspace?.chainData.watchedAddresses;
   const workspaceAddressBalances = activeWorkspace?.chainData.addressBalances;
+  // Provenance highlighting is derived and session-only; it is not saved with the view.
+  const [provenanceHighlightOwner, setProvenanceHighlightOwner] = useState<string>();
+  const provenanceHighlight =
+    !!activeWorkspace?.id && provenanceHighlightOwner === activeWorkspace.id;
+  const setProvenanceHighlight = useCallback(
+    (on: boolean) => setProvenanceHighlightOwner(on ? activeWorkspace?.id : undefined),
+    [activeWorkspace?.id],
+  );
   // Controls commit first; expensive graph/list projection can yield to newer input.
   const graphRenderRequest = useMemo(
     () => ({
@@ -133,7 +146,9 @@ export function useGraphProjection({
       showLabels: activeWorkspace?.view.showLabels ?? true,
       showTags: activeWorkspace?.view.showTags ?? true,
       showIcons: activeWorkspace?.view.showIcons ?? true,
-      highlightMode: activeWorkspace?.view.highlightMode ?? 'all',
+      highlightMode: (provenanceHighlight
+        ? 'provenance'
+        : (activeWorkspace?.view.highlightMode ?? 'all')) as GraphHighlightMode,
     }),
     [
       activeWorkspace?.id,
@@ -148,6 +163,7 @@ export function useGraphProjection({
       activeWorkspace?.view.showTags,
       activeWorkspace?.view.showIcons,
       activeWorkspace?.view.highlightMode,
+      provenanceHighlight,
     ],
   );
   const deferredGraphRequest = useDeferredValue(graphRenderRequest);
@@ -228,6 +244,17 @@ export function useGraphProjection({
     () => tagIndexFromTags(workspaceTags, completeGraph),
     [workspaceTags, completeGraph],
   );
+  const provenance = useWorkspaceProvenance(
+    activeWorkspace,
+    appliedGraphRequest.highlightMode === 'provenance',
+  );
+  const provenanceStatuses = useMemo(
+    () =>
+      provenance
+        ? new Map([...provenance.outputs].map(([id, output]) => [id, output.status]))
+        : undefined,
+    [provenance],
+  );
   const metadataProjection = useMemo(() => new GraphMetadataProjection(), []);
   const graphMetadata = useMemo(
     () =>
@@ -237,12 +264,14 @@ export function useGraphProjection({
         tagIndex,
         walletMatches,
         appliedGraphRequest.highlightMode,
+        provenanceStatuses,
       ),
     [
       metadataProjection,
       workspaceAnnotations,
       workspaceWallets,
       appliedGraphRequest.highlightMode,
+      provenanceStatuses,
       completeGraph,
       walletMatches,
       tagIndex,
@@ -502,6 +531,8 @@ export function useGraphProjection({
   );
   return {
     appliedGraphRequest,
+    provenanceHighlight,
+    setProvenanceHighlight,
     graphFiltering,
     graphSelectedId,
     graph,

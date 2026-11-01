@@ -10,8 +10,13 @@ export function GraphControls({
   smallAmountHiddenCount,
   motionToggle,
   groupOutputsToggle,
+  provenanceHighlight = false,
+  onProvenanceHighlight,
 }: {
   view: Workspace['view'];
+  /** Session-only provenance status coloring, offered beside the saved highlight modes. */
+  provenanceHighlight?: boolean;
+  onProvenanceHighlight?: (on: boolean) => void;
   motionToggle?: ReactNode;
   groupOutputsToggle?: ReactNode;
   onChange: (update: (view: Workspace['view']) => Workspace['view']) => void;
@@ -88,18 +93,22 @@ export function GraphControls({
       <span className="highlight-control">
         <select
           aria-label="Highlight entities"
-          value={view.highlightMode ?? 'all'}
-          onChange={(event) =>
+          value={provenanceHighlight ? 'provenance' : (view.highlightMode ?? 'all')}
+          onChange={(event) => {
+            const value = event.target.value;
+            onProvenanceHighlight?.(value === 'provenance');
+            if (value === 'provenance') return;
             onChange((current) => ({
               ...current,
-              highlightMode: event.target.value as Workspace['view']['highlightMode'],
-            }))
-          }
+              highlightMode: value as Workspace['view']['highlightMode'],
+            }));
+          }}
         >
           <option value="all">Wallets + tags</option>
           <option value="wallets">Wallet matches</option>
           <option value="tags">Manual tags</option>
           <option value="none">Types + findings</option>
+          {onProvenanceHighlight && <option value="provenance">KYC provenance</option>}
         </select>
       </span>
       <div className="graph-annotation-toggles" role="group" aria-label="Graph display">

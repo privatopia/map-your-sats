@@ -8,6 +8,7 @@ import { sortEntities } from './EntitiesPanel/entitySort';
 import type { Annotation } from '../../../../Core/Workspace/Annotations/annotations';
 import type { Workspace } from '../../../../Core/Workspace/workspace';
 import type { GraphData } from '../../GraphState/types';
+import { provenanceStatusColor } from '../../../Controls/Display/provenanceStatus';
 
 const id = '1'.repeat(64);
 const transaction = `tx:${id}`;
@@ -167,5 +168,39 @@ describe('graph metadata projection', () => {
     expect(
       cache.project(graph, workspace, new Map(), matches, 'all').presentation.get(output)?.label,
     ).toBe('');
+  });
+});
+
+describe('provenance highlight', () => {
+  it('colors wallet outputs by inherited status only in provenance mode', () => {
+    const { workspace, graph, cache } = setup();
+    const tags = buildTagIndex(workspace, graph);
+    const statuses = new Map([[output, 'mixed' as const]]);
+    const mixed = cache.project(graph, workspace, tags, matches, 'provenance', statuses);
+    expect(mixed.presentation.get(output)).toMatchObject({
+      color: provenanceStatusColor('mixed'),
+      highlight: true,
+    });
+    expect(mixed.presentation.get(transaction)?.highlight).toBeUndefined();
+
+    const kyc = cache.project(
+      graph,
+      workspace,
+      tags,
+      matches,
+      'provenance',
+      new Map([[output, 'kyc']]),
+    );
+    expect(kyc.presentation.get(output)?.color).toBe(provenanceStatusColor('kyc'));
+
+    const all = cache.project(graph, workspace, tags, matches, 'all', statuses);
+    expect(all.presentation.get(output)?.highlight).toBeUndefined();
+  });
+
+  it('maps statuses to distinct colors with partial classes keeping their hue', () => {
+    const colors = (['kyc', 'nokyc', 'mixed', 'unknown'] as const).map(provenanceStatusColor);
+    expect(new Set(colors).size).toBe(4);
+    expect(provenanceStatusColor('kyc+unknown')).toBe(provenanceStatusColor('kyc'));
+    expect(provenanceStatusColor('nokyc+unknown')).toBe(provenanceStatusColor('nokyc'));
   });
 });
