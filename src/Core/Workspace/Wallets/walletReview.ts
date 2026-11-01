@@ -39,6 +39,11 @@ import {
   type WalletRelationshipContext,
 } from './walletRelationships';
 import { indexPreviousOutputs, type PreviousOutputIndex, type Transaction } from '../../ChainData';
+import {
+  allWalletScripthashes,
+  counterpartyInherited,
+  walletTransactionShape,
+} from '../Provenance/inheritance';
 
 /** Reasons are factual presentation roles; annotation requirements are separate goals. */
 export const REVIEW_REASONS = [
@@ -436,6 +441,8 @@ export function buildWalletReview(
     transactionRecords?: ReturnType<typeof listWalletTransactions>;
     addressRecords?: readonly WalletAddress[];
     findingEvidence?: (finding: AnalysisFinding) => string;
+    /** Verified scripts of every workspace wallet; computed when omitted. */
+    allWalletScripthashes?: ReadonlySet<string>;
   } = {},
 ): WalletReview {
   const addresses = options.addressRecords ?? verifiedWalletAddresses(wallet, workspace.network);
@@ -650,6 +657,7 @@ export function buildWalletReview(
   }
 
   // The question concerns a wallet receipt/payment, not the identity of every co-input.
+  let ownScripts: ReadonlySet<string> | undefined;
   for (const record of records) {
     const transaction = loaded.get(record.txid);
     if (!transaction || record.direction === 'transfer') continue;
@@ -664,6 +672,21 @@ export function buildWalletReview(
     const walletOutputIds = direction === 'received' ? receiptIds : spentIds;
     if (!walletOutputIds.length) continue;
     if (direction === 'received' && transaction.vin.every((input) => input.coinbase !== undefined))
+      continue;
+    // Moves between the workspace's wallets inherit their senders (Provenance); only real
+    // inflows and outflows ask for a counterparty.
+    ownScripts ??= options.allWalletScripthashes ?? allWalletScripthashes(workspace);
+    if (
+      counterpartyInherited(
+        walletTransactionShape(transaction, {
+          prevouts,
+          scripthashes: ownScripts,
+          evidence: inspect,
+          network: workspace.network,
+        }),
+        direction,
+      )
+    )
       continue;
     const related = relatedByTransaction[direction].get(record.txid) ?? [];
     const contextSubjects = counterpartyContext(

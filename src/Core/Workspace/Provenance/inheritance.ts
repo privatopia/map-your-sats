@@ -1,0 +1,74 @@
+import { isOpReturn, sats, type Network } from '../../Bitcoin';
+import type { PreviousOutputIndex, Transaction } from '../../ChainData';
+import { verifiedWalletAddresses } from '../Wallets/walletRecords';
+import type { WalletOutputEvidenceResolver } from '../Wallets/walletOutputEvidence';
+import { canonicalTransactionId, validOutputIndex } from '../Wallets/walletRelationships';
+import type { Workspace } from '../workspace';
+
+/** Wallet-relative shape of one transaction, treating every workspace wallet as own. */
+export interface WalletTransactionShape {
+  ownInputs: number;
+  foreignInputs: number;
+  /** Positive-value, non-OP_RETURN outputs paying a script outside every wallet. */
+  payableExternalOutputs: number;
+}
+
+/** Verified script hashes of every wallet in the workspace (provenance's "own" scripts). */
+export function allWalletScripthashes(
+  workspace: Pick<Workspace, 'network'> & { wallets: Pick<Workspace['wallets'], 'definitions'> },
+): Set<string> {
+  const result = new Set<string>();
+  for (const wallet of workspace.wallets.definitions)
+    for (const address of verifiedWalletAddresses(wallet, workspace.network))
+      result.add(address.scripthash);
+  return result;
+}
+
+/** Counts own and foreign inputs and payable external outputs with the same rules as
+ * `computeProvenance`: unresolved previous outputs count as neither. */
+export function walletTransactionShape(
+  transaction: Transaction,
+  context: {
+    prevouts: PreviousOutputIndex;
+    scripthashes: ReadonlySet<string>;
+    evidence: WalletOutputEvidenceResolver;
+    network: Network;
+  },
+): WalletTransactionShape {
+  const own = (output: Parameters<WalletOutputEvidenceResolver>[0]) =>
+    context.scripthashes.has(context.evidence(output).scripthash ?? '');
+  let ownInputs = 0;
+  let foreignInputs = 0;
+  for (const input of transaction.vin) {
+    if (input.coinbase !== undefined) continue;
+    const parent = canonicalTransactionId(input.txid);
+    if (!parent || !validOutputIndex(input.vout)) continue;
+    const resolution = context.prevouts.get(`${parent}:${input.vout}`);
+    if (resolution?.status !== 'loaded' && resolution?.status !== 'attached') continue;
+    if (own(resolution.output)) ownInputs++;
+    else foreignInputs++;
+  }
+  let payableExternalOutputs = 0;
+  if (ownInputs)
+    for (const output of transaction.vout) {
+      if (!validOutputIndex(output.n) || own(output)) continue;
+      const valueSats = Number.isFinite(output.value) ? sats(output.value) : 0;
+      if (valueSats > 0 && !isOpReturn(output.scriptPubKey.hex)) payableExternalOutputs++;
+    }
+  return { ownInputs, foreignInputs, payableExternalOutputs };
+}
+
+/**
+ * Whether a wallet's "who sent / who received" question is answered by inheritance rather than
+ * by a counterparty. A receipt funded only by wallet inputs (change, or a move from another
+ * wallet) inherits that coin's senders; a spend paying only wallet outputs has no recipient.
+ * Transactions co-spending outside inputs (payjoin, CoinJoin) still ask: the co-spender is a
+ * real sender.
+ */
+export function counterpartyInherited(
+  shape: WalletTransactionShape,
+  direction: 'received' | 'sent',
+): boolean {
+  if (!shape.ownInputs || shape.foreignInputs) return false;
+  return direction === 'received' || !shape.payableExternalOutputs;
+}

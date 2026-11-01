@@ -1,0 +1,63 @@
+import { useMemo } from 'react';
+import {
+  computeProvenance,
+  type ProvenanceResult,
+  type ProvenanceWorkspace,
+} from '../../Core/Workspace/Provenance/provenance';
+
+/** The immutable snapshot parts `computeProvenance` reads. View, selection and camera
+ * changes keep these references, so they never trigger a recomputation. */
+function inputsOf(workspace: ProvenanceWorkspace): readonly unknown[] {
+  return [
+    workspace.network,
+    workspace.chainData.transactions,
+    workspace.chainData.addressUtxos,
+    workspace.wallets.definitions,
+    workspace.annotations.entities,
+    workspace.annotations.tags,
+    workspace.counterparties,
+  ];
+}
+
+let cached: { inputs: readonly unknown[]; result: ProvenanceResult } | undefined;
+
+/** Derived provenance for the snapshot, shared by every consumer of the active workspace. */
+export function workspaceProvenance(workspace: ProvenanceWorkspace): ProvenanceResult {
+  const inputs = inputsOf(workspace);
+  if (
+    cached &&
+    cached.inputs.length === inputs.length &&
+    cached.inputs.every((value, index) => Object.is(value, inputs[index]))
+  )
+    return cached.result;
+  const result = computeProvenance(workspace);
+  cached = { inputs, result };
+  return result;
+}
+
+/** Provenance only while a consumer needs it; undefined otherwise. */
+export function useWorkspaceProvenance(
+  workspace: ProvenanceWorkspace | undefined,
+  enabled: boolean,
+): ProvenanceResult | undefined {
+  const network = workspace?.network;
+  const transactions = workspace?.chainData.transactions;
+  const addressUtxos = workspace?.chainData.addressUtxos;
+  const wallets = workspace?.wallets.definitions;
+  const entities = workspace?.annotations.entities;
+  const tags = workspace?.annotations.tags;
+  const counterparties = workspace?.counterparties;
+  return useMemo(
+    () =>
+      enabled && network && transactions && wallets && entities
+        ? workspaceProvenance({
+            network,
+            chainData: { transactions, addressUtxos },
+            wallets: { definitions: wallets },
+            annotations: { entities, tags },
+            counterparties,
+          })
+        : undefined,
+    [enabled, network, transactions, addressUtxos, wallets, entities, tags, counterparties],
+  );
+}

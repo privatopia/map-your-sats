@@ -21,6 +21,7 @@ import type { Workspace } from '../../../../Core/Workspace/workspace';
 import type { WalletRow } from './walletRows';
 import { deriveAddresses } from '../../../../Core/Workspace/Wallets/walletDerivation';
 import { indexPreviousOutputs } from '../../../../Core/ChainData';
+import { addressToScriptHash } from '../../../../Core/Bitcoin';
 import {
   CHANGE_ADDRESS,
   PUBLIC_ZPUB,
@@ -188,6 +189,29 @@ function contextFixture(direction: 'received' | 'sent' = 'received') {
 function contextElements(props: ComponentProps<typeof WalletCounterpartyContext>) {
   return createElement('dl', null, createElement(WalletCounterpartyContext, props));
 }
+
+it('shows inherited senders instead of asking about a move between workspace wallets', () => {
+  const props = contextFixture('sent');
+  const second = {
+    ...props.wallet,
+    id: '55555555-5555-4555-8555-555555555555',
+    name: 'Second wallet',
+    addresses: [SECOND_ADDRESS, CHANGE_ADDRESS].map((address, index) => ({
+      address,
+      scripthash: addressToScriptHash(address, 'mainnet'),
+      path: `m/0/${index}`,
+      branch: 0 as const,
+      index,
+    })),
+  };
+  props.workspace = {
+    ...props.workspace,
+    wallets: { ...props.workspace.wallets, definitions: [props.wallet, second] },
+  };
+  render(contextElements(props));
+  expect(screen.getByText(/^Inherited:/)).toBeDefined();
+  expect(screen.queryByRole('button', { name: / recipients$/i })).toBeNull();
+});
 
 it('shows a saved recipient and its output scope beside the matching editor', () => {
   const props = contextFixture('sent');

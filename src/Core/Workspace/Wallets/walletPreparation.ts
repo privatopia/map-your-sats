@@ -10,6 +10,7 @@ import type { WalletUtxoCheck } from './WalletUtxos/walletUtxoCheck';
 import { listWalletAddresses, listWalletTransactions } from './walletRecords';
 import { walletFindingEvidence } from './walletReviewEvidence';
 import type { AnalysisFinding } from '../Analysis/finding';
+import { allWalletScripthashes } from '../Provenance/inheritance';
 
 type Dependencies = readonly unknown[];
 const same = (a: Dependencies, b: Dependencies) =>
@@ -119,6 +120,8 @@ export class WalletPreparationCache {
     selectionIndex: ReturnType<typeof buildWalletSelectionIndex>;
     findingWalletDependencies: Dependencies;
     findingEvidence: WeakMap<AnalysisFinding, string>;
+    /** Every wallet's verified scripts; rebuilt with `findingWalletDependencies`. */
+    allWalletScripthashes?: ReadonlySet<string>;
   };
   private wallets = new Map<string, PreparedWallet>();
   private disposed = false;
@@ -200,7 +203,9 @@ export class WalletPreparationCache {
     if (!same(chain.findingWalletDependencies, findingWallets)) {
       chain.findingWalletDependencies = findingWallets;
       chain.findingEvidence = new WeakMap();
+      chain.allWalletScripthashes = undefined;
     }
+    chain.allWalletScripthashes ??= allWalletScripthashes(workspace);
     let cached = this.wallets.get(wallet.id);
     const dependencies = relationshipDependencies(wallet);
     if (!cached || !same(cached.relationshipDependencies, dependencies)) {
@@ -252,6 +257,7 @@ export class WalletPreparationCache {
         evidence: chain.evidence,
         transactionRecords: cached.transactionRecords,
         addressRecords: cached.addressRecords,
+        allWalletScripthashes: chain.allWalletScripthashes,
         findingEvidence: (finding) => {
           const previous = chain.findingEvidence.get(finding);
           if (previous !== undefined) return previous;

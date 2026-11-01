@@ -1054,31 +1054,43 @@ describe('review factual boundaries', () => {
     expect(buildWalletReview(fixture(), other, { utxos: [utxo] }).coverage.utxoCount).toBe(0);
   });
 
-  it.each(['broken', '6a00'])(
-    'does not identify external script %s from a claimed address',
-    (hex) => {
-      const workspace = fixture({
-        chainData: {
-          transactions: {
-            [id(1)]: receipt,
-            [id(2)]: {
-              ...spend,
-              vout: [spend.vout[0], { ...spend.vout[1], scriptPubKey: { hex, address: THEIRS } }],
-            },
+  it('needs no recipient for a spend whose only external output is OP_RETURN', () => {
+    const workspace = fixture({
+      chainData: {
+        transactions: {
+          [id(1)]: receipt,
+          [id(2)]: {
+            ...spend,
+            vout: [spend.vout[0], { ...spend.vout[1], scriptPubKey: { hex: '6a00' } }],
           },
         },
-      });
-      expect(goal(build(workspace), 'counterparty-context').subjectIds).not.toContain(
-        `addr:${THEIRS}`,
-      );
-      const named = saveCounterparty(
-        workspace,
-        { id: partyId, name: 'Shop' },
-        { kind: 'entity', subjectId: `addr:${THEIRS}` },
-      );
-      expect(goal(build(named), 'counterparty-context').status).toBe('open');
-    },
-  );
+      },
+    });
+    expect(goal(build(workspace), 'counterparty-context')).toBeUndefined();
+  });
+
+  it.each(['broken'])('does not identify external script %s from a claimed address', (hex) => {
+    const workspace = fixture({
+      chainData: {
+        transactions: {
+          [id(1)]: receipt,
+          [id(2)]: {
+            ...spend,
+            vout: [spend.vout[0], { ...spend.vout[1], scriptPubKey: { hex, address: THEIRS } }],
+          },
+        },
+      },
+    });
+    expect(goal(build(workspace), 'counterparty-context').subjectIds).not.toContain(
+      `addr:${THEIRS}`,
+    );
+    const named = saveCounterparty(
+      workspace,
+      { id: partyId, name: 'Shop' },
+      { kind: 'entity', subjectId: `addr:${THEIRS}` },
+    );
+    expect(goal(build(named), 'counterparty-context').status).toBe('open');
+  });
 
   it('uses validated address-only evidence and rejects another network identity', () => {
     const workspace = fixture({
@@ -1178,4 +1190,80 @@ it('requires explicit factual finding subjects rather than inferring relevance f
     analysis: { findings: [{ ...finding, subjects: [`out:${id(99)}:0`, `addr:${mine(8)}`] }] },
   });
   expect(build(workspace).items.filter((item) => item.kind === 'finding')).toEqual([]);
+});
+
+describe('counterparty questions satisfied by inheritance', () => {
+  const OTHER_A = mine(3);
+  const other: Wallet = {
+    ...wallet,
+    id: '20000000-0000-4000-8000-000000000002',
+    name: 'Second wallet',
+    addresses: [
+      {
+        address: OTHER_A,
+        scripthash: addressToScriptHash(OTHER_A, 'mainnet'),
+        path: 'account/0/0',
+        branch: 0 as const,
+        index: 0,
+      },
+    ],
+  };
+  const external: Transaction = {
+    txid: id(9),
+    vin: [{ coinbase: '00' }],
+    vout: [{ n: 0, value: 0.5, scriptPubKey: { hex: script(THEIRS) } }],
+  };
+  // receipt(1) pays MINE_A; move(3) sends it to the second wallet with change to MINE_B.
+  const move: Transaction = {
+    txid: id(3),
+    vin: [{ txid: id(1), vout: 0 }],
+    vout: [
+      { n: 0, value: 0.7, scriptPubKey: { hex: script(OTHER_A) } },
+      { n: 1, value: 0.29, scriptPubKey: { hex: script(MINE_B) } },
+    ],
+    status: { kind: 'confirmed' as const, blockHeight: 800002 },
+  };
+  const workspaceWith = (transactions: Transaction[]) =>
+    fixture({
+      wallets: { definitions: [wallet, other] },
+      chainData: {
+        transactions: Object.fromEntries(
+          [receipt, ...transactions].map((transaction) => [transaction.txid, transaction]),
+        ),
+      },
+    });
+  const counterpartyGoals = (workspace: Workspace, target: Wallet) =>
+    buildWalletReview(workspace, target).items.filter(
+      (item) => item.goal === 'counterparty-context',
+    );
+
+  it('asks neither wallet about a move between them', () => {
+    const workspace = workspaceWith([move]);
+    expect(counterpartyGoals(workspace, wallet).map((item) => item.txid)).not.toContain(id(3));
+    expect(counterpartyGoals(workspace, other).map((item) => item.txid)).not.toContain(id(3));
+  });
+
+  it('still asks who received an outflow, but not who sent its change', () => {
+    const workspace = workspaceWith([spend]);
+    const goals = counterpartyGoals(workspace, wallet).filter((item) => item.txid === id(2));
+    expect(goals.map((item) => item.relationshipKinds)).toEqual([['destination']]);
+  });
+
+  it('keeps asking about a move when only one wallet is in the workspace', () => {
+    const workspace = fixture({
+      chainData: { transactions: { [id(1)]: receipt, [id(3)]: move } },
+    });
+    expect(counterpartyGoals(workspace, wallet).map((item) => item.txid)).toContain(id(3));
+  });
+
+  it('still asks who sent a receipt that co-spends outside inputs', () => {
+    const payjoin: Transaction = {
+      ...move,
+      vin: [...move.vin, { txid: id(9), vout: 0 }],
+    };
+    const workspace = workspaceWith([external, payjoin]);
+    expect(
+      counterpartyGoals(workspace, other).find((item) => item.txid === id(3))?.relationshipKinds,
+    ).toEqual(['source']);
+  });
 });

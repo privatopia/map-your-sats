@@ -35,7 +35,16 @@ import { MAX_ANNOTATION_LABEL_LENGTH } from '../../../../Core/Workspace/Annotati
 import { walletTransactionCounterpartySubject } from '../../../../Core/Workspace/Counterparties/walletCounterpartySubjects';
 import { isOpReturn } from '../../../../Core/Bitcoin';
 import { indexPreviousOutputs } from '../../../../Core/ChainData';
-import { walletOutputEvidence } from '../../../../Core/Workspace/Wallets/walletOutputEvidence';
+import {
+  createWalletOutputEvidenceResolver,
+  walletOutputEvidence,
+} from '../../../../Core/Workspace/Wallets/walletOutputEvidence';
+import {
+  allWalletScripthashes,
+  counterpartyInherited,
+  walletTransactionShape,
+} from '../../../../Core/Workspace/Provenance/inheritance';
+import { useWorkspaceProvenance } from '../../workspaceProvenance';
 import { AnchoredPopover } from '../../../Controls/AnchoredPopover';
 import { WalletMetadataFields, WalletIconEdit } from './WalletMetadataFields';
 import { Modal } from '../../../Dialogs/Modal';
@@ -640,6 +649,28 @@ export function WalletCounterpartyContext({
     () => createCounterpartyLookup({ counterparties: workspace.counterparties }),
     [workspace.counterparties],
   );
+  const definitions = workspace.wallets.definitions;
+  const ownScripts = useMemo(
+    () => allWalletScripthashes({ network: workspace.network, wallets: { definitions } }),
+    [workspace.network, definitions],
+  );
+  // A move between the workspace's wallets inherits its senders instead of asking for one.
+  const shape = useMemo(() => {
+    const transaction =
+      row.kind === 'transaction' && row.txid
+        ? workspace.chainData.transactions[row.txid]
+        : undefined;
+    return transaction
+      ? walletTransactionShape(transaction, {
+          prevouts: prepared.prevouts,
+          scripthashes: ownScripts,
+          evidence: createWalletOutputEvidenceResolver(workspace.network),
+          network: workspace.network,
+        })
+      : undefined;
+  }, [row, workspace.chainData.transactions, workspace.network, prepared.prevouts, ownScripts]);
+  const inheritedDirection = (direction: 'received' | 'sent') =>
+    !!shape && counterpartyInherited(shape, direction);
   const subjects = useMemo(() => {
     if (row.kind !== 'transaction' || !row.txid)
       return [{ kind: 'entity' as const, subjectId: row.nodeId }];
@@ -656,6 +687,7 @@ export function WalletCounterpartyContext({
             ),
           ];
     return directions.flatMap((direction) => {
+      if (shape && counterpartyInherited(shape, direction)) return [];
       const subject = walletTransactionCounterpartySubject(
         workspace,
         wallet,
@@ -665,7 +697,19 @@ export function WalletCounterpartyContext({
       );
       return subject ? [subject] : [];
     });
-  }, [workspace, wallet, row, prepared]);
+  }, [workspace, wallet, row, prepared, shape]);
+  const inherits =
+    row.kind === 'transaction' &&
+    (row.walletTransaction?.direction === 'transfer' ||
+      inheritedDirection('received') ||
+      inheritedDirection('sent'));
+  const provenance = useWorkspaceProvenance(workspace, inherits);
+  const inheritedSenders =
+    inherits && row.txid
+      ? (provenance?.transactions.get(row.txid)?.senderSourceIds ?? []).map(
+          (id) => provenance?.sources.get(id)?.name ?? id,
+        )
+      : [];
   const sources = counterpartyAnswerSources(workspace, row, lookup).filter(
     (source) => source.id !== row.nodeId,
   );
@@ -832,6 +876,19 @@ export function WalletCounterpartyContext({
           </div>
         );
       })}
+      {inherits && (
+        <div className="wallet-inline-field wallet-inline-counterparties">
+          <dt>Senders</dt>
+          <dd>
+            <span
+              className="muted"
+              title="Inherited from your labels on the coins this transaction spends"
+            >
+              Inherited: {inheritedSenders.length ? inheritedSenders.join(', ') : 'Unknown'}
+            </span>
+          </dd>
+        </div>
+      )}
       {unavailable.map((kind) => (
         <div className="wallet-inline-field wallet-inline-counterparties" key={kind}>
           <dt>{kind === 'source' ? 'Sender' : 'Recipient'}</dt>
