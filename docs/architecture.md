@@ -769,6 +769,21 @@ and unchecked review projections are prepared only when requested. These are not
 the unlocked session. There is no second metadata store, findings collection or
 operation runtime.
 
+## Provenance
+
+`src/Core/Workspace/Provenance/provenance.ts` derives, on demand, where each
+wallet output's value came from across all wallets in the workspace. The user
+labels only inflows (sender counterparty, KYC/noKYC tags) and outflows
+(recipient); one pass in height and spend order carries the union of sources
+and tags through internal transfers, adds pseudo-sources for co-spent outside
+inputs and missing funding data, and reports contamination events, per-source
+reached recipients, labelling worklists and current coins. It reuses verified
+wallet scripts, previous-output resolution, counterparty association lookup,
+tag membership semantics and Wallets' coin reconciliation. It persists nothing
+and adds no schema: results are a pure function of the snapshot, inherited
+context rather than proof of ownership, and missing evidence stays unknown.
+Rules and the editing paths are in the module README.
+
 ## Analysis
 
 `analysisTools` in `src/Core/Workspace/Analysis/analysis.ts` is the public registry view.

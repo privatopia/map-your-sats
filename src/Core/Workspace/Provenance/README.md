@@ -1,0 +1,132 @@
+# Provenance
+
+Derived, read-only provenance for every wallet output in the workspace. The user
+labels only the edges (who sent money in, who received money going out) and the
+engine carries those labels through every internal move between their wallets.
+
+Nothing here is persisted and there is no schema change. `computeProvenance` is a
+pure function of the workspace snapshot: memoize it on the immutable workspace
+reference (or on `chainData.transactions`, `wallets.definitions`,
+`annotations` and `counterparties`). Derived provenance is inherited context from
+the user's own labels plus verified wallet membership. Present it as derived,
+never as proof of ownership. Missing evidence is reported as unknown or
+incomplete, never as an empty set or zero.
+
+## Rules
+
+All wallets in the workspace count as "own". Wallet membership is the verified
+script match used by `buildWalletMatches` / `verifiedWalletAddresses`.
+
+| Transaction kind | Condition                                                           |
+| ---------------- | ------------------------------------------------------------------- |
+| `inflow`         | Pays wallet outputs, spends no wallet input                         |
+| `internal`       | Wallet inputs fund only wallet outputs (change, cross-wallet moves) |
+| `outflow`        | Wallet inputs, at least one non-wallet output                       |
+| `mixed`          | Wallet inputs spent together with non-wallet inputs (payjoin etc.)  |
+
+- **Inflow sources.** Each received output gets its sender counterparties:
+  anchored receipt links (`wallet-transaction`, `received`, including a narrowed
+  output scope), entity links on the received output or its address, and entity
+  links on the transaction's non-wallet input outputs or addresses (the same
+  "related" evidence Wallet Review uses). Without a sender the fallback is the
+  output label, then the transaction label (`label:<text>`, shared by equal
+  text), then `Unlabeled inflow <txid>:<vout>`.
+- **Tags.** Tags on the transaction, the output and the output's address all
+  count (address tags never extend to transactions, as in `tagMembership.ts`).
+  Tags on a sender counterparty identity are inherited with that source.
+  Direct tags on a later transaction or wallet output add to what it inherits.
+- **Propagation (union).** A wallet output of a transaction with wallet inputs
+  carries the union of all its wallet inputs' sources and tags. Extra
+  pseudo-sources: `Outside inputs <txid>` when non-wallet inputs are co-spent
+  (replaced by any sender assigned to that transaction's wallet outputs;
+  `likelyCoinJoin` when there are >= 3 equal-value outputs and >= 2 foreign
+  inputs), and `Unknown (missing data)` (`missing`) when a wallet input's funding
+  output was not derived or an input's previous output is unavailable. Missing
+  data marks the output `incomplete`.
+- **Status.** `PROVENANCE_TAG_CLASSES` is the only tag matcher: `/^kyc$/i` and
+  `/^(no[-_ ]?kyc|non[-_ ]?kyc)$/i`. Status is `mixed` with both, otherwise
+  `kyc` / `nokyc`, with `+unknown` when any upstream contribution had no
+  classification (an unclassified inflow, outside inputs or missing data), and
+  `unknown` when nothing is classified.
+- **Contamination event.** A transaction with wallet inputs whose input union
+  holds both KYC and noKYC while no single input already did. Moving an already
+  mixed coin again does not repeat the event.
+- **Recipients.** An external output's recipients are anchored payment links
+  (`sent`, whose spent anchors overlap this transaction's wallet inputs, with no
+  output scope or a scope including the output) plus entity links on the output
+  or its address. Zero-value and OP_RETURN outputs need no recipient.
+- **Reached recipients.** Each source lists the recipients of every outflow
+  funded, directly or through internal transfers, by an output carrying it.
+- **Current coins.** Saved coin checks reconciled with loaded spenders, exactly
+  as Wallets does (`readWalletUtxoCheck` + `reconcileWalletUtxos`), give
+  `unspent-at-check`. A loaded wallet output with no loaded spender and no
+  applicable check is `unknown`; one absent from a check of its address made
+  after it confirmed is omitted.
+- **Order.** Block height (mempool, then unplaced, last), then txid, always
+  parents before children. Spend cycles are broken defensively and resolve as
+  missing data.
+
+## API
+
+```ts
+import {
+  computeProvenance,
+  listOutflowsFundedBy,
+  PROVENANCE_TAG_CLASSES,
+  classifyProvenanceTag,
+} from 'src/Core/Workspace/Provenance/provenance';
+
+const result = computeProvenance(workspace); // ProvenanceResult
+```
+
+`ProvenanceResult`:
+
+- `sources: Map<sourceId, ProvenanceSource>`: `kind`, display `name`,
+  `counterpartyId`, `tags`, `reachedRecipientIds`, `unassignedOutflowCount`.
+- `outputs: Map<'out:txid:vout', OutputProvenance>`: `walletIds`, `valueSats`,
+  `sourceIds`, `tags`, `status`, `kyc`, `noKyc`, `unclassified`, `incomplete`,
+  `spentBy`.
+- `transactions: Map<txid, TransactionProvenance>` in processing order: `kind`,
+  own input/output IDs, `inputWalletIds` / `outputWalletIds` (the wallet side of
+  senders/receivers), `senderSourceIds` (derived senders), `assignedSenderIds`,
+  `externalOutputs` with `recipientIds`, `recipientIds`, `likelyCoinJoin`,
+  `incomplete`.
+- `recipients: Map<counterpartyId, { name, sourceIds }>`: the reverse closure.
+- `contaminationEvents`, `coins`, `incomplete`.
+- `worklists.inflows` (missing sender and/or KYC classification) and
+  `worklists.outflows` (payable external outputs without a recipient;
+  `collaborative` for mixed transactions). Internal transfers never appear.
+  Each row has `subjects`: one `WalletTransactionSubject` per wallet involved,
+  identical to `walletTransactionCounterpartySubject(...)`.
+
+`listOutflowsFundedBy(result, sourceId, { unassignedOnly })` lists the outflow
+outputs a selected source funded.
+
+## Editing from the UI
+
+Provenance never writes. All edits go through the existing owners and the
+result is recomputed from the new snapshot.
+
+- **Sender (inflow row).** Use `CounterpartyPicker`
+  (`App/Workspace/Workbenches/Wallet/WalletCounterparties.tsx`) with
+  `subject={row.subjects[i]}`; it creates/assigns through `saveCounterparty` and
+  `setCounterpartySelection` (Core `Counterparties/counterparties.ts`). For
+  several receiving wallets, one subject per wallet; any one of them is enough
+  for the sender to apply to its outputs.
+- **Recipient (outflow row).** Same picker with the `sent` subject; pass
+  `walletScripthashes` (all wallets' verified script hashes) so its output scope
+  editor separates wallet change from payments. A narrowed scope applies only to
+  the chosen outputs.
+- **KYC / noKYC and other tags.** `EntityTagEditor` / `BatchTagEditor`
+  (`App/Controls/Metadata/MetadataEditors.tsx`), which call Core
+  `createBatchTag` / `applyBatchTag`, on `tx:<txid>`, the received `out:` IDs or
+  `addr:<address>`. Tagging the counterparty (`party:<uuid>`) classifies every
+  inflow from it.
+- **Wallet Review.** Review is per wallet: `buildWalletReview`
+  (`Core/Workspace/Wallets/walletReview.ts`, the `counterparty-context` loop that
+  skips `record.direction === 'transfer'`) still asks "Who sent this?" /
+  "Who received this?" for cross-wallet moves and change, because the other
+  wallet looks external from one wallet's view. To auto-satisfy those, treat a
+  goal as satisfied when `result.transactions.get(txid)?.kind` is `internal`, or
+  for a `received` goal when the transaction has wallet inputs. The same
+  direction choice is made in `WalletCounterpartyContext`.

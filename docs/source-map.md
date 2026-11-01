@@ -98,6 +98,7 @@ src/
       entityReferences.ts           factual workspace references, independent of Graph rendering
       annotationReferences.ts       human metadata subjects including counterparty identities
       Counterparties/               reusable identities and exact activity associations
+      Provenance/                   derived sender/tag propagation across all wallets
       view.ts                       saved panels, filters, geometry and membership
       budgets.ts                    aggregate resource limits and validation errors
       Persistence/
