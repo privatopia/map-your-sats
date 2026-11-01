@@ -44,7 +44,7 @@ import {
   counterpartyInherited,
   walletTransactionShape,
 } from '../../../../Core/Workspace/Provenance/inheritance';
-import { useWorkspaceProvenance } from '../../workspaceProvenance';
+import { useWorkspaceProvenance } from '../../useWorkspaceProvenance';
 import { AnchoredPopover } from '../../../Controls/AnchoredPopover';
 import { WalletMetadataFields, WalletIconEdit } from './WalletMetadataFields';
 import { Modal } from '../../../Dialogs/Modal';

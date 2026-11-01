@@ -12,6 +12,7 @@ import {
   Wallet as WalletIcon,
   Undo2,
   Redo2,
+  Route,
 } from 'lucide-react';
 import { WORKBENCH_LABELS } from './workbenchTypes';
 import type { WorkspaceController } from './useWorkspace';
@@ -92,7 +93,7 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
   return (
     <div className={`workbench-toolbar mode-${shownWorkbench}`}>
       <nav className="workbench-nav" aria-label="Workbench">
-        {(['wallet', 'graph', 'analysis'] as const).map((mode) => (
+        {(['wallet', 'graph', 'analysis', 'provenance'] as const).map((mode) => (
           <button
             key={mode}
             aria-pressed={shownWorkbench === mode}
@@ -103,8 +104,10 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
               <WalletIcon size={15} />
             ) : mode === 'graph' ? (
               <GitBranch size={15} />
-            ) : (
+            ) : mode === 'analysis' ? (
               <Search size={15} />
+            ) : (
+              <Route size={15} />
             )}
             {WORKBENCH_LABELS[mode]}
           </button>

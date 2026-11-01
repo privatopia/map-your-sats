@@ -48,6 +48,7 @@ import {
 import { useGraphActions } from './Workbenches/Graph/useGraphActions';
 import { createWalletActions } from './Workbenches/Wallet/walletActions';
 import { createAnalysisActions } from './Workbenches/Analysis/analysisActions';
+import { createProvenanceActions } from './Workbenches/Wallet/Provenance/provenanceActions';
 
 function resolveWalletUtxoObservationFromEvidence(
   input: WalletUtxoObservationInput | undefined,
@@ -134,6 +135,7 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
   const graphWorkspaceRef = useRef<HTMLElement>(null);
   const analysisWorkspaceRef = useRef<HTMLElement>(null);
   const walletWorkspaceRef = useRef<HTMLElement>(null);
+  const provenanceWorkspaceRef = useRef<HTMLElement>(null);
   const returnPoint = useRef<WorkbenchReturnPoint | undefined>(undefined);
   const [workbenchEntry, setWorkbenchEntry] = useState<WorkbenchEntryRequest>();
   const workbenchSection = useCallback(
@@ -142,8 +144,10 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
         ? graphWorkspaceRef.current
         : mode === 'analysis'
           ? analysisWorkspaceRef.current
-          : walletWorkspaceRef.current,
-    [graphWorkspaceRef, analysisWorkspaceRef, walletWorkspaceRef],
+          : mode === 'provenance'
+            ? provenanceWorkspaceRef.current
+            : walletWorkspaceRef.current,
+    [graphWorkspaceRef, analysisWorkspaceRef, walletWorkspaceRef, provenanceWorkspaceRef],
   );
   // Workspace restores a returning control or focuses a workbench root. Graph resolves
   // its own stage and Inspector entry targets without exposing its DOM to Workspace.
@@ -348,7 +352,8 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
         selectionId: selectedId,
         selectedWallet,
         filters: presentationFilters,
-        workbench,
+        // Provenance is derived and reopens in Wallet, keeping the saved view schema unchanged.
+        workbench: workbench === 'provenance' ? ('wallet' as const) : workbench,
         prefetchDepth,
       };
       // Compare only these UI settings, never the saved graph geometry or membership.
@@ -707,6 +712,18 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     openWalletRecord: (...args: Tail<Parameters<typeof walletCommands.openWalletRecord>>) =>
       walletCommands.openWalletRecord(walletActionRuntime(), ...args),
   };
+  const provenanceCommands = createProvenanceActions({
+    activeWorkspace,
+    workspaces,
+    handoff: graphHandoff,
+  });
+  const provenanceActions = {
+    openRecord: (...args: Tail<Parameters<typeof provenanceCommands.openRecord>>) =>
+      provenanceCommands.openRecord(
+        { switchWorkbench: workbenchActionSwitch('provenance') },
+        ...args,
+      ),
+  };
   const analysisActions = {
     showFindingOnGraph: (...args: Tail<Parameters<typeof analysisCommands.showFindingOnGraph>>) =>
       analysisCommands.showFindingOnGraph(analysisActionRuntime(), ...args),
@@ -738,6 +755,10 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
       sessions: analysis.sessions,
       sectionRef: analysisWorkspaceRef,
       actions: analysisActions,
+    },
+    provenance: {
+      sectionRef: provenanceWorkspaceRef,
+      actions: provenanceActions,
     },
     selection,
     annotations,

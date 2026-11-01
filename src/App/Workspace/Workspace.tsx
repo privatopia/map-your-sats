@@ -8,6 +8,7 @@ import { GraphWorkbench } from './Workbenches/Graph/GraphWorkbench';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
 import { WalletWorkbench } from './Workbenches/Wallet/WalletWorkbench';
 import { AnalysisWorkbench } from './Workbenches/Analysis/AnalysisWorkbench';
+import { ProvenanceWorkbench } from './Workbenches/Wallet/Provenance/ProvenanceWorkbench';
 
 export function Workspace({
   workspace,
@@ -85,6 +86,7 @@ export function Workspace({
       <GraphWorkbench workspace={workspace} />
       <WalletWorkbench workspace={workspace} />
       <AnalysisWorkbench workspace={workspace} />
+      <ProvenanceWorkbench workspace={workspace} />
       <SelectionToolbar
         active={workbench === 'graph' && !tour.step && !connectionScanTargets.picking}
         workspace={activeWorkspace}

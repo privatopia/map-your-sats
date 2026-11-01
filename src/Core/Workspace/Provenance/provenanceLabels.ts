@@ -1,0 +1,105 @@
+import { MAX_ANNOTATION_LABEL_LENGTH } from '../Annotations/annotations';
+import { MAX_LABEL_RECORDS } from '../Annotations/labelRecords';
+import type {
+  OutputProvenance,
+  ProvenanceResult,
+  ProvenanceSource,
+  ProvenanceStatus,
+} from './provenance';
+
+/** Short status names shared by the Provenance view, graph legend and exported labels. */
+export const PROVENANCE_STATUS_NAMES: Record<ProvenanceStatus, string> = {
+  kyc: 'KYC',
+  nokyc: 'noKYC',
+  mixed: 'MIXED',
+  'kyc+unknown': 'KYC +unknown',
+  'nokyc+unknown': 'noKYC +unknown',
+  unknown: 'UNKNOWN',
+};
+
+/** Named sources first; pseudo-sources are summarized so the label stays readable. */
+export function provenanceSourceNames(
+  sourceIds: readonly string[],
+  sources: ReadonlyMap<string, ProvenanceSource>,
+): string[] {
+  const names: string[] = [];
+  let unlabeled = 0;
+  let outside = false;
+  let missing = false;
+  for (const id of sourceIds) {
+    const source = sources.get(id);
+    if (!source) continue;
+    if (source.kind === 'counterparty' || source.kind === 'label') names.push(source.name);
+    else if (source.kind === 'unlabeled-inflow') unlabeled++;
+    else if (source.kind === 'outside-inputs') outside = true;
+    else missing = true;
+  }
+  if (unlabeled) names.push(`${unlabeled} unlabeled inflow${unlabeled === 1 ? '' : 's'}`);
+  if (outside) names.push('outside inputs');
+  if (missing) names.push('missing data');
+  return names;
+}
+
+/** `[MIXED] Coinbase, Joe`, shortened to the BIP329 label length with a `+N more` suffix. */
+export function inheritedLabelText(
+  output: Pick<OutputProvenance, 'status' | 'sourceIds'>,
+  sources: ReadonlyMap<string, ProvenanceSource>,
+  limit = MAX_ANNOTATION_LABEL_LENGTH,
+): string {
+  const prefix = `[${PROVENANCE_STATUS_NAMES[output.status]}]`;
+  const names = provenanceSourceNames(output.sourceIds, sources);
+  const full = names.length ? `${prefix} ${names.join(', ')}` : prefix;
+  if (full.length <= limit) return full;
+  let text = prefix;
+  for (let index = 0; index < names.length; index++) {
+    const rest = names.length - index - 1;
+    const next = `${text}${index ? ', ' : ' '}${names[index]}`;
+    const suffix = rest ? ` +${rest} more` : '';
+    if (next.length + suffix.length > limit) {
+      const remaining = names.length - index;
+      return `${text} +${remaining} more`.slice(0, limit);
+    }
+    text = next;
+  }
+  return text.slice(0, limit);
+}
+
+export interface InheritedLabelExport {
+  /** BIP329 JSONL with one `output` record per derived wallet output. */
+  content: string;
+  recordCount: number;
+  /** Outputs left out because the file reached the label record limit. */
+  omitted: number;
+}
+
+/**
+ * Inherited provenance as BIP329 output labels, for coin control in another wallet. Current
+ * coins come first so they survive the record limit. Workspace labels are never changed.
+ */
+export function exportInheritedLabels(
+  result: Pick<ProvenanceResult, 'outputs' | 'coins' | 'sources'>,
+  limit = MAX_LABEL_RECORDS,
+): InheritedLabelExport {
+  const ordered: OutputProvenance[] = [];
+  const seen = new Set<string>();
+  for (const coin of result.coins) {
+    const output = result.outputs.get(coin.outputId);
+    if (!output) continue;
+    ordered.push(output);
+    seen.add(output.outputId);
+  }
+  for (const output of result.outputs.values())
+    if (!seen.has(output.outputId)) ordered.push(output);
+  const lines = ordered.slice(0, limit).map((output) =>
+    JSON.stringify({
+      type: 'output',
+      ref: `${output.transactionId}:${output.vout}`,
+      label: inheritedLabelText(output, result.sources),
+    }),
+  );
+  return {
+    content: lines.join('\n'),
+    recordCount: lines.length,
+    omitted: Math.max(0, ordered.length - limit),
+  };
+}
