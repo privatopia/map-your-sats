@@ -399,7 +399,8 @@ adding or removing a transaction remains undoable.
 ### Add a wallet
 
 Open **Wallet** and choose **Add wallet**, then paste an account-level extended
-public key (depth 3):
+public key: depth 3 (for example `m/84'/0'/0'`) or, for Electrum SegWit wallets,
+depth 1 (`m/0'`). Receive and change addresses are derived directly beneath it:
 
 | Network  | Accepted encodings     |
 | -------- | ---------------------- |
@@ -411,6 +412,19 @@ native SegWit or Taproot. `ypub`/`upub` and `zpub`/`vpub` constrain the choice;
 `xpub`/`tpub` do not. Compare the previewed first receive address with your
 wallet before scanning. Master keys, descriptors, multisig and custom derivation
 paths are not supported.
+
+To add several wallets at once, switch to **Several wallets** and paste one
+wallet per line as `Name | key`, `Name<TAB>key` or `Name;key`, optionally
+followed by a third field with the script type (`legacy`, `nested`, `segwit`,
+`taproot` or `p2pkh`, `p2sh-p2wpkh`, `p2wpkh`, `p2tr`). Blank lines and lines
+starting with `#` are ignored. **Load BIP329 file** adds the file's `xpub`
+records, named by their labels. **Review wallets** shows each row's type, first
+receive address and status before anything is added. For a plain `xpub`/`tpub`
+without a type, the first two receive addresses and the first change address of
+each script type are looked up through your backend; pick a type when several
+or none have activity. Keys already in the workspace, in any encoding, and
+private keys are skipped. Names and types can be edited and rows deselected.
+New wallets refresh one after another.
 
 Adding a wallet opens it in the Wallet workbench and starts its first refresh.
 **Refresh** discovers history, loads available transaction details, checks coins

@@ -45,7 +45,9 @@ export function WalletDetailsDialog({
           <dd>{scriptNames[wallet.scriptType]}</dd>
           <dt>Account</dt>
           <dd>
-            {account ? `${account.account} · hardened child at depth 3` : 'Account key unavailable'}
+            {account
+              ? `${account.account} · hardened child at depth ${account.depth}`
+              : 'Account key unavailable'}
           </dd>
           {account && (
             <>

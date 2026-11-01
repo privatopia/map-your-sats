@@ -6,6 +6,9 @@ import { WalletDialog } from './Wallets/Dialogs/WalletDialog';
 import { WalletNameDialog } from './Wallets/Dialogs/WalletNameDialog';
 import type { WorkspaceController } from './useWorkspace';
 import { short } from '../../Core/Formatting';
+import { parseExtendedPublicKey } from '../../Core/Bitcoin';
+import { createWalletKeyIndex } from '../../Core/Workspace/Wallets/walletBulkImport';
+import type { Workspace } from '../../Core/Workspace/workspace';
 import { LabelExchangeDialog } from './Annotations/LabelExchangeDialog';
 
 type Props = { workspace: WorkspaceController };
@@ -163,6 +166,41 @@ export function WalletDialogs({ workspace }: Props) {
         ) : (
           <WalletDialog
             network={activeWorkspace.network}
+            existingWallets={activeWorkspace.wallets.definitions}
+            canDetect={workspace.canLoadChainData}
+            onAddMany={(added) => {
+              const workspaceId = activeWorkspace.id;
+              // Recheck against the latest definitions; the dialog's view may be stale.
+              const fresh = (current: Workspace) => {
+                const known = createWalletKeyIndex(current.wallets.definitions, current.network);
+                return added
+                  .filter((wallet) => {
+                    try {
+                      const { bip32Key } = parseExtendedPublicKey(wallet.key, current.network);
+                      return !known.find(bip32Key, wallet.scriptType);
+                    } catch {
+                      return false;
+                    }
+                  })
+                  .slice(0, Math.max(0, 100 - current.wallets.definitions.length));
+              };
+              const first = fresh(activeWorkspace)[0];
+              workspace.edit((current) => {
+                const wallets = current.id === workspaceId ? fresh(current) : [];
+                if (!wallets.length) return current;
+                return {
+                  ...current,
+                  wallets: {
+                    ...current.wallets,
+                    definitions: [...current.wallets.definitions, ...wallets],
+                  },
+                };
+              });
+              if (!first) return;
+              workspace.selection.setSelectedWallet(first.id);
+              workspace.selection.setSelectedId(undefined);
+              workspace.switchWorkbench('wallet', { focus: 'workbench' });
+            }}
             onAdd={(newWallet) => {
               if (
                 activeWorkspace.wallets.definitions.some(

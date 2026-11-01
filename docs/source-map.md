@@ -33,7 +33,7 @@ src/
         panelState.ts               openFlowPanel presentation action
         traceSource.ts              originating Graph interaction validity
       Wallets/
-        Dialogs/                    add-wallet and wallet-name UI
+        Dialogs/                    add-wallet (one or several) and wallet-name UI
         WalletUtxos/                shared React UTXO controller
       entityRemoval.ts              combines data removal with Graph orphan cleanup
       useWorkspaceOperation.ts      cancellable operation UI and feedback
@@ -132,6 +132,7 @@ src/
       Wallets/                      discovery, records and review behavior
         wallets.ts                  wallet definitions, review records and their validity
         walletDerivation.ts         account-wallet constraints and import validation
+        walletBulkImport.ts         wallet list/BIP329 parsing, duplicates and type detection
         walletMatches.ts            script-verified entity relationships
         walletPreparation.ts        session-scoped prepared review data
         WalletUtxos/
