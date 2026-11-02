@@ -364,3 +364,61 @@ describe('Transaction fiat fields in record details', () => {
     expect(screen.queryByRole('group', { name: 'Fiat value' })).toBeNull();
   });
 });
+
+describe('Possible own wallets', () => {
+  /** Savings pays an outside address, which forwards everything to Cold. */
+  function viaUnknownWallet() {
+    const workspace = fixture();
+    for (const transaction of [
+      tx(7, [{ txid: id(3), vout: 0 }], [out(0, 70, 0.41234567), out(1, 1, 0.48)]),
+      tx(8, [{ txid: id(7), vout: 0 }], [out(0, 3, 0.41224567)]),
+    ])
+      workspace.chainData.transactions[transaction.txid] = transaction;
+    return workspace;
+  }
+  const rowOf = (n: number) =>
+    screen
+      .queryAllByRole('listitem')
+      .find((item) => item.getAttribute('aria-label')?.endsWith(id(n).slice(-8)));
+
+  it('confirms a suggestion, which turns the transfer internal', () => {
+    render(createElement(Harness, { initial: viaUnknownWallet() }));
+    section('Outflows to label');
+    expect(rowOf(7)).toBeDefined();
+    section('Possible own wallets');
+    const [suggestion] = screen.getAllByRole('listitem');
+    expect(within(suggestion).getByRole('list', { name: /^Score factors/ })).toBeDefined();
+    fireEvent.change(within(suggestion).getByRole('textbox', { name: /^Name for/ }), {
+      target: { value: 'Old phone' },
+    });
+    fireEvent.click(within(suggestion).getByRole('button', { name: 'This is mine' }));
+    const decided = screen.getByRole('region', { name: 'Decided own wallets' });
+    expect(within(decided).getByRole('listitem', { name: 'Old phone' })).toBeDefined();
+    section('Outflows to label');
+    expect(rowOf(7)).toBeUndefined();
+    section('Inflows to label');
+    expect(rowOf(8)).toBeUndefined();
+  });
+
+  it('confirms from the hint on an explained inflow row', () => {
+    render(createElement(Harness, { initial: viaUnknownWallet() }));
+    const row = rowOf(8)!;
+    fireEvent.click(within(row).getByRole('button', { name: /^This is mine/ }));
+    expect(rowOf(8)).toBeUndefined();
+  });
+
+  it('keeps a rejected suggestion hidden until the decision is undone', () => {
+    render(createElement(Harness, { initial: viaUnknownWallet() }));
+    section('Possible own wallets');
+    const [suggestion] = screen.getAllByRole('listitem');
+    fireEvent.click(within(suggestion).getByRole('button', { name: 'Reject' }));
+    const decided = screen.getByRole('region', { name: 'Decided own wallets' });
+    expect(within(decided).getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.queryAllByRole('listitem', { name: /^possible own wallet/ })).toEqual([]);
+    section('Inflows to label');
+    expect(within(rowOf(8)!).queryByRole('button', { name: /^This is mine/ })).toBeNull();
+    section('Possible own wallets');
+    fireEvent.click(screen.getByRole('button', { name: /^Undo decision/ }));
+    expect(screen.getAllByRole('listitem', { name: /^possible own wallet/ })).toHaveLength(1);
+  });
+});

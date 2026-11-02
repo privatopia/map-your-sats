@@ -13,12 +13,14 @@ import {
 import { short } from '../../../../../Core/Formatting';
 import { listCounterpartiesForRelationship } from '../../../../../Core/Workspace/Counterparties/counterparties';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
+import type { PossibleOwnWalletResult } from '../../../../../Core/Workspace/Provenance/possibleOwnWallets';
 import { Amount } from '../../../../Controls/Display/Amount';
 import { BatchTagEditor, MetadataPopover } from '../../../../Controls/Metadata/MetadataEditors';
 import { FiatFields } from '../../../../Controls/Metadata/FiatFields';
 import { CounterpartyPicker } from '../WalletCounterparties';
 import { PROVENANCE_CLASS_COLORS } from '../../../../Controls/Display/provenanceStatus';
 import { counterpartyName, sourceNames, transactionDate, walletNames } from './provenanceView';
+import { OwnWalletHint } from './OwnWalletHint';
 
 export interface ProvenanceEditing {
   workspace: Workspace;
@@ -28,6 +30,8 @@ export interface ProvenanceEditing {
   onChange: (update: (workspace: Workspace) => Workspace, group?: string) => void;
   onNotice: (message: string) => void;
   onOpenRecord: (ids: string[], presentation: 'show' | 'inspect') => void;
+  /** Suggested possible own wallets, for worklist hints. */
+  possible?: PossibleOwnWalletResult;
 }
 
 const PAGE = 50;
@@ -369,6 +373,7 @@ function InflowRow({
         <ClassButtons editing={editing} ids={ids} label={label} />
         <TagList tags={tags} />
       </div>
+      <OwnWalletHint editing={editing} txid={row.transactionId} />
       <div className="provenance-row-fields">
         <FiatFields
           workspace={workspace}
@@ -529,6 +534,7 @@ function OutflowRow({
           </span>
         </span>
       </div>
+      <OwnWalletHint editing={editing} txid={row.transactionId} />
       <div className="provenance-row-fields">
         <FiatFields
           workspace={workspace}
