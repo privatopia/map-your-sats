@@ -149,7 +149,12 @@ export default function App() {
             workspace={workspace}
             connectionNotice={
               !activeWorkspace.demo &&
-              !workspace.canLoadChainData && (
+              !workspace.canLoadChainData &&
+              // The Wallet header already shows this notice for the open wallet.
+              !(
+                workspace.shownWorkbench === 'wallet' &&
+                activeWorkspace.wallets.definitions.length > 0
+              ) && (
                 <span
                   className="connection-notice"
                   role={
