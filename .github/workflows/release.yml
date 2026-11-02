@@ -20,8 +20,9 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          # Full history, so the default-branch ancestry check below can walk it.
           fetch-depth: 0
-          ref: ${{ github.ref_name }}
+          ref: ${{ github.ref }}
       - id: source
         name: Resolve the release tag
         shell: bash
@@ -34,6 +35,12 @@ jobs:
           test "$(git cat-file -t "refs/tags/$RELEASE_TAG")" = tag
           commit=$(git rev-parse "$RELEASE_TAG^{commit}")
           test "$(git rev-parse HEAD)" = "$commit"
+          # Only reviewed commits on the protected default branch may be released.
+          git fetch --no-tags --prune origin '+refs/heads/main:refs/remotes/origin/main'
+          if ! git merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
+            echo "Release tag $RELEASE_TAG targets $commit, which is not on origin/main; refusing to release it." >&2
+            exit 1
+          fi
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "source_date_epoch=$(git show -s --format=%ct "$commit")" >> "$GITHUB_OUTPUT"
       - name: Refuse to replace a prepared release
@@ -121,6 +128,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          persist-credentials: false
           ref: ${{ needs.verify.outputs.commit }}
       - id: image
         name: Determine registry image
@@ -185,6 +193,8 @@ jobs:
     needs: [verify, build-platform]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Required reviewers on the release environment approve tagging and attesting the image.
+    environment: release
     permissions:
       attestations: write
       contents: read
@@ -325,6 +335,8 @@ jobs:
     needs: [verify, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Required reviewers on the release environment approve the attested draft release.
+    environment: release
     permissions:
       attestations: write
       contents: write
@@ -332,6 +344,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          persist-credentials: false
           ref: ${{ needs.verify.outputs.commit }}
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -391,7 +404,8 @@ jobs:
             cat "$notes"
             printf '\nContainer: `%s:%s`\n\n' "$IMAGE" "$version"
             printf 'Immutable image: `%s@%s`\n\n' "$IMAGE" "$IMAGE_DIGEST"
-            printf 'Platforms: linux/amd64 and linux/arm64. Every release file and the image are signed by GitHub artifact attestations from the Release workflow. Verify them with `gh attestation verify <file> --repo %s` and `gh attestation verify oci://%s:%s --repo %s`, and compare the files against `SHA256SUMS`.\n' "$GITHUB_REPOSITORY" "$IMAGE" "$version" "$GITHUB_REPOSITORY"
+            signer="$GITHUB_REPOSITORY/.github/workflows/release.yml"
+            printf 'Platforms: linux/amd64 and linux/arm64. Every release file and the image are signed by GitHub artifact attestations from the Release workflow. Verify them with `gh attestation verify <file> --repo %s --signer-workflow %s --source-ref refs/tags/%s` and `gh attestation verify oci://%s@%s` with the same options, and compare the files against `SHA256SUMS`.\n' "$GITHUB_REPOSITORY" "$signer" "$RELEASE_TAG" "$IMAGE" "$IMAGE_DIGEST"
           } > "$RUNNER_TEMP/map-your-sats-release-notes.md"
           options=(--draft)
           if [[ "$RELEASE_TAG" == *-* ]]; then options+=(--prerelease); fi

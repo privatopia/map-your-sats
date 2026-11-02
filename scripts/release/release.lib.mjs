@@ -874,7 +874,7 @@ export async function waitForReleaseDraft(runtime, options, reporter, commit) {
   if (workflow.status !== 'completed') {
     reporter.add(
       'waiting',
-      `Watching the Release workflow at ${workflow.url}. Press Ctrl+C to stop watching; the GitHub workflow will continue.`,
+      `Watching the Release workflow at ${workflow.url}. Its publish and release jobs wait for a reviewer to approve the release environment there. Press Ctrl+C to stop watching; the GitHub workflow will continue.`,
     );
     runGh(runtime, ['run', 'watch', String(workflow.databaseId), '--exit-status', '--compact'], {
       inherit: !options.json,
@@ -955,8 +955,9 @@ async function verifyReleaseFiles(runtime, options, commit, release) {
 }
 
 /** Verifies the GitHub artifact attestations of every release file and the image index. `gh`
- * checks the Sigstore bundle, the repository and the signing workflow. */
-function verifyAttestations(runtime, files) {
+ * checks the Sigstore bundle, the repository, the signing workflow and that the workflow ran for
+ * the release tag. */
+function verifyAttestations(runtime, files, tag) {
   const subjects = [
     files.paths.mapping,
     files.paths.sourceArchive,
@@ -966,7 +967,15 @@ function verifyAttestations(runtime, files) {
   for (const subject of subjects) {
     const result = runGh(
       runtime,
-      ['attestation', 'verify', subject, '--signer-workflow', RELEASE_CONFIG.signerWorkflow],
+      [
+        'attestation',
+        'verify',
+        subject,
+        '--source-ref',
+        `refs/tags/${tag}`,
+        '--signer-workflow',
+        RELEASE_CONFIG.signerWorkflow,
+      ],
       { allowFailure: true },
     );
     if (result.status !== 0) {
@@ -1004,7 +1013,7 @@ async function finishRelease(runtime, options, reporter, commit) {
   }
   verifyAnnotatedTag(runtime, options.tag);
   const files = await verifyReleaseFiles(runtime, options, commit, release);
-  verifyAttestations(runtime, files);
+  verifyAttestations(runtime, files, options.tag);
   reporter.add('validation', `Checksums and GitHub attestations verified for ${options.tag}.`);
 
   if (release.isDraft) {

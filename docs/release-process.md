@@ -29,6 +29,62 @@ convenience pointers, not release authority. Reproducible builds remain the
 independent check that the published image matches the source; see
 [REPRODUCIBILITY.md](../REPRODUCIBILITY.md).
 
+## One-time repository setup
+
+The Release workflow publishes on any pushed `v*` tag, so GitHub settings decide
+who can start a release and who approves it. A repository admin sets these up
+once in the repository settings on GitHub.
+
+### The `release` environment
+
+The `publish` and `release` jobs run in the `release` environment. Create it
+under **Settings → Environments → New environment**, name it exactly `release`,
+then:
+
+1. Enable **Required reviewers** and add the maintainers who may approve a
+   release. Enable **Prevent self-review** when more than one maintainer is
+   available, so the person who pushed the tag cannot approve it alone.
+2. Under **Deployment branches and tags**, choose **Selected branches and
+   tags** and add a tag rule for `v*`. Remove any branch rules, so no branch
+   run can use the environment.
+3. Leave **Allow administrators to bypass configured protection rules**
+   disabled.
+
+The environment holds no secrets; the jobs use the workflow token and OIDC.
+If the environment does not exist, GitHub creates it on the first run without
+reviewers, so create it before pushing the first tag.
+
+A release run pauses twice for approval: before the `publish` job tags and
+attests the container image, and before the `release` job attests the release
+files and creates the draft release. Approve from the run page (**Review
+deployments**) after checking that the tag, commit and earlier job results are
+the expected ones. The native image builds run before the first approval and
+push only untagged, unattested manifests by digest; nothing in them is a
+release until `publish` is approved.
+
+### A tag ruleset for `v*`
+
+Under **Settings → Rules → Rulesets → New ruleset → New tag ruleset**:
+
+1. Name it, for example, `Release tags`, and set **Enforcement status** to
+   **Active**.
+2. Under **Target tags**, add the pattern `v*`.
+3. Enable **Restrict creations**, **Restrict updates** and **Restrict
+   deletions**.
+4. Under **Bypass list**, add only the maintainers (or the repository admin
+   role) who cut releases.
+
+Other collaborators then cannot create, move or delete release tags. The
+workflow also refuses any tag whose commit is not on `origin/main`, and the
+environment reviewers remain the final check.
+
+## Pre-release checklist
+
+- The `release` environment and the `v*` tag ruleset above exist and list
+  the current maintainers.
+- The default branch is `main` and protected; the workflow's ancestry check
+  names it.
+
 ## Guided release command
 
 Run the release command with a version without a leading `v`:
@@ -91,8 +147,9 @@ creates an annotated tag and pushes it. A failed push leaves the local tag
 available for a safe retry; the command refuses a remote tag object that differs
 from the local one.
 
-The tag workflow checks that the tag is annotated and targets the checked-out
-commit, then re-verifies the version, normal checks,
+The tag workflow checks that the tag is annotated, targets the checked-out
+commit and that the commit is an ancestor of `origin/main`; a tag on any other
+commit stops the release. It then re-verifies the version, normal checks,
 license notices, Bake definition and narrow production runtime check. Native
 GitHub-hosted amd64 and arm64 runners use `docker-bake.hcl` to publish one image
 manifest each. A final job joins those immutable digests into an OCI index
@@ -100,28 +157,45 @@ containing exactly the `linux/amd64` and `linux/arm64` manifests. Stable release
 receive full version, minor and `latest` tags. Prereleases receive only their
 prerelease version.
 
-The publish job attests the OCI index with `actions/attest` and pushes the
-attestation to GHCR, so `gh attestation verify oci://...` finds it next to the
-image.
+After a reviewer approves the `release` environment, the publish job attests
+the OCI index with `actions/attest` and pushes the attestation to GHCR, so
+`gh attestation verify oci://...` finds it next to the image.
 
 ## Attest and publish the release files
 
-The final job copies the release mapping, creates the
+The final job waits for a second `release` environment approval. It copies the
+release mapping, creates the
 source archive with `git archive --format=tar` piped through `gzip -n`, writes
 `SHA256SUMS`, attests all three files and creates a draft GitHub Release with
 them attached. The jobs that attest have `id-token: write` and
-`attestations: write`; no job holds a signing key.
+`attestations: write`; no job holds a signing key. Checkouts in jobs with write
+permissions use `persist-credentials: false`, so the workflow token is not left
+in the working copy.
 
 After pushing the tag, the command waits for the matching Release workflow to
-appear and watches it through completion. Press `Ctrl+C` to stop the local
+appear and watches it through completion, including the waits for environment
+approval. Press `Ctrl+C` to stop the local
 watcher; this does not cancel the GitHub workflow. Re-run the same release
 command later to resume. As soon as the successful workflow creates its draft
 release, the command downloads the three files, checks them against
 `SHA256SUMS`, and verifies the mapping's source tag, source commit, image name,
 index digest and exact amd64 and arm64 manifest membership against the
 registry. It then runs `gh attestation verify` for each file and for
-`oci://IMAGE@INDEX_DIGEST`, requiring the repository and the Release workflow as
-signer. Any failure stops before publication.
+`oci://IMAGE@INDEX_DIGEST`, requiring the repository, the Release workflow as
+signer and the release tag as source ref. Any failure stops before publication.
+
+The equivalent manual check for one file is:
+
+```sh
+gh attestation verify map-your-sats-vX.Y.Z.release.json \
+  --repo privatopia/map-your-sats \
+  --signer-workflow privatopia/map-your-sats/.github/workflows/release.yml \
+  --source-ref refs/tags/vX.Y.Z
+```
+
+`--signer-workflow` rejects attestations made by any other workflow in the
+repository, and `--source-ref` rejects attestations from a run for another tag
+or branch. Use a current GitHub CLI; older versions lack `--source-ref`.
 
 After one more `y/N` confirmation, the command publishes the draft and verifies
 that the public mutable container tags resolve to the attested index.
