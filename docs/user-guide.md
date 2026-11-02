@@ -383,7 +383,24 @@ without a type, the first two receive addresses and the first change address of
 each script type are looked up through your backend; pick a type when several
 or none have activity. Keys already in the workspace, in any encoding, and
 private keys are skipped. Names and types can be edited and rows deselected.
-New wallets refresh one after another.
+
+#### Importing many wallets
+
+New wallets are scanned one after another in a single import. A progress panel
+stays at the bottom of every workbench while it runs, for example *Importing 12
+of 30 wallets · Wallet 12: 140 addresses checked · 233 transactions · 2 min*.
+**Wallets** lists each wallet as queued, scanning, done, partial or failed with
+the reason, and **Retry** scans a partial or failed wallet again. **Pause**
+stops the current wallet and **Resume** starts it again from the beginning;
+**Cancel** ends the import. Wallets that finished are kept in both cases, and
+saved progress is kept if the browser closes. One failing wallet does not stop
+the others. An address whose history exceeds your server's limit is skipped and
+shown on the wallet as a warning, not as a failed scan; its history is not read.
+
+You can keep working while an import runs, including selecting wallets and
+looking up transactions. Wallet analysis runs once over the imported wallets when
+the import ends. Graph and Provenance update when you open them, and saving
+happens at most every few seconds during the scan and once at the end.
 
 Adding a wallet opens it in the Wallet workbench and starts its first refresh.
 **Refresh** discovers history, loads available transaction details, checks coins
@@ -636,12 +653,18 @@ records selected and reports those outside the current filter. Batch actions
 apply to the complete checked selection. Batch edits are one Undo step each. A contextual
 jump offers **Back to Wallet** and restores its originating control when available.
 
-**Automatic refresh** defaults on and is saved with the encrypted workspace.
-Unlock displays saved activity then checks wallets sequentially, selected first.
-The default 60-second cadence runs across workbenches while unlocked, pauses in hidden
-browser tabs and checks freshness on return. Selecting a stale wallet triggers a
-check. Foreground operations interrupt background refresh; completed batches stay
-accepted. The header shows **Last refresh** after a complete refresh; balance
+**Automatic refresh** is on by default for workspaces with up to 10 wallets and
+off above that; turning it on or off is saved with the encrypted workspace and
+always wins. It checks one wallet at a time, at most one per minute, the selected
+wallet first, and each wallet again after the refresh interval (15 minutes by
+default). Wallets checked within the interval before unlock are not checked
+again at unlock. It runs across workbenches while unlocked, pauses in hidden
+browser tabs and checks freshness on return. A background check rereads only
+addresses with history and the gap after them, and checks coins only where that
+history changed. **Refresh** always checks every address and its coins. Selecting
+wallets and other foreground work never interrupt a refresh. A single refresh shows
+its progress in the status bar with **Cancel**; several wallets use the import
+panel. The header shows **Last refresh** after a complete refresh; balance
 observations retain the separate dates of their contributing coin checks. Refresh
 spins during a refresh without showing routine progress or completion messages.
 A notice appears for errors, incomplete checks or unavailable chain data. A reached address-search limit offers **Refresh
@@ -864,6 +887,9 @@ Loaded data is a snapshot. Confirmation counts are not recalculated against the
 tip, reorganizations are not detected automatically, and the connection
 indicator reports backend and upstream status, not synchronization. Reload a
 transaction when its current state matters.
+
+Coin checks store results only for addresses with history: an address whose
+discovered history is empty holds no coins as of that scan.
 
 Address and wallet loading fetch at most 500 eligible transactions per action;
 funding expansion and spending discovery are bounded the same way. Workspaces

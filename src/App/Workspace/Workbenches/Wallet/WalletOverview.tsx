@@ -91,6 +91,11 @@ export function WalletOverview({
     coinIssues ||
     refreshIssue;
   const recovery = addressLimit ? scanStatus.recovery : 'refresh';
+  // Skipped addresses are a warning on an otherwise usable scan, not a failed refresh.
+  const skipped = wallet.historyLimitAddresses?.length ?? 0;
+  const skippedNote = skipped
+    ? `${skipped} ${skipped === 1 ? 'address' : 'addresses'} skipped: history exceeds the server limit`
+    : '';
   useEffect(() => {
     if (!menu) return;
     const items = () => [
@@ -268,7 +273,7 @@ export function WalletOverview({
             )}
           </div>
         </div>
-        {(!canLoadChainData || coinIssues || (!loading && issue)) && (
+        {(!canLoadChainData || coinIssues || (!loading && issue) || skippedNote) && (
           <div
             className="wallet-review-callout tone-attention wallet-refresh-notice compact-controls"
             role="status"
@@ -279,6 +284,7 @@ export function WalletOverview({
               {!loading && refreshIssue && refreshIssue !== issue && <p>{refreshIssue}</p>}
               {coinIssues && (loading || coinIssues !== issue) && <p>{coinIssues}</p>}
               {!loading && addressLimit && scanStatus.hint && <p>{scanStatus.hint}</p>}
+              {skippedNote && <p>{skippedNote}</p>}
               {!canLoadChainData && <p>{chainDataDisabledReason ?? 'Chain data unavailable'}</p>}
             </div>
             {!loading && recovery === 'settings' && discovery ? (

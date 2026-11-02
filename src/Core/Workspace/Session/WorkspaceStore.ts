@@ -52,6 +52,11 @@ function scanRecordsForUndo(snapshot: Workspace, current: Workspace): Workspace[
   return { runs: records.runs, evidence };
 }
 
+/** Quiet period before an ordinary autosave. */
+export const AUTOSAVE_DEBOUNCE_MS = 900;
+/** Minimum spacing between automatic saves while bulk work holds the throttle. */
+export const AUTOSAVE_THROTTLE_MS = 8_000;
+
 export interface UndoEntry {
   workspace: Workspace;
   description: string;
@@ -72,6 +77,9 @@ export interface WorkspaceOperations {
   persist: () => Promise<void>;
   /** Defers saving while a gesture is in progress. */
   pauseAutosave: (paused: boolean) => void;
+  /** Spaces automatic saves while long-running work edits often. Releasing the last
+   * hold saves pending edits at once. */
+  throttleAutosave: (active: boolean) => void;
 }
 export interface UnlockedWorkspace extends WorkspaceOperations {
   fetchScope: TransactionFetchScope;
@@ -89,6 +97,8 @@ export interface UnlockedWorkspace extends WorkspaceOperations {
   editGroup?: { key: string; at: number };
   /** True while a graph gesture defers saving, so autosave waits for it to finish. */
   autosavePaused: boolean;
+  /** Number of active holders spacing automatic saves, for example a running wallet scan. */
+  autosaveThrottled: number;
   /** Increments whenever the undo head changes, so a caller can tell whether its
    * own edit is still the step that Undo would restore. Presentation-only writes
    * leave it untouched. */
@@ -149,11 +159,21 @@ export class WorkspaceStore {
       pauseAutosave: (paused) => {
         if (isCurrent()) this.pauseAutosave(id, paused);
       },
+      throttleAutosave: (active) => {
+        if (isCurrent()) this.throttleAutosave(id, active);
+      },
     };
     this.operations.set(id, bound);
     return bound;
   }
   private patch(update: Partial<StoreState>) {
+    // Subscribers re-render on every notification, so a patch that changes nothing is dropped.
+    if (
+      (Object.keys(update) as (keyof StoreState)[]).every((key) =>
+        Object.is(this.state[key], update[key]),
+      )
+    )
+      return;
     this.state = { ...this.state, ...update };
     for (const listener of this.listeners) listener();
   }
@@ -193,6 +213,7 @@ export class WorkspaceStore {
           savedRevision: alreadySaved ? 0 : -1,
           locking: false,
           autosavePaused: false,
+          autosaveThrottled: 0,
           history: [],
           redoHistory: [],
           undoRevision: 0,
@@ -384,6 +405,27 @@ export class WorkspaceStore {
         void this.persist(id, true).catch(() => {});
     }
   };
+  throttleAutosave = (id: string, active: boolean) => {
+    this.patchUnlocked(id, (entry) => ({
+      ...entry,
+      autosaveThrottled: Math.max(0, entry.autosaveThrottled + (active ? 1 : -1)),
+    }));
+    const session = this.getUnlocked(id);
+    if (
+      !active &&
+      session &&
+      !session.autosaveThrottled &&
+      session.revision !== session.savedRevision
+    )
+      void this.persist(id, true).catch(() => {});
+  };
+  /** When the next automatic save of this workspace may start. */
+  autosaveDelay = (id: string, now = Date.now()): number => {
+    const session = this.getUnlocked(id);
+    if (!session?.autosaveThrottled) return AUTOSAVE_DEBOUNCE_MS;
+    return Math.max(0, (this.lastAutosaveAt.get(id) ?? -Infinity) + AUTOSAVE_THROTTLE_MS - now);
+  };
+  private lastAutosaveAt = new Map<string, number>();
   private async waitForIdle(id: string) {
     while (this.getUnlocked(id)?.autosavePaused)
       await new Promise<void>((resolve) => {
@@ -406,10 +448,15 @@ export class WorkspaceStore {
         if (automatic) await this.waitForIdle(id);
         const session = this.state.unlocked.find((s) => s.data.id === id);
         if (!session) return;
-        this.patch({ saving: true });
+        // Nothing to save still checks storage, without toggling the saving state.
+        const unchanged = session.savedRevision === session.revision;
+        if (!unchanged) {
+          if (automatic) this.lastAutosaveAt.set(id, Date.now());
+          this.patch({ saving: true });
+        }
         try {
           this.persistence.assertCurrent();
-          if (session.savedRevision === session.revision) return;
+          if (unchanged) return;
           if (
             typeof session.data.name !== 'string' ||
             !session.data.name.trim() ||
@@ -485,6 +532,7 @@ export class WorkspaceStore {
           current.walletPreparation.dispose();
         }
         this.operations.delete(id);
+        this.lastAutosaveAt.delete(id);
         this.patch({
           unlocked: this.state.unlocked.filter((s) => s.data.id !== id),
           activeId: this.state.activeId === id ? undefined : this.state.activeId,

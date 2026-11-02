@@ -1,11 +1,21 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { walletActivitySummary } from '../../../../Core/Workspace/Wallets/walletActivity';
-import type { TransactionFetchScope } from '../../../../Core/ChainData/transactionScheduler';
-import type { WalletUtxoBatch } from '../../../../Core/Workspace/Wallets/WalletUtxos/fetchWalletUtxos';
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { Wallet } from '../../../../Core/Workspace/Wallets/wallets';
 import type { ChainDataAcquisition } from '../../../../Core/Workspace/Session/chainDataAcquisition';
 import type { WorkspaceOperation } from '../../useWorkspaceOperation';
 import type { WorkspaceCore } from '../../workspaceCore';
+import {
+  WATCHED_ADDRESSES,
+  WalletScanQueue,
+  type WalletScanRun,
+  type WalletScanSnapshot,
+} from './walletScanQueue';
 
 export interface WalletDiscovery {
   gapLimit: number;
@@ -17,8 +27,17 @@ export interface WalletDiscovery {
   refreshIntervalSeconds: number;
   setRefreshIntervalSeconds: (value: number) => void;
   run: (wallet?: Wallet) => Promise<void>;
-  coinChecks: Record<string, { wallet: Wallet; coins: WalletUtxoBatch }>;
-  refresh: { walletId?: string; loading: boolean; message: string; error: string };
+  coinChecks: WalletScanSnapshot['checks'];
+  refresh: WalletScanSnapshot['refresh'];
+  /** The current or last multi-wallet scan, with its controls. */
+  scan: {
+    run?: WalletScanRun;
+    pause: () => void;
+    resume: () => void;
+    cancel: () => void;
+    retry: (walletId: string) => void;
+    dismiss: () => void;
+  };
 }
 interface Inputs {
   core: WorkspaceCore;
@@ -27,9 +46,14 @@ interface Inputs {
   canLoadChainData: boolean;
   automatic: { walletId?: string; ready: boolean; busy: boolean };
 }
-const DEFAULT_INTERVAL_SECONDS = 60;
+/** Background monitoring is on by default only up to this many wallets. */
+export const MONITOR_DEFAULT_WALLET_LIMIT = 10;
+export const DEFAULT_INTERVAL_SECONDS = 15 * 60;
+/** Monitoring refreshes at most one due wallet per tick. */
+const MAX_TICK_MS = 60_000;
 
-/** One UI refresh intention. Session owns all stages and accepted checkpoints. */
+/** One UI refresh intention. Session owns all stages and accepted checkpoints; the scan
+ * queue orders wallets and runs beside foreground work. */
 export function useWalletActivity({
   core,
   transactions,
@@ -37,10 +61,14 @@ export function useWalletActivity({
   canLoadChainData,
   automatic,
 }: Inputs): WalletDiscovery {
-  const { workspaceId, workspaces, activeWorkspaceRef, setOperation, setNotice } = core;
+  const { workspaceId, workspaces, activeWorkspaceRef, setNotice } = core;
   const [gapLimit, setGapLimit] = useState(20);
   const [addressesPerBranch, setAddressesPerBranch] = useState(200);
-  const monitorActivity = core.activeWorkspace?.view.automaticWalletRefresh !== false;
+  const walletCount = core.activeWorkspace?.wallets.definitions.length ?? 0;
+  // A saved choice always wins; without one, large workspaces start with monitoring off.
+  const monitorActivity =
+    core.activeWorkspace?.view.automaticWalletRefresh ??
+    walletCount <= MONITOR_DEFAULT_WALLET_LIMIT;
   const refreshIntervalSeconds =
     core.activeWorkspace?.view.walletRefreshIntervalSeconds ?? DEFAULT_INTERVAL_SECONDS;
   const interval = refreshIntervalSeconds * 1000;
@@ -59,122 +87,52 @@ export function useWalletActivity({
       }),
       false,
     );
-  const { cancel } = operation;
   const sessionScope = workspaceId ? workspaces.getUnlocked(workspaceId)?.fetchScope : undefined;
-  const attempts = useRef(new WeakMap<TransactionFetchScope, Map<string, number>>());
-  const ownedSignal = useRef<AbortSignal | undefined>(undefined);
-  const [state, setState] = useState<{
-    scope?: TransactionFetchScope;
-    checks: WalletDiscovery['coinChecks'];
-    refresh: WalletDiscovery['refresh'];
-  }>({ checks: {}, refresh: { loading: false, message: '', error: '' } });
-
-  async function refreshWallets(targetIds: string[], background: boolean) {
-    const session = workspaceId ? workspaces.getUnlocked(workspaceId) : undefined;
-    if (!session || !canLoadChainData) return;
-    const scope = session.fetchScope;
-    await operation.run(
-      async (signal) => {
-        ownedSignal.current = signal;
-        const attempted = attempts.current.get(scope) ?? new Map<string, number>();
-        attempts.current.set(scope, attempted);
-        const stillCurrent = () =>
-          workspaces.getUnlocked(session.data.id)?.fetchScope === scope &&
-          activeWorkspaceRef.current?.id === session.data.id &&
-          !scope.closed;
-        const assertCurrent = () => {
-          if (!stillCurrent()) throw new DOMException('Workspace session ended.', 'AbortError');
-        };
-        let lastProgress = -Infinity;
-        let progressWallet = '';
-        const progress = (walletId: string, message: string) => {
-          if (!stillCurrent()) return;
-          const now = Date.now();
-          if (progressWallet === walletId && now - lastProgress < 250) return;
-          lastProgress = now;
-          progressWallet = walletId;
-          setState((previous) => ({
-            scope,
-            checks: previous.scope === scope ? previous.checks : {},
-            refresh: { walletId, loading: true, message, error: '' },
-          }));
-          if (!background) setOperation(message);
-        };
-        try {
-          for (const id of targetIds) {
-            signal.throwIfAborted();
-            assertCurrent();
-            const current = workspaces.getUnlocked(session.data.id)!;
-            const wallet = current.data.wallets.definitions.find((entry) => entry.id === id);
-            if (!wallet) continue;
-            attempted.set(id, Date.now());
-            progress(id, `Refreshing ${wallet.name}`);
-            const result = await transactions.observe.walletRefresh(wallet, {
-              gap: gapLimit,
-              maxIndex: addressesPerBranch,
-              signal,
-              onProgress: (value) => progress(id, value.message),
-            });
-            assertCurrent();
-            const failedTools =
-              result.analysis?.reports.filter((report) => report.status === 'error').length ?? 0;
-            const partial = !result.wallet.scanComplete || result.coins.errors.length > 0;
-            const message = `${walletActivitySummary(result.wallet)}${partial ? ' · Partial refresh' : ''}${result.coins.errors.length ? ` · ${result.coins.errors.length} address checks failed` : ''}${failedTools ? ` · ${failedTools} analysis tools failed` : ''}`;
-            setState((previous) => ({
-              scope,
-              checks: {
-                ...(previous.scope === scope ? previous.checks : {}),
-                [id]: { wallet: result.wallet, coins: result.coins },
-              },
-              refresh: {
-                walletId: id,
-                loading: false,
-                message,
-                error: partial || failedTools ? message : '',
-              },
-            }));
-            if (!background) setNotice(message);
-          }
-          if (background && monitorActivity) {
-            const current = workspaces.getUnlocked(session.data.id)?.data;
-            if (current && stillCurrent() && current.chainData.watchedAddresses.length) {
-              attempted.set('watched-addresses', Date.now());
-              await transactions.observe.watchedAddresses(current.chainData.watchedAddresses, {
-                signal,
-              });
-            }
-          }
-        } catch (cause) {
-          if (stillCurrent())
-            setState((previous) => ({
-              ...previous,
-              refresh: {
-                ...previous.refresh,
-                loading: false,
-                message: signal.aborted
-                  ? 'Refresh interrupted · completed observations retained'
-                  : 'Refresh failed',
-                error: signal.aborted
-                  ? ''
-                  : cause instanceof Error
-                    ? cause.message
-                    : 'Refresh failed. Retry to continue.',
-              },
-            }));
-          if (ownedSignal.current === signal) ownedSignal.current = undefined;
-          await Promise.reject(cause);
-        }
-        if (ownedSignal.current === signal) ownedSignal.current = undefined;
+  // One queue per unlocked session; a lock or workspace switch disposes it and its scan.
+  const queue = useMemo(() => {
+    void sessionScope;
+    return new WalletScanQueue();
+  }, [sessionScope]);
+  useEffect(() => {
+    queue.activate();
+    return () => queue.dispose();
+  }, [queue]);
+  const snapshot = useSyncExternalStore(queue.subscribe, queue.getSnapshot);
+  useLayoutEffect(() => {
+    const id = workspaceId;
+    const scope = sessionScope;
+    const session = () => (id ? workspaces.getUnlocked(id) : undefined);
+    queue.configure({
+      isCurrent: () =>
+        !!scope &&
+        session()?.fetchScope === scope &&
+        activeWorkspaceRef.current?.id === id &&
+        !scope.closed,
+      wallet: (walletId) =>
+        session()?.data.wallets.definitions.find((entry) => entry.id === walletId),
+      refresh: (wallet, options) =>
+        transactions.observe.walletRefresh(wallet, {
+          gap: gapLimit,
+          maxIndex: addressesPerBranch,
+          ...options,
+        }),
+      analyze: (walletIds, signal) => transactions.observe.walletAnalysis(walletIds, { signal }),
+      watchedAddresses: async (signal) => {
+        const watched = session()?.data.chainData.watchedAddresses ?? [];
+        if (watched.length) await transactions.observe.watchedAddresses(watched, { signal });
       },
-      { background },
-    );
-  }
+      throttleAutosave: (active) => session()?.throttleAutosave(active),
+      notify: setNotice,
+    });
+  });
+
   async function run(wallet?: Wallet) {
     const current = workspaceId ? workspaces.getUnlocked(workspaceId)?.data : undefined;
-    if (!current) return;
-    await refreshWallets(
+    if (!current || !canLoadChainData) return;
+    await queue.scan(
+      'refresh',
       wallet ? [wallet.id] : current.wallets.definitions.map((entry) => entry.id),
-      false,
+      { front: true },
     );
   }
   const poll = useEffectEvent(() => {
@@ -188,28 +146,51 @@ export function useWalletActivity({
       return;
     const current = workspaceId ? workspaces.getUnlocked(workspaceId)?.data : undefined;
     if (!current || sessionScope.closed) return;
-    const last = attempts.current.get(sessionScope);
-    const targets = current.wallets.definitions
-      .filter((wallet) =>
-        monitorActivity
-          ? Date.now() - (last?.get(wallet.id) ?? -Infinity) >= interval
-          : !wallet.scannedAt && !last?.has(wallet.id),
-      )
-      .sort((a, b) => Number(b.id === automatic.walletId) - Number(a.id === automatic.walletId));
-    const watchesDue =
-      monitorActivity &&
-      current.chainData.watchedAddresses.length > 0 &&
-      Date.now() - (last?.get('watched-addresses') ?? -Infinity) >= interval;
-    if (targets.length || watchesDue)
-      void refreshWallets(
-        targets.map((wallet) => wallet.id),
-        true,
+    const selectedFirst = (a: Wallet, b: Wallet) =>
+      Number(b.id === automatic.walletId) - Number(a.id === automatic.walletId);
+    // Newly added wallets are scanned together, whatever the monitoring setting, and join a
+    // scan that is already running.
+    const added = current.wallets.definitions
+      .filter((wallet) => !wallet.scannedAt && !queue.attempted.has(wallet.id))
+      .sort(selectedFirst);
+    if (added.length) {
+      void queue.scan(
+        'import',
+        added.map((wallet) => wallet.id),
       );
+      return;
+    }
+    if (queue.active) return;
+    // A summary with failed or partial wallets stays until dismissed or retried.
+    const summary = queue.getSnapshot().run;
+    if (
+      !monitorActivity ||
+      (summary?.kind !== 'monitor' &&
+        Object.values(summary?.wallets ?? {}).some(
+          (state) => state.status === 'failed' || state.status === 'partial',
+        ))
+    )
+      return;
+    const now = Date.now();
+    const lastCheck = (wallet: Wallet) =>
+      Math.max(
+        queue.attempted.get(wallet.id) ?? -Infinity,
+        wallet.scannedAt ? Date.parse(wallet.scannedAt) || -Infinity : -Infinity,
+      );
+    const [due] = current.wallets.definitions
+      .filter((wallet) => now - lastCheck(wallet) >= interval)
+      .sort((a, b) => selectedFirst(a, b) || lastCheck(a) - lastCheck(b));
+    const watchesDue =
+      current.chainData.watchedAddresses.length > 0 &&
+      now - (queue.attempted.get(WATCHED_ADDRESSES) ?? -Infinity) >= interval;
+    if (due || watchesDue)
+      void queue.scan('monitor', due ? [due.id] : [], { watchedAddresses: watchesDue });
   });
   const walletIds = core.activeWorkspace?.wallets.definitions.map((wallet) => wallet.id).join(',');
+  const tick = Math.min(interval, MAX_TICK_MS);
   useEffect(() => {
     poll();
-    const timer = setInterval(poll, interval);
+    const timer = setInterval(poll, tick);
     document.addEventListener('visibilitychange', poll);
     return () => {
       clearInterval(timer);
@@ -222,14 +203,8 @@ export function useWalletActivity({
     automatic.ready,
     automatic.busy,
     monitorActivity,
-    interval,
+    tick,
   ]);
-  useEffect(
-    () => () => {
-      if (ownedSignal.current) cancel(ownedSignal.current);
-    },
-    [sessionScope, cancel],
-  );
   return {
     gapLimit,
     setGapLimit,
@@ -240,8 +215,15 @@ export function useWalletActivity({
     refreshIntervalSeconds,
     setRefreshIntervalSeconds,
     run,
-    coinChecks: state.scope === sessionScope ? state.checks : {},
-    refresh:
-      state.scope === sessionScope ? state.refresh : { loading: false, message: '', error: '' },
+    coinChecks: snapshot.checks,
+    refresh: snapshot.refresh,
+    scan: {
+      run: snapshot.run,
+      pause: () => queue.pause(),
+      resume: () => queue.resume(),
+      cancel: () => queue.cancel(),
+      retry: (walletId) => queue.retry(walletId),
+      dismiss: () => queue.dismiss(),
+    },
   };
 }

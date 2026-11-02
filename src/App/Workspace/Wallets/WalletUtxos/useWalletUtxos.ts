@@ -60,12 +60,16 @@ export function useWalletUtxos({
   const network = workspace?.network;
   const observations = workspace?.chainData.addressUtxos;
   const addresses = wallet?.addresses;
+  const scannedAt = wallet?.scannedAt;
   const retained = useMemo(
     () =>
       network && addresses
-        ? readWalletUtxoCheck({ network, chainData: { addressUtxos: observations } }, { addresses })
+        ? readWalletUtxoCheck(
+            { network, chainData: { addressUtxos: observations } },
+            { addresses, scannedAt },
+          )
         : undefined,
-    [network, observations, addresses],
+    [network, observations, addresses, scannedAt],
   );
   const activeScope = useRef({ scope, enabled });
   const [state, setState] = useState<{

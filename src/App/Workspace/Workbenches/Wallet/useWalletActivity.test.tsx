@@ -114,9 +114,13 @@ const firstId = '30000000-0000-4000-8000-000000000001';
 const secondId = '30000000-0000-4000-8000-000000000002';
 const importedId = '30000000-0000-4000-8000-000000000003';
 
-function fixture(initial = { ready: true, busy: false, walletId: firstId }) {
+function fixture(initial = { ready: true, busy: false, walletId: firstId }, walletCount = 2) {
   const workspace = createWorkspace('Public activity fixture', 'mainnet');
-  workspace.wallets.definitions = [firstId, secondId].map((id) => ({
+  const extra = Array.from(
+    { length: Math.max(0, walletCount - 2) },
+    (_, index) => `30000000-0000-4000-8000-${(100 + index).toString().padStart(12, '0')}`,
+  );
+  workspace.wallets.definitions = [firstId, secondId, ...extra].map((id) => ({
     id,
     name: id,
     key: PUBLIC_ZPUB,
@@ -197,16 +201,26 @@ function fixture(initial = { ready: true, busy: false, walletId: firstId }) {
 }
 
 describe('automatic wallet refresh', () => {
-  it('refreshes every wallet sequentially with the selected wallet first, and does not repeat on presentation edits', async () => {
+  it('refreshes one due wallet per tick, the selected wallet first, and does not repeat on presentation edits', async () => {
+    vi.useFakeTimers();
     const view = fixture({ ready: true, busy: false, walletId: secondId });
-    await waitFor(() => expect(view.refresh).toHaveBeenCalledTimes(2));
-    expect(view.refresh.mock.calls.map(([wallet]) => wallet.id)).toEqual([secondId, firstId]);
+    await act(async () => {});
+    expect(view.refresh.mock.calls.map(([wallet]) => wallet.id)).toEqual([secondId]);
+    // Monitoring rechecks only active addresses and runs analysis per wallet.
+    expect(view.refresh.mock.calls[0][1]).toMatchObject({ activeOnly: true, analysis: true });
     await act(async () =>
       view.store
         .getUnlocked(view.workspace.id)!
         .edit((current) => ({ ...current, name: 'Renamed workspace' }), false),
     );
-    view.rerender({ ready: true, busy: false, walletId: firstId });
+    expect(view.refresh).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(view.refresh.mock.calls.map(([wallet]) => wallet.id)).toEqual([secondId, firstId]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+    });
     expect(view.refresh).toHaveBeenCalledTimes(2);
   });
   it('waits for readiness and foreground work, without consuming attempts', async () => {
@@ -215,7 +229,8 @@ describe('automatic wallet refresh', () => {
     view.rerender({ ready: true, busy: true, walletId: secondId });
     expect(view.refresh).not.toHaveBeenCalled();
     view.rerender({ ready: true, busy: false, walletId: secondId });
-    await waitFor(() => expect(view.refresh).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(view.refresh).toHaveBeenCalledTimes(1));
+    expect(view.refresh.mock.calls[0][0].id).toBe(secondId);
   });
   it('respects the encrypted toggle and refreshes newly imported wallets even when periodic work is disabled', async () => {
     const view = fixture({ ready: true, busy: true, walletId: firstId });
@@ -237,6 +252,8 @@ describe('automatic wallet refresh', () => {
     );
     await waitFor(() => expect(view.refresh).toHaveBeenCalledTimes(1));
     expect(view.refresh.mock.calls[0][0].id).toBe(importedId);
+    // A newly added wallet is scanned in full, with analysis deferred to the end of the import.
+    expect(view.refresh.mock.calls[0][1]).toMatchObject({ activeOnly: false, analysis: false });
   });
   it('pauses hidden tabs and resumes when visible without overlapping runs', async () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
@@ -244,12 +261,13 @@ describe('automatic wallet refresh', () => {
     expect(view.refresh).not.toHaveBeenCalled();
     visibility.mockReturnValue('visible');
     await act(async () => document.dispatchEvent(new Event('visibilitychange')));
-    await waitFor(() => expect(view.refresh).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(view.refresh).toHaveBeenCalledTimes(1));
     visibility.mockRestore();
   });
   it('drops prior summaries at lock and refreshes on a fresh unlocked session', async () => {
     const view = fixture();
-    await waitFor(() => expect(view.refresh).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(view.refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(view.result.current.coinChecks[firstId]).toBeDefined());
     view.rerender({ ready: false, busy: false, walletId: firstId });
     const previous = view.store.getUnlocked(view.workspace.id)!.fetchScope;
     await act(async () => {
@@ -259,34 +277,67 @@ describe('automatic wallet refresh', () => {
     expect(previous.closed).toBe(true);
     expect(view.result.current.coinChecks).toEqual({});
     view.rerender({ ready: true, busy: false, walletId: firstId });
-    await waitFor(() => expect(view.refresh).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(view.refresh).toHaveBeenCalledTimes(2));
   });
 });
 
-it('uses a 60-second cadence and applies a saved interval without overlapping or restarting completed work', async () => {
-  vi.useFakeTimers();
-  const view = fixture();
-  await act(async () => {});
-  expect(view.refresh).toHaveBeenCalledTimes(2);
-  expect(view.result.current.refreshIntervalSeconds).toBe(60);
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(59_999);
+describe('monitoring defaults', () => {
+  it('uses a 15-minute interval and applies a saved interval', async () => {
+    vi.useFakeTimers();
+    const view = fixture();
+    await act(async () => {});
+    expect(view.result.current.monitorActivity).toBe(true);
+    expect(view.result.current.refreshIntervalSeconds).toBe(900);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(view.refresh).toHaveBeenCalledTimes(2);
+    // Both wallets were just checked; neither is due again before the interval.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(13 * 60_000);
+    });
+    expect(view.refresh).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(view.refresh).toHaveBeenCalledTimes(3);
+    await act(async () => view.result.current.setRefreshIntervalSeconds(30));
+    expect(view.store.getUnlocked(view.workspace.id)!.data.view.walletRefreshIntervalSeconds).toBe(
+      30,
+    );
+    // The other wallet is overdue under the saved interval; the next follows one tick later.
+    expect(view.refresh).toHaveBeenCalledTimes(4);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(view.refresh).toHaveBeenCalledTimes(5);
   });
-  expect(view.refresh).toHaveBeenCalledTimes(2);
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(1);
+  it('keeps monitoring off for more than ten wallets unless the workspace turned it on', async () => {
+    vi.useFakeTimers();
+    const view = fixture({ ready: true, busy: true, walletId: firstId }, 11);
+    view.rerender({ ready: true, busy: false, walletId: firstId });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30 * 60_000);
+    });
+    expect(view.result.current.monitorActivity).toBe(false);
+    expect(view.refresh).not.toHaveBeenCalled();
+    await act(async () => view.result.current.setMonitorActivity(true));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(view.result.current.monitorActivity).toBe(true);
+    expect(view.refresh).toHaveBeenCalledTimes(2);
   });
-  expect(view.refresh).toHaveBeenCalledTimes(4);
-  await act(async () => view.result.current.setRefreshIntervalSeconds(120));
-  expect(view.store.getUnlocked(view.workspace.id)!.data.view.walletRefreshIntervalSeconds).toBe(
-    120,
-  );
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(119_999);
+  it('does not refresh a wallet checked within the interval before unlock', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-09-01T10:05:00.000Z') });
+    const view = fixture();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9 * 60_000);
+    });
+    expect(view.refresh).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(view.refresh).toHaveBeenCalledTimes(1);
   });
-  expect(view.refresh).toHaveBeenCalledTimes(4);
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(1);
-  });
-  expect(view.refresh).toHaveBeenCalledTimes(6);
 });

@@ -4,15 +4,24 @@ import { useChainDataReads, useTransactionFetch } from '../../../../TransactionF
 import type { Workspace } from '../../../../../../Core/Workspace/workspace';
 import { useWorkspaceProvenance } from '../../../../useWorkspaceProvenance';
 import { useColorTheme } from '../../../../../useColorTheme';
+import { ShownSnapshot } from '../../../../shownSnapshot';
 import { createChaingraphFetcher, explorerCacheFor } from './chaingraphFetcher';
 import { createProvenanceStyleProvider, provenanceVersion } from './provenanceStyleProvider';
 
 /** Explorer data from the user's own node and styling from the shared provenance snapshot. */
 export function useExplorerDataSources(
   // Structural, so the workspace controller can compose the explorer without an import cycle.
-  workspaceController: { activeWorkspace?: Workspace },
+  workspaceController: { activeWorkspace?: Workspace; shownWorkbench?: string },
 ) {
   const workspace = workspaceController.activeWorkspace;
+  // Flow stays mounted behind other workbenches; its provenance colours keep the last shown
+  // snapshot there instead of deriving provenance again for every accepted edit.
+  const shown = (workspaceController.shownWorkbench ?? 'graph') === 'graph';
+  const provenanceGate = useMemo(() => new ShownSnapshot<Workspace | undefined>(), []);
+  const provenanceWorkspace = useMemo(
+    () => provenanceGate.pass(workspace, shown),
+    [provenanceGate, workspace, shown],
+  );
   const network = workspace?.network;
   const transactions = workspace?.chainData.transactions;
   const visibleTransaction = useTransactionFetch('visible');
@@ -44,7 +53,7 @@ export function useExplorerDataSources(
       },
     });
   }, [network, transactions, cache, reads, visibleTransaction, backgroundTransaction]);
-  const provenance = useWorkspaceProvenance(workspace, true);
+  const provenance = useWorkspaceProvenance(provenanceWorkspace, true);
   const theme = useColorTheme();
   const styleProvider = useMemo(
     () =>

@@ -121,6 +121,8 @@ export interface Wallet {
     refreshedTransactionCount: number;
     missingTransactionCount: number;
   };
+  /** Addresses whose history exceeds the server's limit; their history was not read. */
+  historyLimitAddresses?: string[];
 }
 
 const walletSchema = z.object({
@@ -164,6 +166,7 @@ const walletSchema = z.object({
       missingTransactionCount: z.number().int().min(0).max(100_000_000),
     })
     .optional(),
+  historyLimitAddresses: z.array(z.string().min(1).max(150)).max(2000).optional(),
 });
 export const walletsSchema = z.object({
   definitions: z.array(walletSchema).max(100),

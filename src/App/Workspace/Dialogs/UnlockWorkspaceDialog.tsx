@@ -1,4 +1,5 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { LoaderCircle } from 'lucide-react';
 import { formatLocalTimestamp } from '../../Controls/Display/transactionTime';
 import {
   WorkspacePersistenceError,
@@ -24,6 +25,15 @@ export function UnlockWorkspaceDialog({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const read = useWorkspaceRead(onClose);
+  // Large workspaces take seconds to decrypt and verify; show that the unlock is progressing.
+  const [startedAt, setStartedAt] = useState(0);
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [busy]);
+  const elapsed = busy && now > startedAt ? Math.floor((now - startedAt) / 1000) : 0;
   return (
     <Modal title="Unlock workspace" onClose={read.close}>
       <p className="muted">Last saved: {formatLocalTimestamp(entry.savedAt) ?? 'Unknown'}</p>
@@ -39,6 +49,8 @@ export function UnlockWorkspaceDialog({
             return;
           }
           setError('');
+          setStartedAt(Date.now());
+          setNow(Date.now());
           setBusy(true);
           const signal = read.start();
           try {
@@ -71,6 +83,12 @@ export function UnlockWorkspaceDialog({
         <p className="small muted">
           Workspaces lock on reload. Chaingraph never stores your password.
         </p>
+        {busy && (
+          <p className="small muted unlock-progress" role="status">
+            <LoaderCircle className="spin" size={13} aria-hidden="true" />
+            Decrypting and verifying wallets{elapsed ? ` · ${elapsed} s` : '…'}
+          </p>
+        )}
         {error && (
           <p id={errorId} className="error-text" role="alert">
             {error}

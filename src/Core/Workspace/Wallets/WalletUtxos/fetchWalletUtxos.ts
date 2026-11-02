@@ -22,8 +22,15 @@ export interface WalletUtxoBatch {
   errors: { address: string; message: string }[];
 }
 
+/** Addresses a coin check must query. An address whose discovered history is empty has
+ * no coins at that observation, so it needs no request and no stored empty result. */
+export function addressNeedsCoinCheck(address: Pick<Wallet['addresses'][number], 'history'>) {
+  return address.history === undefined || address.history.length > 0;
+}
+
 /** Bounded, mempool-aware observations for already discovered addresses only.
  * No derivation, persistent cache, or inference from loaded spending history.
+ * Addresses with an empty discovered history are covered by that history and skipped.
  * Keep the same address snapshot between cursor calls; restart after discovery.
  * A completed cursor does not imply a complete wallet scan or an atomic chain tip.
  */
@@ -48,7 +55,8 @@ export async function fetchWalletUtxos(
   for (const address of wallet.addresses) {
     if (addressToScriptHash(address.address, network) !== address.scripthash)
       throw new Error('Wallet address does not match its script hash.');
-    if (!unique.has(address.scripthash)) unique.set(address.scripthash, address);
+    if (!unique.has(address.scripthash) && addressNeedsCoinCheck(address))
+      unique.set(address.scripthash, address);
   }
   const addresses = [...unique.values()];
   const cursor = options.cursor ?? 0;

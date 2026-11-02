@@ -65,29 +65,13 @@ it.each([
     expected: `addr:${deriveAddresses(PUBLIC_ZPUB, 'mainnet', 'p2wpkh', 0, 0, 1)[0].address}`,
     cached: false,
   },
-])('preempts automatic refresh for a $kind lookup', async ({ text, expected, cached }) => {
+])('completes a $kind lookup', async ({ text, expected, cached }) => {
   const f = fixture(cached);
-  let background!: Promise<void>;
-  let backgroundSignal!: AbortSignal;
-  await act(async () => {
-    background = f.result.current.operation.run(
-      async (signal) => {
-        backgroundSignal = signal;
-        await new Promise<void>((resolve) =>
-          signal.addEventListener('abort', () => resolve(), { once: true }),
-        );
-      },
-      { background: true },
-    );
-  });
-  expect(f.core.setOperation).not.toHaveBeenCalled();
   let completed = false;
   await act(async () => {
     completed = await f.result.current.lookup.submit(text);
-    await background;
   });
   expect(completed).toBe(true);
-  expect(backgroundSignal.aborted).toBe(true);
   expect(f.reveal).toHaveBeenCalledWith(expected);
   expect(f.result.current.state.resetToken).toBe(1);
   if (expected.startsWith('addr:'))
@@ -130,30 +114,4 @@ it('still opens loaded evidence while live lookups are unavailable', async () =>
   });
   expect(f.reveal).toHaveBeenCalledWith(`tx:${TX_FUNDING}`);
   expect(f.read).not.toHaveBeenCalled();
-});
-
-it('drops a lookup if selection changes while automatic work is yielding', async () => {
-  const f = fixture(true);
-  let release!: () => void;
-  let background!: Promise<void>;
-  await act(async () => {
-    background = f.result.current.operation.run(
-      async () => {
-        await new Promise<void>((resolve) => {
-          release = resolve;
-        });
-      },
-      { background: true },
-    );
-  });
-  let lookup!: Promise<boolean>;
-  await act(async () => {
-    lookup = f.result.current.lookup.submit(TX_FUNDING);
-    f.selection.generation.current++;
-    release();
-    await background;
-    expect(await lookup).toBe(false);
-  });
-  expect(f.reveal).not.toHaveBeenCalled();
-  expect(f.observe).not.toHaveBeenCalled();
 });

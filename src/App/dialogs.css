@@ -54,3 +54,8 @@
   resize: none;
   overflow-wrap: anywhere;
 }
+.unlock-progress {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

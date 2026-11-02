@@ -1,6 +1,7 @@
 import { verifiedWalletAddresses, type WalletUtxoRecord } from '../walletRecords';
 import type { Wallet } from '../wallets';
 import type { Workspace } from '../../workspace';
+import { addressNeedsCoinCheck } from './fetchWalletUtxos';
 
 /** A projection of retained address observations, never a second UTXO collection. */
 export interface WalletUtxoCheck {
@@ -13,11 +14,13 @@ export interface WalletUtxoCheck {
   failed: number;
 }
 
+/** An address with an empty discovered history holds no coins as of that discovery, so its
+ * coverage comes from the wallet's scan time rather than from a stored empty observation. */
 export function readWalletUtxoCheck(
   workspace: Pick<Workspace, 'network'> & {
     chainData: Pick<Workspace['chainData'], 'addressUtxos'>;
   },
-  wallet: Pick<Wallet, 'addresses'>,
+  wallet: Pick<Wallet, 'addresses'> & Partial<Pick<Wallet, 'scannedAt'>>,
 ): WalletUtxoCheck | undefined {
   const addresses = verifiedWalletAddresses(wallet, workspace.network);
   const records = new Map<string, WalletUtxoRecord>();
@@ -25,14 +28,30 @@ export function readWalletUtxoCheck(
   let checkedAt: string | undefined;
   let checkedAddresses = 0;
   let nextCursor: number | undefined;
-  for (const [cursor, address] of addresses.entries()) {
+  const scannedAt =
+    wallet.scannedAt && Number.isFinite(Date.parse(wallet.scannedAt))
+      ? wallet.scannedAt
+      : undefined;
+  // Continuation cursors index the addresses `fetchWalletUtxos` queries.
+  let cursor = -1;
+  for (const address of addresses) {
     const observation = workspace.chainData.addressUtxos?.[address.address];
+    if (addressNeedsCoinCheck(address)) cursor++;
+    else if (!observation) {
+      if (!scannedAt) {
+        nextCursor ??= Math.max(0, cursor);
+        continue;
+      }
+      checkedAddresses++;
+      if (!checkedAt || Date.parse(scannedAt) < Date.parse(checkedAt)) checkedAt = scannedAt;
+      continue;
+    }
     if (
       !observation ||
       observation.network !== workspace.network ||
       !Number.isFinite(Date.parse(observation.checkedAt))
     ) {
-      nextCursor ??= cursor;
+      nextCursor ??= Math.max(0, cursor);
       continue;
     }
     checkedAddresses++;

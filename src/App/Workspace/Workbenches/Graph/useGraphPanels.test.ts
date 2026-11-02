@@ -71,6 +71,7 @@ describe('graph panel state', () => {
       lock: () => Promise.resolve(),
       persist: () => Promise.resolve(),
       pauseAutosave: () => {},
+      throttleAutosave: () => {},
     };
     const view = renderHook(() =>
       useGraphPanels({

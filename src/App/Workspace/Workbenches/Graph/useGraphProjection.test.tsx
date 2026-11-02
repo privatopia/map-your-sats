@@ -62,3 +62,42 @@ it('scopes the listed entities with the filters', () => {
   const isolated = project(workspace, { includeIds: [transactionReference(b)] });
   expect(ids(isolated.visibleGraph.matchedNodes)).toEqual([transactionReference(b)]);
 });
+
+it('keeps its last snapshot while no shown view reads it and catches up when shown', () => {
+  const workspace: Workspace = { ...fixture(), view: { ...fixture().view, hiddenNodeIds: [] } };
+  const c = 'c'.repeat(64);
+  const added: Workspace = {
+    ...workspace,
+    chainData: {
+      ...workspace.chainData,
+      transactions: {
+        ...workspace.chainData.transactions,
+        [c]: { txid: c, vin: [{ coinbase: '00' }], vout: [{ n: 0, value: 1, scriptPubKey: {} }] },
+      },
+    },
+    view: {
+      ...workspace.view,
+      graphNodeIds: [...workspace.view.graphNodeIds!, transactionReference(c)],
+    },
+  };
+  const view = renderHook(
+    ({ current, shown }: { current: Workspace; shown: boolean }) =>
+      useGraphProjection({
+        activeWorkspace: current,
+        shown,
+        graphFilters: {},
+        selectedId: undefined,
+        selection: useEntitySelection(current.id),
+      }),
+    { initialProps: { current: workspace, shown: true } },
+  );
+  const before = view.result.current.recoveryGraph;
+  view.rerender({ current: workspace, shown: false });
+  view.rerender({ current: added, shown: false });
+  expect(view.result.current.live).toBe(false);
+  expect(view.result.current.recoveryGraph).toBe(before);
+  expect(ids(view.result.current.visibleGraph.nodes)).not.toContain(transactionReference(c));
+  view.rerender({ current: added, shown: true });
+  expect(view.result.current.live).toBe(true);
+  expect(ids(view.result.current.visibleGraph.nodes)).toContain(transactionReference(c));
+});

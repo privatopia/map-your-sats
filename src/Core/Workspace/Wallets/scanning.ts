@@ -4,6 +4,7 @@ import type { Network } from '../../Bitcoin';
 import { type Transaction, withHistoryHeight } from '../../ChainData';
 
 import {
+  classifyRpcFailure,
   fetchHistory,
   fetchTransaction,
   mapLimit,
@@ -85,6 +86,9 @@ export async function scanWallet(
     signal?: AbortSignal;
     onProgress?: (p: ScanProgress) => void;
     fetchHints?: TransactionFetchHints;
+    /** Recheck only addresses with history and the gap after the last used one.
+     * Unused addresses below it keep their saved empty history. */
+    activeOnly?: boolean;
   },
 ): Promise<{
   wallet: Wallet;
@@ -115,6 +119,21 @@ export async function scanWallet(
     : AbortSignal.any([scanController.signal, fetchScope.signal]);
   const limitHistoryFetch = createAsyncLimiter(4);
   const progressHistoryIds = new Set<string>();
+  const previousBySlot = new Map(wallet.addresses.map((a) => [`${a.branch}/${a.index}`, a]));
+  const historyLimitAddresses = new Set<string>();
+  // An address over the server's history limit is skipped and reported, not a failed scan.
+  // It is certainly used, so it closes the gap like any address with history.
+  const readHistory = (address: string, scripthash: string) =>
+    limitHistoryFetch(
+      () =>
+        fetchHistory(network, scripthash, scanSignal).catch((error: unknown) => {
+          scanSignal.throwIfAborted();
+          if (classifyRpcFailure(error) !== 'history-limit') throw error;
+          historyLimitAddresses.add(address);
+          return undefined;
+        }),
+      scanSignal,
+    );
   let checked = 0;
   const scanBranch = async (
     branch: 0 | 1,
@@ -136,12 +155,35 @@ export async function scanWallet(
       const size = Math.min(10, limit - index);
       const derived = deriveWalletAddresses(wallet, network, branch, index, size);
       const histories = await Promise.all(
-        derived.map((d) =>
-          limitHistoryFetch(() => fetchHistory(network, d.scripthash, scanSignal), scanSignal),
-        ),
+        derived.map((d) => {
+          const previous = previousBySlot.get(`${branch}/${d.index}`);
+          // Saved empty history below the last used address is kept as observed.
+          if (
+            options.activeOnly &&
+            d.index <= knownUsed &&
+            previous?.address === d.address &&
+            previous.history &&
+            !previous.history.length
+          )
+            return null;
+          return readHistory(d.address, d.scripthash);
+        }),
       );
       for (let i = 0; i < derived.length; i++) {
         const history = histories[i];
+        if (history === null) continue;
+        if (history === undefined) {
+          const previous = previousBySlot.get(`${branch}/${derived[i].index}`);
+          branchAddresses.push({
+            ...derived[i],
+            ...(previous?.address === derived[i].address && previous.history
+              ? { history: previous.history }
+              : {}),
+          });
+          gap = 0;
+          checked++;
+          continue;
+        }
         branchAddresses.push({ ...derived[i], history });
         gap = history.length ? 0 : gap + 1;
         for (const h of history) {
@@ -152,6 +194,7 @@ export async function scanWallet(
       index += size;
       options.onProgress?.({
         done: checked,
+        transactions: progressHistoryIds.size,
         message: `${wallet.name}: checked ${checked} addresses · ${progressHistoryIds.size} transactions`,
       });
     }
@@ -174,12 +217,14 @@ export async function scanWallet(
     await Promise.allSettled(branchPromises);
     throw error;
   }
+  const skipped = new Set(historyLimitAddresses);
   const addresses = branchResults.flatMap((result) => result.addresses);
   const historyObservation = { source: 'electrum' as const, observedAt: new Date().toISOString() };
   const complete = branchResults.every((result) => result.complete);
   const historyIds = new Set<string>();
   const heights = new Map<string, number>();
   for (const address of addresses) {
+    if (skipped.has(address.address)) continue;
     for (const h of address.history ?? []) {
       historyIds.add(h.tx_hash);
       heights.set(h.tx_hash, h.height);
@@ -196,7 +241,9 @@ export async function scanWallet(
   // lost its history. Preserve its queued lookups instead of dropping them.
   const relevantHistoryIds = new Set([
     ...historyIds,
-    ...retainedAddresses.flatMap((a) => (a.history ?? []).map((h) => h.tx_hash)),
+    ...[...retainedAddresses, ...addresses.filter((a) => skipped.has(a.address))].flatMap((a) =>
+      (a.history ?? []).map((h) => h.tx_hash),
+    ),
   ]);
   const allIds = [...historyIds];
   // Saved history heights advance even when the fetch budget is exhausted.
@@ -229,6 +276,7 @@ export async function scanWallet(
     const tx = await fetchTransaction(network, id, options.signal, heights.get(id), fetchHints);
     options.onProgress?.({
       done: checked,
+      transactions: historyIds.size,
       message: `${wallet.name}: loading transactions ${++loaded}/${toLoad.length}`,
     });
     return tx;
@@ -250,9 +298,11 @@ export async function scanWallet(
   const missingTransactionCount = [...oldHeights.keys()].filter(
     (id) => !relevantHistoryIds.has(id),
   ).length;
+  const { historyLimitAddresses: _previousLimit, ...unchanged } = wallet;
   return {
     wallet: {
-      ...wallet,
+      ...unchanged,
+      ...(skipped.size ? { historyLimitAddresses: [...skipped].sort() } : {}),
       addresses: [...addresses, ...retainedAddresses],
       scannedAt: new Date().toISOString(),
       scanComplete: complete && !truncated,

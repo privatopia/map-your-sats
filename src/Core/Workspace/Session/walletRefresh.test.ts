@@ -8,6 +8,7 @@ import { PUBLIC_ZPUB } from '../../../../tests/fixtures/bitcoin';
 import * as staleness from '../Analysis/findingStaleness';
 import * as analysis from '../Analysis/analysisScan';
 import { scanWallet } from '../Wallets/scanning';
+import { readWalletUtxoCheck } from '../Wallets/WalletUtxos/walletUtxoCheck';
 
 vi.mock('../Wallets/scanning', () => ({ scanWallet: vi.fn() }));
 afterEach(() => {
@@ -140,9 +141,8 @@ describe('complete wallet refresh', () => {
     });
     const rejected = expect(refresh).rejects.toMatchObject({ name: 'AbortError' });
     await vi.waitFor(() => expect(reads).toBeGreaterThan(100));
-    expect(
-      Object.keys(f.store.getUnlocked(f.session.data.id)!.data.chainData.addressUtxos!),
-    ).toHaveLength(100);
+    // Completed batches are accepted with discovery in one edit when the refresh ends.
+    expect(f.store.getUnlocked(f.session.data.id)!.data.chainData.addressUtxos).toBeUndefined();
     controller.abort();
     await rejected;
     expect(f.session.data.wallets.definitions[0].refreshedAt).toBeUndefined();
@@ -202,4 +202,109 @@ describe('complete wallet refresh', () => {
       if (stage === 'analysis') expect(result.analysis?.reports[0].status).toBe('error');
     },
   );
+});
+
+describe('coin observations from a wallet refresh', () => {
+  function withHistory(f: ReturnType<typeof fixture>, used: number) {
+    const addresses = f.addresses.map((address, index) => ({
+      ...address,
+      history: index < used ? [{ tx_hash: f.txid, height: 100 }] : [],
+    }));
+    vi.mocked(scanWallet).mockImplementation(async (wallet) => ({
+      wallet: { ...wallet, addresses, scannedAt: new Date().toISOString(), scanComplete: true },
+      transactions: [],
+      truncated: false,
+    }));
+    return addresses;
+  }
+  function listunspent() {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: unknown, init?: RequestInit) => {
+        calls.push(JSON.parse(String(init?.body)).method);
+        return new Response(JSON.stringify({ result: [] }));
+      }),
+    );
+    return calls;
+  }
+  it('queries and stores coins only for addresses with history, in one edit', async () => {
+    const f = fixture();
+    withHistory(f, 3);
+    const calls = listunspent();
+    const update = vi.spyOn(f.store, 'update');
+    const result = await f.acquisition.observe.walletRefresh(f.wallet, {
+      gap: 20,
+      maxIndex: 200,
+      analysis: false,
+    });
+    expect(calls).toHaveLength(3);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(Object.keys(result.snapshot.chainData.addressUtxos!)).toHaveLength(3);
+    // Empty histories cover the other addresses: the coin check is complete, not partial.
+    const check = readWalletUtxoCheck(result.snapshot, result.wallet);
+    expect(check).toMatchObject({ checkedAddresses: 125, totalAddresses: 125 });
+    expect(check?.nextCursor).toBeUndefined();
+  });
+  it('skips coins of unchanged histories in a background refresh and keeps unchanged observations', async () => {
+    const f = fixture();
+    withHistory(f, 3);
+    listunspent();
+    const first = await f.acquisition.observe.walletRefresh(f.wallet, {
+      gap: 20,
+      maxIndex: 200,
+      analysis: false,
+    });
+    const observations = first.snapshot.chainData.addressUtxos;
+    const calls = listunspent();
+    const second = await f.acquisition.observe.walletRefresh(first.wallet, {
+      gap: 20,
+      maxIndex: 200,
+      analysis: false,
+      activeOnly: true,
+    });
+    expect(calls).toHaveLength(0);
+    expect(second.unchangedAddresses).toBe(3);
+    expect(second.snapshot.chainData.addressUtxos).toBe(observations);
+    // An explicit refresh checks again but records nothing when the coins are the same.
+    const third = await f.acquisition.observe.walletRefresh(second.wallet, {
+      gap: 20,
+      maxIndex: 200,
+      analysis: false,
+    });
+    expect(calls).toHaveLength(3);
+    expect(third.snapshot.chainData.addressUtxos).toBe(observations);
+    expect(third.snapshot.wallets.definitions[0].addresses).toBe(
+      first.snapshot.wallets.definitions[0].addresses,
+    );
+  });
+  it('reports coins it cannot store at the observation limit instead of failing the refresh', async () => {
+    const f = fixture();
+    withHistory(f, 3);
+    listunspent();
+    f.session.edit(
+      (current) => ({
+        ...current,
+        chainData: {
+          ...current.chainData,
+          addressUtxos: Object.fromEntries(
+            Array.from({ length: 9_999 }, (_, index) => [
+              `unrelated-${index}`,
+              { network: 'mainnet' as const, checkedAt: '2026-09-01T10:00:00.000Z', utxos: [] },
+            ]),
+          ),
+        },
+      }),
+      false,
+    );
+    const result = await f.acquisition.observe.walletRefresh(f.wallet, {
+      gap: 20,
+      maxIndex: 200,
+      analysis: false,
+    });
+    expect(Object.keys(result.snapshot.chainData.addressUtxos!)).toHaveLength(10_000);
+    expect(result.coins.errors).toHaveLength(2);
+    expect(result.wallet.scannedAt).toBeDefined();
+    expect(result.wallet.refreshedAt).toBeUndefined();
+  });
 });

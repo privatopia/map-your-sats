@@ -22,6 +22,33 @@ export function walletEvidenceChanged(previous: Wallet[], next: Wallet[]): boole
   );
 }
 
+/** Same derivation slots, addresses and histories, in any order. A refresh that rechecks
+ * only active addresses returns them in a different order than a full scan. */
+export function sameWalletAddresses(
+  previous: Wallet['addresses'],
+  next: Wallet['addresses'],
+): boolean {
+  if (previous === next) return true;
+  if (previous.length !== next.length) return false;
+  const bySlot = new Map(
+    previous.map((address) => [`${address.branch}/${address.index}`, address]),
+  );
+  if (bySlot.size !== previous.length) return JSON.stringify(previous) === JSON.stringify(next);
+  return next.every((address) => {
+    const other = bySlot.get(`${address.branch}/${address.index}`);
+    return (
+      !!other &&
+      other.address === address.address &&
+      other.scripthash === address.scripthash &&
+      other.path === address.path &&
+      JSON.stringify(other.history) === JSON.stringify(address.history)
+    );
+  });
+}
+
+const sameList = (a: readonly string[] | undefined, b: readonly string[] | undefined) =>
+  JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+
 /** Merge only scan-owned fields into the latest workspace, preserving edits made during I/O. */
 export function applyWalletScan(
   current: Workspace,
@@ -64,20 +91,26 @@ export function applyWalletScan(
           ...wallet,
           // Preserve evidence identity for a quiet check, including histories and
           // derivation bindings. Refresh timing and queues are separate metadata.
-          addresses:
-            JSON.stringify(wallet.addresses) === JSON.stringify(scanned.addresses)
-              ? wallet.addresses
-              : scanned.addresses,
+          addresses: sameWalletAddresses(wallet.addresses, scanned.addresses)
+            ? wallet.addresses
+            : scanned.addresses,
           scannedAt: scanned.scannedAt,
           scanComplete: scanned.scanComplete,
           scanLimit: scanned.scanLimit,
           scanGap: scanned.scanGap,
-          pendingTransactionIds:
-            JSON.stringify(wallet.pendingTransactionIds ?? []) ===
-            JSON.stringify(scanned.pendingTransactionIds ?? [])
-              ? wallet.pendingTransactionIds
-              : scanned.pendingTransactionIds,
+          pendingTransactionIds: sameList(
+            wallet.pendingTransactionIds,
+            scanned.pendingTransactionIds,
+          )
+            ? wallet.pendingTransactionIds
+            : scanned.pendingTransactionIds,
           lastActivity: scanned.lastActivity,
+          historyLimitAddresses: sameList(
+            wallet.historyLimitAddresses,
+            scanned.historyLimitAddresses,
+          )
+            ? wallet.historyLimitAddresses
+            : scanned.historyLimitAddresses,
         };
       }),
     },
@@ -102,7 +135,8 @@ export function carryScanMetadata(snapshot: Workspace, latest: Workspace): Works
       wallet.scanLimit === current.scanLimit &&
       wallet.scanGap === current.scanGap &&
       wallet.pendingTransactionIds === current.pendingTransactionIds &&
-      wallet.lastActivity === current.lastActivity
+      wallet.lastActivity === current.lastActivity &&
+      wallet.historyLimitAddresses === current.historyLimitAddresses
     )
       return wallet;
     changed = true;
@@ -115,6 +149,7 @@ export function carryScanMetadata(snapshot: Workspace, latest: Workspace): Works
       scanGap: current.scanGap,
       pendingTransactionIds: current.pendingTransactionIds,
       lastActivity: current.lastActivity,
+      historyLimitAddresses: current.historyLimitAddresses,
     };
   });
   return changed

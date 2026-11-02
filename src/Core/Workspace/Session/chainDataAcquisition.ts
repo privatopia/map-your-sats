@@ -28,7 +28,13 @@ import { scanWallet } from '../Wallets/scanning';
 import { applyWalletScan } from '../Wallets/walletActivity';
 import { sameWalletDerivation } from '../Wallets/walletDerivation';
 import type { Wallet } from '../Wallets/wallets';
-import { fetchWalletUtxos, type WalletUtxoBatch } from '../Wallets/WalletUtxos/fetchWalletUtxos';
+import {
+  addressNeedsCoinCheck,
+  fetchWalletUtxos,
+  type WalletUtxoBatch,
+} from '../Wallets/WalletUtxos/fetchWalletUtxos';
+import { MAX_ADDRESS_OBSERVATIONS } from '../budgets';
+import type { AddressUtxoObservation } from '../../ChainData/observations';
 import {
   analysisInputFingerprint,
   analysisScanScope,
@@ -72,16 +78,12 @@ export interface ChainDataAcquisition {
   };
   observe: {
     /** One refresh intention: accepted discovery, bounded coin batches, then changed-evidence analysis. */
-    walletRefresh: (
-      wallet: Wallet,
-      options: Pick<Parameters<typeof scanWallet>[3], 'gap' | 'maxIndex' | 'signal' | 'onProgress'>,
-    ) => Promise<
-      Awaited<ReturnType<typeof scanWallet>> & {
-        snapshot: Workspace;
-        coins: WalletUtxoBatch;
-        analysis?: AnalysisScan;
-      }
-    >;
+    walletRefresh: (wallet: Wallet, options: WalletRefreshOptions) => Promise<WalletRefreshResult>;
+    /** One analysis pass over the union of the wallets' loaded transactions, accepted in one edit. */
+    walletAnalysis: (
+      walletIds: readonly string[],
+      options?: { signal?: AbortSignal },
+    ) => Promise<AnalysisScan | undefined>;
     /** Retain completed watched-address checks if a later address fails or is cancelled. */
     watchedAddresses: (
       addresses: readonly string[],
@@ -110,6 +112,35 @@ export interface ChainDataAcquisition {
       },
     ) => ReturnType<typeof loadAddress>;
   };
+}
+
+export type WalletRefreshOptions = Pick<
+  Parameters<typeof scanWallet>[3],
+  'gap' | 'maxIndex' | 'signal' | 'onProgress' | 'activeOnly'
+> & {
+  /** False defers wallet analysis to the caller, for example until a bulk import ends. */
+  analysis?: boolean;
+};
+
+export type WalletRefreshResult = Awaited<ReturnType<typeof scanWallet>> & {
+  snapshot: Workspace;
+  coins: WalletUtxoBatch;
+  analysis?: AnalysisScan;
+  /** Addresses whose coins were not queried because their history did not change. */
+  unchangedAddresses?: number;
+};
+
+/** The same coins with the same placement, regardless of check time or order. */
+export function sameAddressUtxos(
+  previous: AddressUtxoObservation | undefined,
+  next: AddressUtxoObservation,
+): boolean {
+  if (!previous || previous.network !== next.network) return false;
+  if (previous.utxos.length !== next.utxos.length) return false;
+  const key = (utxo: AddressUtxoObservation['utxos'][number]) =>
+    `${utxo.txid}:${utxo.vout}:${utxo.valueSats}:${utxo.height}`;
+  const keys = new Set(previous.utxos.map(key));
+  return next.utxos.every((utxo) => keys.has(key(utxo)));
 }
 
 export type AddressObservations = Pick<
@@ -213,6 +244,77 @@ export function createChainDataAcquisition({
       identity,
     );
   };
+  const withAddressObservations = (current: Workspace, observations: AddressObservations) => {
+    let data = current.chainData;
+    for (const kind of ['addressHistories', 'addressBalances', 'addressUtxos'] as const) {
+      for (const [address, observation] of Object.entries(observations[kind] ?? {})) {
+        addressToScriptHash(address, current.network);
+        const schema =
+          kind === 'addressHistories'
+            ? addressHistorySchema
+            : kind === 'addressBalances'
+              ? addressBalanceSchema
+              : addressUtxoObservationSchema;
+        schema.parse(observation);
+        if ('network' in observation && observation.network !== current.network)
+          throw new Error('Address observation belongs to a different network.');
+        const previous = current.chainData[kind]?.[address];
+        if (previous && fetchScope!.isOlderDataObservation(observation, previous)) continue;
+        if (data === current.chainData) data = { ...data };
+        // Each map retains its own observation shape; validation above checks that shape.
+        Object.assign(data, { [kind]: { ...data[kind], [address]: observation } });
+      }
+    }
+    return data === current.chainData ? current : { ...current, chainData: data };
+  };
+  /** Changed coin sets only, within the observation budget. Redundant empty results for
+   * addresses whose wallet history is empty make room first; anything still over the
+   * budget is returned as not recorded rather than failing the whole refresh. */
+  const withWalletCoins = (
+    current: Workspace,
+    observations: Record<string, AddressUtxoObservation>,
+  ): { workspace: Workspace; dropped: string[] } => {
+    const existing = current.chainData.addressUtxos ?? {};
+    const changed = Object.entries(observations).filter(
+      ([address, observation]) => !sameAddressUtxos(existing[address], observation),
+    );
+    if (!changed.length) return { workspace: current, dropped: [] };
+    let base = current;
+    let room = MAX_ADDRESS_OBSERVATIONS - Object.keys(existing).length;
+    const added = changed.filter(([address]) => !existing[address]).length;
+    if (added > room) {
+      const redundant = new Set<string>();
+      for (const wallet of current.wallets.definitions)
+        for (const address of wallet.addresses)
+          if (
+            address.history &&
+            !address.history.length &&
+            existing[address.address]?.utxos.length === 0
+          )
+            redundant.add(address.address);
+      if (redundant.size) {
+        const kept = Object.fromEntries(
+          Object.entries(existing).filter(([address]) => !redundant.has(address)),
+        );
+        room += redundant.size;
+        base = { ...current, chainData: { ...current.chainData, addressUtxos: kept } };
+      }
+    }
+    const accepted: Record<string, AddressUtxoObservation> = {};
+    const dropped: string[] = [];
+    const retained = base.chainData.addressUtxos ?? {};
+    for (const [address, observation] of changed) {
+      if (!retained[address]) {
+        if (room <= 0) {
+          dropped.push(address);
+          continue;
+        }
+        room--;
+      }
+      accepted[address] = observation;
+    }
+    return { workspace: withAddressObservations(base, { addressUtxos: accepted }), dropped };
+  };
   const recordAddressObservations = (
     observations: AddressObservations,
     accept?: (workspace: Workspace) => boolean,
@@ -221,28 +323,8 @@ export function createChainDataAcquisition({
     if (!activeWorkspace) return false;
     currentSession(activeWorkspace.id)?.edit((current) => {
       if (accept && !accept(current)) return current;
-      let data = current.chainData;
-      for (const kind of ['addressHistories', 'addressBalances', 'addressUtxos'] as const) {
-        for (const [address, observation] of Object.entries(observations[kind] ?? {})) {
-          addressToScriptHash(address, current.network);
-          const schema =
-            kind === 'addressHistories'
-              ? addressHistorySchema
-              : kind === 'addressBalances'
-                ? addressBalanceSchema
-                : addressUtxoObservationSchema;
-          schema.parse(observation);
-          if ('network' in observation && observation.network !== current.network)
-            throw new Error('Address observation belongs to a different network.');
-          const previous = current.chainData[kind]?.[address];
-          if (previous && fetchScope!.isOlderDataObservation(observation, previous)) continue;
-          if (data === current.chainData) data = { ...data };
-          // Each map retains its own observation shape; validation above checks that shape.
-          Object.assign(data, { [kind]: { ...data[kind], [address]: observation } });
-        }
-      }
       accepted = true;
-      return data === current.chainData ? current : { ...current, chainData: data };
+      return withAddressObservations(current, observations);
     }, false);
     return accepted;
   };
@@ -427,6 +509,8 @@ export function createChainDataAcquisition({
           );
         if (!isBound(session.data))
           throw new DOMException('Wallet was removed or replaced.', 'AbortError');
+        const before =
+          session.data.wallets.definitions.find((entry) => entry.id === wallet.id) ?? wallet;
         const result = await scanWallet(
           wallet,
           session.data.network,
@@ -440,112 +524,230 @@ export function createChainDataAcquisition({
         const latest = requireSession(options.signal);
         if (!isBound(latest.data))
           throw new DOMException('Wallet was removed or replaced.', 'AbortError');
-        latest.edit(
-          (current) => applyWalletScan(current, result.wallet, result.transactions),
-          false,
-        );
-        // Discovery is an accepted checkpoint even if checking coins later fails or is cancelled.
-        const discovered = requireSession(options.signal).data.wallets.definitions.find(
+        // Discovery, changed coins, analysis findings and completion are accepted together in
+        // one edit below. Discovery is kept even if checking coins later fails or is cancelled.
+        const baseAddresses = latest.data.wallets.definitions.find(
           (entry) => entry.id === wallet.id,
-        )!;
-        const acceptsCoins = (current: Workspace) =>
+        )!.addresses;
+        const sameBase = (current: Workspace) =>
           isBound(current) &&
           current.wallets.definitions.some(
-            (entry) => entry.id === wallet.id && entry.addresses === discovered.addresses,
+            (entry) => entry.id === wallet.id && entry.addresses === baseAddresses,
           );
-        let coins: WalletUtxoBatch | undefined;
-        let cursor = 0;
-        do {
-          if (!acceptsCoins(requireSession(options.signal).data))
-            throw new DOMException('Wallet changed during refresh.', 'AbortError');
-          const batch = await fetchWalletUtxos(session.data.network, discovered, {
-            cursor,
-            signal: requestSignal(options.signal),
-            readAddressUtxos: getAddressUtxos,
-            onProgress: (loaded, total) =>
-              options.onProgress?.({
-                done: loaded,
-                total,
-                message: `Checking coins ${loaded}/${total}`,
-              }),
-          });
-          if (!acceptsCoins(requireSession(options.signal).data))
-            throw new DOMException('Wallet changed during refresh.', 'AbortError');
-          recordAddressObservations({ addressUtxos: batch.observations }, acceptsCoins);
-          coins = coins
-            ? {
-                ...batch,
-                records: [...coins.records, ...batch.records],
-                observations: { ...coins.observations, ...batch.observations },
-                successfulAddresses: coins.successfulAddresses + batch.successfulAddresses,
-                errors: [...coins.errors, ...batch.errors],
-              }
-            : batch;
-          cursor = batch.nextCursor ?? batch.totalAddresses;
-        } while (coins.nextCursor !== undefined);
-        const snapshot = requireSession(options.signal).data;
-        const scope = analysisScanScope(snapshot, undefined, discovered);
-        const fingerprint = analysisInputFingerprint(snapshot, scope.txids);
+        const discoveredWorkspace = applyWalletScan(
+          latest.data,
+          result.wallet,
+          result.transactions,
+        );
+        const discovered = discoveredWorkspace.wallets.definitions.find(
+          (entry) => entry.id === wallet.id,
+        )!;
+        let coins: WalletUtxoBatch = {
+          network: session.data.network,
+          walletId: wallet.id,
+          records: [],
+          observations: {},
+          checkedAt: '',
+          totalAddresses: 0,
+          checkedAddresses: 0,
+          successfulAddresses: 0,
+          errors: [],
+        };
         let analysis: AnalysisScan | undefined;
-        if (scope.txids.length && analyzedInputs.get(wallet.id) !== fingerprint) {
-          options.onProgress?.({ done: 0, message: 'Updating wallet analysis' });
-          analysis = await scanAnalysis(
-            snapshot,
-            scope,
-            scanDefaults(),
-            requestSignal(options.signal),
+        let unchangedAddresses = 0;
+        let coinsComplete = false;
+        let failure: { error: unknown } | undefined;
+        try {
+          // History lists every receive and spend, including the mempool, so an address whose
+          // history did not change since its saved coin check still has the same coins.
+          const savedHistory = new Map(
+            before.addresses.map((address) => [address.address, JSON.stringify(address.history)]),
           );
-          const latest = requireSession(options.signal);
-          if (!acceptsCoins(latest.data) || !analysisScanMatches(analysis, latest.data))
-            throw new DOMException('Wallet evidence changed during analysis.', 'AbortError');
-          const completed = analysis;
-          latest.edit(
-            (current) =>
-              analysisScanMatches(completed, current)
+          const saved = latest.data.chainData.addressUtxos ?? {};
+          const toCheck = discovered.addresses.filter((address) => {
+            if (!addressNeedsCoinCheck(address)) return false;
+            if (
+              options.activeOnly &&
+              saved[address.address] &&
+              savedHistory.get(address.address) === JSON.stringify(address.history)
+            ) {
+              unchangedAddresses++;
+              return false;
+            }
+            return true;
+          });
+          let cursor = 0;
+          while (toCheck.length) {
+            if (!sameBase(requireSession(options.signal).data))
+              throw new DOMException('Wallet changed during refresh.', 'AbortError');
+            const batch = await fetchWalletUtxos(
+              session.data.network,
+              { ...discovered, addresses: toCheck },
+              {
+                cursor,
+                signal: requestSignal(options.signal),
+                readAddressUtxos: getAddressUtxos,
+                onProgress: (loaded, total) =>
+                  options.onProgress?.({
+                    done: loaded,
+                    total,
+                    message: `Checking coins ${loaded}/${total}`,
+                  }),
+              },
+            );
+            coins =
+              cursor > 0
                 ? {
-                    ...current,
-                    analysis: {
-                      ...current.analysis,
-                      findings: mergeScanFindings(current.analysis.findings, completed),
-                    },
+                    ...batch,
+                    records: [...coins.records, ...batch.records],
+                    observations: { ...coins.observations, ...batch.observations },
+                    successfulAddresses: coins.successfulAddresses + batch.successfulAddresses,
+                    errors: [...coins.errors, ...batch.errors],
                   }
-                : current,
-            false,
-          );
-          // Retry failed tools on the next refresh rather than marking their input complete.
-          if (!analysis.reports.some((report) => report.status === 'error'))
-            analyzedInputs.set(wallet.id, fingerprint);
+                : batch;
+            if (batch.nextCursor === undefined) break;
+            cursor = batch.nextCursor;
+          }
+          if (!sameBase(requireSession(options.signal).data))
+            throw new DOMException('Wallet changed during refresh.', 'AbortError');
+          coinsComplete = true;
+          if (options.analysis !== false) {
+            const provisional = withWalletCoins(
+              applyWalletScan(
+                requireSession(options.signal).data,
+                result.wallet,
+                result.transactions,
+              ),
+              coins.observations,
+            ).workspace;
+            const scope = analysisScanScope(provisional, undefined, discovered);
+            const fingerprint = analysisInputFingerprint(provisional, scope.txids);
+            if (scope.txids.length && analyzedInputs.get(wallet.id) !== fingerprint) {
+              options.onProgress?.({ done: 0, message: 'Updating wallet analysis' });
+              analysis = await scanAnalysis(
+                provisional,
+                scope,
+                scanDefaults(),
+                requestSignal(options.signal),
+              );
+            }
+          }
+        } catch (error) {
+          failure = { error };
         }
-        const completedSession = requireSession(options.signal);
-        if (!acceptsCoins(completedSession.data))
-          throw new DOMException('Wallet changed during refresh.', 'AbortError');
-        if (
-          result.wallet.scanComplete &&
-          !coins.errors.length &&
-          !analysis?.reports.some((report) => report.status === 'error')
-        ) {
-          const refreshedAt = new Date().toISOString();
-          completedSession.edit(
-            (current) => ({
-              ...current,
+        let accepted = false;
+        let analysisAccepted = false;
+        const committed = currentSession(session.data.id);
+        committed?.edit((current) => {
+          if (!isBound(current)) return current;
+          accepted = true;
+          let next = applyWalletScan(current, result.wallet, result.transactions);
+          if (!sameBase(current)) return next;
+          if (coinsComplete || Object.keys(coins.observations).length) {
+            const recorded = withWalletCoins(next, coins.observations);
+            next = recorded.workspace;
+            if (recorded.dropped.length)
+              coins = {
+                ...coins,
+                errors: [
+                  ...coins.errors,
+                  ...recorded.dropped.map((address) => ({
+                    address,
+                    message:
+                      'The workspace observation limit was reached. These coins were not saved.',
+                  })),
+                ],
+              };
+          }
+          const completed = analysis;
+          if (completed && analysisScanMatches(completed, next)) {
+            analysisAccepted = true;
+            next = {
+              ...next,
+              analysis: {
+                ...next.analysis,
+                findings: mergeScanFindings(next.analysis.findings, completed),
+              },
+            };
+          }
+          if (
+            !failure &&
+            result.wallet.scanComplete &&
+            !coins.errors.length &&
+            (!analysis || (analysisAccepted && !analysis.reports.some((r) => r.status === 'error')))
+          ) {
+            const refreshedAt = new Date().toISOString();
+            next = {
+              ...next,
               wallets: {
-                ...current.wallets,
-                definitions: current.wallets.definitions.map((entry) =>
+                ...next.wallets,
+                definitions: next.wallets.definitions.map((entry) =>
                   entry.id === wallet.id ? { ...entry, refreshedAt } : entry,
                 ),
               },
-            }),
-            false,
-          );
-        }
+            };
+          }
+          return next;
+        }, false);
+        if (failure) throw failure.error;
+        if (!accepted) throw new DOMException('Wallet was removed or replaced.', 'AbortError');
+        // Findings for evidence that changed meanwhile are dropped and the next refresh
+        // analyses again; failed tools are likewise retried rather than marked complete.
+        if (
+          analysis &&
+          analysisAccepted &&
+          !analysis.reports.some((report) => report.status === 'error')
+        )
+          analyzedInputs.set(wallet.id, analysis.inputFingerprint ?? '');
         const completedSnapshot = requireSession(options.signal).data;
         return {
           ...result,
           wallet: completedSnapshot.wallets.definitions.find((entry) => entry.id === wallet.id)!,
           coins,
-          analysis,
+          analysis: analysisAccepted ? analysis : undefined,
+          unchangedAddresses,
           snapshot: completedSnapshot,
         };
+      },
+      walletAnalysis: async (walletIds, options = {}) => {
+        const session = requireSession(options.signal);
+        const wallets = session.data.wallets.definitions.filter((entry) =>
+          walletIds.includes(entry.id),
+        );
+        const txids = [
+          ...new Set(
+            wallets.flatMap((entry) => analysisScanScope(session.data, undefined, entry).txids),
+          ),
+        ].sort();
+        if (!txids.length) return undefined;
+        const scope = {
+          kind: 'wallet' as const,
+          label: wallets.length === 1 ? `Wallet ${wallets[0].name}` : `${wallets.length} wallets`,
+          explanation:
+            'Loaded transactions associated with verified derived addresses of these wallets. Unloaded history and undiscovered addresses are not scanned.',
+          txids,
+        };
+        const analysis = await scanAnalysis(
+          session.data,
+          scope,
+          scanDefaults(),
+          requestSignal(options.signal),
+        );
+        let accepted = false;
+        requireSession(options.signal).edit((current) => {
+          if (!analysisScanMatches(analysis, current)) return current;
+          accepted = true;
+          return {
+            ...current,
+            analysis: {
+              ...current.analysis,
+              findings: mergeScanFindings(current.analysis.findings, analysis),
+            },
+          };
+        }, false);
+        if (!accepted)
+          throw new DOMException('Wallet evidence changed during analysis.', 'AbortError');
+        return analysis;
       },
       watchedAddresses: async (addresses, options = {}) => {
         const session = requireSession(options.signal);

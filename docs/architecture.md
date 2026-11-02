@@ -123,7 +123,11 @@ in its module-owned Integration suite; production code cannot depend on that sui
 An unlocked session holds the workspace and its password in memory only.
 Mutations increment a revision; autosave debounces, serializes an encrypted
 snapshot in a worker and records which revision reached storage. Saves are
-serialized. Locking waits for a current save
+serialized. Long-running work such as a wallet scan holds `throttleAutosave`:
+while held, an automatic save starts at most every 8 seconds instead of after a
+quiet period, and releasing the last hold saves at once. Leaving the page saves
+pending edits on a best-effort basis. Store patches that change nothing notify no
+subscriber. Locking waits for a current save
 before dropping the session; a failed save leaves the session open with its
 edits.
 
@@ -143,8 +147,9 @@ Graph lookup reports completion through its existing `submit` intention rather
 than requiring callers to infer success from loaded evidence. Workspace opens
 Graph after completion, capturing the originating workbench for a contextual
 return. The global linked-lookup banner clears only the reference that completed;
-rejected, unavailable, cancelled and failed lookups leave it pending. Operation
-admission and background preemption remain with `useWorkspaceOperation`.
+rejected, unavailable, cancelled and failed lookups leave it pending. Foreground
+operation admission remains with `useWorkspaceOperation`; wallet scans run beside
+it in the wallet scan queue (see Wallets and scanning).
 Graph ancestry can reveal only saved parents while offline, without trying
 missing transactions. Inspector navigation checks saved parents and exact spend
 links across all saved transactions, independently of workspace entity membership; live
@@ -392,10 +397,17 @@ group. Channel key material is not kept yet; a funding-output matcher would need
 its own separately validated record.
 
 Session's `observe.walletRefresh` is the single Wallet intention: bounded history
-and admitted transaction loading, all discovered-address coin batches, then the
-existing analysis scan/merge path when material inputs change. Completed history
-and coin batches publish independently, preserving checkpoints if later work
-fails or is cancelled. Session/key/address bindings reject late results. Analysis
+and admitted transaction loading, coin batches for discovered addresses with
+history, then the existing analysis scan/merge path when material inputs change.
+Discovery, changed coin sets, findings and completion are accepted in one
+workspace edit at the end; on failure or cancellation that edit still carries
+discovery and completed coin batches. A background refresh (`activeOnly`) rereads
+only addresses with history and the gap after the last used one, and skips the
+coin query for an address whose history did not change since its saved check.
+An address over the server's history limit is skipped and listed in the wallet's
+`historyLimitAddresses` instead of failing the scan. `analysis: false` defers
+analysis; `observe.walletAnalysis` then runs it once over the union of several
+wallets. Session/key/address bindings reject late results. Analysis
 fingerprints are transient per acquisition/session; findings remain in the existing
 analysis collection. An unchanged completed fingerprint skips recomputation; failed
 tools are eligible for retry. Wallet `refreshedAt` records completion only after
@@ -405,22 +417,70 @@ a later history omits them.
 
 UTXO checks publish native observations into encrypted `chainData.addressUtxos`,
 shared with Graph. Wallets projects them over verified scripts; there is no second
-persisted balance or coin collection. Refresh automatically continues 100-address
-batches. Exact amount/script matching governs loaded outputs. Failed checks retain
+persisted balance or coin collection. An address whose discovered history is empty
+is not queried and has no stored observation: its empty history at the wallet's
+scan time is the coin evidence. A refresh records an observation only when the coin
+set changed, not for a renewed check date. Refresh automatically continues
+100-address batches. Exact amount/script matching governs loaded outputs. Failed checks retain
 prior observations and dates. The aggregate date is the oldest contributing check.
 Loaded exact spenders exclude saved coins from current candidates while preserving
 the historical observation and review decision. Coverage distinguishes conflicts,
 missing data and incomplete discovery and points to Refresh recovery.
 
-`useWalletActivity` schedules the existing Session intention. The encrypted view
-setting defaults on. All wallets run sequentially every 60 seconds by default,
-selected first; the encrypted View owns the editable interval,
-while unlocked and visible. A newly imported wallet gets an initial refresh even
-with the setting off. Per-session attempts avoid repeated runs on presentation
-edits. The existing `useWorkspaceOperation` accepts background work, preempts it
-for foreground work and waits for cancellation before admitting that work. It is
-the single operation arbiter; React retains only progress and accepted-check
-projections. Lock/switch drops transient state and cancels owned requests.
+`useWalletActivity` schedules the existing Session intention through its private
+`WalletScanQueue`, one per unlocked session. Newly added wallets are scanned
+together as an import with analysis deferred to the end, even with monitoring
+off. Monitoring defaults on up to 10 wallets and off above that; the encrypted
+view's `automaticWalletRefresh` and `walletRefreshIntervalSeconds` (default 15
+minutes) win when set. A tick (at most a minute) refreshes the single most
+overdue wallet, selected first, measured from the later of the session attempt
+and the saved scan time. Lock/switch disposes the queue, cancelling its scan.
+`WalletScanPanel` shows imports and multi-wallet scans from every workbench.
+
+#### Decision: wallet scans run beside foreground work
+
+Importing about 30 real wallets made the app unusable. Measured causes: each
+refresh made three or more workspace edits plus one per 100 addresses; every
+edit re-derived the entity projection and Flow's provenance even while Wallet
+was shown; quiet refreshes changed wallet identity and re-derived provenance;
+monitoring checked every wallet and every address's coins each minute; autosave
+re-encrypted after almost every wallet; selecting a wallet cancelled the scan;
+one failing wallet ended it. Numbers are in
+[performance-notes.md](performance-notes.md#many-wallets).
+
+- **Queue instead of the operation slot.** `useWorkspaceOperation` admitted one
+  operation and let foreground work preempt background refreshes, so selection
+  or a lookup threw away a running scan. Wallet scans moved to a queue owned by
+  `useWalletActivity`, the existing owner of monitoring; the operation slot keeps
+  only foreground work and lost its background mode. Refresh edits merge into
+  the latest snapshot, so the two never conflict; removing or replacing a wallet
+  is still caught by the Session bindings. Pause aborts the current wallet and
+  requeues it; Cancel ends the run. Both keep accepted wallets.
+- **Per-wallet isolation.** A failure is recorded on that wallet's row with its
+  reason and the queue continues; Retry requeues it. A history over the server
+  limit is a skipped-address warning, not a failure.
+- **One edit per wallet and bounded saves.** Accepting a refresh in one edit and
+  holding the autosave throttle during a run keeps a 30-wallet import at about one
+  edit per wallet and a save every 8 seconds at most.
+- **Heavy projections key on what they read.** The entity projection and Flow's
+  provenance keep their last shown snapshot while neither Graph nor (for the
+  entity projection) Analysis is shown. Wallet matching and the shared provenance
+  cache ignore refresh dates; provenance reads only wallet-address coin
+  observations. Wallet objects still carry `scannedAt` and `lastActivity`, so
+  persistence and the wallet model are unchanged.
+- **Coin observation cap.** `addressUtxos` and `addressBalances` stay capped at
+  10,000 records while wallets may hold 50,000 addresses. Rather than raising the
+  caps, refresh stops storing empty results for addresses with an empty history.
+  This keeps documents readable by earlier versions that enforce 10,000 (a
+  workspace syncs between machines), avoids up to 50,000 mostly empty records and
+  as many requests per refresh, and keeps the evidence: the empty history is the
+  observation. If changed coins still would not fit, redundant stored empty
+  results are dropped first and anything left is reported as unsaved coin checks
+  on that wallet instead of failing the refresh.
+- **Not changed.** The one-job codec worker stays: reusing it would keep the
+  password and decrypted copies alive in a long-lived worker, and the throttle
+  already removes most saves. A persistent worker with a session key, a shared
+  chain index and incremental provenance remain structural work.
 
 ### Request scheduling
 
@@ -496,7 +556,10 @@ from human metadata: `GraphMetadataProjection` applies labels and icons for the
 Inspector and Entities without rebuilding chain, wallet or scan indexes, and
 bookmarks and notes only change the listing when a metadata filter is active.
 Filter changes go through `useDeferredValue`, so controls commit first and a
-large listing can yield. `loadedSpenders.ts` and `connectionScanNeighbours.ts`
+large listing can yield. While neither Graph nor Analysis is shown, the
+projection keeps its last snapshot (`shownSnapshot.ts`) and reports `live: false`;
+selection pruning waits for a live projection, since an earlier snapshot is not
+evidence that a newer entity is gone. `loadedSpenders.ts` and `connectionScanNeighbours.ts`
 index observed links once for output navigation and scans.
 
 ### Flow: transaction explorer
