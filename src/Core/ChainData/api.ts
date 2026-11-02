@@ -10,6 +10,7 @@ import type { TransactionObservations } from './prevouts';
 import { validateTransactionAddresses } from './transactionValidation';
 import { withHistoryHeight } from './transactionStatus';
 import { type Network, outputScriptHash, addressToScriptHash } from '../Bitcoin';
+import { buildChainDataUnavailableReason, HOSTED_MODE } from '../../buildMode';
 
 import { parseVerboseTransaction } from './verboseTransaction';
 export interface BackendStatus {
@@ -85,6 +86,15 @@ export async function rpc<T>(
   params: unknown[],
   signal?: AbortSignal,
 ): Promise<T> {
+  // The hosted build has no backend. Refuse before any request is built, so the bundle keeps
+  // no reachable /api path.
+  if (HOSTED_MODE)
+    throw new RpcError(
+      buildChainDataUnavailableReason() ?? 'Live chain data is unavailable.',
+      undefined,
+      undefined,
+      'backend-unavailable',
+    );
   assertNetwork(network);
   const response = await fetch('/api/rpc', {
     method: 'POST',
@@ -151,6 +161,7 @@ function assertNetwork(network: Network): void {
 
 /** Configured capabilities remain available when one upstream pair is offline. */
 export async function backendNetworks(signal?: AbortSignal): Promise<Network[]> {
+  if (HOSTED_MODE) return [];
   const response = await fetch('/api/networks', { signal });
   if (!response.ok) throw new Error('Could not discover configured Bitcoin networks.');
   const parsed = capabilitiesSchema.safeParse(await response.json());
@@ -169,6 +180,7 @@ export async function backendStatus(
   network: Network,
   signal?: AbortSignal,
 ): Promise<BackendStatus> {
+  if (HOSTED_MODE) return { network, connected: false, error: buildChainDataUnavailableReason() };
   assertNetwork(network);
   const response = await fetch(`/api/status?network=${network}`, { signal });
   if (!response.ok) throw new Error('Backend unavailable');

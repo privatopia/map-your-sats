@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createChainDataAcquisition } from '../Core/Workspace/Session/chainDataAcquisition';
 import type { Workspace } from '../Core/Workspace/workspace';
 import { useBackendNetworks } from './useBackendNetworks';
+import { HOSTED_MODE } from '../buildMode';
+import type { Network } from '../Core/Bitcoin';
 import { useWorkspaces } from './Workspace/useWorkspaces';
 import type { SavedWorkspace } from '../Core/Workspace/Persistence';
 import { appServices } from './appServices';
@@ -12,6 +14,9 @@ import {
   type FeedbackInput,
   type FeedbackOptions,
 } from './feedback';
+
+/** Without a backend every network can hold an offline workspace. */
+const BROWSER_ONLY_NETWORKS: Network[] = ['mainnet', 'testnet4'];
 
 type SetNotice = (feedback: FeedbackInput, options?: FeedbackOptions) => void;
 
@@ -50,6 +55,7 @@ export function useAppState() {
   const displayNetwork = activeWorkspace?.network ?? networks?.[0];
   const status = displayNetwork ? statuses[displayNetwork] : undefined;
   const unsupportedNetwork =
+    !HOSTED_MODE &&
     !!activeWorkspace &&
     !activeWorkspace.demo &&
     !!networks &&
@@ -63,7 +69,11 @@ export function useAppState() {
   const connected = !!status?.connected && !statusError;
   const [deleteEntry, setDeleteEntry] = useState<SavedWorkspace>();
   const startWorkspace = () => setCreateOpen(true);
-  const availableNetworks = discoveryError ? undefined : networks;
+  const availableNetworks = HOSTED_MODE
+    ? BROWSER_ONLY_NETWORKS
+    : discoveryError
+      ? undefined
+      : networks;
   const [deepLinkRef, setDeepLinkRef] = useState<string>();
   // A #?s= fragment is external navigation intent: consume it once and clear it
   // from the address bar so the reference never re-enters history or logs.

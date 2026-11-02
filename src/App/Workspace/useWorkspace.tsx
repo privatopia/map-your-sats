@@ -38,6 +38,7 @@ import { useAddressEvidence } from './Workbenches/Graph/Address/useAddressEviden
 import { useAddressNavigation } from './Workbenches/Graph/Address/useAddressNavigation';
 import { useGraphExpansion } from './Workbenches/Graph/Navigation/useGraphExpansion';
 import { useGraphLookup } from './Workbenches/Graph/Navigation/useGraphLookup';
+import { buildChainDataUnavailableReason } from '../../buildMode';
 import { useWorkspaceOperation } from './useWorkspaceOperation';
 import { useWalletActivity } from './Workbenches/Wallet/useWalletActivity';
 import {
@@ -376,18 +377,20 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     !!activeWorkspace &&
     !!networks?.includes(activeWorkspace.network) &&
     !activeWorkspace.demo;
-  const chainDataDisabledReason = activeWorkspace?.demo
-    ? 'Legacy synthetic workspace. Live lookups are disabled.'
-    : unsupportedNetwork
-      ? `Backend does not support ${activeWorkspace!.network}.`
-      : discoveryError ||
-        (!networks
-          ? 'Discovering supported networks…'
-          : !status
-            ? `Checking ${activeWorkspace?.network ?? displayNetwork ?? 'Bitcoin'} connection…`
-            : !connected
-              ? `${activeWorkspace?.network ?? displayNetwork ?? 'Bitcoin'} backend is unavailable.`
-              : undefined);
+  const chainDataDisabledReason =
+    buildChainDataUnavailableReason() ??
+    (activeWorkspace?.demo
+      ? 'Legacy synthetic workspace. Live lookups are disabled.'
+      : unsupportedNetwork
+        ? `Backend does not support ${activeWorkspace!.network}.`
+        : discoveryError ||
+          (!networks
+            ? 'Discovering supported networks…'
+            : !status
+              ? `Checking ${activeWorkspace?.network ?? displayNetwork ?? 'Bitcoin'} connection…`
+              : !connected
+                ? `${activeWorkspace?.network ?? displayNetwork ?? 'Bitcoin'} backend is unavailable.`
+                : undefined));
   const canTraceAncestry = canLoadChainData;
   const transactionEvidence = app.chainDataAcquisition;
   const evidenceWallet = wallet ?? activeWorkspace?.wallets.definitions[0];
