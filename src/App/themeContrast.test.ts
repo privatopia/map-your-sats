@@ -30,7 +30,7 @@ function contrast(a: string, b: string) {
 
 const light = block(':root');
 const themes = { light, dark: { ...light, ...block(":root[data-theme='dark']") } };
-const backgrounds = ['color-paper', 'color-surface', 'color-raised', 'color-hover'];
+const backgrounds = ['color-paper', 'color-surface', 'color-raised', 'color-hover', 'color-tint'];
 const text = [
   'color-heading',
   'color-ink',
@@ -48,6 +48,7 @@ const text = [
   'color-provenance-nokyc',
   'color-provenance-mixed',
   'color-provenance-unknown',
+  'color-chip-ink',
 ];
 
 describe.each(Object.entries(themes))('%s theme tokens', (theme, values) => {
@@ -64,6 +65,14 @@ describe.each(Object.entries(themes))('%s theme tokens', (theme, values) => {
     expect(contrast(values['color-accent-ink'], values['color-accent'])).toBeGreaterThanOrEqual(
       4.5,
     );
+  });
+
+  it('keep focus rings at 3:1 on every background', () => {
+    for (const background of backgrounds)
+      expect(
+        contrast(values['color-focus'], values[background]),
+        `color-focus on ${background}`,
+      ).toBeGreaterThanOrEqual(3);
   });
 
   it('match the provenance colours drawn in Flow', () => {

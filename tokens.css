@@ -1,26 +1,35 @@
 /* Map Your Sats by Privatopia design tokens.
- * Light is the default Privatopia theme: navy ink, white surfaces and soft blue tints with
- * brand-500 #1668A6 as the accent. data-theme="dark" swaps in a navy theme derived from
- * brand-800 #002655 with lighter Privatopia blues as accents. Text tokens keep at least
- * WCAG AA (4.5:1) on paper, surface, raised and hover in both themes.
+ * Light is the default Privatopia theme and follows the privatopia.de system: the #FAFBFC
+ * canvas, white surfaces, hairline borders, navy ink, soft blue tints and brand-500 #1668A6
+ * as the accent. Cards use the 10px card radius, dialogs the 15px panel radius and actions
+ * the pill shape; shadows are the site's soft and ambient shadows. data-theme="dark" swaps in
+ * a navy theme derived from brand-800 #002655 with lighter Privatopia blues as accents.
+ * Text tokens keep at least WCAG AA (4.5:1) on paper, surface, raised, hover and tint in both
+ * themes; focus rings keep at least 3:1 against the same backgrounds.
  * Provenance colours stay distinguishable for protanopia, deuteranopia and tritanopia;
  * badges and legends also name each status, so colour is never the only cue.
  */
 :root {
   color-scheme: light;
-  --color-paper: #f4f8fc;
+  --color-paper: #fafbfc;
   --color-surface: #ffffff;
   --color-raised: #edf4fa;
   --color-hover: #e3f2fc;
+  --color-tint: #f4fafe;
   --color-heading: #002655;
   --color-ink: #1d3349;
   --color-muted: #3a4f66;
   --color-faint: #56697e;
-  --color-rule: #c9d6e3;
+  --color-rule: #e1e7ee;
+  --color-rule-strong: #c9d6e3;
+  --color-chip-ink: #003c67;
+  --color-focus: #003c67;
   --color-accent: #1668a6;
   --color-accent-hover: #0f5689;
   --color-accent-pressed: #003c67;
   --color-accent-ink: #ffffff;
+  --color-link: var(--color-accent);
+  --color-link-hover: var(--color-accent-hover);
   --color-tx: #8a5300;
   --color-output: #0b6e7a;
   --color-flow-input: #1d5fb4;
@@ -36,6 +45,9 @@
   --color-backdrop: #00265566;
   --color-shadow: #29333d24;
   --color-shadow-strong: #00265538;
+  --shadow-soft: 0 10px 20px rgb(41 51 61 / 10%);
+  --shadow-ambient: 0 12px 18px -6px rgb(34 56 101 / 4%);
+  --shadow-raised: 0 1px 2px rgb(34 56 101 / 6%);
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%233a4f66' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   --font-display: 'Work Sans', ui-sans-serif, system-ui, sans-serif;
   --font-body: 'Work Sans', ui-sans-serif, system-ui, sans-serif;
@@ -50,15 +62,21 @@
   --panel-padding-inline: 12px;
   --panel-title-size: 15px;
   --text-xs: 11px;
+  --text-eyebrow: 11px;
+  --tracking-eyebrow: 0.1em;
+  --weight-heading: 600;
+  --weight-title: 700;
   --control-height-compact: 30px;
   --control-padding-compact: 4px 7px;
   --text-sm: 12px;
   --text-base: 13px;
   --text-lg: 17px;
   --text-xl: 24px;
-  --radius-sm: 5px;
-  --radius-md: 9px;
-  --radius-lg: 16px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 15px;
+  --radius-card: 10px;
+  --radius-pill: 999px;
   --rule-hair: 1px;
   --ease-ui: cubic-bezier(0.2, 0.65, 0.3, 1);
   --dur-ui: 140ms;
@@ -70,11 +88,15 @@
   --color-surface: #002655;
   --color-raised: #0b3366;
   --color-hover: #144078;
+  --color-tint: #062d5e;
   --color-heading: #f4fafe;
   --color-ink: #e8f1fa;
   --color-muted: #b4c6da;
   --color-faint: #97aeca;
-  --color-rule: #2a5288;
+  --color-rule: #1f477a;
+  --color-rule-strong: #2f5a92;
+  --color-chip-ink: #bcdff7;
+  --color-focus: #8ecbf1;
   --color-accent: #5cbdff;
   --color-accent-hover: #80cbff;
   --color-accent-pressed: #36a8f0;
@@ -94,6 +116,9 @@
   --color-backdrop: #000c1fb8;
   --color-shadow: #00000066;
   --color-shadow-strong: #00000080;
+  --shadow-soft: 0 10px 24px rgb(0 8 24 / 45%);
+  --shadow-ambient: 0 12px 18px -6px rgb(0 8 24 / 35%);
+  --shadow-raised: 0 1px 2px rgb(0 8 24 / 40%);
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23b4c6da' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
