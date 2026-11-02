@@ -790,15 +790,11 @@ A scan does not enumerate every path or guarantee the shortest one. No
 connection within the limits does not prove absence, and a shared transaction
 implies neither common ownership nor which input funded which output.
 
-## Scripts and raw transactions
+## Transaction status
 
 Transaction rows show input/output counts and a confirmation status from
 recorded observations: a block height, **Unconfirmed** for a mempool
-observation, or **Status unknown**. The Inspector's **Scripts and raw
-transaction** section shows saved output scripts as hex and opcodes. **Load raw
-transaction** fetches and verifies the serialized bytes for scriptSig, witness,
-version, locktime and size. Raw data stays in memory for the current selection
-only. Decoding never executes scripts or verifies signatures.
+observation, or **Status unknown**.
 
 ## Freshness and limits
 

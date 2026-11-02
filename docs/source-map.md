@@ -74,7 +74,7 @@ src/
       index.ts                      public primitives; no app or workspace dependencies
       network.ts                    mainnet/testnet4 names and native encoding parameters
       extendedPublicKey.ts          public payload parsing and exact BIP32 child derivation
-      scripts.ts                    public-key scripts, address conversion and assembly inspection
+      scripts.ts                    public-key scripts and address conversion
       rawTransaction.ts             bounded native serialized-transaction decoding
       outputs.ts                    output script interpretation and content comparison
       transaction.ts                native input/output shapes

@@ -47,7 +47,6 @@ import { walletCheckAge } from '../../../../../Core/Workspace/Wallets/walletActi
 import { CopyButton } from '../../../../Controls/CopyButton';
 import { VisibilityActions, type VisibilityProps } from '../../../Selection/VisibilityActions';
 import { emptyAnnotation } from '../../../../../Core/Workspace/Annotations/emptyAnnotation';
-import { ScriptInspector } from './ScriptInspector';
 import { IconPicker } from '../../../../Controls/Metadata/IconPicker';
 import { OpReturnData } from '../../../../Controls/Display/OpReturnData';
 import { indexLoadedSpends } from '../TransactionFlow/transactionFlow';
@@ -944,13 +943,6 @@ export function NodeInspector({
           </div>
         </details>
       )}
-      <ScriptInspector
-        key={`scripts:${activeWorkspace.id}`}
-        workspace={activeWorkspace}
-        selected={selected}
-        loadedSpends={loadedSpends}
-        canLoadChainData={canLoadChainData && !busy}
-      />
       {(showRefresh || showRemove) && (
         <div className="panel-section selection-footer">
           {showRefresh && (

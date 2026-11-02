@@ -977,11 +977,7 @@ suffix and copy action. Other reference callers retain their compact display.
 Arrows express input/transaction/output relationships, never ownership or an
 input-to-output allocation. CSS rails, branches and endpoint caps are removed.
 The Inspector derives selected transactions and their loaded relationships through
-`relatedTransactions.ts`. `ScriptInspector` renders Core Bitcoin's saved-script
-decode; `src/Core/ChainData/rawTransactionInspection.ts` fetches raw bytes on
-demand, delegates native decoding to Core Bitcoin, verifies them against the ID
-and loaded observations, and keeps them in component memory only. Sources are in
-[references.md](references.md).
+`relatedTransactions.ts`. Sources are in [references.md](references.md).
 
 **UTXO status.** `useUtxoStatus` binds an abortable `gettxout` (with mempool)
 to workspace, network and outpoint; results are timestamped, cleared on

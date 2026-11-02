@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Transaction as BitcoinTransaction } from 'bitcoinjs-lib';
 import { decodeRawTransaction } from './rawTransaction';
-import { inspectScript } from './scripts';
 
 function fixture(witness = false) {
   const raw = new BitcoinTransaction();
@@ -47,20 +46,5 @@ describe('native raw transaction decoding', () => {
     const raw = fixture();
     for (const data of [null, {}, 'f', 'zz', '00', raw.toHex() + '00', '00'.repeat(4_000_001)])
       expect(() => decodeRawTransaction(data)).toThrow();
-  });
-});
-
-describe('script assembly inspection', () => {
-  it('distinguishes unknown scripts, empty scripts, malformed pushes and normalized opcodes', () => {
-    expect(inspectScript(undefined)).toEqual({});
-    expect(inspectScript('')).toEqual({ hex: '', asm: '(empty script)' });
-    expect(inspectScript('76a914' + '11'.repeat(20) + '88ac').asm).toBe(
-      'OP_DUP OP_HASH160 ' + '11'.repeat(20) + ' OP_EQUALVERIFY OP_CHECKSIG',
-    );
-    expect(inspectScript('4c05aa')).toMatchObject({
-      hex: '4c05aa',
-      error: expect.stringMatching(/Malformed/),
-    });
-    expect(inspectScript('zz').error).toMatch(/Invalid/);
   });
 });

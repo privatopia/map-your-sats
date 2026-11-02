@@ -13,7 +13,7 @@ workspaces.
   chronologically ordered 3D or flat graph. Follow funding and spending links,
   filter or isolate branches, and inspect address history. The transaction view
   connects inputs and outputs to their transaction, with navigation to exact
-  outputs, script inspection and raw transaction details.
+  outputs.
 - **Understand your wallets.** Import account-level extended public keys for
   single-key legacy, nested SegWit, native SegWit or Taproot wallets. Browse
   transactions, coins, addresses and counterparties, with wallet net changes,
