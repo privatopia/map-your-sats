@@ -26,6 +26,7 @@ import type { EntitySelection } from '../../../Selection/useEntitySelection';
 import EntityBrowser from './EntityBrowser';
 import { ResponsiveIdentifier } from '../../../../Controls/Display/ResponsiveIdentifier';
 import { DEFAULT_INTERVAL_SECONDS, MONITOR_DEFAULT_WALLET_LIMIT } from '../../walletMonitoring';
+import { HOSTED_MODE } from '../../../../../buildMode';
 
 function formatRefreshInterval(seconds: number) {
   return seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds}s`;
@@ -357,7 +358,11 @@ export function EntitiesPanelDetail({
       )}
       <div className="panel-bottom">
         <ShieldCheck size={14} />
-        {activeWorkspace.demo ? 'Synthetic data only' : 'Watch-only · your node'}
+        {activeWorkspace.demo
+          ? 'Synthetic data only'
+          : HOSTED_MODE
+            ? 'Watch-only · this browser'
+            : 'Watch-only · your node'}
       </div>
     </aside>
   );

@@ -3,6 +3,10 @@ import { TransactionFetchProvider } from './Workspace/TransactionFetchProvider';
 import { BookOpen, FolderOpen, Info, Plus } from 'lucide-react';
 import { ToastNotification } from './Controls/ToastNotification';
 import { DeepLinkBanner } from './DeepLinkBanner';
+import { HostedBanner } from './HostedBanner';
+import { HOSTED_MODE, SELF_HOSTING_URL } from '../buildMode';
+import { DEMO_WORKSPACE_ID } from './FrontPage/demoWorkspace';
+import { useDemoWorkspace } from './FrontPage/useDemoWorkspace';
 import { Modal } from './Dialogs';
 import { CreateWorkspaceDialog } from './Workspace/Dialogs/CreateWorkspaceDialog';
 import { ImportWorkspaceDialog } from './Workspace/Dialogs/ImportWorkspaceDialog';
@@ -28,6 +32,7 @@ import { WorkspaceTour } from './Help/WorkspaceTour';
 export default function App() {
   const app = useAppState();
   const workspace = useWorkspace(app);
+  const demo = useDemoWorkspace(app);
   const { activeWorkspace, workspaces, fileInput, workspaceTabs } = app;
   return (
     <div className="app-shell">
@@ -102,20 +107,33 @@ export default function App() {
             <Plus size={16} />
           </button>
         </nav>
-        <button
-          onClick={() => app.setAboutOpen('connection')}
-          aria-label="Connection details"
-          className={`connection connection-action ${app.connected ? 'online' : ''}`}
-          title={app.status?.error || app.statusError || 'Your self-hosted backend'}
-        >
-          <span className="status-dot" />
-          <span className="connection-text">
-            {app.connected
-              ? `${app.status?.network} · ${app.status?.height?.toLocaleString() ?? 'connected'}`
-              : 'Offline'}
-          </span>
-          <span className="connection-network">{app.displayNetwork ?? 'Offline'}</span>
-        </button>
+        {HOSTED_MODE ? (
+          <button
+            onClick={() => app.setAboutOpen('connection')}
+            aria-label="Browser-only mode details"
+            className="connection connection-action browser-only"
+            title="Everything stays in this browser. No chain data is loaded."
+          >
+            <span className="status-dot" />
+            <span className="connection-text">Browser-only</span>
+            <span className="connection-network">{app.displayNetwork ?? 'Local'}</span>
+          </button>
+        ) : (
+          <button
+            onClick={() => app.setAboutOpen('connection')}
+            aria-label="Connection details"
+            className={`connection connection-action ${app.connected ? 'online' : ''}`}
+            title={app.status?.error || app.statusError || 'Your self-hosted backend'}
+          >
+            <span className="status-dot" />
+            <span className="connection-text">
+              {app.connected
+                ? `${app.status?.network} · ${app.status?.height?.toLocaleString() ?? 'connected'}`
+                : 'Offline'}
+            </span>
+            <span className="connection-network">{app.displayNetwork ?? 'Offline'}</span>
+          </button>
+        )}
         <HelpMenu
           actions={[
             {
@@ -132,6 +150,7 @@ export default function App() {
           ]}
         />
       </header>
+      {HOSTED_MODE && <HostedBanner />}
 
       {!activeWorkspace ? (
         <WorkspaceHome
@@ -140,8 +159,11 @@ export default function App() {
           onCreate={app.startWorkspace}
           onOpenFile={() => fileInput.current?.click()}
           onActivate={app.activateWorkspace}
-          onUnlock={app.setUnlock}
+          onUnlock={(entry) =>
+            HOSTED_MODE && entry.id === DEMO_WORKSPACE_ID ? demo.open() : app.setUnlock(entry)
+          }
           onDelete={app.setDeleteEntry}
+          demo={HOSTED_MODE ? demo : undefined}
         />
       ) : (
         <TransactionFetchProvider acquisition={app.chainDataAcquisition}>
@@ -163,8 +185,14 @@ export default function App() {
                       : 'status'
                   }
                 >
-                  {workspace.chainDataDisabledReason} Saved data remains available for offline
-                  analysis.
+                  {workspace.chainDataDisabledReason}{' '}
+                  {HOSTED_MODE ? (
+                    <a href={SELF_HOSTING_URL} target="_blank" rel="noreferrer">
+                      How to self-host
+                    </a>
+                  ) : (
+                    'Saved data remains available for offline analysis.'
+                  )}
                 </span>
               )
             }
@@ -177,6 +205,7 @@ export default function App() {
           initialTab={app.aboutOpen}
           onClose={() => app.setAboutOpen(false)}
           onTour={activeWorkspace ? () => workspace.tour.start() : undefined}
+          browserOnly={HOSTED_MODE}
           status={app.status}
           networks={app.networks}
           statuses={app.statuses}

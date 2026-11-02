@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import {
+  FlaskConical,
   FolderOpen,
   LockKeyhole,
   PencilLine,
   Plus,
+  RotateCcw,
   Server,
   ShieldCheck,
   Tags,
@@ -15,6 +17,8 @@ import {
 import type { SavedWorkspace } from '../../Core/Workspace/Persistence';
 import type { UnlockedWorkspace } from '../../Core/Workspace/Session/WorkspaceStore';
 import { formatLocalTimestamp } from '../Controls/Display/transactionTime';
+import { HOSTED_MODE, SELF_HOSTING_URL } from '../../buildMode';
+import type { DemoWorkspace } from './useDemoWorkspace';
 interface Props {
   saved: SavedWorkspace[];
   sessions: UnlockedWorkspace[];
@@ -23,6 +27,8 @@ interface Props {
   onActivate: (id: string) => void;
   onUnlock: (entry: SavedWorkspace) => void;
   onDelete?: (entry: SavedWorkspace) => void;
+  /** The public demo workspace, offered by the hosted build. */
+  demo?: DemoWorkspace;
 }
 export function WorkspaceHome({
   saved,
@@ -32,6 +38,7 @@ export function WorkspaceHome({
   onActivate,
   onUnlock,
   onDelete,
+  demo,
 }: Props) {
   const [filter, setFilter] = useState('');
   const shown = saved.filter((entry) =>
@@ -61,10 +68,40 @@ export function WorkspaceHome({
         </h1>
         <p>
           Trace every coin in your wallets back to its source and see which ones are tied to your
-          identity. Everything runs on your own node and stays encrypted in your browser.
+          identity.{' '}
+          {HOSTED_MODE
+            ? 'Try it with made-up demo data or your own wallets. Everything stays encrypted in this browser.'
+            : 'Everything runs on your own node and stays encrypted in your browser.'}
         </p>
+        {demo && (
+          <div className="welcome-demo">
+            <button
+              className="primary"
+              data-testid="open-demo-workspace"
+              disabled={!!demo.busy}
+              onClick={demo.open}
+            >
+              <FlaskConical size={17} aria-hidden="true" />
+              {demo.busy === 'open' ? 'Opening the demo…' : 'Open the demo workspace'}
+            </button>
+            <span className="small muted">
+              Made-up testnet4 wallets, labels and trades. Public data, no real funds.
+            </span>
+            {demo.saved && (
+              <button
+                type="button"
+                className="text-button welcome-demo-reset"
+                disabled={!!demo.busy}
+                onClick={demo.reset}
+              >
+                <RotateCcw size={13} aria-hidden="true" />
+                {demo.busy === 'reset' ? 'Resetting…' : 'Reset demo'}
+              </button>
+            )}
+          </div>
+        )}
         <div className="welcome-actions">
-          <button className="primary" onClick={onCreate}>
+          <button className={demo ? undefined : 'primary'} onClick={onCreate}>
             <Plus size={17} />
             New workspace
           </button>
@@ -76,7 +113,7 @@ export function WorkspaceHome({
         <ul className="welcome-trust">
           <li>
             <Server size={15} aria-hidden="true" />
-            <span>Runs on your own node</span>
+            <span>{HOSTED_MODE ? 'No server, no account' : 'Runs on your own node'}</span>
           </li>
           <li>
             <LockKeyhole size={15} aria-hidden="true" />
@@ -178,11 +215,22 @@ export function WorkspaceHome({
         )}
         <div className="welcome-note">
           <ShieldCheck size={20} />
-          <p>
-            <strong>Make sure to connect to your own back-end and Bitcoin/Electrum node.</strong>{' '}
-            Wallet/xpub discovery happens in your browser, but the backend still receives requests
-            for script-hash and transaction queries.
-          </p>
+          {HOSTED_MODE ? (
+            <p>
+              <strong>Nothing you enter leaves this browser.</strong> Addresses are derived here,
+              but this site loads no chain data. To load transactions from your own node,{' '}
+              <a href={SELF_HOSTING_URL} target="_blank" rel="noreferrer">
+                host Map Your Sats yourself
+              </a>
+              .
+            </p>
+          ) : (
+            <p>
+              <strong>Make sure to connect to your own back-end and Bitcoin/Electrum node.</strong>{' '}
+              Wallet/xpub discovery happens in your browser, but the backend still receives requests
+              for script-hash and transaction queries.
+            </p>
+          )}
         </div>
       </div>
     </main>

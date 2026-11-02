@@ -18,6 +18,7 @@ import type { WalletReviewCoverage } from '../../../../Core/Workspace/Wallets/wa
 import type { WalletWorkbenchContext } from './walletWorkbenchContext';
 import { WalletDetailsDialog } from './WalletDetailsDialog';
 import { walletDiscoveryStatus } from './walletDiscoveryStatus';
+import { HOSTED_MODE } from '../../../../buildMode';
 
 export function WalletOverview({
   workspace,
@@ -96,6 +97,8 @@ export function WalletOverview({
   const skippedNote = skipped
     ? `${skipped} ${skipped === 1 ? 'address' : 'addresses'} skipped: history exceeds the server limit`
     : '';
+  // Without a backend, missing chain data is the expected state rather than a problem.
+  const browserOnlyNotice = HOSTED_MODE && !coinIssues && !(!loading && issue) && !skippedNote;
   useEffect(() => {
     if (!menu) return;
     const items = () => [
@@ -275,10 +278,14 @@ export function WalletOverview({
         </div>
         {(!canLoadChainData || coinIssues || (!loading && issue) || skippedNote) && (
           <div
-            className="wallet-review-callout tone-attention wallet-refresh-notice compact-controls"
+            className={`wallet-review-callout${browserOnlyNotice ? '' : ' tone-attention'} wallet-refresh-notice compact-controls`}
             role="status"
           >
-            <TriangleAlert size={16} aria-hidden="true" />
+            {browserOnlyNotice ? (
+              <Info size={16} aria-hidden="true" />
+            ) : (
+              <TriangleAlert size={16} aria-hidden="true" />
+            )}
             <div className="wallet-refresh-notice-content">
               {!loading && issue && <p>{issue}</p>}
               {!loading && refreshIssue && refreshIssue !== issue && <p>{refreshIssue}</p>}

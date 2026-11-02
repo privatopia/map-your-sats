@@ -3,6 +3,7 @@ import { BookOpen, ExternalLink, Info, Keyboard, RefreshCw, ShieldCheck } from '
 import { Modal } from '../Dialogs';
 import type { BackendStatus } from '../../Core/ChainData/api';
 import type { Network } from '../../Core/Bitcoin';
+import { PROJECT_PAGE_URL, SELF_HOSTING_URL } from '../../buildMode';
 import './product.css';
 
 function GitHubMark() {
@@ -22,6 +23,7 @@ export function AboutDialog({
   networks,
   statuses = {},
   onReconnect,
+  browserOnly = false,
 }: {
   initialTab?: 'guide' | 'about' | 'connection';
   onClose: () => void;
@@ -31,6 +33,8 @@ export function AboutDialog({
   networks?: Network[];
   statuses?: Partial<Record<Network, BackendStatus>>;
   onReconnect: () => void;
+  /** The hosted static build: no backend, nothing leaves the browser. */
+  browserOnly?: boolean;
 }) {
   const [tab, setTab] = useState<'guide' | 'about' | 'connection'>(initialTab);
   return (
@@ -137,6 +141,33 @@ export function AboutDialog({
             apply a counterparty to an address and its outputs.
           </p>
         </div>
+      ) : tab === 'connection' && browserOnly ? (
+        <div className="help-content">
+          <h3>Browser-only mode</h3>
+          <p>
+            This site has no backend. Workspaces, derived addresses, labels, trades and imports stay
+            encrypted in this browser and are never sent to Privatopia. Export an encrypted backup
+            before clearing browser data.
+          </p>
+          <p>
+            Chain data is not loaded here: lookups, wallet scans and price refreshes are off.
+            Imported wallets still derive their addresses, and price files still import.
+          </p>
+          <p className="small muted">
+            The site itself still sees your IP address when you load it. For more privacy use a VPN.
+            For full privacy and live chain data from your own node, host Map Your Sats yourself.
+          </p>
+          <div className="about-links">
+            <a href={SELF_HOSTING_URL} target="_blank" rel="noreferrer">
+              Self-hosting guide
+              <ExternalLink size={13} />
+            </a>
+            <a href={PROJECT_PAGE_URL} target="_blank" rel="noreferrer">
+              Project page
+              <ExternalLink size={13} />
+            </a>
+          </div>
+        </div>
       ) : tab === 'connection' ? (
         <div className="help-content">
           <h3>
@@ -207,6 +238,13 @@ export function AboutDialog({
             which ones carry KYC history, and how they moved. Built for mainnet and testnet4, with
             client-owned encrypted workspaces.
           </p>
+          {browserOnly && (
+            <p>
+              <strong>This is the browser-only version.</strong> Everything you enter stays
+              encrypted in this browser and no chain data is loaded. Host Map Your Sats yourself for
+              live data from your own node.
+            </p>
+          )}
           <div className="about-links">
             {__SOURCE_URL__ ? (
               <>
