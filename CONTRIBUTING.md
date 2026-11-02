@@ -23,6 +23,10 @@ chmod 600 .env.testnet4
 npm run dev                          # http://127.0.0.1:3001
 ```
 
+`npm run fixture:test-workspace` writes an encrypted workspace with made-up
+testnet4 data for trying the app without a node; see
+[docs/test-workspace.md](docs/test-workspace.md).
+
 Never commit environment files, wallet exports, credentials or personal browser
 artifacts. Use public key vectors or synthetic data in tests; example workspaces
 bundle verified real-chain snapshots.
