@@ -1,9 +1,12 @@
 # Test workspace with made-up data
 
 A ready-made encrypted workspace for trying Chaingraph without a node and
-without real wallets. It holds six wallets, 47 transactions over about two
+without real wallets. It holds nine wallets, 83 transactions over about two
 years and the labels a careful user would have recorded, so Provenance, the
-Flow view and the KYC/noKYC colours have something to show straight away.
+Flow view and the KYC/noKYC colours have something to show straight away. Its
+later part has a scenario for each newer feature: ramp kinds and trade
+details, own accounts at Kraken and Phoenix, Boltz and SideSwap links,
+possible own wallets, a Whirlpool mix and an Umbrel LND node.
 
 Everything in it is invented:
 
@@ -22,8 +25,15 @@ Everything in it is invented:
 npm run fixture:test-workspace
 ```
 
-This writes `test-data/test-workspace.chaingraph` (ignored by git). Pass a path
-to write somewhere else:
+This writes two files to `test-data/` (ignored by git):
+
+- `test-workspace.chaingraph`: the encrypted workspace.
+- `umbrel-lnd-accounts.json`: what `lncli wallet accounts list` would print on
+  the story's Umbrel node, for trying the LND / Umbrel import by hand. It holds
+  only public keys.
+
+Pass a path to write the workspace somewhere else; the account list is written
+next to it:
 `node --import tsx scripts/generate-test-workspace.ts /tmp/demo.chaingraph`.
 
 The file is encrypted exactly as **Export workspace** encrypts a workspace.
@@ -44,17 +54,25 @@ none of these transactions.
 
 ## The wallets
 
-| Wallet            | Script type          | Role in the story                                 |
-| ----------------- | -------------------- | ------------------------------------------------- |
-| Savings (Sparrow) | Native SegWit (vpub) | Receives the KYC exchange purchases               |
-| Spending          | Taproot (tpub)       | Everyday payments; where KYC and noKYC coins meet |
-| P2P stack         | Nested SegWit (upub) | Receives the noKYC cash purchases; sells to Anna  |
-| Parents           | Native SegWit (vpub) | Holds the gift from the parents                   |
-| Cold storage      | Legacy (tpub)        | Long-term KYC savings, moved several times        |
-| Post-mix          | Native SegWit (vpub) | Receives the CoinJoin output                      |
+| Wallet               | Script type                                                | Role in the story                                 |
+| -------------------- | ---------------------------------------------------------- | ------------------------------------------------- |
+| Savings (Sparrow)    | Native SegWit (vpub)                                       | Receives the KYC exchange purchases               |
+| Spending             | Taproot (tpub)                                             | Everyday payments; where KYC and noKYC coins meet |
+| P2P stack            | Nested SegWit (upub)                                       | Receives the noKYC cash purchases; sells to Anna  |
+| Parents              | Native SegWit (vpub)                                       | Holds the gift from the parents                   |
+| Cold storage         | Legacy (tpub)                                              | Long-term KYC savings, moved several times        |
+| Post-mix             | Native SegWit (vpub)                                       | Receives the CoinJoin and Whirlpool outputs       |
+| Umbrel LND · nested  | Nested SegWit receive, native SegWit change (upub, hybrid) | The node's m/49' account                          |
+| Umbrel LND · segwit  | Native SegWit (vpub)                                       | The node's m/84' account, never used              |
+| Umbrel LND · taproot | Taproot (tpub)                                             | The node's m/86' account, only receives change    |
 
 Each wallet is recorded as fully scanned, with 20 unused addresses after the
-last used one on both the receive and change branches.
+last used one on both the receive and change branches. The three Umbrel
+wallets were added with the LND / Umbrel import from
+`umbrel-lnd-accounts.json`, so they check LND's key counts plus 100 addresses
+per branch instead (126 receive and 101 change addresses for the nested
+account). The node's keys come from the same public seed phrase with a suffix
+of its own, so its m/49' account does not repeat the P2P stack.
 
 ## The story
 
@@ -71,6 +89,9 @@ paid**; the cash purchases also carry a **Premium %**.
 | Coinbase   | KYC   | Spending          | EUR 1,200 (Dec 2024), EUR 900 (Jul 2025), EUR 700 (Aug 2026)      |
 | Joe (P2P)  | noKYC | P2P stack         | Cash meetings: EUR 650 at 8% premium, EUR 800 at 7% premium       |
 | Bisq trade | noKYC | P2P stack         | EUR 1,000 at 4% premium, EUR 1,100 at 5% premium                  |
+| Bitpanda   | KYC   | Savings (Sparrow) | EUR 3,000 (May 2026) with fee, SEPA, reference and a statement    |
+| Joe (P2P)  | noKYC | P2P stack         | A EUR 4,000 cash meetup at 6% premium (May 2026)                  |
+| Coinbase   | KYC   | Spending          | EUR 1,500 (Jun 2026), later sent through the old phone wallet     |
 | Parents    | noKYC | Parents           | A 0.02 BTC gift (Feb 2025), no EUR recorded                       |
 | (nobody)   | none  | Spending          | 0.0031 BTC on 23 Mar 2025, deliberately left without any label    |
 
@@ -109,72 +130,200 @@ inputs, so they read **noKYC +unknown**.
 | 22 Jan 2026 | Spending  | (nobody)         | The unlabeled inflow              |                        |
 | 8 Apr 2026  | Spending  | Hardware shop    | The MIXED coin plus Coinbase coin |                        |
 | 14 May 2026 | P2P stack | P2P sale to Anna | Change of the first sale (noKYC)  | EUR 488.50, 6% premium |
+| 25 May 2026 | P2P stack | P2P sale on Bisq | Change of the second sale (noKYC) | EUR 387.30, 3% premium |
 
-The contamination event and the CoinJoin are bookmarked, and most internal
-transactions carry a short label.
+The sale on Bisq also records a 0.00012 BTC trade fee, SEPA and a trade
+reference. The later scenarios add more payments below.
+
+**Ramp kinds.** Kraken, Bitpanda and Coinbase are **Exchange**, Joe (P2P) is
+**P2P cash**, Bisq trade is **P2P online** on the platform Bisq, Parents is
+**Gift** and the Hardware shop is **Merchant**. Each kind applied its usual
+class to the counterparty itself: the exchanges are KYC, Joe and Bisq are
+noKYC, a gift has no class.
+
+## Later scenarios (May to October 2026)
+
+**Trade details.** The Bitpanda purchase of 17 May 2026 (EUR 3,000) records a
+EUR 44.85 fee, SEPA, a trade date two days earlier, the reference
+`TEST-BP-2026-0001` and one evidence entry. The evidence is test data: its
+SHA-256 is the hash of a fixed text, and no such file exists. The cash meetup
+with Joe on 20 May 2026 records EUR 4,000 at 6% premium, method cash.
+
+**Kraken account (own account, KYC).** The counterparty "Kraken account" has
+the kind **Own account / service** and the class KYC. Spending withdraws
+0.003 BTC on 7 Jun 2026 before anything was deposited; Savings deposits the
+Bitpanda coin on 13 Jun; Spending withdraws 0.004 BTC on 20 Jun; P2P stack
+deposits Joe's cash coin on 27 Jun ("Deposit cash coins to Kraken",
+bookmarked); the Umbrel node withdraws 0.012 BTC on 17 Aug. The first two
+withdrawals are **KYC**, the last is **MIXED**, and the noKYC deposit is a
+disclosure: Kraken now knows those coins.
+
+**Phoenix (own Lightning wallet, no class).** Created from the Phoenix
+template. A 0.0015 BTC withdrawal to Spending on 10 Jun 2026 comes before any
+deposit, so it stays **UNKNOWN** and keeps asking for a class. Spending tops
+Phoenix up with a KYC coin (9 Jul), P2P stack with a noKYC coin (14 Jul), and
+the 0.003 BTC withdrawal of 19 Jul is **MIXED**: the merge happened inside
+Phoenix.
+
+**Boltz.** Two separate swaps, each linked 1:1: Spending pays 0.002 BTC KYC
+out on 23 Jul and 0.001989 BTC comes back into Savings the same day; P2P stack
+pays 0.0015 BTC noKYC out on 7 Aug and 0.001491 BTC comes back into P2P stack.
+The first payout stays **KYC** and the second **noKYC**; the swaps never pool.
+
+**SideSwap.** On 20 Aug 2026 Savings (KYC, Bitpanda) pays 0.005 BTC and P2P
+stack (noKYC, Joe) pays 0.003 BTC to SideSwap; two payouts of 0.006 and
+0.001955 BTC return to Spending. One link holds both payments and both payouts
+(N:M), so both payouts are **MIXED** and the first records the merge.
+
+**Umbrel LND.** Spending's Boltz change funds receive index 0 of
+**Umbrel LND · nested** (a nested SegWit address starting with `2`). A
+channel open on 13 Aug returns its change to change index 0, a native SegWit
+`tb1q` address of the same m/49' key. The last Kraken withdrawal arrives at
+receive index 23, beyond a gap limit of 20; the scan floor from LND's key
+counts covers it. A second channel open on 25 Aug sends its change to
+**Umbrel LND · taproot**, which receives nothing else. Both channel opens pay
+"Lightning channels".
+
+**Whirlpool.** On 30 Aug a P2P coin is split to 0.010035 BTC, and on 5 Sep it
+joins four other inputs in a mix with five equal 0.01 BTC outputs, one of them
+to Post-mix (bookmarked as "Whirlpool mix").
+
+**Possible own wallets.** Four paths leave a wallet for outside addresses and
+come back:
+
+| Path | Dates                 | What happens                                                                                 | Expected                                                 |
+| ---- | --------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| A    | 7 Sep 2026            | Savings sweeps everything to one address, which sweeps on to Cold storage three blocks later | Suggestion, score about 99%                              |
+| B    | 14 to 20 Sep 2026     | A Coinbase coin from Spending passes three Taproot addresses and lands in Parents            | Already confirmed as "Old phone wallet"                  |
+| C    | 24 Sep 2026           | Spending pays an address whose coin is spent together with a stranger's input into P2P stack | Suggestion, score about 12%, marked mixed                |
+| D    | 19 Sep to 19 Oct 2026 | P2P stack pays exactly 0.01 BTC to an address that forwards it to Spending a month later     | Suggestion, score about 92%, lowered by the round amount |
+
+The contamination event, the CoinJoin, the noKYC deposit to Kraken and the
+Whirlpool mix are bookmarked, and most internal transactions carry a short
+label.
 
 ## Guided tour
 
-**1. Provenance overview.** Open **Provenance**. The bar shows almost every
-inflow labelled.
+**1. Provenance overview.** Open **Provenance**. The bar shows most inflows
+labelled.
 
-**2. Inflows to label.** Exactly one row: the 0.0031 BTC inflow into Spending
-from 23 Mar 2025. Try **Add a sender…** and **KYC** or **noKYC** on it; the row
-leaves the list once it has both, and its coins update everywhere. Undo puts it
-back.
+**2. Inflows to label.** Five rows:
 
-**3. Outflows to label.** Two rows. The 22 Jan 2026 payment from Spending is
-the ordinary missing recipient. The CoinJoin round also appears, marked
-**Collaborative**: its other outputs belong to the other participants, not to
-anyone you paid.
+- The 0.0031 BTC inflow into Spending from 23 Mar 2025, with nothing
+  recorded. Try **Add a sender…** and **KYC** or **noKYC** on it; the row
+  leaves the list once it has both, and its coins update everywhere. Undo
+  puts it back.
+- The Phoenix withdrawal of 10 Jun 2026: it has a sender but no class,
+  because nothing had been sent to Phoenix yet.
+- The arrivals of paths A, C and D in Cold storage, P2P stack and Spending.
+  Each says "Possibly a transfer via an unknown own wallet" with its score and
+  offers **This is mine**.
 
-**4. Coins.** The current coins and their status: Cold storage and the late
-Coinbase purchase are **KYC**, P2P stack and Parents are **noKYC**, Spending's
-change from the Laptop payment is **MIXED**, the CoinJoin outputs are
-**noKYC +unknown** and the change of the unlabeled payment is **UNKNOWN**.
-Use the totals at the top to filter, and the wallet menu to look at one wallet.
+The Boltz and SideSwap payouts and the Kraken withdrawals are not listed:
+links and own accounts already explain them.
 
-**5. Mixing.** One event: "Combine coins for a larger purchase" on
-13 Mar 2026, with Coinbase on the KYC side and Joe (P2P) on the noKYC side.
-Use the arrow to open it in the inspector.
+**3. Outflows to label.** Six rows. The 22 Jan 2026 payment from Spending is
+the ordinary missing recipient. The CoinJoin round and the Whirlpool mix are
+marked **Collaborative**: their other outputs belong to the other
+participants. The first payments of paths A, C and D carry the same own-wallet
+hint. The Boltz and SideSwap payments need no recipient.
 
-**6. Sources.** One row per sender, with the EUR recorded as paid and the
+**4. Coins.** Cold storage and the late Coinbase purchase are **KYC**; P2P
+stack and Parents' gift are **noKYC**, while Parents also holds a **KYC** coin
+from Coinbase that came through the old phone wallet. **MIXED**: Spending's
+change from the Laptop payment, the second Phoenix withdrawal, both SideSwap
+payouts and the Umbrel taproot change. The CoinJoin and Whirlpool outputs in
+Post-mix are **noKYC +unknown**. **UNKNOWN**: the change of the unlabeled
+payment, the early Phoenix withdrawal and the arrivals of paths A, C and D.
+The wallet menu also lists "Old phone wallet".
+
+**5. Mixing.** Four events:
+
+- "Combine coins for a larger purchase" on 13 Mar 2026: Coinbase on the KYC
+  side, Joe (P2P) on the noKYC side.
+- The Phoenix withdrawal of 19 Jul 2026, a merge inside Phoenix: Kraken
+  account against Joe (P2P).
+- The SideSwap payout of 21 Aug 2026, a merge inside the link: Bitpanda
+  against Joe (P2P).
+- The Kraken withdrawal of 17 Aug 2026 to the Umbrel node, a merge inside the
+  Kraken account: Bitpanda against Joe (P2P).
+
+Below them, **noKYC coins disclosed to a KYC venue** lists one payment:
+"Deposit cash coins to Kraken" on 27 Jun 2026, with Joe (P2P) as the source.
+
+**6. Bridged.** Every inflow explained by an own account or a link: the
+three Kraken withdrawals (**Via Kraken account**, the first one with nothing
+deposited yet), the two Phoenix withdrawals, the two Boltz payouts each with
+its own payment, and the two SideSwap payouts sharing both payments.
+**Unlink** removes a link; Undo restores it.
+
+**7. Possible own wallets.** Three suggestions, highest score first: path A
+(every input from your wallets, moved on in full, same address type, within 6
+blocks), path D (the same, but a round amount and a slower forward) and path C
+(an outside input, marked mixed). Press **This is mine** on A to see its
+inflow and outflow leave the worklists; Undo brings them back. Under
+**Decided**, "Old phone wallet" holds the three addresses of path B. Its
+transfers are moves between your wallets, which is why Parents holds a KYC
+Coinbase coin.
+
+**8. Sources.** One row per sender, with the EUR recorded as paid and the
 recipients it reached:
 
-- Kraken and Bitpanda reached nobody; their coins sit in Cold storage.
+- Kraken reached nobody; its coins sit in Cold storage.
+- Bitpanda reached the Kraken account and, through the Kraken withdrawals,
+  Lightning channels.
 - Coinbase reached the Hardware shop.
-- Joe (P2P) reached the Hardware shop (through the contamination event) and
-  Anna.
-- Bisq trade reached Anna. It also counts eight outflows without recipient:
-  the other participants' CoinJoin outputs.
+- Joe (P2P) reached the Hardware shop (through the contamination event),
+  Anna, the sale on Bisq, the Kraken account, Phoenix and Lightning channels.
+- Bisq trade reached Anna and the sale on Bisq. It also counts eight outflows
+  without recipient: the other participants' CoinJoin outputs.
 - Parents reached the Friend loan.
+- Kraken account reached Phoenix and Lightning channels.
 - The unlabeled inflow shows as its own source with one unlabeled payment.
 
-**7. Flow view.** Open **Graph**, then **Flow**. Without a selection it starts
+**9. Flow view.** Open **Graph**, then **Flow**. Without a selection it starts
 from the newest wallet transactions on the graph. Pick the bookmarked
 contamination event (left panel, **Bookmarks**) and Flow moves to it: the edge
 from Coinbase's change is KYC, the one from Joe's coin is noKYC, and the output
 is mixed. Follow the outputs forward to the Laptop payment. Select a Cold
-storage transaction to see a chain that is KYC all the way, or the CoinJoin
-round to see the outside inputs as unknown. The toolbar switches the edge
+storage transaction to see a chain that is KYC all the way, the CoinJoin round
+or the Whirlpool mix to see the outside inputs as unknown, or the old phone
+wallet hops to see a KYC chain into Parents. The toolbar switches the edge
 colours back to script types.
 
-**8. Graph highlight.** On the canvas, **Highlight → KYC provenance** colours
+**10. Graph highlight.** On the canvas, **Highlight → KYC provenance** colours
 wallet outputs by status for the session.
 
-**9. EUR fields.** Open a purchase, for example a Joe (P2P) inflow, in the
-inspector or in Wallet record details: **EUR paid**, **Premium %** and the
-derived **€/BTC** are filled in. The sales to Anna show **EUR received**.
+**11. EUR fields and trade details.** Open the Bitpanda purchase of 17 May
+2026 in the inspector or in Wallet record details: **EUR paid**, the fee, SEPA,
+the trade date, the reference and the evidence entry are filled in, and the
+price shows **incl. fee**. The cash meetup of 20 May shows **Premium %** and
+the implied market price; the sale on Bisq shows **EUR received**, premium and
+the BTC fee.
 
-**10. Inherited labels.** **Export inherited labels (BIP329)** in Provenance
+**12. Inherited labels.** **Export inherited labels (BIP329)** in Provenance
 previews labels such as `[MIXED] Joe (P2P), Coinbase` for the coin in Spending.
+
+**13. Umbrel / LND.** Open **Wallets** and the details of
+**Umbrel LND · nested**: nested SegWit receive, native SegWit change, and the
+addresses checked on every refresh (126 receive, 101 change). Receive index
+23 has activity; a gap limit of 20 alone would have stopped before it. To try
+the import, open **Add wallet**, switch to **LND / Umbrel** and load
+`test-data/umbrel-lnd-accounts.json`. In this workspace the review marks the
+three accounts as already present and lists the channel key family as left
+out; in a new testnet4 workspace it creates the same three wallets.
 
 ## Changing the story
 
 The story lives in `tests/fixtures/test-workspace.ts` and is written with the
 same operations the app uses: wallet addresses come from the wallet derivation,
-senders and recipients from the counterparty functions, KYC/noKYC from the
-Provenance class tags and EUR from the fiat fields. The generator script
+senders and recipients from the counterparty functions, ramp kinds from the
+ramp editor and templates, KYC/noKYC from the Provenance class tags, EUR and
+trade details from the fiat fields, Boltz and SideSwap from the link editor,
+the old phone wallet from the suggestion that **Possible own wallets** makes,
+and the Umbrel wallets from the LND import of the generated account list.
+Transactions may be written in any order; they are stored in block order, and
+a coin can only be spent after it confirmed. The generator script
 encrypts it through the normal workspace export. `tests/integration/workspace/testWorkspace.test.ts`
 imports the generated file through the normal import path and checks the
 story above, so it fails if a change to the data or to the engine alters the
