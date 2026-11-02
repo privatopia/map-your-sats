@@ -10,6 +10,7 @@ import { outputAddress } from '../Bitcoin';
 import { buildWalletMatches } from './Wallets/walletMatches';
 import { counterpartyLinkReferences } from './Counterparties/counterpartyRecords';
 import { bridgeReferences } from './Annotations/bridges';
+import { tradesAfterTransactionRemoval } from './Trades/tradeEdits';
 
 export interface EntityRemovalPlan {
   nodeId: string;
@@ -44,7 +45,8 @@ function protectedContext(workspace: Workspace): Set<string> {
       retainReference(id);
   for (const tag of workspace.annotations.tags ?? [])
     for (const id of tag.nodeIds) retainReference(id);
-  for (const id of Object.keys(workspace.annotations.fiat ?? {})) retainReference(id);
+  for (const trade of workspace.trades?.entries ?? [])
+    if (trade.txid) retainReference(transactionReference(trade.txid));
   for (const bridge of workspace.annotations.bridges ?? [])
     for (const id of bridgeReferences(bridge)) retainReference(id);
   for (const link of workspace.counterparties?.links ?? [])
@@ -157,13 +159,21 @@ export function planEntityRemoval(
     if (annotation.label || annotation.note || annotation.icon || annotation.bookmarked)
       annotationCount++;
   }
-  // Recorded fiat values are human annotations of the transaction too.
-  for (const id of Object.keys(workspace.annotations.fiat ?? {}))
-    if (belongs(id)) {
-      affected.add(id);
-      const entity = workspace.annotations.entities[id];
-      if (!(entity?.label || entity?.note || entity?.icon || entity?.bookmarked)) annotationCount++;
-    }
+  // Trades linked to the transaction are human annotations of it too. A transaction's own fiat
+  // record counts once with its label; a venue movement linked to it counts on its own.
+  for (const trade of workspace.trades?.entries ?? []) {
+    if (!trade.txid) continue;
+    const id = transactionReference(trade.txid);
+    if (!belongs(id)) continue;
+    const entity = workspace.annotations.entities[id];
+    if (
+      trade.kind === 'withdrawal' ||
+      trade.kind === 'deposit' ||
+      trade.kind === 'fee' ||
+      !(entity?.label || entity?.note || entity?.icon || entity?.bookmarked)
+    )
+      annotationCount++;
+  }
   // A confirmed bridge link is a human annotation of every transaction it names.
   for (const bridge of workspace.annotations.bridges ?? [])
     if (bridgeReferences(bridge).some(belongs)) annotationCount++;
@@ -203,11 +213,6 @@ export function removeWorkspaceEntity(workspace: Workspace, reference: string): 
     ...tag,
     nodeIds: tag.nodeIds.filter((id) => !affected.has(id)),
   }));
-  const fiat = workspace.annotations.fiat
-    ? Object.fromEntries(
-        Object.entries(workspace.annotations.fiat).filter(([id]) => !affected.has(id)),
-      )
-    : undefined;
   const bridges = workspace.annotations.bridges?.filter(
     (bridge) => !bridgeReferences(bridge).some((id) => affected.has(id)),
   );
@@ -215,10 +220,12 @@ export function removeWorkspaceEntity(workspace: Workspace, reference: string): 
     ...workspace.annotations,
     entities: annotations,
     tags: tags,
-    ...(fiat ? { fiat } : {}),
     ...(bridges ? { bridges } : {}),
   };
   if (bridges && !bridges.length) delete nextAnnotations.bridges;
+  const removedTrades = tradesAfterTransactionRemoval(workspace, (txid) =>
+    affected.has(transactionReference(txid)),
+  );
   const counterparties = workspace.counterparties
     ? {
         ...workspace.counterparties,
@@ -238,6 +245,7 @@ export function removeWorkspaceEntity(workspace: Workspace, reference: string): 
       },
       annotations: nextAnnotations,
       ...(counterparties ? { counterparties } : {}),
+      ...removedTrades,
     };
   const removed = new Set(plan.removedTransactionIds);
   const transactions = { ...workspace.chainData.transactions };
@@ -285,6 +293,7 @@ export function removeWorkspaceEntity(workspace: Workspace, reference: string): 
     },
     annotations: nextAnnotations,
     ...(counterparties ? { counterparties } : {}),
+    ...removedTrades,
     analysis: {
       ...workspace.analysis,
       findings: workspace.analysis.findings.filter(

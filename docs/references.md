@@ -22,6 +22,18 @@ Deeper topic notes: [encryption and storage](encryption-and-storage.md),
 | [Sparrow Wallet FAQ](https://sparrowwallet.com/docs/faq.html), [Spending privately](https://sparrowwallet.com/docs/spending-privately.html)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Gap-limit wording for wallet coverage; phrasing of the "combining outputs with different sources publishes a link" caution                                                                                                                                |
 | [Bitcoin Design: units and symbols](https://bitcoin.design/guide/designing-products/units-and-symbols/)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Right-grouped eight-decimal BTC display with thin spaces; principles only, no images redistributed                                                                                                                                                        |
 
+## Trades, cost basis and tax-tool exports
+
+| Source | Applied |
+| --- | --- |
+| [rp2](https://github.com/eprbell/rp2) (Apache-2.0) | Reference method for FIFO lots and moving-average cost basis (`computeLots`): partial lots, fees, transfers keeping acquisition dates. Implemented independently; no code copied |
+| [dali-rp2 manual plugin](https://github.com/eprbell/dali-rp2) (Apache-2.0) | Column layout of the manual in, out and intra CSV export |
+| Kassiber | Generic CSV import columns for the Kassiber export; AGPL, so field names only |
+| BTC-Tracker (MIT) | Source of the exchange CSV formats behind `TradeDraft` |
+| [BIP329 wallet labels](https://github.com/bitcoin/bips/blob/master/bip-0329.mediawiki) | Optional `rate` and `fmv` fields of `tx` and `output` records in the trade rate export |
+| [§ 23 EStG](https://www.gesetze-im-internet.de/estg/__23.html), BMF letter of 6 March 2025 on crypto assets | One-year holding period counted by calendar; FIFO per account |
+| Austrian KryptowährungsVO | Moving-average cost basis as the second method |
+
 ## Bitcoin protocol and Core RPC
 
 | Source                                                                                                                                                                                                                                                | Applied                                                                                                                                                               |

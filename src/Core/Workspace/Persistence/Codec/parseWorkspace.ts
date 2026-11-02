@@ -9,7 +9,7 @@ export function decodeWorkspaceDocument(data: unknown, verifyDerivation = true):
   const parsed = validateWorkspace(migrateWorkspace(data), verifyDerivation);
   if (
     parsed.view.graphNodeIds === undefined &&
-    [2, 3, 4, 5, 6, 7, CURRENT_WORKSPACE_VERSION].includes(
+    [2, 3, 4, 5, 6, 7, 8, CURRENT_WORKSPACE_VERSION].includes(
       (data as { version?: number }).version ?? 0,
     )
   )

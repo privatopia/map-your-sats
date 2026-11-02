@@ -138,7 +138,13 @@ describe('workspace format at persistence and import boundaries', () => {
 
   it('preserves originals when future envelope or schema versions are encountered', async () => {
     const workspace = createWorkspace('Future fixture', 'mainnet');
-    const envelope = await encryptWorkspace({ ...workspace, version: 9 }, password);
+    const envelope = await encryptWorkspace(
+      {
+        ...workspace,
+        version: (CURRENT_WORKSPACE_VERSION + 1) as typeof CURRENT_WORKSPACE_VERSION,
+      },
+      password,
+    );
     const raw = savedIndex(workspace, envelope);
     const storage = storageFixture(raw);
     const store = createBrowserWorkspaceStore({ storage });

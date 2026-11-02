@@ -4,18 +4,21 @@ import { WorkspaceStore } from '../Session/WorkspaceStore';
 import { planEntityRemoval, removeWorkspaceEntity } from '../entityRemoval';
 import { validateWorkspace } from '../workspace';
 import {
-  addFiatEvidence,
   fiatPrices,
   fiatPricePerBtc,
   parseFeeAmount,
   parseFiatAmount,
-  removeFiatEvidence,
   sha256Hex,
   sha256HexOfFile,
   parsePremiumPercent,
+} from './fiat';
+import {
+  addFiatEvidence,
+  removeFiatEvidence,
   setTransactionFiat,
   transactionFiat,
-} from './fiat';
+  transactionFiatRecords,
+} from '../Trades/transactionTrade';
 
 const txid = 'e'.repeat(64);
 
@@ -113,7 +116,7 @@ describe('transaction fiat records', () => {
       annotationCount: 1,
       requiresConfirmation: true,
     });
-    expect(removeWorkspaceEntity(workspace, `tx:${txid}`).annotations.fiat).toEqual({});
+    expect(transactionFiat(removeWorkspaceEntity(workspace, `tx:${txid}`), txid)).toBeUndefined();
   });
 });
 
@@ -143,7 +146,9 @@ describe('ramp details on fiat records', () => {
     // A record holding only a method is still a record.
     const methodOnly = setTransactionFiat(workspace, txid, { method: 'cash' });
     expect(transactionFiat(methodOnly, txid)).toEqual({ currency: 'EUR', method: 'cash' });
-    expect(validateWorkspace(btcFee, false).annotations.fiat).toEqual(btcFee.annotations.fiat);
+    expect(transactionFiatRecords(validateWorkspace(btcFee, false))).toEqual(
+      transactionFiatRecords(btcFee),
+    );
   });
 
   it('rejects impossible dates, fee precision and unknown methods', () => {
@@ -175,8 +180,8 @@ describe('ramp details on fiat records', () => {
       const fee = parseFeeAmount(text, 'EUR')!;
       const recorded = setTransactionFiat(workspace, txid, { amount, feeAmount: fee });
       expect(transactionFiat(recorded, txid)).toMatchObject({ amount, feeAmount: fee });
-      expect(validateWorkspace(recorded, false).annotations.fiat).toEqual(
-        recorded.annotations.fiat,
+      expect(transactionFiatRecords(validateWorkspace(recorded, false))).toEqual(
+        transactionFiatRecords(recorded),
       );
     }
     for (const text of ['20999999.99999999', '123456.12345678', '0.00000001']) {

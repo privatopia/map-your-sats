@@ -3,6 +3,7 @@ import type {
   ProvenanceResult,
 } from '../../../../../Core/Workspace/Provenance/provenance';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
+import type { FiatRecords } from '../../../../../Core/Workspace/Annotations/fiat';
 import type { PossibleOwnWalletResult } from '../../../../../Core/Workspace/Provenance/possibleOwnWallets';
 import {
   unknownWalletId,
@@ -164,11 +165,9 @@ export function worklistProgress(result: ProvenanceResult) {
 /** EUR recorded as paid on inflows each source sent, as a plain sum where recorded. */
 export function fiatPaidBySource(
   result: Pick<ProvenanceResult, 'transactions'> & Partial<Pick<ProvenanceResult, 'bridges'>>,
-  workspace: { annotations: Pick<Workspace['annotations'], 'fiat'> },
+  records: FiatRecords,
 ): ReadonlyMap<string, { amount: number; count: number }> {
   const sums = new Map<string, { amount: number; count: number }>();
-  const records = workspace.annotations.fiat;
-  if (!records) return sums;
   for (const transaction of result.transactions.values()) {
     if (transaction.kind !== 'inflow') continue;
     const record = records[`tx:${transaction.transactionId}`];
@@ -191,11 +190,9 @@ export function fiatPaidBySource(
 /** EUR recorded as received on sales (payments to outside addresses) each source funded. */
 export function fiatReceivedBySource(
   result: Pick<ProvenanceResult, 'transactions'>,
-  workspace: { annotations: Pick<Workspace['annotations'], 'fiat'> },
+  records: FiatRecords,
 ): ReadonlyMap<string, { amount: number; count: number }> {
   const sums = new Map<string, { amount: number; count: number }>();
-  const records = workspace.annotations.fiat;
-  if (!records) return sums;
   for (const transaction of result.transactions.values()) {
     if (!transaction.ownInputIds.length || !transaction.externalOutputs.some((out) => out.payable))
       continue;

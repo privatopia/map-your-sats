@@ -10,6 +10,7 @@ import { WalletWorkbench } from './Workbenches/Wallet/WalletWorkbench';
 import { AnalysisWorkbench } from './Workbenches/Analysis/AnalysisWorkbench';
 import { ProvenanceWorkbench } from './Workbenches/Wallet/Provenance/ProvenanceWorkbench';
 import { FlowQuickLabel } from './Workbenches/Wallet/Provenance/ProvenanceQuickLabel';
+import { TradesWorkbench } from './Workbenches/Trades/TradesWorkbench';
 import { WalletScanPanel, showsScanPanel } from './Workbenches/Wallet/WalletScanPanel';
 
 export function Workspace({
@@ -95,6 +96,7 @@ export function Workspace({
       <WalletWorkbench workspace={workspace} />
       <AnalysisWorkbench workspace={workspace} />
       <ProvenanceWorkbench workspace={workspace} />
+      <TradesWorkbench workspace={workspace} />
       <SelectionToolbar
         active={workbench === 'graph' && !tour.step && !connectionScanTargets.picking}
         workspace={activeWorkspace}

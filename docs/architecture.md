@@ -207,7 +207,7 @@ and results are inside the envelope.
 
 ### Workspace schema and migrations
 
-`CURRENT_WORKSPACE_VERSION` is 8. `WorkspaceDocument` is both the plain encrypted
+`CURRENT_WORKSPACE_VERSION` is 9. `WorkspaceDocument` is both the plain encrypted
 document and the in-memory document. Chain data, wallet definitions/reviews,
 annotations/tags and analysis findings have explicit nested groups; there is no
 second flattened runtime model. `workspaceMigrations.ts` transforms supported
@@ -215,9 +215,11 @@ flat versionless/v1-v4 and nested v5-v7 payloads before validation. Version 6 gr
 transaction placement under `status` and compact input scope under `view.inputContext`.
 Version 7 replaces the transient new-transaction review queue with an activity
 summary. Version 8 adds Counterparties and precise goal/assessment decisions,
-retaining historical acknowledgments and validated assessment support. Only
+retaining historical acknowledgments and validated assessment support.
+Version 9 moves per-transaction fiat records (`annotations.fiat`) into
+`trades`, the one store of buys and sells (see Buys & sells). Only
 versionless/v1 documents may have graph membership seeded after validation;
-v2-v8 require explicit membership. Migration never invents observation timestamps or sources, mutates
+v2-v9 require explicit membership. Migration never invents observation timestamps or sources, mutates
 the input, or guesses at null, zero or unknown versions. Unlock never writes a
 migration back by itself; the next edited save or export uses the current
 schema and envelope v2. Backward-compatible optional observations can be
@@ -918,12 +920,12 @@ moves between workspace wallets as answered by inheritance.
 **Ramps and bridges (decision).** On/off ramps are described on the
 counterparty, not in a new record: optional `rampKind` and `platform` fields
 on the version 8 definition, so older documents load unchanged and no
-migration or version bump is needed. A counterparty's default KYC/noKYC class
+migration or version bump was needed. A counterparty's default KYC/noKYC class
 is not a third field; it is written as the counterparty's own `party:` tag,
 which provenance already inherits, so there is one source of truth for the
-class. Fiat records gain optional fee, method, trade date, reference and
+class. Fiat records gained optional fee, method, trade date, reference and
 evidence fields; evidence keeps only a name and a browser-computed SHA-256,
-never the file.
+never the file. Since version 9 they are trades (below).
 
 Value that returns off-chain keeps provenance through bridges. An
 `own-account` counterparty is a pool: its withdrawals inherit the union of
@@ -949,6 +951,58 @@ outflow steps and the topological order. Pools keep running unions in rank
 order, shared by later withdrawals; with no own accounts or links the step is
 inert and the 5,000-transaction budget is unchanged. Cycles created by
 inconsistent links resolve as missing data, as spend cycles do.
+
+### Buys & sells (decision record)
+
+**Context.** Fiat values were per-transaction records keyed by `tx:<txid>`.
+Users also buy on exchange accounts, meet for cash before a payout is
+visible, and need a ledger, totals, cost basis and tax-tool exports. A second
+store beside the fiat records would have given a purchase two sources of
+truth.
+
+**Decision.** `src/Core/Workspace/Trades/` owns a `trades` collection in the
+version 9 document: `entries` (trades), `venueAccounts`, `paymentAccounts`
+and `settings.costBasis`. A trade is linked to a transaction (`txid`), booked
+on a venue account (`accountId`), or neither; kind, BTC amount and date may be
+left to a linked transaction. The version 8 to 9 migration turns every fiat
+record into a trade linked to its transaction with a deterministic UUID built
+from the txid, converts a BTC fee from BTC to sats (the unit `TradeDraft`
+uses) and validates records with the version 8 rules first, so malformed data
+fails as before. `transactionTrade.ts` is the per-transaction view the
+existing trade details editor reads and writes (`transactionFiat`,
+`setTransactionFiat`), so Provenance, Wallet and the inspector edit the same
+trade. Removing a transaction drops a trade that is only its fiat record and
+unlinks any other trade, which then asks for a link again.
+
+A venue account is a record pointing at an `own-account` counterparty rather
+than a parallel pool. On-chain deposits and withdrawals are the pool members
+provenance already derives for that counterparty; confirming a withdrawal's
+match (`linkTradeToTransaction`) writes the trade link and assigns the account
+as the inflow's sender in one update, so the existing pool carries the
+account's class. The account's balance and class (`venueAccountSummaries`) are
+derived from trades plus the pool, counting a linked movement once.
+
+`ledger.ts` derives the rows; "?" (`issues`) means missing information and
+"!" (`warnings`) a contradiction, matching the app's markers. Matching
+(`tradeMatching.ts`) only suggests: reported txid, then address, then amount
+(optionally less the BTC fee) within -1 h to +72 h. `computeLots` (`lots.ts`)
+is a pure FIFO and Austrian moving-average engine after rp2's method, with a
+queue per venue account and one for all own wallets, so internal moves keep
+acquisition dates; `ledgerLots.ts` feeds it trades, uncovered pool movements,
+and unrecorded inflows and payments with unknown cost or proceeds so sales
+consume what the wallets really held. Unknown cost basis stays `undefined`.
+The one-year flag counts by calendar (sold after the first anniversary).
+Prices are an optional `priceAt(date)` input to the ledger, totals and charts;
+without it market prices and derived premiums are simply absent. Importers
+call `addTradeDrafts(workspace, drafts, target)`, which skips duplicates by
+source, external reference and kind and reports rejected rows. Charts are
+plain SVG with `@visx/text`; no dependency was added.
+
+**Consequences.** The workbench state other than the cost basis method is
+session-only and reopens in Wallet, like Provenance. Exports are plain text,
+warned as unencrypted, and never contain IBAN digits. Per-wallet FIFO queues
+(rather than one queue for all own wallets), Austrian old holdings and
+mining-fee consumption on internal moves are not modelled.
 
 ### CoinJoin detection
 

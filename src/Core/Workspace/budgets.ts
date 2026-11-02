@@ -1,6 +1,7 @@
 import { assertTagBudget } from './Annotations/annotations';
 import { assertConnectionScanBudget } from './ConnectionScan/records';
 import { assertCounterpartyBudget } from './Counterparties/counterpartyRecords';
+import { assertTradeBudget } from './Trades/tradeRecords';
 import { assertGraphNodeBudget, assertHiddenNodeBudget } from './view';
 
 import {
@@ -45,6 +46,7 @@ export function assertWorkspaceBudget(data: unknown, validateScanBytes = false) 
     annotations?: { tags?: unknown };
     view?: { inputContext?: unknown };
     counterparties?: unknown;
+    trades?: unknown;
   };
   // Budgets run before schema parsing, on the v5 groups, including invalid input.
   const chainData =
@@ -141,6 +143,7 @@ export function assertWorkspaceBudget(data: unknown, validateScanBytes = false) 
   );
   assertTagBudget(raw.tags);
   assertCounterpartyBudget(document.counterparties);
+  assertTradeBudget(document.trades);
   assertWalletHistoryBudget(raw.wallets);
   assertWalletReviewBudget(raw.walletReviews);
   const view = (data as { view?: unknown }).view;

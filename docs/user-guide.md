@@ -916,8 +916,9 @@ a premium it shows the implied **market** price, so a positive premium means
 above market whether you bought or sold. The same fields appear in a transaction's inspector and in Wallet
 record details for purchases and sales, and they undo, redo and autosave like
 other annotations. **Sources** shows the sum of EUR recorded as paid on each
-sender's inflows and EUR received on the sales it funded. Fiat values are not exported to BIP329 and are dropped if the
-workspace is opened in upstream Chaingraph, which does not know these fields.
+sender's inflows and EUR received on the sales it funded. These fields edit the
+same trade that **Buys & sells** shows for the transaction. Upstream Chaingraph
+does not know trades and drops them if it opens the workspace.
 
 **Export.** **Export inherited labels** opens a short dialog that warns the file
 is not encrypted; **Download file** saves a BIP329 JSONL file with one `output` record per wallet output, such as
@@ -926,6 +927,81 @@ incomplete output says so, such as `[KYC +unknown] Coinbase, missing data`. Impo
 into Sparrow or another BIP329 wallet for coin control. Your workspace labels
 are not changed; importing the file into another wallet may replace labels
 you set there.
+
+## Buys & sells
+
+**Buys & sells** lists every purchase and sale you recorded: the fiat values
+entered on transactions in Provenance or a transaction's details, trades made
+on your exchange accounts and trades you add by hand. Each row is either linked
+to a transaction (chain icon), booked on a venue account (bank icon) or marked
+**?** when something is missing, such as the BTC amount, the date or the link.
+**!** means the recorded type does not match the linked transaction. **Next
+missing** opens the next **?** row in its editor.
+
+**The table.** Columns cover date, type, BTC, fiat amount, fee (fiat or BTC),
+price per BTC, premium in percent and in fiat, wallet or account,
+counterparty, ramp kind, KYC class, payment account, method, reference and
+evidence. Click a column heading to sort. A trade linked to a transaction
+takes its type, BTC amount, date, wallet, counterparty and class from the
+transaction unless you enter them. Filters narrow the table, the totals and
+the charts by year or date range, buys or sells, counterparty, ramp kind, KYC
+class, payment account, wallet or account, and **Needs information**.
+
+**Editing.** Click a row to open its editor. Every field saves when you leave
+it and can be undone. For a trade without a transaction, the editor suggests
+transactions in your wallets that match by a transaction ID an import
+reported, by address, or by amount (less a withdrawal fee) within an hour
+before to three days after the trade; **Link** confirms one. You can also
+paste a transaction ID. **Unlink** keeps the type, amount and date the
+trade showed. Evidence keeps only a file name and its SHA-256 fingerprint.
+
+**Adding trades.** **Add trade** offers templates for a cash meetup, a P2P
+online buy, a buy on a venue account, a cash sale and a withdrawal from a venue
+account, or a blank trade. A new trade shows **?** until it is complete.
+
+**Venue accounts.** An exchange account such as Kraken is a custodial account,
+not one of your wallets. **Add account** creates it on an own-account
+counterparty (new, or one you already use as a sender or recipient) with its
+KYC class. Buys booked on the account add to its balance, on-chain deposits to
+the account add too, and withdrawals subtract their amount and fee. Linking a
+withdrawal to its inflow also names the account as the inflow's sender, so
+Provenance carries the account's class to the coins: a KYC venue makes every
+withdrawal KYC, and noKYC coins you deposited mix in. **!** on an account means
+more left it than recorded buys and deposits explain. Click an account to
+filter the table to it.
+
+**Payment accounts.** Keep a list of how you paid or were paid, such as Cash,
+a bank account or a card. For a bank account only the last four IBAN
+characters are kept, inside the encrypted workspace; exports name the account
+and never include them.
+
+**Totals and charts.** The totals show BTC bought, sold and net, euros spent
+and received, average buy price with and without fees, average sell price,
+premium paid on buys and premium earned on P2P sales, fees and the share
+bought as KYC and noKYC. Trades in other currencies are counted in BTC but
+left out of the euro figures. The charts show net BTC bought over time, the
+price of each buy and sale and each trade's premium. When a market price
+source is available, the price chart adds the market price and trades without
+an entered premium get one derived from it, marked with *.
+
+**Cost basis.** Off by default. **FIFO** matches each sale with the oldest
+coins still held; each exchange account has its own queue and all your wallets
+share one, so moves between your wallets keep the purchase date and a
+withdrawal carries the account's oldest coins with their dates. Each disposal
+shows proceeds, cost, gain, the shortest holding period and whether the coins
+were sold more than a year after purchase (counted by calendar, as German
+private sale rules do). **Moving average (Austria)** uses the average cost of
+each account and of the wallets instead. Inflows nobody recorded as buys, such
+as gifts, have an unknown cost, and payments nobody recorded as sales use up
+coins with unknown proceeds; unknown stays unknown and is never counted as
+zero. Trades still marked **?** are left out until complete. This is a
+working aid, not tax advice.
+
+**Export.** **Export** warns that the files are not encrypted and saves the
+trades the filters show as a ledger CSV with every column, a Kassiber generic
+CSV, the three dali-rp2 manual CSV files (in, out, intra), or BIP-329 records
+with the exchange `rate` and fair market value `fmv` of linked purchases and
+sales and of the outputs a purchase received.
 
 ## Connection scans
 

@@ -17,6 +17,16 @@ import { createLndWallets, readLndAccounts } from '../../../src/Core/Workspace/W
 import { deriveWalletAddresses } from '../../../src/Core/Workspace/Wallets/walletDerivation';
 import type { Workspace } from '../../../src/Core/Workspace/workspace';
 import {
+  transactionFiat,
+  transactionFiatRecords,
+} from '../../../src/Core/Workspace/Trades/transactionTrade';
+import { buildTradeLedger, type TradeLedger } from '../../../src/Core/Workspace/Trades/ledger';
+import { filterLedger, ledgerKpis } from '../../../src/Core/Workspace/Trades/ledgerQuery';
+import { venueAccountSummaries } from '../../../src/Core/Workspace/Trades/venueAccounts';
+import { suggestTradeMatches } from '../../../src/Core/Workspace/Trades/tradeMatching';
+import { computeLedgerLots } from '../../../src/Core/Workspace/Trades/ledgerLots';
+import { linkTradeToTransaction, unlinkTrade } from '../../../src/Core/Workspace/Trades/tradeEdits';
+import {
   buildTestWorkspace,
   buildUmbrelLndAccounts,
   TEST_PARTIES,
@@ -219,7 +229,7 @@ describe('generated test workspace', () => {
           },
         ]),
     );
-    expect(imported.annotations.fiat).toEqual(expected);
+    expect(transactionFiatRecords(imported)).toEqual(expected);
     const premiums = story.inflows.filter((flow) => flow.premiumPercent !== undefined);
     expect(premiums.map((flow) => flow.sender).sort()).toEqual([
       'bisq',
@@ -259,7 +269,7 @@ describe('generated test workspace', () => {
     expect(classOf('phoenix')).toBeUndefined();
 
     const { ramps } = story.scenarios;
-    const fiat = (txid: string) => imported.annotations.fiat?.[`tx:${txid}`];
+    const fiat = (txid: string) => transactionFiat(imported, txid);
     expect(fiat(ramps.exchangeBuy)).toMatchObject({
       feeAmount: 44.85,
       feeCurrency: 'EUR',
@@ -515,5 +525,131 @@ describe('generated test workspace', () => {
     expect(
       imported.wallets.definitions.filter((wallet) => wallet.name.startsWith(UMBREL_LND_GROUP)),
     ).toHaveLength(3);
+  });
+
+  describe('buys and sells', () => {
+    let ledger: TradeLedger;
+    beforeAll(() => {
+      ledger = buildTradeLedger(imported, result);
+    });
+    const row = (id: string) => ledger.rows.find((entry) => entry.id === id)!;
+    const txRow = (txid: string) => ledger.rows.find((entry) => entry.trade.txid === txid)!;
+
+    it('shows every recorded purchase and sale as a trade linked to its transaction', () => {
+      const recorded = [...story.inflows, ...story.outflows].filter(
+        (flow) => flow.eur !== undefined,
+      );
+      for (const flow of recorded) {
+        const entry = txRow(flow.txid);
+        expect(entry.link).toBe('transaction');
+        expect(entry.fiatAmount).toBe(flow.eur);
+        expect(entry.kind).toBe(story.outflows.includes(flow as never) ? 'sell' : 'buy');
+        expect(entry.issues).toEqual([]);
+      }
+      const { trades } = story.scenarios;
+      expect(txRow(trades.cashBuy)).toMatchObject({
+        rampKind: 'p2p-cash',
+        kycGroup: 'nokyc',
+        counterpartyId: TEST_PARTIES.joe.id,
+        paymentAccountId: trades.paymentAccounts.cash,
+      });
+      expect(txRow(trades.bisqBuy)).toMatchObject({
+        rampKind: 'p2p-online',
+        platform: 'Bisq',
+        paymentAccountId: trades.paymentAccounts.n26,
+      });
+      expect(txRow(trades.bitpandaBuy)).toMatchObject({ kycGroup: 'kyc', feeFiat: 44.85 });
+      expect(txRow(trades.sale)).toMatchObject({
+        kind: 'sell',
+        premiumPercent: 3,
+        feeSats: 12_000,
+      });
+    });
+
+    it('marks only the unlinked cash meetup as needing information', () => {
+      const { unlinked } = story.scenarios.trades;
+      expect(ledger.missing.map((entry) => entry.id)).toEqual([unlinked]);
+      expect(row(unlinked)).toMatchObject({ link: 'missing', issues: ['link', 'sats'] });
+      expect(filterLedger(ledger.rows, { needsInformation: true })).toEqual([row(unlinked)]);
+    });
+
+    it('accumulates the Kraken account from buys and deposits, less withdrawals and fees', () => {
+      const { trades, krakenAccount } = story.scenarios;
+      const [summary] = venueAccountSummaries(imported, ledger.rows, result);
+      const bought = trades.krakenBuys.reduce((sum, id) => sum + row(id).sats!, 0);
+      expect(summary.account.id).toBe(trades.krakenAccountId);
+      expect(summary.boughtSats).toBe(bought);
+      expect(summary.depositedSats).toBe(1_500_000 + 800_000);
+      // The early withdrawal has no trade and counts from the chain; the two linked ones count
+      // once each, with their withdrawal fees.
+      expect(summary.withdrawnSats).toBe(300_000 + 401_000 + 1_201_000);
+      expect(
+        summary.movements.filter((entry) => entry.txid === krakenAccount.withdrawals.between),
+      ).toHaveLength(1);
+      expect(summary.balanceSats).toBe(bought + 2_300_000 - 1_902_000);
+      expect(summary.overdrawn).toBe(false);
+      // A KYC venue that also received noKYC cash coins carries both classes.
+      expect(summary.status).toBe('mixed');
+    });
+
+    it('links withdrawals through the account pool and suggests the inflow before linking', () => {
+      const { trades, krakenAccount } = story.scenarios;
+      const [first, second] = trades.krakenWithdrawals;
+      expect(txRow(first.txid)).toMatchObject({
+        kind: 'withdrawal',
+        accountId: trades.krakenAccountId,
+      });
+      // The linked withdrawal's inflow is sent by the account, so the pool carries provenance.
+      expect(result.transactions.get(second.txid)?.assignedSenderIds).toContain(
+        TEST_PARTIES.krakenAccount.id,
+      );
+      expect(txRow(second.txid).kycStatus).toBe('mixed');
+      // Unlinked again, the withdrawal asks for its link and the inflow is suggested by amount
+      // and time; confirming restores the same trade.
+      const unlinked = unlinkTrade(imported, first.tradeId);
+      const unlinkedResult = computeProvenance(unlinked);
+      const unlinkedLedger = buildTradeLedger(unlinked, unlinkedResult);
+      const unlinkedRow = unlinkedLedger.rows.find((entry) => entry.id === first.tradeId)!;
+      expect(unlinkedRow.issues).toEqual(['link']);
+      const matches = suggestTradeMatches(unlinked, unlinkedResult, unlinkedRow);
+      expect(matches[0]).toMatchObject({
+        txid: krakenAccount.withdrawals.between,
+        reasons: ['amount', 'time'],
+      });
+      const relinked = linkTradeToTransaction(unlinked, first.tradeId, matches[0].txid);
+      expect(relinked.trades).toEqual(imported.trades);
+    });
+
+    it('sums the KPIs and splits purchases by KYC class', () => {
+      const kpis = ledgerKpis(ledger.rows);
+      const buys = ledger.rows.filter((entry) => entry.kind === 'buy');
+      expect(kpis.boughtSats).toBe(buys.reduce((sum, entry) => sum + (entry.sats ?? 0), 0));
+      expect(kpis.soldSats).toBe(600_000 + 500_000 + 400_000);
+      expect(kpis.received).toBeCloseTo(655 + 488.5 + 387.3, 2);
+      expect(kpis.boughtByClass.kyc + kpis.boughtByClass.nokyc).toBe(kpis.boughtSats);
+      expect(kpis.boughtByClass.nokyc).toBeGreaterThan(0);
+      expect(kpis.unknownAmountRows).toBe(1);
+      expect(kpis.premiumPaid).toBeGreaterThan(0);
+      // Only the Bisq sale is a P2P platform sale with a premium.
+      expect(kpis.premiumEarned).toBeCloseTo(387.3 - 387.3 / 1.03, 2);
+    });
+
+    it('computes FIFO lots across the wallets and the Kraken account', () => {
+      const accounts = venueAccountSummaries(imported, ledger.rows, result);
+      const lots = computeLedgerLots(imported, ledger.rows, accounts, result, 'fifo');
+      const sale = lots.disposals.find(
+        (entry) => entry.eventId === txRow(story.scenarios.trades.sale).id,
+      )!;
+      expect(sale.proceeds).toBe(387.3);
+      expect(sale.cost).toBeDefined();
+      expect(sale.gain).toBeCloseTo(sale.proceeds! - sale.cost!, 2);
+      // The hand-recorded meetup has no BTC amount yet and is left out, not counted as zero.
+      expect(lots.skipped.map((entry) => entry.id)).toEqual([story.scenarios.trades.unlinked]);
+      // Payments nobody recorded as sales still use up coins, with unknown proceeds.
+      expect([...lots.unrecorded.values()]).toContain('payment');
+      expect(
+        lots.open.some((lot) => lot.pool === `account:${story.scenarios.trades.krakenAccountId}`),
+      ).toBe(true);
+    });
   });
 });

@@ -158,6 +158,20 @@ bookmarked); the Umbrel node withdraws 0.012 BTC on 17 Aug. The first two
 withdrawals are **KYC**, the last is **Mixed**, and the noKYC deposit is a
 disclosure: Kraken now knows those coins.
 
+**Buys & sells.** The Kraken account is also a venue account. Three buys are
+booked on it (EUR 1,000 on 6 May, EUR 1,500 on 21 May and EUR 2,000 on 1 Jun
+2026, each with a EUR trading fee, SEPA from "N26 current account" and a
+`TEST-KRAKEN-B` reference from the `kraken-ledger` source), and withdrawal
+trades with a 0.00001 BTC fee are linked to the 20 Jun and 17 Aug withdrawals.
+The 7 Jun withdrawal has no trade and counts from the chain. The account's
+balance is its buys plus the two deposits less the three withdrawals and fees;
+its class is **Mixed**. Payment accounts: Cash, N26 current account and
+Sparkasse (made-up IBAN endings) and Revolut. The Bitpanda buy names
+Sparkasse, Joe's 20 May meetup Cash, the second Bisq buy N26 (SEPA), the Bisq
+sale N26 and the second sale to Anna Cash. A EUR 500 cash meetup with Joe on
+20 Sep 2026 at 7% premium is recorded by hand without a transaction or BTC
+amount, so it is the one row marked **?**.
+
 **Phoenix (own Lightning wallet, no class).** Created from the Phoenix
 template. A 0.0015 BTC withdrawal to Spending on 10 Jun 2026 comes before any
 deposit, so it stays **Unknown** and keeps asking for a class. Spending tops
@@ -318,7 +332,14 @@ the BTC fee.
 **13. Inherited labels.** **Export inherited labels** in Provenance warns that
 the file is not encrypted and downloads labels such as `[MIXED] Joe (P2P), Coinbase` for the coin in Spending.
 
-**14. Umbrel / LND.** Open **Wallets** and the details of
+**14. Buys & sells.** Open **Buys & sells**: the Kraken account shows its
+balance, every recorded purchase and sale is a row linked to its transaction,
+and **Next missing** opens the hand-recorded cash meetup. Enter a BTC amount
+and only the link stays missing. Set **Cost basis** to FIFO to see the sales
+matched against the oldest coins, with the two sales to Anna and the Bisq
+sale held for more than a year.
+
+**15. Umbrel / LND.** Open **Wallets** and the details of
 **Umbrel LND · nested**: nested SegWit receive, native SegWit change, and the
 addresses checked on every refresh (126 receive, 101 change). Receive index
 23 has activity; a gap limit of 20 alone would have stopped before it. To try
@@ -333,7 +354,8 @@ The story lives in `tests/fixtures/test-workspace.ts` and is written with the
 same operations the app uses: wallet addresses come from the wallet derivation,
 senders and recipients from the counterparty functions, ramp kinds from the
 ramp editor and templates, KYC/noKYC from the Provenance class tags, EUR and
-trade details from the fiat fields, Boltz and SideSwap from the link editor,
+trade details from the fiat fields, venue accounts, payment accounts and
+withdrawal links from the trade edits, Boltz and SideSwap from the link editor,
 the old phone wallet from the suggestion that **Possible own wallets** makes,
 and the Umbrel wallets from the LND import of the generated account list.
 Transactions may be written in any order; they are stored in block order, and
