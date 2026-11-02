@@ -98,10 +98,11 @@ Each checkout needs its own `npm ci` and test output; do not symlink
 rather than silently testing another checkout, so assign distinct ports:
 
 ```sh
-MAPYOURSATS_E2E_PORT=4176 MAPYOURSATS_GRAPH_TEST_PORT=4186 npm run test:e2e
+MAPYOURSATS_E2E_PORT=4176 npm run test:e2e
+MAPYOURSATS_E2E_HOSTED_PORT=4399 npm run test:e2e:hosted
 ```
 
-Defaults are 4173 (app) and 4184 (renderer fixture). Run one browser suite at a
+Defaults are 4173 (app) and 4398 (hosted build). Run one browser suite at a
 time per checkout.
 
 For an **additional UI** against a running backend, verify its listener and
