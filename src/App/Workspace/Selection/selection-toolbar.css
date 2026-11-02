@@ -14,7 +14,7 @@
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--color-surface) 96%, transparent);
-  box-shadow: 0 6px 24px var(--color-shadow-strong);
+  box-shadow: var(--shadow-soft);
   font-size: 11px;
 }
 .selection-toolbar button {

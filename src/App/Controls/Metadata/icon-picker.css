@@ -32,7 +32,7 @@
   font-size: 14px;
 }
 .icon-picker-trigger:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 .icon-palette {
@@ -90,7 +90,7 @@
   background: color-mix(in srgb, var(--color-accent, #f7931a) 12%, var(--color-paper));
 }
 .icon-palette-choice:focus-visible {
-  outline: 2px solid var(--color-accent, #f7931a);
+  outline: 2px solid var(--color-focus);
   outline-offset: 1px;
 }
 .icon-palette-footer {
