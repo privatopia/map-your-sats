@@ -7,7 +7,12 @@ import type { WorkspaceController } from './useWorkspace';
 import { short } from '../../Core/Formatting';
 import { parseExtendedPublicKey } from '../../Core/Bitcoin';
 import { createWalletKeyIndex } from '../../Core/Workspace/Wallets/walletBulkImport';
-import { sameWalletDerivation } from '../../Core/Workspace/Wallets/walletDerivation';
+import {
+  deriveUncheckedWalletAddresses,
+  sameWalletDerivation,
+} from '../../Core/Workspace/Wallets/walletDerivation';
+import type { Wallet } from '../../Core/Workspace/Wallets/wallets';
+import { BUILD_MODE } from '../../buildMode';
 import type { Workspace } from '../../Core/Workspace/workspace';
 import { LabelExchangeDialog } from './Annotations/LabelExchangeDialog';
 
@@ -113,6 +118,12 @@ export function EntityRemovalDialog({ workspace }: Props) {
 export function WalletDialogs({ workspace }: Props) {
   const { activeWorkspace } = workspace;
   const { editingWallet } = workspace.dialogs;
+  const { gapLimit } = workspace.wallet.discovery;
+  // Without chain access no scan derives addresses, so derive the first ones on import.
+  const prepare = (wallet: Wallet, network: Workspace['network']): Wallet =>
+    BUILD_MODE.chainAccess === 'none' && !wallet.addresses.length
+      ? { ...wallet, addresses: deriveUncheckedWalletAddresses(wallet, network, gapLimit) }
+      : wallet;
   return (
     <>
       {activeWorkspace && editingWallet && !workspace.lockingWorkspace && (
@@ -168,7 +179,8 @@ export function WalletDialogs({ workspace }: Props) {
                     return false;
                   }
                 })
-                .slice(0, Math.max(0, 100 - current.wallets.definitions.length));
+                .slice(0, Math.max(0, 100 - current.wallets.definitions.length))
+                .map((wallet) => prepare(wallet, current.network));
             };
             const first = fresh(activeWorkspace)[0];
             workspace.edit((current) => {
@@ -200,7 +212,7 @@ export function WalletDialogs({ workspace }: Props) {
               ...current,
               wallets: {
                 ...current.wallets,
-                definitions: [...current.wallets.definitions, newWallet],
+                definitions: [...current.wallets.definitions, prepare(newWallet, current.network)],
               },
             }));
             workspace.selection.setSelectedWallet(newWallet.id);

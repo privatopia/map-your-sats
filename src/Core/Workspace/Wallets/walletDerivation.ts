@@ -236,3 +236,21 @@ export function verifyDerivedAddresses(
     start = end;
   }
 }
+
+/**
+ * Receive and change addresses derived up front for a wallet whose history cannot be loaded,
+ * as in the browser-only build: the first `gapLimit` addresses of each branch, raised to the
+ * wallet's scan floor (at most 1,000 per branch). They carry no history, so they stay
+ * unchecked rather than unused.
+ */
+export function deriveUncheckedWalletAddresses(
+  wallet: Pick<Wallet, 'key' | 'scriptType' | 'changeScriptType' | 'scanFloor'>,
+  network: Network,
+  gapLimit: number,
+): DerivedAddress[] {
+  return ([0, 1] as const).flatMap((branch) => {
+    const floor = branch === 0 ? wallet.scanFloor?.receive : wallet.scanFloor?.change;
+    const count = Math.min(1000, Math.max(1, Math.floor(gapLimit), Math.floor(floor ?? 0)));
+    return deriveWalletAddresses(wallet, network, branch, 0, count);
+  });
+}
