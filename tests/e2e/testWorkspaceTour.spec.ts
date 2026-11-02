@@ -81,6 +81,17 @@ for (const theme of ['light', 'dark'] as const) {
       await shot(page, `${theme}-1${index}-provenance-${slug}`);
     }
 
+    await workbench(page, 'Buys & sells');
+    const trades = page.locator('#trades-workspace');
+    await expect(trades.getByRole('table')).toBeVisible();
+    await shot(page, `${theme}-20-trades`);
+    await trades.getByRole('button', { name: /Next missing/ }).click();
+    await expect(trades.getByRole('region', { name: /Buy on/ })).toBeVisible();
+    await shot(page, `${theme}-22-trades-editor`);
+    await trades.getByRole('combobox', { name: 'Cost basis method' }).selectOption('fifo');
+    await trades.getByRole('heading', { name: 'Cost basis' }).scrollIntoViewIfNeeded();
+    await shot(page, `${theme}-23-trades-fifo`);
+
     expect(errors, errors.join('\n')).toEqual([]);
     expect([...requests], 'requests outside 127.0.0.1').toEqual([]);
   });

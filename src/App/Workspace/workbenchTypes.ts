@@ -1,4 +1,4 @@
-export type WorkbenchMode = 'wallet' | 'graph' | 'analysis' | 'provenance';
+export type WorkbenchMode = 'wallet' | 'graph' | 'analysis' | 'provenance' | 'trades';
 
 /** A semantic focus destination. Each workbench resolves its own DOM target. */
 export type WorkbenchEntryTarget = 'workbench' | 'stage' | 'inspector';
@@ -13,4 +13,5 @@ export const WORKBENCH_LABELS: Record<WorkbenchMode, string> = {
   graph: 'Graph',
   analysis: 'Analysis',
   provenance: 'Provenance',
+  trades: 'Buys & sells',
 };

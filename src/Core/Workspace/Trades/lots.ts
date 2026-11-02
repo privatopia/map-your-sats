@@ -90,9 +90,12 @@ export interface LotDisposal {
   slices: DisposalSlice[];
   /** Shortest holding period among the slices (FIFO only). */
   holdingDays?: number;
-  /** Sats sold after one year, within one year, and of unknown acquisition date or cost. */
+  /** FIFO: sats sold after the first anniversary of their acquisition, and within it. */
   taxFreeSats: number;
   taxableSats: number;
+  /** FIFO: sats whose acquisition date is unknown (sold beyond the recorded holdings). */
+  unknownDateSats: number;
+  /** Sats whose cost is unknown. */
   unknownBasisSats: number;
 }
 
@@ -293,13 +296,19 @@ export function computeLots(events: readonly LotEvent[], method: CostBasisMethod
           ? roundFiat(taken.reduce((sum, lot) => sum + lot.cost!, 0))
           : undefined;
         const unknownBasisSats = taken.reduce(
-          (sum, lot) =>
-            sum + (lot.cost === undefined || (method === 'fifo' && !lot.acquiredAt) ? lot.sats : 0),
+          (sum, lot) => sum + (lot.cost === undefined ? lot.sats : 0),
           0,
         );
-        const known = slices.filter(
-          (slice) => slice.cost !== undefined && (method !== 'fifo' || slice.acquiredAt),
+        // The holding period depends on the acquisition date only, not on a known cost.
+        const dated = method === 'fifo' ? slices.filter((slice) => slice.acquiredAt) : [];
+        const taxFreeSats = dated.reduce(
+          (sum, slice) => sum + (slice.heldOverOneYear ? slice.sats : 0),
+          0,
         );
+        const taxableSats =
+          method === 'fifo'
+            ? dated.reduce((sum, slice) => sum + (slice.heldOverOneYear ? 0 : slice.sats), 0)
+            : event.sats;
         const days = slices.flatMap((slice) =>
           slice.holdingDays === undefined ? [] : [slice.holdingDays],
         );
@@ -317,14 +326,9 @@ export function computeLots(events: readonly LotEvent[], method: CostBasisMethod
           ...(days.length && days.length === slices.length
             ? { holdingDays: Math.min(...days) }
             : {}),
-          taxFreeSats:
-            method === 'fifo'
-              ? known.reduce((sum, slice) => sum + (slice.heldOverOneYear ? slice.sats : 0), 0)
-              : 0,
-          taxableSats:
-            method === 'fifo'
-              ? known.reduce((sum, slice) => sum + (slice.heldOverOneYear ? 0 : slice.sats), 0)
-              : known.reduce((sum, slice) => sum + slice.sats, 0),
+          taxFreeSats,
+          taxableSats,
+          unknownDateSats: method === 'fifo' ? event.sats - taxFreeSats - taxableSats : 0,
           unknownBasisSats,
         });
         break;

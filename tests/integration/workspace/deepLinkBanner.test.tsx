@@ -112,7 +112,7 @@ function setup({
   wallet = false,
 }: {
   cached?: boolean;
-  workbench?: Exclude<WorkbenchMode, 'provenance'>;
+  workbench?: Exclude<WorkbenchMode, 'provenance' | 'trades'>;
   wallet?: boolean;
 } = {}) {
   const data = createWorkspace('Linked lookup fixture', 'mainnet');

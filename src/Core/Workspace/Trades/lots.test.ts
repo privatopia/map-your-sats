@@ -87,6 +87,8 @@ describe('FIFO lots', () => {
     expect(sale.cost).toBeUndefined();
     expect(sale.gain).toBeUndefined();
     expect(sale.unknownBasisSats).toBe(500_000);
+    // Its date is known, so the holding period still applies.
+    expect(sale).toMatchObject({ taxableSats: 700_000, unknownDateSats: 0 });
     expect(sale.slices[0]).not.toHaveProperty('cost');
     expect(sale.slices[1]).toMatchObject({ lotId: 'b', sats: 200_000, cost: 100 });
   });
@@ -97,7 +99,11 @@ describe('FIFO lots', () => {
       'fifo',
     );
     expect(result.disposals[0].slices.at(-1)).toEqual({ sats: 200_000 });
-    expect(result.disposals[0]).toMatchObject({ unknownBasisSats: 200_000 });
+    expect(result.disposals[0]).toMatchObject({
+      unknownBasisSats: 200_000,
+      unknownDateSats: 200_000,
+      taxableSats: 100_000,
+    });
     expect(result.disposals[0]).not.toHaveProperty('cost');
   });
 

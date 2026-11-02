@@ -117,6 +117,7 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
   const analysisWorkspaceRef = useRef<HTMLElement>(null);
   const walletWorkspaceRef = useRef<HTMLElement>(null);
   const provenanceWorkspaceRef = useRef<HTMLElement>(null);
+  const tradesWorkspaceRef = useRef<HTMLElement>(null);
   const returnPoint = useRef<WorkbenchReturnPoint | undefined>(undefined);
   const [workbenchEntry, setWorkbenchEntry] = useState<WorkbenchEntryRequest>();
   const workbenchSection = useCallback(
@@ -127,8 +128,16 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
           ? analysisWorkspaceRef.current
           : mode === 'provenance'
             ? provenanceWorkspaceRef.current
-            : walletWorkspaceRef.current,
-    [graphWorkspaceRef, analysisWorkspaceRef, walletWorkspaceRef, provenanceWorkspaceRef],
+            : mode === 'trades'
+              ? tradesWorkspaceRef.current
+              : walletWorkspaceRef.current,
+    [
+      graphWorkspaceRef,
+      analysisWorkspaceRef,
+      walletWorkspaceRef,
+      provenanceWorkspaceRef,
+      tradesWorkspaceRef,
+    ],
   );
   // Workspace restores a returning control or focuses a workbench root. Graph resolves
   // its own stage and Inspector entry targets without exposing its DOM to Workspace.
@@ -325,8 +334,9 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
         selectionId: selectedId,
         selectedWallet,
         filters: presentationFilters,
-        // Provenance is derived and reopens in Wallet, keeping the saved view schema unchanged.
-        workbench: workbench === 'provenance' ? ('wallet' as const) : workbench,
+        // Provenance and Buys & sells reopen in Wallet, keeping the saved view schema unchanged.
+        workbench:
+          workbench === 'provenance' || workbench === 'trades' ? ('wallet' as const) : workbench,
         prefetchDepth,
       };
       // Compare only these UI settings, never the saved graph geometry or membership.
@@ -719,6 +729,16 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     provenance: {
       sectionRef: provenanceWorkspaceRef,
       actions: provenanceActions,
+    },
+    trades: {
+      sectionRef: tradesWorkspaceRef,
+      actions: {
+        openRecord: (...args: Tail<Parameters<typeof provenanceCommands.openRecord>>) =>
+          provenanceCommands.openRecord(
+            { switchWorkbench: workbenchActionSwitch('trades') },
+            ...args,
+          ),
+      },
     },
     selection,
     annotations,
