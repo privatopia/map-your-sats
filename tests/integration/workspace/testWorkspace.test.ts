@@ -117,19 +117,27 @@ describe('generated test workspace', () => {
 
   it('reaches the expected recipients from each source', () => {
     expect(recipientNames(result, 'kraken')).toEqual([]);
-    expect(recipientNames(result, 'bitpanda')).toEqual(['Kraken account', 'Lightning channels']);
+    expect(recipientNames(result, 'bitpanda')).toEqual(['Lightning channels']);
     expect(recipientNames(result, 'coinbase')).toEqual(['Hardware shop']);
     expect(recipientNames(result, 'joe')).toEqual([
       'Hardware shop',
-      'Kraken account',
       'Lightning channels',
       'P2P sale on Bisq',
       'P2P sale to Anna',
-      'Phoenix',
     ]);
     expect(recipientNames(result, 'bisq')).toEqual(['P2P sale on Bisq', 'P2P sale to Anna']);
     expect(recipientNames(result, 'parents')).toEqual(['Friend loan']);
-    expect(recipientNames(result, 'krakenAccount')).toEqual(['Lightning channels', 'Phoenix']);
+    expect(recipientNames(result, 'krakenAccount')).toEqual(['Lightning channels']);
+  });
+
+  it('lists deposits into the Kraken account and Phoenix apart from reached recipients', () => {
+    const depositNames = (key: TestPartyKey) =>
+      (result.sources.get(party(key))?.depositedOwnAccountIds ?? [])
+        .map((id) => result.deposits.get(id)?.name)
+        .sort();
+    expect(depositNames('bitpanda')).toEqual(['Kraken account']);
+    expect(depositNames('joe')).toEqual(['Kraken account', 'Phoenix']);
+    expect(depositNames('krakenAccount')).toEqual(['Phoenix']);
   });
 
   it('leaves the unlabeled flows, the early Phoenix withdrawal and the suggestions in the worklists', () => {
