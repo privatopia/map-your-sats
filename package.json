@@ -24,6 +24,7 @@
     "check:compiler": "node scripts/check-react-compiler.mjs",
     "check": "npm run --silent format:check && npm run --silent check:portability && npm run --silent lint && npm run --silent build && npm run --silent test",
     "check:portability": "node scripts/check-portability.mjs",
+    "fixture:test-workspace": "node --import tsx scripts/generate-test-workspace.ts",
     "release": "node scripts/release.mjs",
     "test:live": "node --use-system-ca --import tsx scripts/smoke-live.ts",
     "licenses": "node scripts/licenses.mjs",
