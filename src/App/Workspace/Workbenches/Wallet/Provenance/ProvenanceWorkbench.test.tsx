@@ -422,3 +422,220 @@ describe('Possible own wallets', () => {
     expect(screen.getAllByRole('listitem', { name: /^possible own wallet/ })).toHaveLength(1);
   });
 });
+
+describe('Provenance counterparty templates', () => {
+  it('creates a KYC exchange from a template, which labels and classifies the inflow', () => {
+    render(createElement(Harness));
+    const first = screen.getAllByRole('listitem')[0];
+    fireEvent.click(within(first).getByRole('button', { name: /^Edit senders/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Senders' });
+    const templates = within(dialog).getByRole('group', { name: 'Templates' });
+    fireEvent.click(within(templates).getByRole('button', { name: /^Create Kraken/ }));
+    // Sender and KYC class arrive together, so the inflow is fully labelled.
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toContain(id(2).slice(-8));
+  });
+
+  it('offers matching templates while typing and none whose name already exists', () => {
+    render(createElement(Harness));
+    const first = screen.getAllByRole('listitem')[0];
+    fireEvent.click(within(first).getByRole('button', { name: /^Edit senders/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Senders' });
+    const search = within(dialog).getByRole('searchbox', { name: 'Search counterparties' });
+    fireEvent.change(search, { target: { value: 'robo' } });
+    const templates = within(dialog).getByRole('group', { name: 'Templates' });
+    expect(within(templates).getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(within(templates).getByRole('button', { name: /RoboSats/ }));
+    fireEvent.click(
+      within(screen.getAllByRole('listitem')[0]).getByRole('button', { name: /^Edit senders/ }),
+    );
+    fireEvent.change(
+      within(screen.getByRole('dialog', { name: 'Senders' })).getByRole('searchbox'),
+      { target: { value: 'robo' } },
+    );
+    expect(
+      within(screen.getByRole('dialog', { name: 'Senders' })).queryByRole('group', {
+        name: 'Templates',
+      }),
+    ).toBeNull();
+  });
+});
+
+describe('Provenance trade details', () => {
+  it('records a fee on a purchase and shows the price including it', () => {
+    render(createElement(Harness));
+    const [row] = screen.getAllByRole('listitem');
+    const paid = within(row).getByRole('textbox', { name: 'EUR paid' });
+    fireEvent.focus(paid);
+    fireEvent.change(paid, { target: { value: '50000' } });
+    fireEvent.blur(paid);
+    fireEvent.click(within(row).getByRole('button', { name: /^Trade details/ }));
+    const fee = within(row).getByRole('textbox', { name: 'Fee' });
+    fireEvent.focus(fee);
+    fireEvent.change(fee, { target: { value: '250' } });
+    fireEvent.blur(fee);
+    // 1 BTC bought for 50,000 EUR plus a 250 EUR fee.
+    expect(within(row).getByText(/incl\. fee .*50[,.]250/)).toBeDefined();
+    fireEvent.change(within(row).getByRole('combobox', { name: 'Payment method' }), {
+      target: { value: 'sepa' },
+    });
+    fireEvent.change(within(row).getByLabelText('Trade date'), {
+      target: { value: '2024-03-15' },
+    });
+    expect(within(row).getByRole('button', { name: /^Trade details \(3\)/ })).toBeDefined();
+  });
+
+  it('records a sale with premium and fee and derives market and net prices the same way', () => {
+    render(createElement(Harness, { initial: classified() }));
+    section('Outflows to label');
+    const [row] = screen.getAllByRole('listitem');
+    const received = within(row).getByRole('textbox', { name: 'EUR received' });
+    fireEvent.focus(received);
+    fireEvent.change(received, { target: { value: '590' } });
+    fireEvent.blur(received);
+    const premium = within(row).getByRole('textbox', { name: 'Premium %' });
+    fireEvent.focus(premium);
+    fireEvent.change(premium, { target: { value: '25' } });
+    fireEvent.blur(premium);
+    fireEvent.click(within(row).getByRole('button', { name: /^Trade details/ }));
+    const fee = within(row).getByRole('textbox', { name: 'Fee' });
+    fireEvent.focus(fee);
+    fireEvent.change(fee, { target: { value: '59' } });
+    fireEvent.blur(fee);
+    // 0.59 BTC sold for 590 EUR: 1,000 EUR/BTC, 900 after the fee, 800 at market.
+    expect(within(row).getByText(/incl\. fee .*900/)).toBeDefined();
+    expect(within(row).getByText(/market .*800/)).toBeDefined();
+  });
+
+  it('keeps only the name and local fingerprint of an evidence file', async () => {
+    render(createElement(Harness));
+    const [row] = screen.getAllByRole('listitem');
+    fireEvent.click(within(row).getByRole('button', { name: /^Trade details/ }));
+    const file = new File(['abc'], 'kraken-trade.pdf', { type: 'application/pdf' });
+    fireEvent.change(within(row).getByLabelText('Add evidence file'), {
+      target: { files: [file] },
+    });
+    const evidence = await within(row).findByText('kraken-trade.pdf');
+    expect(evidence).toBeDefined();
+    expect(within(row).getByTitle(/^SHA-256 ba7816bf8f01cfea/)).toBeDefined();
+    fireEvent.click(within(row).getByRole('button', { name: 'Remove kraken-trade.pdf' }));
+    expect(within(row).queryByText('kraken-trade.pdf')).toBeNull();
+  });
+});
+
+/** The outflow in `fixture()` pays 0.59 BTC out; a day later 0.58705 BTC (0.5% less) returns. */
+function swapFixture() {
+  const workspace = classified();
+  workspace.chainData.transactions[id(4)] = tx(4, [external(4, 0.6)], [out(0, 1, 0.58705)]);
+  // Far outside the 48 hour window: never offered.
+  workspace.chainData.transactions[id(9)] = tx(9, [external(9, 0.6)], [out(0, 3, 0.587)]);
+  return workspace;
+}
+
+describe('Provenance links to outflows', () => {
+  it('offers only matching outflows, links the confirmed one and explains the inflow', () => {
+    const onNotice = vi.fn();
+    render(createElement(Harness, { initial: swapFixture(), onNotice }));
+    const swapIn = () =>
+      screen
+        .queryAllByRole('listitem')
+        .find((item) => item.getAttribute('aria-label')?.endsWith(id(4).slice(-8)));
+    fireEvent.click(within(swapIn()!).getByRole('button', { name: /to an outflow$/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Link to outflow' });
+    const candidates = within(dialog).getAllByRole('checkbox');
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0].getAttribute('aria-label')).toContain(id(3).slice(-8));
+    expect(within(dialog).getByText(/0\.5% fee · 24 h before/)).toBeDefined();
+    const link = within(dialog).getByRole('button', { name: 'Link' });
+    expect((link as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(candidates[0]);
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Service' }), {
+      target: { value: 'sideswap' },
+    });
+    fireEvent.click(link);
+    expect(onNotice).toHaveBeenCalledWith(expect.stringMatching(/^Linked/));
+    expect(swapIn()).toBeUndefined();
+
+    section('Outflows to label');
+    expect(screen.getByText('Every outflow has a recipient.')).toBeDefined();
+    section('Bridged');
+    const [bridged] = screen.getAllByRole('listitem');
+    expect(within(bridged).getByText(/Linked via SideSwap to outflow/)).toBeDefined();
+    // Both inflows feeding the outflow (KYC and noKYC) come with it.
+    expect(within(bridged).getByText(/Unlabeled inflow.*\+.*Unlabeled inflow/)).toBeDefined();
+    fireEvent.click(within(bridged).getByRole('button', { name: /^Unlink/ }));
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+    section('Inflows to label');
+    expect(swapIn()).toBeDefined();
+  });
+
+  it('shows the pool an inflow from an own account still inherits from', () => {
+    const workspace = phoenixPool();
+    render(createElement(Harness, { initial: workspace }));
+    section('Bridged');
+    const [bridged] = screen.getAllByRole('listitem');
+    expect(within(bridged).getByText('Via Phoenix')).toBeDefined();
+    expect(within(bridged).getByText(/^Phoenix \+ Unlabeled inflow/)).toBeDefined();
+    expect(within(bridged).queryByRole('button', { name: /^Unlink/ })).toBeNull();
+  });
+
+  it('sums EUR paid on a pooled withdrawal for the account, not the pooled sources', () => {
+    render(
+      createElement(Harness, {
+        initial: setTransactionFiat(phoenixPool(), id(4), { amount: 300 }),
+      }),
+    );
+    section('Sources');
+    const recorded = screen.getAllByText(/in 1 recorded inflow/);
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0].closest('li')?.getAttribute('aria-label')).toBe('Phoenix');
+  });
+});
+
+function phoenixPool() {
+  let workspace = swapFixture();
+  const venue = '20000000-0000-4000-8000-000000000009';
+  workspace = saveCounterparty(workspace, { id: venue, name: 'Phoenix' });
+  workspace.counterparties!.definitions = [{ id: venue, rampKind: 'own-account' }];
+  workspace.counterparties!.links = [
+    {
+      kind: 'wallet-transaction',
+      counterpartyId: venue,
+      walletId: SAVINGS.id,
+      transactionId: id(3),
+      direction: 'sent',
+      walletOutputIds: [`out:${id(1)}:0`],
+    },
+    {
+      kind: 'wallet-transaction',
+      counterpartyId: venue,
+      walletId: SAVINGS.id,
+      transactionId: id(4),
+      direction: 'received',
+      walletOutputIds: [`out:${id(4)}:0`],
+    },
+  ];
+  return workspace;
+}
+
+describe('Provenance disclosures', () => {
+  it('lists noKYC coins paid to a KYC venue beside the mixing events', () => {
+    let workspace = classified();
+    const exchange = '20000000-0000-4000-8000-000000000008';
+    workspace = saveCounterparty(workspace, { id: exchange, name: 'Kraken' });
+    workspace = setProvenanceClass(workspace, [`party:${exchange}`], 'kyc', colors);
+    workspace.counterparties!.links.push({
+      kind: 'wallet-transaction',
+      counterpartyId: exchange,
+      walletId: SAVINGS.id,
+      transactionId: id(3),
+      direction: 'sent',
+      walletOutputIds: [`out:${id(1)}:0`],
+    });
+    render(createElement(Harness, { initial: workspace }));
+    section('Mixing');
+    const disclosures = screen.getByRole('list', { name: 'noKYC coins disclosed to a KYC venue' });
+    const [row] = within(disclosures).getAllByRole('listitem');
+    expect(within(row).getByText('To Kraken')).toBeDefined();
+  });
+});

@@ -2,9 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { createWorkspace } from '../createWorkspace';
 import { WorkspaceStore } from '../Session/WorkspaceStore';
 import { planEntityRemoval, removeWorkspaceEntity } from '../entityRemoval';
+import { validateWorkspace } from '../workspace';
 import {
+  addFiatEvidence,
+  fiatPrices,
   fiatPricePerBtc,
+  parseFeeAmount,
   parseFiatAmount,
+  removeFiatEvidence,
+  sha256Hex,
   parsePremiumPercent,
   setTransactionFiat,
   transactionFiat,
@@ -107,5 +113,87 @@ describe('transaction fiat records', () => {
       requiresConfirmation: true,
     });
     expect(removeWorkspaceEntity(workspace, `tx:${txid}`).annotations.fiat).toEqual({});
+  });
+});
+
+describe('ramp details on fiat records', () => {
+  it('records fee, method, trade date and reference beside the amount', () => {
+    const workspace = createWorkspace('Ramp details', 'mainnet');
+    const recorded = setTransactionFiat(workspace, txid, {
+      amount: 1000,
+      feeAmount: 2.5,
+      method: 'sepa',
+      tradeDate: '2024-02-29',
+      externalRef: 'OQCLML-BW3P3-BUCMWZ',
+    });
+    expect(transactionFiat(recorded, txid)).toEqual({
+      currency: 'EUR',
+      amount: 1000,
+      feeAmount: 2.5,
+      feeCurrency: 'EUR',
+      method: 'sepa',
+      tradeDate: '2024-02-29',
+      externalRef: 'OQCLML-BW3P3-BUCMWZ',
+    });
+    const btcFee = setTransactionFiat(recorded, txid, { feeAmount: 0.00015, feeCurrency: 'BTC' });
+    expect(transactionFiat(btcFee, txid)).toMatchObject({ feeAmount: 0.00015, feeCurrency: 'BTC' });
+    const noFee = setTransactionFiat(btcFee, txid, { feeAmount: undefined });
+    expect(transactionFiat(noFee, txid)).not.toHaveProperty('feeCurrency');
+    // A record holding only a method is still a record.
+    const methodOnly = setTransactionFiat(workspace, txid, { method: 'cash' });
+    expect(transactionFiat(methodOnly, txid)).toEqual({ currency: 'EUR', method: 'cash' });
+    expect(validateWorkspace(btcFee, false).annotations.fiat).toEqual(btcFee.annotations.fiat);
+  });
+
+  it('rejects impossible dates, fee precision and unknown methods', () => {
+    const workspace = createWorkspace('Ramp details', 'mainnet');
+    expect(() => setTransactionFiat(workspace, txid, { tradeDate: '2023-02-29' })).toThrow();
+    expect(() => setTransactionFiat(workspace, txid, { tradeDate: '29.02.2024' })).toThrow();
+    expect(() => setTransactionFiat(workspace, txid, { feeAmount: 0.001 })).toThrow();
+    expect(() =>
+      setTransactionFiat(workspace, txid, { feeAmount: 0.000000001, feeCurrency: 'BTC' }),
+    ).toThrow();
+    expect(() =>
+      setTransactionFiat(workspace, txid, { method: 'wire' as unknown as 'sepa' }),
+    ).toThrow();
+    expect(parseFeeAmount('1,5', 'EUR')).toBe(1.5);
+    expect(parseFeeAmount('0.00012', 'BTC')).toBe(0.00012);
+    expect(() => parseFeeAmount('0.001', 'EUR')).toThrow();
+  });
+
+  it('keeps evidence as name, local hash and note, one entry per file', async () => {
+    const hash = await sha256Hex(new TextEncoder().encode('abc'));
+    expect(hash).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    const workspace = createWorkspace('Evidence', 'mainnet');
+    let next = addFiatEvidence(workspace, txid, { name: 'kraken-trade.pdf', sha256: hash });
+    next = addFiatEvidence(next, txid, { name: 'renamed.pdf', sha256: hash, note: 'Invoice' });
+    expect(transactionFiat(next, txid)?.evidence).toEqual([
+      { name: 'renamed.pdf', sha256: hash, note: 'Invoice' },
+    ]);
+    expect(() => addFiatEvidence(next, txid, { name: 'x', sha256: 'not-a-hash' })).toThrow();
+    expect(removeFiatEvidence(next, txid, hash).annotations).toEqual(workspace.annotations);
+  });
+
+  it('derives price, net price and market price the same way for buys and sells', () => {
+    const record = {
+      currency: 'EUR' as const,
+      amount: 1000,
+      premiumPercent: 5,
+      feeAmount: 10,
+      feeCurrency: 'EUR' as const,
+    };
+    const buy = fiatPrices(record, 2_000_000, 'paid');
+    expect(buy.price).toBe(50_000);
+    expect(buy.netPrice).toBe(50_500);
+    expect(buy.marketPrice).toBeCloseTo(47_619.05, 2);
+    const sell = fiatPrices({ ...record, premiumPercent: -2 }, 2_000_000, 'received');
+    expect(sell.price).toBe(50_000);
+    expect(sell.netPrice).toBe(49_500);
+    expect(sell.marketPrice).toBeCloseTo(51_020.41, 2);
+    // A bitcoin fee never changes the fiat price; unknown stays unknown.
+    expect(
+      fiatPrices({ ...record, feeCurrency: 'BTC' }, 2_000_000, 'paid').netPrice,
+    ).toBeUndefined();
+    expect(fiatPrices({ currency: 'EUR', premiumPercent: 3 }, 2_000_000, 'paid')).toEqual({});
   });
 });

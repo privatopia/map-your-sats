@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { canonicalAnnotationReference } from '../annotationReferences';
 import type { Network } from '../../Bitcoin/index';
+import { bridgesSchema } from './bridges';
 import { fiatRecordsSchema } from './fiat';
 import { ownWalletDecisionsSchema } from './ownWallets';
 export const MAX_ANNOTATION_NOTE_LENGTH = 10_000;
@@ -93,4 +94,6 @@ export const annotationsSchema = z.object({
   fiat: fiatRecordsSchema.optional(),
   /** Decisions about possible own wallets; optional since workspace version 8. */
   ownWallets: ownWalletDecisionsSchema.optional(),
+  /** Optional since workspace version 8; links between outflows and inflows. */
+  bridges: bridgesSchema.optional(),
 });

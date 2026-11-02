@@ -20,6 +20,8 @@ import { reconcileWalletUtxos } from '../Wallets/WalletUtxos/walletUtxoObservati
 import type { Workspace } from '../workspace';
 import { isUnknownWalletId } from '../Annotations/ownWallets';
 import { addConfirmedOwnWallets } from './unknownWallets';
+import type { BridgeProvider } from '../Annotations/bridges';
+import { createBridgeResolver, planBridges, type BridgeInheritance } from './bridgeProvenance';
 
 /** The single place that decides which tag names express a KYC classification. */
 export const PROVENANCE_TAG_CLASSES = Object.freeze({
@@ -65,7 +67,7 @@ export interface ProvenanceSource {
   tags: readonly string[];
   /** Recipient counterparties of outflows funded, directly or through internal transfers, by outputs carrying this source. */
   reachedRecipientIds: readonly string[];
-  /** Payable outflow outputs funded by this source that have no recipient yet.
+  /** Payable outflow outputs funded by this source that have no recipient or link yet.
    * `listOutflowsFundedBy` lists them on demand. */
   unassignedOutflowCount: number;
 }
@@ -103,6 +105,8 @@ export interface ProvenanceExternalOutput {
   /** Zero-value or OP_RETURN outputs need no recipient. */
   payable: boolean;
   recipientIds: readonly string[];
+  /** Value that stays the user's: paid into an own account, or linked to a later inflow. */
+  bridged?: 'own-account' | 'link';
 }
 
 export interface TransactionProvenance {
@@ -150,6 +154,36 @@ export interface ContaminationEvent {
   noKycSourceIds: readonly string[];
   kycInputIds: readonly string[];
   noKycInputIds: readonly string[];
+  /** Set when the merge happened inside an own-account pool or a link; the input IDs are
+   * then the outflow outputs that carried the value into it. */
+  bridge?: { kind: 'own-account' | 'link'; counterpartyIds: readonly string[]; bridgeId?: string };
+}
+
+/** noKYC value paid to a counterparty tagged KYC: the venue now knows those coins. */
+export interface DisclosureEvent {
+  transactionId: string;
+  height?: number;
+  walletIds: readonly string[];
+  /** KYC counterparties among the recipients. */
+  counterpartyIds: readonly string[];
+  /** The payable outputs paid to them. */
+  outputIds: readonly string[];
+  noKycSourceIds: readonly string[];
+}
+
+/** How an inflow's provenance was carried across value that left the wallets and returned. */
+export interface ProvenanceBridge {
+  transactionId: string;
+  kind: 'own-account' | 'link';
+  /** Own-account counterparties that sent the inflow (pool). */
+  counterpartyIds: readonly string[];
+  bridgeId?: string;
+  provider?: BridgeProvider;
+  /** Outflows whose funding the inflow inherits. */
+  fundingTransactionIds: readonly string[];
+  fundingOutputIds: readonly string[];
+  /** Some pooled or linked outflow is not derived; more sources may apply. */
+  incomplete: boolean;
 }
 
 /** One receiving wallet's anchored relationship, ready for the existing counterparty editors. */
@@ -204,6 +238,9 @@ export interface ProvenanceResult {
   transactions: ReadonlyMap<string, TransactionProvenance>;
   recipients: ReadonlyMap<string, ProvenanceRecipient>;
   contaminationEvents: readonly ContaminationEvent[];
+  disclosureEvents: readonly DisclosureEvent[];
+  /** Inflows that inherit through an own-account pool or a link, keyed by txid. */
+  bridges: ReadonlyMap<string, ProvenanceBridge>;
   worklists: { inflows: readonly InflowWorkItem[]; outflows: readonly OutflowWorkItem[] };
   coins: readonly ProvenanceCoin[];
   /** Any output or coin is incomplete. */
@@ -213,7 +250,7 @@ export interface ProvenanceResult {
 export type ProvenanceWorkspace = Pick<Workspace, 'network' | 'counterparties'> & {
   chainData: Pick<Workspace['chainData'], 'transactions' | 'addressUtxos'>;
   wallets: Pick<Workspace['wallets'], 'definitions'>;
-  annotations: Pick<Workspace['annotations'], 'entities' | 'tags' | 'ownWallets'>;
+  annotations: Pick<Workspace['annotations'], 'entities' | 'tags' | 'ownWallets' | 'bridges'>;
 };
 
 export const MISSING_SOURCE_ID = 'missing';
@@ -388,6 +425,47 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       if (id) for (const party of counterparties.forEntity(id)) result.push(party.id);
     return result;
   };
+  // Senders named by entity links on non-wallet input outputs/addresses (Review's "related" sources).
+  const foreignInputParties = (foreignInputs: Facts['foreignInputs']) =>
+    entityParties(
+      foreignInputs.flatMap((input) => {
+        if (!entityLinks) return [];
+        const address = addressOf(input.output);
+        return [input.id, address ? `addr:${canonicalAddress(address)}` : undefined];
+      }),
+    );
+  const receivedPartiesOf = (txid: string, output: OwnOutput) => [
+    ...counterparties
+      .forRelationship({
+        transactionId: txid,
+        direction: 'received',
+        walletOutputIds: [output.id],
+      })
+      .map((party) => party.id),
+    ...entityParties([
+      output.id,
+      output.address ? `addr:${canonicalAddress(output.address)}` : undefined,
+    ]),
+  ];
+  // Recipients of external outputs: anchored payment links (with optional output scope)
+  // plus reusable entity links on the output or its address.
+  const recipientsOf = (txid: string, ownInputIds: ReadonlySet<string>) => {
+    const links = (sentLinks.get(txid) ?? []).filter((link) =>
+      link.walletOutputIds.some((id) => ownInputIds.has(id)),
+    );
+    return (output: { id: string; address?: string }) =>
+      sortedUnique([
+        ...links
+          .filter((link) => !link.outputIds || link.outputIds.includes(output.id))
+          .map((link) => link.counterpartyId),
+        ...entityParties([
+          output.id,
+          output.address ? `addr:${canonicalAddress(output.address)}` : undefined,
+        ]),
+      ]);
+  };
+  const partyIsKyc = (id: string) =>
+    (tagIndex.get(`party:${id}`) ?? []).some((name) => classifyProvenanceTag(name) === 'kyc');
 
   // Sources registry. Internally sources are integer indexes in order of first appearance,
   // which keeps the set unions of large consolidation histories cheap.
@@ -553,6 +631,94 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     });
   }
 
+  // Own-account pools and confirmed links add ordering edges: a bridged inflow is derived
+  // after the outflows it inherits from.
+  const bridgePlan = planBridges({
+    ownAccountIds: new Set(
+      (workspace.counterparties?.definitions ?? [])
+        .filter((party) => party.rampKind === 'own-account')
+        .map((party) => party.id),
+    ),
+    links: workspace.annotations.bridges ?? [],
+    transactions: function* () {
+      for (const fact of facts.values()) {
+        const recipientsFor = recipientsOf(
+          fact.txid,
+          new Set(fact.ownInputs.map((input) => input.id)),
+        );
+        yield {
+          txid: fact.txid,
+          rank: placement(fact.transaction).rank,
+          payments: fact.ownInputs.length
+            ? fact.externalOutputs
+                .filter((output) => output.payable)
+                .map((output) => ({ outputId: output.id, recipientIds: recipientsFor(output) }))
+            : [],
+          senderIds: fact.ownInputs.length
+            ? []
+            : [
+                ...new Set([
+                  ...fact.ownOutputs.flatMap((output) => receivedPartiesOf(fact.txid, output)),
+                  ...foreignInputParties(fact.foreignInputs),
+                ]),
+              ],
+        };
+      }
+    },
+  });
+  const bridging = createBridgeResolver(bridgePlan, {
+    union: (parts) => union(parts),
+    missing: () => profile([missingSource()], EMPTY, true, true),
+    kyc: (value) => value.kyc,
+    noKyc: (value) => value.noKyc,
+    sourceIds: (parts) => idsOfIndexes(sortedIndexes(parts.flatMap((part) => part.sources))),
+  });
+  // A bridged inflow's senders pass value through: they add their own tags and appear as
+  // sources, but leave it unclassified only when nothing is inherited, or when an ordinary
+  // (not own-account) sender is unclassified as well.
+  const bridgedInflowProfile = (
+    output: OwnOutput,
+    parties: readonly string[],
+    inherited: BridgeInheritance<Profile>,
+    txTags: readonly string[],
+    incomplete: boolean,
+  ): Profile => {
+    const sourceIds = parties.map(partySource);
+    const tags = [...txTags, ...outputTags(output.id, output.address), ...tagsOfSources(sourceIds)];
+    const opaque =
+      inherited.kind === 'own-account' && parties.some((id) => !bridgePlan.isOwnAccount(id));
+    const unclassified = !isClassified(tags) && (!inherited.parts.length || opaque);
+    return union([
+      profile(sourceIds, tags, unclassified, incomplete || inherited.incomplete),
+      ...inherited.parts,
+    ]);
+  };
+  const mergeBridge = (
+    txid: string,
+    previous: ProvenanceBridge | undefined,
+    inherited: BridgeInheritance<Profile>,
+  ): ProvenanceBridge => ({
+    transactionId: txid,
+    kind: inherited.kind,
+    counterpartyIds: sortedUnique([
+      ...(previous?.counterpartyIds ?? []),
+      ...inherited.counterpartyIds,
+    ]),
+    ...(inherited.bridgeId ? { bridgeId: inherited.bridgeId, provider: inherited.provider } : {}),
+    fundingTransactionIds: [
+      ...new Set([...(previous?.fundingTransactionIds ?? []), ...inherited.fundingTransactionIds]),
+    ],
+    fundingOutputIds: [
+      ...new Set([...(previous?.fundingOutputIds ?? []), ...inherited.fundingOutputIds]),
+    ],
+    incomplete: (previous?.incomplete ?? false) || inherited.incomplete,
+  });
+  const parentsOf = (node: Facts): readonly string[] => {
+    const parents = node.ownInputs.map((input) => input.parent);
+    const extra = bridgePlan.dependencies(node.txid);
+    return extra.length ? [...parents, ...extra] : parents;
+  };
+
   // Deterministic order: block height (mempool, then unknown last), txid; parents before children.
   const base = [...facts.values()].sort(
     (a, b) =>
@@ -562,17 +728,18 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
   const state = new Map<string, 1 | 2>();
   for (const root of base) {
     if (state.has(root.txid)) continue;
-    const stack: { node: Facts; next: number }[] = [{ node: root, next: 0 }];
+    const stack: { node: Facts; parents: readonly string[]; next: number }[] = [
+      { node: root, parents: parentsOf(root), next: 0 },
+    ];
     state.set(root.txid, 1);
     while (stack.length) {
       const frame = stack[stack.length - 1];
-      const inputs = frame.node.ownInputs;
-      if (frame.next < inputs.length) {
-        const parent = facts.get(inputs[frame.next++].parent);
+      if (frame.next < frame.parents.length) {
+        const parent = facts.get(frame.parents[frame.next++]);
         // A visiting parent indicates a cycle; it is skipped and resolved as missing data.
         if (parent && !state.has(parent.txid)) {
           state.set(parent.txid, 1);
-          stack.push({ node: parent, next: 0 });
+          stack.push({ node: parent, parents: parentsOf(parent), next: 0 });
         }
         continue;
       }
@@ -587,6 +754,8 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
   const outputs = new Map<string, OutputProvenance>();
   const transactions = new Map<string, TransactionProvenance>();
   const contaminationEvents: ContaminationEvent[] = [];
+  const disclosureEvents: DisclosureEvent[] = [];
+  const bridges = new Map<string, ProvenanceBridge>();
   const inflows: InflowWorkItem[] = [];
   const outflows: OutflowWorkItem[] = [];
   // Outflow funding grouped by the funding profile; expanded per source once at the end.
@@ -633,42 +802,45 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
         ? detectTransactionCoinJoin(transaction, network, previousOutputOf)
         : undefined;
     const likelyCoinJoin = coinJoinKind !== undefined;
-    // Senders named by entity links on non-wallet input outputs/addresses (Review's "related" sources).
-    const inputParties = entityParties(
-      fact.foreignInputs.flatMap((input) => {
-        if (!entityLinks) return [];
-        const address = addressOf(input.output);
-        return [input.id, address ? `addr:${canonicalAddress(address)}` : undefined];
-      }),
-    );
-    const receivedParties = (output: OwnOutput) => [
-      ...counterparties
-        .forRelationship({
-          transactionId: txid,
-          direction: 'received',
-          walletOutputIds: [output.id],
-        })
-        .map((party) => party.id),
-      ...entityParties([
-        output.id,
-        output.address ? `addr:${canonicalAddress(output.address)}` : undefined,
-      ]),
-    ];
+    const inputParties = foreignInputParties(fact.foreignInputs);
+    const receivedParties = (output: OwnOutput) => receivedPartiesOf(txid, output);
 
     let kind: ProvenanceTransactionKind;
     let senderSourceIds: readonly string[];
     let assignedSenderIds: readonly string[] = EMPTY;
     let txIncomplete = fact.unknownInputCount > 0;
     let inputUnion: Profile | undefined;
+    let fundingParts: readonly Profile[] = [];
 
     if (!ownInputs.length) {
       kind = 'inflow';
       const assigned: string[] = [];
       const missingSender: string[] = [];
       let missingClassification = false;
+      let bridged: ProvenanceBridge | undefined;
       for (const output of ownOutputs) {
         const parties = [...new Set([...receivedParties(output), ...inputParties])];
         assigned.push(...parties);
+        const inherited = bridging.inherit(txid, where.rank, parties);
+        if (inherited) {
+          const derived = bridgedInflowProfile(output, parties, inherited, txTags, txIncomplete);
+          if (!derived.kyc && !derived.noKyc) missingClassification = true;
+          outputProfiles.set(output.id, derived);
+          bridged = mergeBridge(txid, bridged, inherited);
+          if (inherited.merge)
+            contaminationEvents.push({
+              transactionId: txid,
+              height: where.height,
+              walletIds: outputWalletIds,
+              ...inherited.merge,
+              bridge: {
+                kind: inherited.kind,
+                counterpartyIds: inherited.counterpartyIds,
+                ...(inherited.bridgeId ? { bridgeId: inherited.bridgeId } : {}),
+              },
+            });
+          continue;
+        }
         let sourceIds: number[];
         if (parties.length) sourceIds = parties.map(partySource);
         else {
@@ -705,7 +877,14 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       senderSourceIds = idsOfIndexes(
         sortedIndexes(ownOutputs.flatMap((output) => outputProfiles.get(output.id)!.sources)),
       );
-      if (!fact.coinbase && (missingSender.length || missingClassification))
+      if (bridged) bridges.set(txid, bridged);
+      // A linked inflow is explained by its link; a pooled one still needs a class when the
+      // pool and its sender leave it unclassified.
+      if (
+        !fact.coinbase &&
+        bridged?.kind !== 'link' &&
+        (missingSender.length || missingClassification)
+      )
         inflows.push({
           transactionId: txid,
           height: where.height,
@@ -757,6 +936,8 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       }
       if (fact.unknownInputCount) parts.push(profile([missingSource()], EMPTY, true, true));
       inputUnion = union(parts);
+      fundingParts = parts;
+      bridging.record(txid, inputUnion);
       senderSourceIds = idsOf(inputUnion);
       for (const output of ownOutputs)
         outputProfiles.set(
@@ -783,23 +964,17 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       }
     }
 
-    // Recipients of external outputs: anchored payment links (with optional output scope)
-    // plus reusable entity links on the output or its address.
-    const links = (sentLinks.get(txid) ?? []).filter((link) =>
-      link.walletOutputIds.some((id) => ownInputIds.has(id)),
-    );
+    const recipientsFor = recipientsOf(txid, ownInputIds);
     const externalOutputs: ProvenanceExternalOutput[] = fact.externalOutputs.map((output) => {
-      const recipientIds = ownInputs.length
-        ? sortedUnique([
-            ...links
-              .filter((link) => !link.outputIds || link.outputIds.includes(output.id))
-              .map((link) => link.counterpartyId),
-            ...entityParties([
-              output.id,
-              output.address ? `addr:${canonicalAddress(output.address)}` : undefined,
-            ]),
-          ])
-        : EMPTY;
+      const recipientIds = ownInputs.length ? recipientsFor(output) : EMPTY;
+      const bridged =
+        !output.payable || !bridgePlan.active
+          ? undefined
+          : bridgePlan.linkOfOutput(output.id)
+            ? 'link'
+            : recipientIds.some(bridgePlan.isOwnAccount)
+              ? 'own-account'
+              : undefined;
       return {
         outputId: output.id,
         vout: output.vout,
@@ -807,6 +982,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
         valueSats: output.valueSats,
         payable: output.payable,
         recipientIds,
+        ...(bridged ? { bridged } : {}),
       };
     });
     if (inputUnion) {
@@ -815,6 +991,8 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
         if (!output.payable) continue;
         const entry = fundingFor(inputUnion);
         if (!output.recipientIds.length) {
+          // Linked value comes back as an inflow: it needs no recipient.
+          if (output.bridged) continue;
           missing.push(output.outputId);
           entry.unassigned++;
         } else for (const recipient of output.recipientIds) entry.recipients.add(recipient);
@@ -831,6 +1009,26 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
           collaborative: kind === 'mixed',
           subjects: subjectsFor(txid, 'sent', ownInputs),
         });
+      if (inputUnion.noKyc) {
+        const disclosed = externalOutputs.filter(
+          (output) => output.payable && output.recipientIds.some(partyIsKyc),
+        );
+        if (disclosed.length)
+          disclosureEvents.push({
+            transactionId: txid,
+            height: where.height,
+            walletIds: inputWalletIds,
+            counterpartyIds: sortedUnique(
+              disclosed.flatMap((output) => output.recipientIds.filter(partyIsKyc)),
+            ),
+            outputIds: disclosed.map((output) => output.outputId),
+            noKycSourceIds: idsOfIndexes(
+              sortedIndexes(
+                fundingParts.filter((part) => part.noKyc).flatMap((part) => part.sources),
+              ),
+            ),
+          });
+      }
     }
 
     for (const output of ownOutputs) {
@@ -1022,6 +1220,8 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     transactions,
     recipients,
     contaminationEvents,
+    disclosureEvents,
+    bridges,
     worklists: { inflows, outflows },
     coins,
     incomplete:

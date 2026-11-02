@@ -26,6 +26,7 @@ import {
 } from './Annotations/annotations';
 import type { FiatRecords } from './Annotations/fiat';
 import { parseOwnWalletDecisions, type OwnWalletDecision } from './Annotations/ownWallets';
+import { validateBridges, type BridgeLink } from './Annotations/bridges';
 
 import { addressToScriptHash, type Network } from '../Bitcoin/index';
 import { inspectExtendedPublicKey, verifyDerivedAddresses } from './Wallets/walletDerivation';
@@ -67,6 +68,8 @@ export interface WorkspaceDocument {
     fiat?: FiatRecords;
     /** Confirmed or rejected possible own wallets, keyed by their smallest address. */
     ownWallets?: OwnWalletDecision[];
+    /** Confirmed links from outflows to the inflows their value returned through. */
+    bridges?: BridgeLink[];
   };
   analysis: { findings: AnalysisFinding[] };
   /** Explicit human identities and scoped relationships, independent of wallet lifetime. */
@@ -127,6 +130,8 @@ export function validateWorkspace(data: unknown, verifyDerivation = true): Works
       parsed.annotations.ownWallets,
       parsed.network,
     );
+  if (parsed.annotations.bridges !== undefined)
+    parsed.annotations.bridges = validateBridges(parsed.network, parsed.annotations.bridges);
   if (parsed.counterparties) parsed.counterparties = validateCounterparties(parsed);
   else validateCounterparties(parsed);
   for (const finding of parsed.analysis.findings) {

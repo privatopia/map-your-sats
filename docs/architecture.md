@@ -811,6 +811,36 @@ result between the workbench, Graph and Wallet records; a worker was rejected
 because cloning the result costs more than deriving it. Wallet review treats
 moves between workspace wallets as answered by inheritance.
 
+**Ramps and bridges (decision).** On/off ramps are described on the
+counterparty, not in a new record: optional `rampKind` and `platform` fields
+on the version 8 definition, so older documents load unchanged and no
+migration or version bump is needed. A counterparty's default KYC/noKYC class
+is not a third field; it is written as the counterparty's own `party:` tag,
+which provenance already inherits, so there is one source of truth for the
+class. Fiat records gain optional fee, method, trade date, reference and
+evidence fields; evidence keeps only a name and a browser-computed SHA-256,
+never the file.
+
+Value that returns off-chain keeps provenance through bridges. An
+`own-account` counterparty is a pool: its withdrawals inherit the union of
+every deposit up to their block height. This is deliberately conservative
+until lots or account ledgers exist; FIFO is out of scope and will be an
+opt-in layer. A withdrawal from a KYC venue stays KYC because the venue knows
+the address, and noKYC deposits to a KYC counterparty are reported as
+disclosures rather than as mixing. Swaps and pegs are not pooled: the user
+confirms 1:1 or N:M links in `annotations.bridges`, the only persisted bridge
+state (pools need none). Candidates are ranked by fee band and time but never
+linked automatically, keeping human annotations separate from heuristics.
+
+The engine stays one pure pass. `bridgeProvenance.ts` plans the extra
+ordering edges (a bridged inflow after the outflows it inherits) and resolves
+pooled and linked profiles through a small interface over the engine's
+internal profile type, so `provenance.ts` changes only at the inflow and
+outflow steps and the topological order. Pools keep running unions in rank
+order, shared by later withdrawals; with no own accounts or links the step is
+inert and the 5,000-transaction budget is unchanged. Cycles created by
+inconsistent links resolve as missing data, as spend cycles do.
+
 ### CoinJoin detection
 
 `src/Core/ChainData/coinJoin.ts` is upstream am-i-exposed's structural CoinJoin
@@ -857,7 +887,11 @@ its scripts to the own-script set as the pseudo-wallet `unknown:<key>`; a script
 a workspace wallet already derives stays with that wallet, and pseudo-wallets
 never become counterparty subjects. Unconfirmed suggestions do not change the
 computation. The hook is isolated so other own-script sources can sit beside
-it.
+it. It runs before facts are built, so every later step, bridges included, sees
+the same own-script set: a payment into a confirmed unknown wallet is internal,
+never pooled, never a link candidate and never a recipient question. Bridges
+and own wallet decisions are independent annotations that persist and validate
+side by side.
 
 **Rejected alternatives.** Storing suggestions would go stale whenever chain
 data changes; keying decisions by a hash of all members would lose a decision

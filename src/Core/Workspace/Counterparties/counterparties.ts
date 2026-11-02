@@ -16,6 +16,7 @@ import {
   type WalletTransactionSubject,
 } from './counterpartyRecords';
 export {
+  RAMP_KINDS,
   MAX_COUNTERPARTIES,
   MAX_COUNTERPARTY_LINKS,
   assertCounterpartyBudget,
@@ -26,6 +27,7 @@ export type {
   CounterpartySubject,
   CounterpartyLink,
   CounterpartyRecords,
+  RampKind,
   WalletTransactionSubject,
 } from './counterpartyRecords';
 
@@ -57,6 +59,13 @@ export function saveCounterparty(
   const annotation = workspace.annotations.entities[reference] ?? emptyAnnotation;
   const note = edit.note ?? annotation.note;
   const definitionChanged = !existing || existing.category !== category;
+  // Ramp details are edited separately and survive a rename or category change.
+  const definition = (): Counterparty => ({
+    id,
+    ...(category ? { category } : {}),
+    ...(existing?.rampKind ? { rampKind: existing.rampKind } : {}),
+    ...(existing?.platform ? { platform: existing.platform } : {}),
+  });
   const metadataChanged = annotation.label !== name || annotation.note !== note;
   const next =
     !definitionChanged && !metadataChanged
@@ -66,10 +75,8 @@ export function saveCounterparty(
           counterparties: {
             ...records,
             definitions: existing
-              ? records.definitions.map((party) =>
-                  party.id === id ? { id, ...(category ? { category } : {}) } : party,
-                )
-              : [...records.definitions, { id, ...(category ? { category } : {}) }],
+              ? records.definitions.map((party) => (party.id === id ? definition() : party))
+              : [...records.definitions, definition()],
           },
           annotations: {
             ...workspace.annotations,

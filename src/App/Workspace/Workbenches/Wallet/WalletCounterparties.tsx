@@ -45,6 +45,19 @@ import {
   walletTransactionShape,
 } from '../../../../Core/Workspace/Provenance/inheritance';
 import { useWorkspaceProvenance } from '../../useWorkspaceProvenance';
+import {
+  counterpartyClass,
+  createCounterpartyFromTemplate,
+  matchingRampTemplates,
+  P2P_PLATFORMS,
+  RAMP_KIND_NAMES,
+  RAMP_KINDS,
+  setCounterpartyRamp,
+  type RampKind,
+  type RampTemplate,
+} from '../../../../Core/Workspace/Counterparties/rampProfiles';
+import { setProvenanceClass } from '../../../../Core/Workspace/Provenance/provenanceTags';
+import { PROVENANCE_CLASS_COLORS } from '../../../Controls/Display/provenanceStatus';
 import { AnchoredPopover } from '../../../Controls/AnchoredPopover';
 import { WalletMetadataFields, WalletIconEdit } from './WalletMetadataFields';
 import { Modal } from '../../../Dialogs/Modal';
@@ -253,6 +266,25 @@ function CounterpartyChecklist({
       return false;
     }
   }
+  const templates = matchingRampTemplates(
+    query,
+    definitions.map((party) => partyName(workspace, party)),
+  );
+  function createFromTemplate(template: RampTemplate) {
+    try {
+      const id = crypto.randomUUID();
+      const update = (current: Workspace) =>
+        createCounterpartyFromTemplate(current, template, id, PROVENANCE_CLASS_COLORS, editing);
+      update(workspace);
+      onChange(update);
+      onNotice('Counterparty created');
+      setQuery('');
+      setError('');
+      search.current?.focus();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not create counterparty');
+    }
+  }
   function create() {
     const name = query.trim();
     if (!name) return;
@@ -369,7 +401,25 @@ function CounterpartyChecklist({
               );
             })}
             {!matching.length && !query.trim() && <p className="muted">No counterparties yet</p>}
-            {!matching.length && query.trim() && <p className="muted">No results</p>}
+            {!matching.length && query.trim() && !templates.length && (
+              <p className="muted">No results</p>
+            )}
+          </div>
+        )}
+        {templates.length > 0 && (
+          <div className="wallet-party-templates" role="group" aria-label="Templates">
+            {templates.map((template) => (
+              <button
+                key={template.name}
+                type="button"
+                aria-label={`Create ${template.name} (${template.summary})`}
+                onClick={() => createFromTemplate(template)}
+              >
+                <Plus size={13} aria-hidden="true" />
+                <span>{template.name}</span>
+                <span className="small muted">{template.summary}</span>
+              </button>
+            ))}
           </div>
         )}
       </div>
@@ -1382,6 +1432,14 @@ function CounterpartyDetail({
                 </button>
               </dd>
             </div>
+            <CounterpartyRampFields
+              workspace={workspace}
+              partyId={party.id}
+              rampKind={party.rampKind}
+              platform={party.platform}
+              disabled={!active || busy}
+              onChange={onChange}
+            />
           </WalletMetadataFields>
         </section>
         <section aria-label="Wallet activity">
@@ -1506,5 +1564,110 @@ function CounterpartyDetail({
         </span>
       )}
     </section>
+  );
+}
+
+/** Ramp kind, platform and KYC class of one counterparty. The class is the counterparty's own
+ * KYC/noKYC tag, which every inflow it sends inherits. */
+function CounterpartyRampFields({
+  workspace,
+  partyId,
+  rampKind,
+  platform,
+  disabled,
+  onChange,
+}: {
+  workspace: Workspace;
+  partyId: string;
+  rampKind?: RampKind;
+  platform?: string;
+  disabled: boolean;
+  onChange: CounterpartyDetailProps['onChange'];
+}) {
+  const platformsId = useId();
+  const current = counterpartyClass(workspace, partyId);
+  const setRamp = (change: { rampKind?: RampKind; platform?: string }) =>
+    onChange((next) => setCounterpartyRamp(next, partyId, change, PROVENANCE_CLASS_COLORS));
+  return (
+    <>
+      <div className="wallet-inline-field" role="region" aria-label="Kind field">
+        <dt>Kind</dt>
+        <dd>
+          <select
+            aria-label="Counterparty kind"
+            value={rampKind ?? ''}
+            disabled={disabled}
+            onChange={(event) =>
+              setRamp({
+                rampKind: (event.target.value || undefined) as RampKind | undefined,
+                platform,
+              })
+            }
+          >
+            <option value="">Not set</option>
+            {RAMP_KINDS.map((kind) => (
+              <option key={kind} value={kind}>
+                {RAMP_KIND_NAMES[kind]}
+              </option>
+            ))}
+          </select>
+        </dd>
+      </div>
+      {rampKind === 'p2p-online' && (
+        <div className="wallet-inline-field" role="region" aria-label="Platform field">
+          <dt>Platform</dt>
+          <dd>
+            <input
+              key={platform ?? ''}
+              aria-label="Platform"
+              list={platformsId}
+              maxLength={100}
+              defaultValue={platform ?? ''}
+              placeholder="Bisq, RoboSats…"
+              disabled={disabled}
+              onBlur={(event) => {
+                const value = event.currentTarget.value.trim();
+                if (value !== (platform ?? '')) setRamp({ rampKind, platform: value });
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') event.currentTarget.blur();
+              }}
+            />
+            <datalist id={platformsId}>
+              {P2P_PLATFORMS.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+          </dd>
+        </div>
+      )}
+      <div className="wallet-inline-field" role="region" aria-label="Class field">
+        <dt>Class</dt>
+        <dd>
+          <span className="wallet-party-class" role="group" aria-label="Counterparty class">
+            {(['kyc', 'noKyc'] as const).map((kind) => (
+              <button
+                key={kind}
+                className={current === kind ? 'active' : ''}
+                aria-pressed={current === kind}
+                disabled={disabled}
+                onClick={() =>
+                  onChange((next) =>
+                    setProvenanceClass(
+                      next,
+                      [counterpartyReference(partyId)],
+                      current === kind ? undefined : kind,
+                      PROVENANCE_CLASS_COLORS,
+                    ),
+                  )
+                }
+              >
+                {kind === 'kyc' ? 'KYC' : 'noKYC'}
+              </button>
+            ))}
+          </span>
+        </dd>
+      </div>
+    </>
   );
 }

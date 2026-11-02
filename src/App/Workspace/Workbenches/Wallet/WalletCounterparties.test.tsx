@@ -945,3 +945,41 @@ it('offers explicit graph navigation for an address outside the available wallet
   expect(props.onShowInGraph).toHaveBeenCalledWith(`addr:${RECEIVE_ADDRESS}`);
   expect(props.onOpenRecord).not.toHaveBeenCalled();
 });
+
+it('describes a counterparty as an own account with a class every inflow from it inherits', () => {
+  const { props } = fixture();
+  let current = props.workspace;
+  const onChange = (update: (workspace: Workspace) => Workspace) => {
+    current = update(current);
+    rerender(createElement(WalletCounterpartyDetail, { ...props, workspace: current, onChange }));
+  };
+  const { rerender } = render(createElement(WalletCounterpartyDetail, { ...props, onChange }));
+  const kind = screen.getByRole('combobox', { name: 'Counterparty kind' });
+  fireEvent.change(kind, { target: { value: 'exchange' } });
+  const classes = screen.getByRole('group', { name: 'Counterparty class' });
+  expect(within(classes).getByRole('button', { name: 'KYC' }).getAttribute('aria-pressed')).toBe(
+    'true',
+  );
+  fireEvent.change(kind, { target: { value: 'own-account' } });
+  expect(current.counterparties?.definitions[0]).toMatchObject({ rampKind: 'own-account' });
+  // The venue stays KYC: an own exchange account knows every withdrawal address.
+  expect(within(classes).getByRole('button', { name: 'KYC' }).getAttribute('aria-pressed')).toBe(
+    'true',
+  );
+  fireEvent.click(within(classes).getByRole('button', { name: 'noKYC' }));
+  expect(current.annotations.tags?.find((tag) => tag.name === 'noKYC')?.nodeIds).toContain(
+    reference,
+  );
+  fireEvent.change(kind, { target: { value: 'p2p-online' } });
+  const platform = screen.getByRole('combobox', { name: 'Platform' });
+  fireEvent.change(platform, { target: { value: 'Peach' } });
+  fireEvent.blur(platform);
+  expect(current.counterparties?.definitions[0]).toMatchObject({
+    rampKind: 'p2p-online',
+    platform: 'Peach',
+  });
+  expect(current.counterparties?.links).toEqual(props.workspace.counterparties?.links);
+  expect(current.annotations.entities[reference]).toEqual(
+    props.workspace.annotations.entities[reference],
+  );
+});

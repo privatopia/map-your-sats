@@ -15,6 +15,7 @@ import {
   coinTotals,
   counterpartyName,
   fiatPaidBySource,
+  fiatReceivedBySource,
   heldBySource,
   sourceNames,
   transactionDate,
@@ -207,49 +208,102 @@ export function MixingList({ viewing }: { viewing: Viewing }) {
   const { workspace, result } = viewing;
   const [limit, setLimit] = useState(PAGE);
   const events = [...result.contaminationEvents].reverse();
+  const disclosures = [...result.disclosureEvents].reverse();
   const shown = events.slice(0, limit);
   return (
     <section aria-label="Mixing">
-      {!events.length ? (
+      {!events.length && !disclosures.length ? (
         <p className="provenance-empty">No transaction combines KYC and noKYC coins.</p>
       ) : (
         <>
-          <ol className="provenance-list">
-            {shown.map((event) => {
-              const label = `transaction ${short(event.transactionId)}`;
-              return (
-                <li key={event.transactionId} className="provenance-row" aria-label={label}>
-                  <div className="provenance-row-summary">
-                    <span className="provenance-date">
-                      {transactionDate(workspace, event.transactionId)}
-                    </span>
-                    <code title={event.transactionId}>{short(event.transactionId)}</code>
-                    <span className="muted">{walletNames(workspace, event.walletIds)}</span>
-                    <OpenButtons
-                      ids={[`tx:${event.transactionId}`]}
-                      label={label}
-                      viewing={viewing}
-                    />
-                  </div>
-                  <div className="provenance-row-fields">
-                    <span className="provenance-field">
-                      <StatusBadge status="kyc" />
-                      <Names names={sourceNames(result, event.kycSourceIds)} max={4} />
-                    </span>
-                    <span className="provenance-field">
-                      <StatusBadge status="nokyc" />
-                      <Names names={sourceNames(result, event.noKycSourceIds)} max={4} />
-                    </span>
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
+          {events.length > 0 && (
+            <ol className="provenance-list" aria-label="KYC and noKYC combined">
+              {shown.map((event, index) => {
+                const label = `transaction ${short(event.transactionId)}`;
+                return (
+                  <li
+                    key={`${event.transactionId}:${index}`}
+                    className="provenance-row"
+                    aria-label={label}
+                  >
+                    <div className="provenance-row-summary">
+                      <span className="provenance-date">
+                        {transactionDate(workspace, event.transactionId)}
+                      </span>
+                      <code title={event.transactionId}>{short(event.transactionId)}</code>
+                      <span className="muted">{walletNames(workspace, event.walletIds)}</span>
+                      {event.bridge && (
+                        <span className="provenance-badge">
+                          {event.bridge.kind === 'link'
+                            ? 'Through a link'
+                            : `In ${event.bridge.counterpartyIds
+                                .map((id) => counterpartyName(workspace, id))
+                                .join(', ')}`}
+                        </span>
+                      )}
+                      <OpenButtons
+                        ids={[`tx:${event.transactionId}`]}
+                        label={label}
+                        viewing={viewing}
+                      />
+                    </div>
+                    <div className="provenance-row-fields">
+                      <span className="provenance-field">
+                        <StatusBadge status="kyc" />
+                        <Names names={sourceNames(result, event.kycSourceIds)} max={4} />
+                      </span>
+                      <span className="provenance-field">
+                        <StatusBadge status="nokyc" />
+                        <Names names={sourceNames(result, event.noKycSourceIds)} max={4} />
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
           <ShowMore
             shown={shown.length}
             total={events.length}
             onMore={() => setLimit((current) => current + PAGE)}
           />
+          {disclosures.length > 0 && (
+            <>
+              <h2 className="provenance-subheading">noKYC coins disclosed to a KYC venue</h2>
+              <ol className="provenance-list" aria-label="noKYC coins disclosed to a KYC venue">
+                {disclosures.map((event) => {
+                  const label = `disclosure ${short(event.transactionId)}`;
+                  return (
+                    <li key={event.transactionId} className="provenance-row" aria-label={label}>
+                      <div className="provenance-row-summary">
+                        <span className="provenance-date">
+                          {transactionDate(workspace, event.transactionId)}
+                        </span>
+                        <code title={event.transactionId}>{short(event.transactionId)}</code>
+                        <span className="muted">
+                          To{' '}
+                          {event.counterpartyIds
+                            .map((id) => counterpartyName(workspace, id))
+                            .join(', ')}
+                        </span>
+                        <OpenButtons
+                          ids={[`tx:${event.transactionId}`]}
+                          label={label}
+                          viewing={viewing}
+                        />
+                      </div>
+                      <div className="provenance-row-fields">
+                        <span className="provenance-field">
+                          <StatusBadge status="nokyc" />
+                          <Names names={sourceNames(result, event.noKycSourceIds)} max={4} />
+                        </span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            </>
+          )}
         </>
       )}
     </section>
@@ -263,6 +317,10 @@ export function SourceList({ viewing }: { viewing: Viewing }) {
   const fiatRecords = workspace.annotations.fiat;
   const paid = useMemo(
     () => fiatPaidBySource(result, { annotations: { fiat: fiatRecords } }),
+    [result, fiatRecords],
+  );
+  const received = useMemo(
+    () => fiatReceivedBySource(result, { annotations: { fiat: fiatRecords } }),
     [result, fiatRecords],
   );
   // Named sources first, then by value currently held.
@@ -314,6 +372,18 @@ export function SourceList({ viewing }: { viewing: Viewing }) {
                           <span className="small muted">
                             in {paid.get(source.id)!.count.toLocaleString()} recorded inflow
                             {paid.get(source.id)!.count === 1 ? '' : 's'}
+                          </span>
+                        </span>
+                      </span>
+                    )}
+                    {received.get(source.id) && (
+                      <span className="provenance-field">
+                        <span className="provenance-field-label">EUR received</span>
+                        <span>
+                          {euro(received.get(source.id)!.amount)}{' '}
+                          <span className="small muted">
+                            in {received.get(source.id)!.count.toLocaleString()} recorded sale
+                            {received.get(source.id)!.count === 1 ? '' : 's'}
                           </span>
                         </span>
                       </span>

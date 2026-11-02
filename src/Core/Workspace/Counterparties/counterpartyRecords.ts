@@ -5,10 +5,34 @@ import type { Network } from '../../Bitcoin';
 import type { Transaction } from '../../ChainData';
 import type { Annotation, WorkspaceTag } from '../Annotations/annotations';
 
+/**
+ * How money moves between the user and a counterparty: the on/off ramp or relationship kind.
+ * `own-account` marks the user's own off-chain account (an exchange account, a Lightning or
+ * custodial wallet); provenance pools what is sent there and what comes back.
+ */
+export const RAMP_KINDS = [
+  'exchange',
+  'broker',
+  'p2p-cash',
+  'p2p-online',
+  'atm',
+  'mining',
+  'employer',
+  'gift',
+  'merchant',
+  'person',
+  'own-account',
+] as const;
+export type RampKind = (typeof RAMP_KINDS)[number];
+
 /** A user-maintained identity. Its name and other metadata belong to Annotations. */
 export interface Counterparty {
   id: string;
   category?: string;
+  /** Optional since workspace version 8; absent means not described. */
+  rampKind?: RampKind;
+  /** Free-text platform name, such as Bisq or RoboSats for online P2P trades. */
+  platform?: string;
 }
 
 /** The user names a receipt/payment relationship, without attributing transaction ownership. */
@@ -56,7 +80,14 @@ const linkSchema = z.intersection(z.object({ counterpartyId: uuid }), subjectSch
 
 export const counterpartiesSchema: z.ZodType<CounterpartyRecords> = z.object({
   definitions: z
-    .array(z.object({ id: uuid, category: z.string().trim().min(1).max(100).optional() }))
+    .array(
+      z.object({
+        id: uuid,
+        category: z.string().trim().min(1).max(100).optional(),
+        rampKind: z.enum(RAMP_KINDS).optional(),
+        platform: z.string().trim().min(1).max(100).optional(),
+      }),
+    )
     .max(MAX_COUNTERPARTIES),
   links: z.array(linkSchema).max(MAX_COUNTERPARTY_LINKS),
 });

@@ -9,19 +9,25 @@ import { useWorkspaceProvenance } from '../../../useWorkspaceProvenance';
 import { usePossibleOwnWallets } from '../../../usePossibleOwnWallets';
 import { PossibleOwnWalletList } from './PossibleOwnWallets';
 import { CoinList, MixingList, SourceList } from './ProvenanceLists';
-import { InflowWorklist, OutflowWorklist, type ProvenanceEditing } from './ProvenanceWorklists';
+import {
+  BridgedList,
+  InflowWorklist,
+  OutflowWorklist,
+  type ProvenanceEditing,
+} from './ProvenanceWorklists';
 import { worklistProgress } from './provenanceView';
 import './provenance-workbench.css';
 
 export type ProvenanceSection =
-  'inflows' | 'outflows' | 'possible' | 'coins' | 'mixing' | 'sources';
+  'inflows' | 'outflows' | 'coins' | 'mixing' | 'sources' | 'bridged' | 'possible';
 const SECTIONS: { id: ProvenanceSection; label: string }[] = [
   { id: 'inflows', label: 'Inflows to label' },
   { id: 'outflows', label: 'Outflows to label' },
-  { id: 'possible', label: 'Possible own wallets' },
   { id: 'coins', label: 'Coins' },
   { id: 'mixing', label: 'Mixing' },
   { id: 'sources', label: 'Sources' },
+  { id: 'bridged', label: 'Bridged' },
+  { id: 'possible', label: 'Possible own wallets' },
 ];
 
 export interface ProvenanceWorkbenchViewProps {
@@ -84,9 +90,10 @@ export function ProvenanceWorkbenchView({
   const counts: Record<ProvenanceSection, number> = {
     inflows: result.worklists.inflows.length,
     outflows: result.worklists.outflows.length,
+    bridged: result.bridges.size,
     possible: possible.clusters.length,
     coins: result.coins.length,
-    mixing: result.contaminationEvents.length,
+    mixing: result.contaminationEvents.length + result.disclosureEvents.length,
     sources: result.sources.size,
   };
   const order = (
@@ -156,6 +163,8 @@ export function ProvenanceWorkbenchView({
           walletScripthashes={walletScripthashes}
           toolbar={order}
         />
+      ) : section === 'bridged' ? (
+        <BridgedList editing={editing} newestFirst={newestFirst} toolbar={order} />
       ) : section === 'possible' ? (
         <PossibleOwnWalletList editing={editing} possible={possible} />
       ) : section === 'coins' ? (

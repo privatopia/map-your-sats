@@ -100,8 +100,11 @@ src/
       entityReferences.ts           factual workspace references, independent of Graph rendering
       annotationReferences.ts       human metadata subjects including counterparty identities
       Counterparties/               reusable identities and exact activity associations
+        rampProfiles.ts             ramp kinds, usual classes and counterparty templates
       Provenance/                   derived sender/tag propagation, possible own wallets
         provenance.ts               the derivation, worklists, coins and contamination events
+        bridgeProvenance.ts         own-account pools and confirmed links inside the derivation
+        bridgeCandidates.ts         ranked outflow suggestions for linking an inflow
         inheritance.ts              which wallet review questions inheritance answers
         provenanceTags.ts           KYC/noKYC classification edits
         provenanceLabels.ts         status names and BIP329 inherited-label export
@@ -149,7 +152,8 @@ src/
       Annotations/                  annotation/tag mutation, label inspection/plans/scope
         annotations.ts              types, schemas and tag normalization
         tagMembership.ts            entity/address tag membership semantics
-        fiat.ts                     recorded EUR paid/received and premium per transaction
+        fiat.ts                     recorded EUR paid/received, premium and trade details per transaction
+        bridges.ts                  confirmed links from outflow outputs to inflows
       Analysis/                     algorithms, findings, recovery and invalidation
         finding.ts                  retained finding types and schema
         toolRegistry.ts             registered tools and functional scan order

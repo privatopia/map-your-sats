@@ -16,6 +16,7 @@ function inputsOf(workspace: ProvenanceWorkspace): readonly unknown[] {
     workspace.annotations.entities,
     workspace.annotations.tags,
     workspace.annotations.ownWallets,
+    workspace.annotations.bridges,
     workspace.counterparties,
   ];
 }
@@ -48,6 +49,7 @@ export function useWorkspaceProvenance(
   const entities = workspace?.annotations.entities;
   const tags = workspace?.annotations.tags;
   const ownWallets = workspace?.annotations.ownWallets;
+  const bridges = workspace?.annotations.bridges;
   const counterparties = workspace?.counterparties;
   return useMemo(
     () =>
@@ -56,7 +58,7 @@ export function useWorkspaceProvenance(
             network,
             chainData: { transactions, addressUtxos },
             wallets: { definitions: wallets },
-            annotations: { entities, tags, ownWallets },
+            annotations: { entities, tags, ownWallets, bridges },
             counterparties,
           })
         : undefined,
@@ -69,6 +71,7 @@ export function useWorkspaceProvenance(
       entities,
       tags,
       ownWallets,
+      bridges,
       counterparties,
     ],
   );
