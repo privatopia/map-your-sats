@@ -11,6 +11,7 @@ import {
   type ProvenanceClass,
 } from '../../../../../Core/Workspace/Provenance/provenanceTags';
 import { short } from '../../../../../Core/Formatting';
+import { listCounterpartiesForRelationship } from '../../../../../Core/Workspace/Counterparties/counterparties';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { Amount } from '../../../../Controls/Display/Amount';
 import { BatchTagEditor, MetadataPopover } from '../../../../Controls/Metadata/MetadataEditors';
@@ -37,6 +38,9 @@ function useRowFocus(keys: readonly string[]) {
   useLayoutEffect(() => {
     const current = focused.current;
     if (!current || keys.includes(current.key)) return;
+    // Only recover focus that the removed row took with it.
+    const active = document.activeElement;
+    if (active && active !== document.body && !listRef.current?.contains(active)) return;
     const rows = listRef.current?.querySelectorAll<HTMLElement>('[data-provenance-row]');
     if (!rows?.length) return;
     const row = rows[Math.min(current.index, rows.length - 1)];
@@ -45,12 +49,10 @@ function useRowFocus(keys: readonly string[]) {
   const rowProps = (key: string, index: number) => ({
     'data-provenance-row': key,
     tabIndex: 0,
+    // Kept after blur: a picker popover takes focus outside the row, and the next row
+    // should receive it when the labelled row leaves the list.
     onFocus: () => {
       focused.current = { key, index };
-    },
-    onBlur: (event: React.FocusEvent<HTMLElement>) => {
-      if (!event.currentTarget.contains(event.relatedTarget as Node | null))
-        focused.current = undefined;
     },
   });
   const move = (event: KeyboardEvent<HTMLElement>) => {
@@ -330,21 +332,38 @@ function InflowRow({
       <div className="provenance-row-fields">
         <span className="provenance-field" data-sender-picker>
           <span className="provenance-field-label">Sender</span>
-          {row.subjects[0] ? (
-            <CounterpartyPicker
-              workspace={workspace}
-              subject={row.subjects[0]}
-              onChange={editing.onChange}
-              onNotice={editing.onNotice}
-              disabled={!editing.active || editing.busy}
-              active={editing.active}
-              label={`Edit senders of ${label}`}
-            >
-              <PartyValue names={senders} empty="Add a sender…" />
-            </CounterpartyPicker>
-          ) : (
-            <span className="muted">Unknown</span>
-          )}
+          {!row.subjects.length && <span className="muted">Unknown</span>}
+          {/* A sender applies to one wallet's received outputs, so each receiving wallet
+              gets its own picker when a transaction pays several wallets. */}
+          {row.subjects.map((subject) => (
+            <span key={subject.walletId} className="provenance-field">
+              {row.subjects.length > 1 && (
+                <span className="muted">{walletNames(workspace, [subject.walletId])}</span>
+              )}
+              <CounterpartyPicker
+                workspace={workspace}
+                subject={subject}
+                onChange={editing.onChange}
+                onNotice={editing.onNotice}
+                disabled={!editing.active || editing.busy}
+                active={editing.active}
+                label={`Edit senders of ${label}${
+                  row.subjects.length > 1 ? ` in ${walletNames(workspace, [subject.walletId])}` : ''
+                }`}
+              >
+                <PartyValue
+                  names={
+                    row.subjects.length > 1
+                      ? listCounterpartiesForRelationship(workspace, subject).map((party) =>
+                          counterpartyName(workspace, party.id),
+                        )
+                      : senders
+                  }
+                  empty="Add a sender…"
+                />
+              </CounterpartyPicker>
+            </span>
+          ))}
         </span>
         <ClassButtons editing={editing} ids={ids} label={label} />
         <TagList tags={tags} />

@@ -274,3 +274,23 @@ describe('Provenance export and empty workspace', () => {
     expect(onAddWallet).toHaveBeenCalled();
   });
 });
+
+describe('Provenance multi-wallet inflows', () => {
+  it('offers one sender picker per receiving wallet', () => {
+    const workspace = fixture();
+    workspace.chainData.transactions[id(4)] = tx(
+      4,
+      [external(4, 2)],
+      [out(0, 1, 0.7), out(1, 3, 1.2)],
+    );
+    render(createElement(Harness, { initial: workspace }));
+    const row = screen
+      .getAllByRole('listitem')
+      .find((item) => item.getAttribute('aria-label')?.endsWith(id(4).slice(-8)))!;
+    expect(
+      within(row)
+        .getAllByRole('button', { name: /^Edit senders/ })
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual([expect.stringMatching(/in Savings$/), expect.stringMatching(/in Cold$/)]);
+  });
+});
