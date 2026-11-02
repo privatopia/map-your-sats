@@ -132,11 +132,15 @@ through outside addresses, using only loaded transactions: from each outside
 output a wallet paid, through loaded spenders, up to
 `POSSIBLE_OWN_WALLET_LIMITS.maxHops` (3) addresses, until a transaction spends
 into or out of a wallet. Transactions with more than 20 inputs or 10 outputs
-or a CoinJoin shape end a path. Union-find over forwarding and co-spending
-groups addresses into clusters. Each `PossibleOwnWallet` has `addresses`,
+or a CoinJoin shape end a path. Union-find over co-spending and forwarding
+groups addresses into clusters; forwarding into an address that several groups
+pay does not join them, and that shared address belongs to no cluster. Each `PossibleOwnWallet` has `addresses`,
 `paths` (transactions, hops, source and destination wallets, `mixed`),
 `factors`, `logOdds` (prior `OWN_WALLET_SCORE.prior` plus the factor weights)
-and `score` (logistic). `byTransaction` maps the first and last transaction of
+and `score` (logistic). Traced inputs count only with full forwarding; value
+leaving to outputs neither own nor on the path, a payjoin-like spend with own
+inputs, outside inputs and unloaded inputs lower the score, so a lone path
+stays below 50% unless it moved everything on in full. `byTransaction` maps the first and last transaction of
 each path to its best cluster, for worklist hints. Decided clusters are left
 out. It is a pure function of `network`, `chainData.transactions`,
 `wallets.definitions` and `annotations.ownWallets`; memoise on those

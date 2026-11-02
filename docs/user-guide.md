@@ -59,7 +59,7 @@ export dialog for the whole workspace. In Wallet, **Import wallet metadata** and
 scoped to the selected wallet. You can also choose selected
 entities. Select the source or destination software to use its field meanings:
 
-| Software                 | Imported into Map Your Sats                                              | Exported by default                                                 |
+| Software                 | Imported into Map Your Sats                                           | Exported by default                                                 |
 | ------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Generic BIP329 / Sparrow | Literal entity labels                                                 | Populated entity labels                                             |
 | BTCPay Server            | Each repeated label becomes a tag; existing entity labels stay intact | One record per tag membership                                       |
@@ -387,8 +387,8 @@ private keys are skipped. Names and types can be edited and rows deselected.
 #### Importing many wallets
 
 New wallets are scanned one after another in a single import. A progress panel
-stays at the bottom of every workbench while it runs, for example *Importing 12
-of 30 wallets · Wallet 12: 140 addresses checked · 233 transactions · 2 min*.
+stays at the bottom of every workbench while it runs, for example _Importing 12
+of 30 wallets · Wallet 12: 140 addresses checked · 233 transactions · 2 min_.
 **Wallets** lists each wallet as queued, scanning, done, partial or failed with
 the reason, and **Retry** scans a partial or failed wallet again. **Pause**
 stops the current wallet and **Resume** starts it again from the beginning;
@@ -749,11 +749,13 @@ address that none of them holds, such as an old phone wallet or a wallet you
 never added. **Possible own wallets** lists outside addresses that received
 coins from one of your wallets and passed them on to another, through up to
 three such addresses, using only transactions already loaded. Addresses spent
-together or forwarded along the same path form one group. Each group shows its
-addresses, the transactions on the path, a score and the reasons behind it:
-coins that come only from your wallets, everything moved on in full, the same
-address type and a quick forward raise it; a round amount paid in or an outside
-input spent along the way lower it. Paths stop at CoinJoins and at transactions
+together or forwarded along the same path form one group; recipients that only
+pay the same later address stay apart. Each group shows its addresses, the
+transactions on the path, a score and the reasons behind it: everything moved
+on in full, coins that come only from your wallets, the same address type and a
+quick forward raise it; part of the value going to other addresses, a payjoin-like
+spend, an outside input, inputs that are not loaded or a round amount paid in
+lower it. Paths stop at CoinJoins and at transactions
 with more than 20 inputs or 10 outputs. The graph button shows the path
 transactions on the graph.
 

@@ -936,20 +936,30 @@ a transaction that spends into or out of a wallet, over at most three
 intermediate addresses. It never fetches: forward search is free locally
 because the spender index is built from loaded inputs. Transactions with more
 than 20 inputs, more than 10 outputs or a CoinJoin shape end a path.
-Intermediate addresses are grouped with union-find over forwarding (consecutive
-hops) and co-spending (spent by one transaction). Each cluster gets a log-odds
-score from a prior of -1 plus visible factors: all inputs traced to known
-wallets with nothing else received (+3), an outside input joining (-3, the path
-stays as a mixed edge), forwarded in full within fees (+1.5), the source
-wallet's script type (+0.5), forwarded within 6 blocks (+0.5) and a round
-amount paid in (-1). A hypothesis, never proof.
+Intermediate addresses are grouped with union-find over co-spending (spent by
+one transaction) and forwarding (consecutive hops). Forwarding into an address
+that addresses of several co-spending groups pay does not join them: a shared
+downstream address, such as a service collecting payments, says nothing about
+who owns the recipients upstream of it. Such an address stays on the paths but
+belongs to neither cluster, so suggestions never overlap. Each cluster gets a
+log-odds score from a prior of -1.5 plus visible factors: forwarded in full
+within fees (+1.5), all inputs traced to known wallets with nothing else
+received, only together with full forwarding (+2), the source wallet's script
+type (+0.5), forwarded within 6 blocks (+0.5); an outside input joining (-3,
+the path stays as a mixed edge), value leaving a hop to outputs that are
+neither own nor on the path (-3: payments, batch payouts, refunds), a spend
+with own inputs that also pays an outside output (-3, payjoin-like), inputs
+that are not loaded (-0.5) and a round amount paid in (-2). Without full
+forwarding a lone path stays below 50%; a clean sweep scores about 95%. A
+hypothesis, never proof.
 
 Only decisions are stored, in the optional `annotations.ownWallets` (version 8,
 no migration, encrypted with the workspace), each with its addresses and keyed
 by the smallest one. Suggestions are recomputed and memoised on the snapshot
 like provenance (`usePossibleOwnWallets`). A suggestion sharing an address with
 a rejected decision is hidden, so a rejection survives re-detection after more
-history loads; confirming merges overlapping decisions. A confirmed decision
+history loads, including when a later grouping splits the decided addresses
+into several suggestions; confirming merges overlapping decisions. A confirmed decision
 enters Provenance through one call (`Provenance/unknownWallets.ts`) that adds
 its scripts to the own-script set as the pseudo-wallet `unknown:<key>`; a script
 a workspace wallet already derives stays with that wallet, and pseudo-wallets

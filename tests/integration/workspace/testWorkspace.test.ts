@@ -400,15 +400,17 @@ describe('generated test workspace', () => {
       [mixed.address],
     ]);
     const [sweepCluster, roundCluster, mixedCluster] = suggestions.clusters;
-    expect(sweepCluster.score).toBeGreaterThan(0.95);
+    expect(sweepCluster.score).toBeGreaterThan(0.9);
     expect(sweepCluster.factors.map((factor) => factor.id)).toEqual(
       expect.arrayContaining(['traced-inputs', 'forwarded', 'fast']),
     );
     expect(roundCluster.factors.map((factor) => factor.id)).toContain('round-amount');
-    expect(roundCluster.score).toBeLessThan(sweepCluster.score);
+    // Forwarded in full but round, slow and of another address type: a moderate suggestion.
+    expect(roundCluster.score).toBeGreaterThan(0.4);
+    expect(roundCluster.score).toBeLessThan(0.7);
     expect(mixedCluster).toMatchObject({ mixed: true });
     expect(mixedCluster.factors.map((factor) => factor.id)).toContain('outside-input');
-    expect(mixedCluster.score).toBeLessThan(0.5);
+    expect(mixedCluster.score).toBeLessThan(0.15);
     expect(suggestions.byTransaction.get(sweep.transactions[0])).toBe(sweepCluster);
     for (const cluster of suggestions.clusters)
       expect(cluster.addresses.some((address) => confirmed.addresses.includes(address))).toBe(

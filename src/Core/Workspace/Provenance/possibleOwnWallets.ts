@@ -35,7 +35,15 @@ export const POSSIBLE_OWN_WALLET_LIMITS = Object.freeze({
 });
 
 export type OwnWalletFactorId =
-  'traced-inputs' | 'outside-input' | 'forwarded' | 'same-script-type' | 'fast' | 'round-amount';
+  | 'traced-inputs'
+  | 'forwarded'
+  | 'same-script-type'
+  | 'fast'
+  | 'outside-input'
+  | 'outside-output'
+  | 'payjoin-like'
+  | 'unknown-input'
+  | 'round-amount';
 
 export interface OwnWalletFactor {
   id: OwnWalletFactorId;
@@ -44,23 +52,35 @@ export interface OwnWalletFactor {
   logOdds: number;
 }
 
-/** Log-odds weights. The prior keeps a lone path without supporting evidence below 50%. */
+/**
+ * Log-odds weights. Without `forwarded` a path scores at most prior + same type + fast, below
+ * 50%: a lone path rises above 50% only when everything it received moved on in full, and
+ * traced inputs count only together with that. Value leaving the path to other outside
+ * addresses, or a spend with your own inputs that also pays someone else, is what an ordinary
+ * payment, a batch payout, a refund or a payjoin looks like, and weighs against.
+ */
 export const OWN_WALLET_SCORE = Object.freeze({
-  prior: -1,
-  'traced-inputs': 3,
-  'outside-input': -3,
+  prior: -1.5,
+  'traced-inputs': 2,
   forwarded: 1.5,
   'same-script-type': 0.5,
   fast: 0.5,
-  'round-amount': -1,
+  'outside-input': -3,
+  'outside-output': -3,
+  'payjoin-like': -3,
+  'unknown-input': -0.5,
+  'round-amount': -2,
 } satisfies Record<OwnWalletFactorId | 'prior', number>);
 
 const FACTOR_LABELS: Record<OwnWalletFactorId, string> = {
   'traced-inputs': 'Every input comes from your wallets',
-  'outside-input': 'An outside input is spent along the way',
   forwarded: 'Moved on in full (sweep or exact amount)',
   'same-script-type': 'Same address type as the sending wallet',
   fast: 'Moved on within 6 blocks',
+  'outside-input': 'An outside input is spent along the way',
+  'outside-output': 'Part of it went to other outside addresses',
+  'payjoin-like': 'Spent with your coins to pay someone else, like a payjoin',
+  'unknown-input': 'Some inputs along the way are not loaded',
   'round-amount': 'Round amount paid in',
 };
 
@@ -322,8 +342,10 @@ export function findPossibleOwnWallets(
   }
   if (!paths.length) return EMPTY_RESULT;
 
-  // Union-find over intermediate addresses: forwarding along a path and co-spending in one
-  // transaction put addresses in one cluster.
+  // Union-find over intermediate addresses. Co-spending in one transaction puts addresses in one
+  // group. Forwarding along a path joins the next address to that group, unless addresses of
+  // several groups forward into it: a shared downstream address, such as a service collecting
+  // payments, says nothing about who owns the addresses that paid it.
   const parent = new Map<string, string>();
   const find = (address: string): string => {
     let root = address;
@@ -343,13 +365,24 @@ export function findPossibleOwnWallets(
   };
   const spentBy = new Map<string, string>();
   for (const path of paths)
-    path.hops.forEach((hop, index) => {
+    for (const hop of path.hops) {
       if (!parent.has(hop.address)) parent.set(hop.address, hop.address);
-      if (index) union(path.hops[index - 1].address, hop.address);
       const coSpent = spentBy.get(hop.spendingTxid);
       if (coSpent) union(coSpent, hop.address);
       else spentBy.set(hop.spendingTxid, hop.address);
-    });
+    }
+  const upstream = new Map<string, Set<string>>();
+  for (const path of paths)
+    for (let index = 1; index < path.hops.length; index++) {
+      const from = find(path.hops[index - 1].address);
+      const to = find(path.hops[index].address);
+      if (from === to) continue;
+      const sources = upstream.get(to) ?? new Set<string>();
+      sources.add(from);
+      upstream.set(to, sources);
+    }
+  const forwards = [...upstream].filter(([, sources]) => sources.size === 1);
+  for (const [to, sources] of forwards) union([...sources][0], to);
   const grouped = new Map<string, PathDraft[]>();
   for (const path of paths) {
     const root = find(path.hops[0].address);
@@ -376,8 +409,14 @@ export function findPossibleOwnWallets(
 
   const decisions = workspace.annotations.ownWallets;
   const clusters: PossibleOwnWallet[] = [];
-  for (const group of grouped.values()) {
-    const members = unique(group.flatMap((path) => path.hops.map((hop) => hop.address)));
+  for (const [root, group] of grouped) {
+    // A path may pass a shared downstream address of another group; it is shown on the path
+    // but is not a member, so suggestions never overlap.
+    const members = unique(
+      group.flatMap((path) =>
+        path.hops.flatMap((hop) => (find(hop.address) === root ? [hop.address] : [])),
+      ),
+    );
     if (ownWalletDecisionFor(decisions, members)) continue;
     clusters.push(scoreCluster(group, members));
   }
@@ -423,15 +462,16 @@ export function findPossibleOwnWallets(
       return mixed;
     });
     // An address that received more than the traced payments got value from elsewhere too.
-    const outsideReceipts = members.some(
-      (address) => (receipts.get(address) ?? 0) > (hopCount.get(address) ?? 0),
+    const outsideReceipts = [...hopCount].some(
+      ([address, count]) => (receipts.get(address) ?? 0) > count,
     );
 
     const spends = new Map<string, TxFact>();
-    let forwarded = true;
     let fast = true;
     let sameType = true;
     let round = false;
+    let leaked = false;
+    let payjoin = false;
     for (const path of group) {
       const sourceTypes = new Set(
         path.chain[0].inputs.flatMap((input) =>
@@ -462,17 +502,25 @@ export function findPossibleOwnWallets(
         if (spending.ownVouts.has(output.n) || traced.has(`${spending.txid}:${output.n}`))
           onward += value;
       }
-      if (total - onward > forwardingTolerance(total)) forwarded = false;
+      if (total - onward <= forwardingTolerance(total)) continue;
+      // Value left the path: paid on to someone else, or, by a spend with your own inputs,
+      // together with your coins like a payjoin.
+      if (spending.ownInputWalletIds.length) payjoin = true;
+      else leaked = true;
     }
+    const forwarded = !leaked && !payjoin;
 
     const factors: OwnWalletFactor[] = [];
     const add = (id: OwnWalletFactorId) =>
       factors.push({ id, label: FACTOR_LABELS[id], logOdds: OWN_WALLET_SCORE[id] });
-    if (foreign) add('outside-input');
-    else if (!unknown && !outsideReceipts) add('traced-inputs');
+    if (forwarded && !foreign && !unknown && !outsideReceipts) add('traced-inputs');
     if (forwarded) add('forwarded');
     if (sameType) add('same-script-type');
     if (fast) add('fast');
+    if (foreign) add('outside-input');
+    if (leaked) add('outside-output');
+    if (payjoin) add('payjoin-like');
+    if (unknown) add('unknown-input');
     if (round) add('round-amount');
     const logOdds = factors.reduce((sum, factor) => sum + factor.logOdds, OWN_WALLET_SCORE.prior);
 

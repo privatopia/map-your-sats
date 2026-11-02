@@ -193,10 +193,10 @@ come back:
 
 | Path | Dates                 | What happens                                                                                 | Expected                                                 |
 | ---- | --------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| A    | 7 Sep 2026            | Savings sweeps everything to one address, which sweeps on to Cold storage three blocks later | Suggestion, score about 99%                              |
+| A    | 7 Sep 2026            | Savings sweeps everything to one address, which sweeps on to Cold storage three blocks later | Suggestion, score about 95%                              |
 | B    | 14 to 20 Sep 2026     | A Coinbase coin from Spending passes three Taproot addresses and lands in Parents            | Already confirmed as "Old phone wallet"                  |
-| C    | 24 Sep 2026           | Spending pays an address whose coin is spent together with a stranger's input into P2P stack | Suggestion, score about 12%, marked mixed                |
-| D    | 19 Sep to 19 Oct 2026 | P2P stack pays exactly 0.01 BTC to an address that forwards it to Spending a month later     | Suggestion, score about 92%, lowered by the round amount |
+| C    | 24 Sep 2026           | Spending pays an address whose coin is spent together with a stranger's input into P2P stack | Suggestion, score about 8%, marked mixed                 |
+| D    | 19 Sep to 19 Oct 2026 | P2P stack pays exactly 0.01 BTC to an address that forwards it to Spending a month later     | Suggestion, score about 50%, lowered by the round amount |
 
 The contamination event, the CoinJoin, the noKYC deposit to Kraken and the
 Whirlpool mix are bookmarked, and most internal transactions carry a short
@@ -259,8 +259,8 @@ its own payment, and the two SideSwap payouts sharing both payments.
 
 **7. Possible own wallets.** Three suggestions, highest score first: path A
 (every input from your wallets, moved on in full, same address type, within 6
-blocks), path D (the same, but a round amount and a slower forward) and path C
-(an outside input, marked mixed). Press **This is mine** on A to see its
+blocks), path D (also traced and moved on in full, but a round amount, a slower
+forward and another address type) and path C (an outside input, marked mixed). Press **This is mine** on A to see its
 inflow and outflow leave the worklists; Undo brings them back. Under
 **Decided**, "Old phone wallet" holds the three addresses of path B. Its
 transfers are moves between your wallets, which is why Parents holds a KYC

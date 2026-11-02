@@ -102,8 +102,8 @@ describe('findPossibleOwnWallets', () => {
       'same-script-type',
       'fast',
     ]);
-    expect(cluster.logOdds).toBeCloseTo(OWN_WALLET_SCORE.prior + 3 + 1.5 + 0.5 + 0.5);
-    expect(cluster.score).toBeGreaterThan(0.95);
+    expect(cluster.logOdds).toBeCloseTo(OWN_WALLET_SCORE.prior + 2 + 1.5 + 0.5 + 0.5);
+    expect(cluster.score).toBeGreaterThan(0.85);
     expect(result.byTransaction.get(id(2))).toBe(cluster);
     expect(result.byTransaction.get(id(3))).toBe(cluster);
     expect(result.byTransaction.has(id(1))).toBe(false);
@@ -172,6 +172,9 @@ describe('findPossibleOwnWallets', () => {
     const [round] = findPossibleOwnWallets(workspaceWith(oneHop(0.5))).clusters;
     expect(round.factors.map((factor) => factor.id)).toContain('round-amount');
     expect(round.logOdds).toBeCloseTo(plain.logOdds + OWN_WALLET_SCORE['round-amount']);
+    // Forwarded in full, a round payment stays a moderate suggestion.
+    expect(round.score).toBeGreaterThan(0.5);
+    expect(round.score).toBeLessThan(0.8);
     // A slow forward loses the speed factor too.
     const [slow] = findPossibleOwnWallets(workspaceWith(oneHop(0.37123456, 500))).clusters;
     expect(slow.factors.map((factor) => factor.id)).not.toContain('fast');
@@ -203,6 +206,102 @@ describe('findPossibleOwnWallets', () => {
     expect(
       findPossibleOwnWallets(removeOwnWalletDecision(rejected, cluster.id)).clusters,
     ).toHaveLength(1);
+  });
+
+  it('rates an exchange batch payout from a deposit address low', () => {
+    // Savings deposits to an exchange address, which pays Cold among four other customers.
+    const deposit = tx(2, [spend(id(1), 0)], [output(0, X, 0.4321), output(1, 2, 0.5)], 101);
+    const payouts = [
+      output(0, 5, 0.2),
+      ...[0.04, 0.05, 0.06, 0.07].map((btc, i) => output(1 + i, 81 + i, btc)),
+      output(5, 61, 0.0121),
+    ];
+    const [cluster] = findPossibleOwnWallets(
+      workspaceWith([T1, deposit, tx(3, [spend(id(2), 0)], payouts, 103)]),
+    ).clusters;
+    const ids = cluster.factors.map((factor) => factor.id);
+    expect(ids).toContain('outside-output');
+    expect(ids).not.toContain('traced-inputs');
+    expect(ids).not.toContain('forwarded');
+    expect(cluster.score).toBeLessThan(0.1);
+    // Other customers' inputs that are not loaded lower it a little more.
+    const [unknown] = findPossibleOwnWallets(
+      workspaceWith([
+        T1,
+        deposit,
+        tx(3, [spend(id(2), 0), spend(id(950), 3), spend(id(951), 1)], payouts, 103),
+      ]),
+    ).clusters;
+    expect(unknown.factors.map((factor) => factor.id)).toContain('unknown-input');
+    expect(unknown.logOdds).toBeCloseTo(cluster.logOdds + OWN_WALLET_SCORE['unknown-input']);
+  });
+
+  it('rates a payjoin and a partial refund low', () => {
+    const payment = tx(2, [spend(id(1), 0)], [output(0, X, 0.3123), output(1, 2, 0.68)], 101);
+    // The merchant spends the coin it was paid together with the wallet's change.
+    const payjoin = tx(
+      3,
+      [spend(id(2), 1), spend(id(2), 0)],
+      [output(0, X + 1, 0.5123), output(1, 3, 0.47)],
+      102,
+    );
+    const [joined] = findPossibleOwnWallets(workspaceWith([T1, payment, payjoin])).clusters;
+    expect(joined.factors.map((factor) => factor.id)).toContain('payjoin-like');
+    expect(joined.score).toBeLessThan(0.1);
+    // The merchant refunds part of the payment and keeps the rest.
+    const refund = tx(3, [spend(id(2), 0)], [output(0, 3, 0.1), output(1, X + 1, 0.2113)], 102);
+    const [refunded] = findPossibleOwnWallets(workspaceWith([T1, payment, refund])).clusters;
+    expect(refunded.factors.map((factor) => factor.id)).toContain('outside-output');
+    expect(refunded.score).toBeLessThan(0.1);
+  });
+
+  it('does not merge unrelated recipients through a shared downstream address', () => {
+    const transactions = [
+      T1,
+      tx(2, [spend(id(1), 0)], [output(0, 65, 0.3123), output(1, 2, 0.68)], 101), // pays Alice
+      tx(3, [spend(id(2), 1)], [output(0, 75, 0.2234), output(1, 4, 0.45)], 102), // pays Bob
+      tx(4, [spend(id(2), 0)], [output(0, 90, 0.3113)], 103), // Alice pays a service
+      tx(5, [spend(id(3), 0)], [output(0, 90, 0.2224)], 103), // Bob pays the same address
+      tx(6, [spend(id(4), 0), spend(id(5), 0)], [output(0, 5, 0.5)], 104), // service pays Cold
+    ];
+    const workspace = workspaceWith(transactions);
+    const { clusters } = findPossibleOwnWallets(workspace);
+    expect(clusters.map((cluster) => cluster.addresses)).toEqual(
+      expect.arrayContaining([[addressOf(65)], [addressOf(75)]]),
+    );
+    expect(clusters).toHaveLength(2);
+    for (const cluster of clusters) {
+      expect(cluster.paths[0].hops.map((hop) => hop.address)).toContain(addressOf(90));
+      expect(cluster.mixed).toBe(true);
+      expect(cluster.score).toBeLessThan(0.5);
+    }
+    // A decision recorded over the former merged cluster still covers both suggestions.
+    const merged = [addressOf(65), addressOf(75), addressOf(90)];
+    for (const status of ['rejected', 'confirmed'] as const)
+      expect(
+        findPossibleOwnWallets(decideOwnWallet(workspace, { addresses: merged, status })).clusters,
+      ).toEqual([]);
+    // Rejecting one suggestion leaves the other; rejecting both keeps two decisions apart.
+    const once = decideOwnWallet(workspace, {
+      addresses: clusters[0].addresses,
+      status: 'rejected',
+    });
+    expect(findPossibleOwnWallets(once).clusters.map((cluster) => cluster.id)).toEqual([
+      clusters[1].id,
+    ]);
+    const twice = decideOwnWallet(once, { addresses: clusters[1].addresses, status: 'rejected' });
+    expect(twice.annotations.ownWallets?.map((decision) => decision.id).sort()).toEqual(
+      [addressOf(65), addressOf(75)].sort(),
+    );
+    // Co-spent recipients still form one cluster through their shared address.
+    const coSpent = workspaceWith([
+      ...transactions.slice(0, 3),
+      tx(4, [spend(id(2), 0), spend(id(3), 0)], [output(0, 90, 0.5347)], 103),
+      tx(5, [spend(id(4), 0)], [output(0, 5, 0.5346)], 104),
+    ]);
+    expect(findPossibleOwnWallets(coSpent).clusters.map((cluster) => cluster.addresses)).toEqual([
+      [addressOf(65), addressOf(75), addressOf(90)].sort(),
+    ]);
   });
 
   it('ignores outside addresses that never lead back to a wallet', () => {
