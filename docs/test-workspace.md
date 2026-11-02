@@ -154,7 +154,7 @@ SHA-256 is the hash of a fixed text, and no such file exists. The cash meetup
 with Joe on 20 May 2026 records EUR 4,000 at 6% premium, method cash.
 
 **Kraken account (own account, KYC).** The counterparty "Kraken account" has
-the kind **Own account / service** and the class KYC. Spending withdraws
+the kind **Own account** and the class KYC. Spending withdraws
 0.003 BTC on 7 Jun 2026 before anything was deposited; Savings deposits the
 Bitpanda coin on 13 Jun; Spending withdraws 0.004 BTC on 20 Jun; P2P stack
 deposits Joe's cash coin on 27 Jun ("Deposit cash coins to Kraken",
@@ -302,8 +302,8 @@ recipients it reached:
 - Kraken account reached Phoenix and Lightning channels.
 - The unlabelled inflow shows as its own source with one unlabelled payment.
 
-**9. Flow view.** Open **Graph**, then **Flow**. Without a selection it starts
-from the newest wallet transactions on the graph. Pick the bookmarked
+**9. Flow view.** Open **Graph**. Without a selection, Flow starts from the
+newest wallet transactions, one lane per wallet. Pick the bookmarked
 contamination event (left panel, **Bookmarks**) and Flow moves to it: the edge
 from Coinbase's change is KYC, the one from Joe's coin is noKYC, and the output
 is mixed. Follow the outputs forward to the Laptop payment. Select a Cold
@@ -322,10 +322,7 @@ which asks **Where did this come from?** in the sidebar. Choose
 turns noKYC. Undo puts it back. A **!** opens what happened in plain words with
 **Open in Provenance**.
 
-**11. Graph highlight.** On the canvas, **Highlight → KYC provenance** colours
-wallet outputs by status for the session.
-
-**12. EUR fields and trade details.** Open the Bitpanda purchase of 17 May
+**11. EUR fields and trade details.** Open the Bitpanda purchase of 17 May
 2026 in the inspector or in Wallet record details (in Provenance its row shows
 the summary and a pencil to edit): **EUR paid**, the fee, SEPA,
 the trade date, the reference and the evidence entry are filled in, and the
@@ -333,10 +330,10 @@ price shows **incl. fee**. The cash meetup of 20 May shows **Premium %** and
 the implied market price; the sale on Bisq shows **EUR received**, premium and
 the BTC fee.
 
-**13. Inherited labels.** **Export inherited labels** in Provenance warns that
+**12. Inherited labels.** **Export inherited labels** in Provenance warns that
 the file is not encrypted and downloads labels such as `[MIXED] Joe (P2P), Coinbase` for the coin in Spending.
 
-**14. Buys & sells.** Open **Buys & sells**: the Kraken account shows its
+**13. Buys & sells.** Open **Buys & sells**: the Kraken account shows its
 balance, every recorded purchase and sale is a row linked to its transaction,
 and **Next missing** opens the hand-recorded cash meetup. Enter a BTC amount
 and only the link stays missing. Set **Cost basis** to FIFO to see the sales
@@ -356,8 +353,8 @@ The dialog suggests every column, reads mBTC and decimal commas, marks
 and payment account. Import once and the next file with the same columns uses
 the saved template.
 
-**15. Umbrel / LND.** Open **Wallets** and the details of
-**Umbrel LND · nested**: nested SegWit receive, native SegWit change, and the
+**14. Umbrel / LND.** Open **Wallet**, pick **Umbrel LND · nested** and open
+**Wallet details** from the **…** menu: nested SegWit receive, native SegWit change, and the
 addresses checked on every refresh (126 receive, 101 change). Receive index
 23 has activity; a gap limit of 20 alone would have stopped before it. To try
 the import, open **Add wallet**, switch to **LND / Umbrel** and load

@@ -287,8 +287,8 @@ export function AboutDialog({
           <h3>Research and acknowledgements</h3>
           <p className="small">
             Flow is adapted from the am-i-exposed transaction graph explorer. Bitcoin primitives use
-            bitcoinjs, scure and noble libraries. Analysis references are recorded with their
-            assumptions in the project research log.
+            bitcoinjs, scure and noble libraries. Analysis references are listed with their
+            assumptions in the project documentation.
           </p>
           <div className="about-links">
             <a href="https://github.com/bitcoin/bips" target="_blank" rel="noreferrer">

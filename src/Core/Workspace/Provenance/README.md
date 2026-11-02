@@ -322,8 +322,9 @@ result is recomputed from the new snapshot.
   says so: a KYC or noKYC status becomes `+unknown` and `missing data` is named,
   for example `[KYC +unknown] Coinbase, missing data`. KYC/noKYC quick buttons call
   `setProvenanceClass` (`provenanceTags.ts`).
-- Graph's **KYC provenance** highlight is session-only and colors wallet
-  outputs by `OutputProvenance.status`.
+- Flow colours edges and transaction borders by `OutputProvenance.status`
+  (its toolbar switches back to script-type colours) and marks open questions
+  and warnings from `provenanceAttention`.
 
 ## Fiat values
 
