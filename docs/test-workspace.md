@@ -294,10 +294,20 @@ or the Whirlpool mix to see the outside inputs as unknown, or the old phone
 wallet hops to see a KYC chain into Parents. The toolbar switches the edge
 colours back to script types.
 
-**10. Graph highlight.** On the canvas, **Highlight → KYC provenance** colours
+**10. Label an unknown from Flow.** Stay in **Graph**. The toolbar says
+**11 to label**, and the transactions in view that need something carry a
+round **?**; transactions that combined KYC and noKYC coins carry a **!**. **Next unknown**
+(or **N** inside Flow) steps through them in time order and opens each with its
+quick labels. The oldest is the unlabelled 0.0031 BTC inflow of 23 Mar 2025,
+which asks **Where did this come from?** in the sidebar. Choose
+**Cash meetup**: the **?** disappears, the counter drops to 10 and the coin
+turns noKYC. Undo puts it back. A **!** opens what happened in plain words with
+**Open in Provenance**.
+
+**11. Graph highlight.** On the canvas, **Highlight → KYC provenance** colours
 wallet outputs by status for the session.
 
-**11. EUR fields and trade details.** Open the Bitpanda purchase of 17 May
+**12. EUR fields and trade details.** Open the Bitpanda purchase of 17 May
 2026 in the inspector or in Wallet record details (in Provenance its row shows
 the summary and a pencil to edit): **EUR paid**, the fee, SEPA,
 the trade date, the reference and the evidence entry are filled in, and the
@@ -305,10 +315,10 @@ price shows **incl. fee**. The cash meetup of 20 May shows **Premium %** and
 the implied market price; the sale on Bisq shows **EUR received**, premium and
 the BTC fee.
 
-**12. Inherited labels.** **Export inherited labels** in Provenance warns that
+**13. Inherited labels.** **Export inherited labels** in Provenance warns that
 the file is not encrypted and downloads labels such as `[MIXED] Joe (P2P), Coinbase` for the coin in Spending.
 
-**13. Umbrel / LND.** Open **Wallets** and the details of
+**14. Umbrel / LND.** Open **Wallets** and the details of
 **Umbrel LND · nested**: nested SegWit receive, native SegWit change, and the
 addresses checked on every refresh (126 receive, 101 change). Receive index
 23 has activity; a gap limit of 20 alone would have stopped before it. To try

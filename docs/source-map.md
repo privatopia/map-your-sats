@@ -104,6 +104,7 @@ src/
       Provenance/                   derived sender/tag propagation, possible own wallets
         provenance.ts               the derivation, worklists, coins and contamination events
         bridgeProvenance.ts         own-account pools and confirmed links inside the derivation
+        attention.ts                what each transaction still needs (? questions, ! warnings)
         bridgeCandidates.ts         ranked outflow suggestions for linking an inflow
         inheritance.ts              which wallet review questions inheritance answers
         provenanceTags.ts           KYC/noKYC classification edits

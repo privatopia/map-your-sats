@@ -269,6 +269,33 @@ session; workspace labels and tags are edited in the Inspector.
 **Previous selection** and **Next selection** in the Flow toolbar step through
 the entities you visited.
 
+### Label what is unknown from Flow
+
+A round **?** on a transaction's top-right corner means something only you can
+tell: who sent an inflow, whether it was KYC or noKYC, or who received an
+outflow. A **!** marks a real warning: KYC and noKYC coins combined, or noKYC
+coins sent to a KYC service. Wallet transaction rows carry the same marks.
+
+Click a mark to open the transaction with its quick labels at the top of the
+sidebar. For an inflow, **Where did this come from?** offers ready answers
+(an exchange such as Coinbase, Kraken, Bitpanda or Bitstamp, a cash meetup,
+Bisq, RoboSats or Peach, mining or a gift), **Link to outflow…** for coins from
+your own wallet or a swap, a search for any other counterparty, **KYC** and
+**noKYC**, and **Add trade details** for EUR paid and the premium. For an
+outflow, **Where did this go?** offers a merchant (Proton, Bitrefill or any
+name), your Lightning wallet (Phoenix, Wallet of Satoshi), your exchange
+account, a swap (Boltz, SideSwap), a P2P sale or a person, plus EUR received. A
+counterparty that already exists under that name is reused. Everything is
+saved exactly as in the Provenance worklists and undoes the same way; the mark
+disappears once nothing is missing, and the answers stay open for trade
+details. A warning explains what happened and **Open in Provenance** shows the
+list of such events.
+
+The Flow toolbar counts what is left (**12 to label**). **Next unknown**, or
+**N** with focus in Flow, opens the next one in time order, rooting Flow on it
+when it is not shown, and centres it with its quick labels; the arrow before it
+(or **Shift+N**) goes back.
+
 ### The transaction flow panel
 
 The transaction flow panel above Flow has collapsed, normal and full-height
@@ -748,7 +775,9 @@ coins by class (**KYC**, **noKYC**, **Mixed**, **Partly unknown** and
 table breaks the same classes down per wallet. Each class has its own shape as
 well as its colour. Click a class or a wallet to open **Coins** filtered to it.
 **Next steps** counts what is left, such as **Label 5 incoming payments** or
-**Review 3 possible own wallets**, and opens the matching section. Every section
+**Review 3 possible own wallets**, and opens the matching section; for incoming
+payments and recipients, **Start in Flow** opens the oldest one in Flow with
+its quick labels instead. Every section
 has a one-line description under the tabs.
 
 **Label inflows.** Open **Provenance → Inflows to label**. Each row is an
@@ -817,7 +846,8 @@ inspector, and the graph button opens it in Flow without adding anything else.
 Flow colours edges by this status.
 
 Sent and received transactions in Wallet show the class of the coins they
-spent or received as a chip in the list and in the record details.
+spent or received as a chip in the list and in the record details, with a **?**
+or **!** in the list when the transaction needs a label or carries a warning.
 
 In Wallet review, moves between your wallets, including a confirmed own wallet,
 no longer ask who sent or received them; the record shows the inherited senders
@@ -827,7 +857,8 @@ who sent them either. Transactions that also spend outside inputs still ask.
 **Templates.** The sender and recipient picker offers ready-made
 counterparties, such as **Kraken** (exchange, KYC), **Cash meetup** (P2P
 cash, noKYC), **Bisq** (P2P online, noKYC), **Phoenix** (own Lightning wallet)
-and **Boltz** (swap service, no class). Type to find more, such as **SideSwap**. A template creates the
+and **Boltz** (swap service, no class). Type to find more, such as **SideSwap**,
+**Mining** or the merchants **Proton** and **Bitrefill**, which carry no class. A template creates the
 counterparty with its kind and class and assigns it in one step.
 
 **Own accounts and swaps.** Coins you send to your own exchange account or
