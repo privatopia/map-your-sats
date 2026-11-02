@@ -24,3 +24,6 @@ docs/reviews/
 docs/experiments/
 docs/research/
 docs/validation.md
+
+# Generated test workspace (npm run fixture:test-workspace).
+test-data/
