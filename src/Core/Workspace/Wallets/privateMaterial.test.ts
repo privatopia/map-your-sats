@@ -15,8 +15,8 @@ const vectors = [
   'panda eyebrow bullet gorilla call smoke muffin taste mesh discover soft ostrich alcohol speed nation flash devote level hobby quick inner drive ghost inside',
 ];
 
-// Notes of the kind found in BIP329 label exports. The first two are runs of twelve or more
-// lowercase words of 3 to 8 letters that only the repetition and prefix checks set apart.
+// Notes of the kind found in BIP329 label exports, many built from common words that are in
+// the BIP39 list ("coffee", "rent", "cash", "paid", "bill", "wine", "cheese").
 const notes = [
   'paid the plumber for the kitchen sink repair after the leak last winter',
   'stored change from the coffee shop payment back into cold storage again',
@@ -24,6 +24,21 @@ const notes = [
   'withdrawal from exchange after selling some coins then consolidated with other change outputs',
   'sats from the sale of the old camera and the lens bought from the same seller',
   'exchange withdrawal then sent onward into the multisig vault after the exchange delayed it',
+  'rent deposit returned when moving out from the flat near the river bridge last spring',
+  'invoice payment from client acme corp for website design work done during summer months',
+  'lightning channel close settled back onchain after peer went offline during upgrade work',
+  'sold the old bike for cash then bought sats from the local meetup seller the same week',
+  'payment for the used laptop sold online then the buyer paid again for the charger',
+  'refund from the shop for the broken charger after the return was accepted last week',
+  'payout from mining pool then paid out again when the pool changed payout schedule',
+  'gift card purchase paid with these coins then the card was spent on travel tickets',
+  'cash payment to uncle for old guitar, also some fuel money; keep this coin separate',
+  'coffee shop tip, then lunch with sister at the beach cafe, split the bill',
+  'Salary bonus: buy more coin, hold it, never sell, keep it safe until retire',
+  'school trip fee paid by mom, extra pizza order, bus ticket home, late again',
+  'monthly rent to the office owner; also paid the water and power bill early',
+  'dinner party supply run: wine, cheese, bread, fruit, ice, candles, extra chairs',
+  'car repair at the local garage, new brake pads and an oil change, cost more than quoted',
 ];
 
 describe('seed phrase detection', () => {
@@ -32,7 +47,17 @@ describe('seed phrase detection', () => {
       expect(containsSeedPhrase(mnemonic), mnemonic.slice(0, 30)).toBe(true);
   });
 
-  it('detects a mnemonic embedded in other text, across line breaks', () => {
+  it('detects a mnemonic in any case, embedded in other text, across line breaks and numbering', () => {
+    expect(containsSeedPhrase(vectors[5].toUpperCase())).toBe(true);
+    expect(
+      containsSeedPhrase(
+        vectors[9]
+          .split(' ')
+          .map((word, index) => `${index + 1}. ${word}`)
+          .join('\n'),
+      ),
+    ).toBe(true);
+    expect(containsSeedPhrase(vectors[4].replace(/ /g, ', '))).toBe(true);
     expect(containsSeedPhrase(`My backup words: ${vectors[4]}. Keep safe!`)).toBe(true);
     expect(containsSeedPhrase(`Notes from today\n${vectors[8].replace(/ /g, '\n')}\n-- end`)).toBe(
       true,
@@ -59,17 +84,18 @@ describe('seed phrase detection', () => {
     ).toBe(false);
   });
 
-  it('still takes prose of twelve distinct word shapes for a mnemonic', () => {
-    // Without the BIP39 wordlist this note cannot be told apart from a mnemonic.
+  it('takes a list of twelve or more wordlist words for a mnemonic', () => {
+    // Twelve list words in a row read exactly like a written-out mnemonic.
     expect(
       containsSeedPhrase(
-        'refund from the shop for the broken charger after the return was accepted last week',
+        'groceries: milk, bread, egg, cheese, apple, banana, rice, sugar, coffee, butter, salad, chicken',
       ),
     ).toBe(true);
   });
 
   it('needs twelve words in a row', () => {
     expect(containsSeedPhrase(vectors[4].split(' ').slice(1).join(' '))).toBe(false);
-    expect(containsSeedPhrase(vectors[4].replace('kick', 'Kick'))).toBe(false);
+    expect(containsSeedPhrase(vectors[4].replace('kick', 'kicks'))).toBe(false);
+    expect(containsSeedPhrase(vectors[4].replace('kick', 'kick the'))).toBe(false);
   });
 });

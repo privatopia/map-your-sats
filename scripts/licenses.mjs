@@ -11,7 +11,7 @@ const normalize = (text) =>
     .trim();
 const lock = JSON.parse(await readFile('package-lock.json', 'utf8'));
 const sections = [
-  '# Third-party notices\n\nMap Your Sats application code is MIT-licensed. The following notices belong to installed runtime dependencies and locally served fonts. Generated with `npm run licenses` from the lockfile and installed package license files. Research-only projects are not included because their source is not shipped.\n',
+  '# Third-party notices\n\nMap Your Sats application code is MIT-licensed. The following notices belong to installed runtime dependencies, locally served fonts and vendored data. Generated with `npm run licenses` from the lockfile and installed package license files. Research-only projects are not included because their source is not shipped.\n',
 ];
 for (const [folder, pkg] of Object.entries(lock.packages).sort(([a], [b]) =>
   lexicalCompare(a, b),
@@ -48,6 +48,23 @@ for (const font of localFonts) {
   const text = await readFile(path.join(font.folder, 'OFL.txt'), 'utf8');
   sections.push(
     `## ${font.name} (${font.folder})\n\nDeclared license: ${font.license}\nSource: ${font.source}\n`,
+    `\n\`\`\`text\n${normalize(text)}\n\`\`\`\n`,
+  );
+}
+// Data vendored into the repository, each with its notice beside it.
+const localData = [
+  {
+    name: 'BIP39 English wordlist',
+    file: 'src/Core/Workspace/Wallets/bip39English.ts',
+    notice: 'src/Core/Workspace/Wallets/bip39English.LICENSE.txt',
+    license: 'MIT',
+    source: 'https://github.com/bitcoin/bips/blob/master/bip-0039/english.txt',
+  },
+];
+for (const data of localData) {
+  const text = await readFile(data.notice, 'utf8');
+  sections.push(
+    `## ${data.name} (${data.file})\n\nDeclared license: ${data.license}\nSource: ${data.source}\n`,
     `\n\`\`\`text\n${normalize(text)}\n\`\`\`\n`,
   );
 }

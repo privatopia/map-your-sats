@@ -1,5 +1,6 @@
 import { base58check } from '@scure/base';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { BIP39_ENGLISH } from './bip39English';
 
 const BASE58 = '1-9A-HJ-NP-Za-km-z';
 /** Extended private keys under any SLIP132 or similar prefix, also inside descriptors. */
@@ -11,42 +12,20 @@ const wifCodec = base58check(sha256);
 
 /** The shortest BIP39 mnemonic. */
 const SEED_WORDS = 12;
-/**
- * Runs of at least twelve whitespace-separated lowercase words of 3 to 8 letters, the shape of
- * every BIP39 English word. Each run is then checked window by window in `isSeedWindow`.
- */
-const WORD_RUN = /(?<![a-zA-Z])(?:[a-z]{3,8}\s+){11,}[a-z]{3,8}(?![a-zA-Z])/g;
+const BIP39_WORDS = new Set(BIP39_ENGLISH);
+/** Letters of any script form tokens; everything else separates them. */
+const TOKEN = /\p{L}+/gu;
 
 /**
- * Twelve words that could be a BIP39 English mnemonic. No wordlist is bundled, so this is a
- * heuristic. It keeps two properties every real mnemonic window has:
- * - BIP39 English words are unique by their first four letters, so two different words
- *   sharing them ("send" and "sending") rule the window out;
- * - a random mnemonic almost never repeats a word three times, so a word seen three or more
- *   times rules the window out, except when the window holds at most two distinct words
- *   (the published all-same-word test vectors such as "abandon … about").
- * Lowercase prose that passes both checks is still taken for a mnemonic; only the wordlist
- * would tell it apart.
+ * True when `text` holds at least twelve consecutive tokens that are all BIP39 English words,
+ * in any case. Whitespace, line breaks, punctuation and digits (as in a numbered list) separate
+ * tokens and do not break a run.
  */
-function isSeedWindow(words: readonly string[]): boolean {
-  const counts = new Map<string, number>();
-  const prefixes = new Map<string, string>();
-  for (const word of words) {
-    counts.set(word, (counts.get(word) ?? 0) + 1);
-    const prefix = word.slice(0, 4);
-    const seen = prefixes.get(prefix);
-    if (seen !== undefined && seen !== word) return false;
-    prefixes.set(prefix, word);
-  }
-  return counts.size <= 2 || [...counts.values()].every((count) => count <= 2);
-}
-
-/** True when `text` holds twelve consecutive words shaped like a BIP39 English mnemonic. */
 export function containsSeedPhrase(text: string): boolean {
-  for (const match of text.matchAll(WORD_RUN)) {
-    const words = match[0].split(/\s+/);
-    for (let start = 0; start + SEED_WORDS <= words.length; start++)
-      if (isSeedWindow(words.slice(start, start + SEED_WORDS))) return true;
+  let run = 0;
+  for (const [token] of text.matchAll(TOKEN)) {
+    run = BIP39_WORDS.has(token.toLowerCase()) ? run + 1 : 0;
+    if (run >= SEED_WORDS) return true;
   }
   return false;
 }

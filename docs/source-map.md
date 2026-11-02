@@ -144,6 +144,7 @@ src/
         walletBulkImport.ts         wallet list/BIP329 parsing, duplicates and type detection
         lndAccounts.ts              lncli account-list parsing into LND wallet plans
         privateMaterial.ts          private key and seed phrase detection for imports
+        bip39English.ts             vendored BIP39 English wordlist (MIT)
         walletMatches.ts            script-verified entity relationships
         walletPreparation.ts        session-scoped prepared review data
         WalletUtxos/
