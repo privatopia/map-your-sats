@@ -22,6 +22,14 @@ incomplete, never as an empty set or zero.
 All wallets in the workspace count as "own". Wallet membership is the verified
 script match used by `buildWalletMatches` / `verifiedWalletAddresses`.
 
+Only transactions that can be valid together take part (`activeTransactions`,
+shared with possible own wallets). A transaction the chain no longer includes
+(`inactive`: replaced or reorganized out) is left out. When several loaded
+transactions spend the same output, one wins: confirmed before mempool before
+unplaced, lower height first, then the smaller txid. The others and every loaded
+descendant of a left-out transaction spend and pay nothing. The result never
+depends on the order transactions or wallets are stored in.
+
 | Transaction kind | Condition                                                           |
 | ---------------- | ------------------------------------------------------------------- |
 | `inflow`         | Pays wallet outputs, spends no wallet input                         |
@@ -42,12 +50,18 @@ script match used by `buildWalletMatches` / `verifiedWalletAddresses`.
   Direct tags on a later transaction or wallet output add to what it inherits.
 - **Propagation (union).** A wallet output of a transaction with wallet inputs
   carries the union of all its wallet inputs' sources and tags. Extra
-  pseudo-sources: `Outside inputs <txid>` when non-wallet inputs are co-spent
-  (replaced by any sender assigned to that transaction's wallet outputs;
-  `likelyCoinJoin` when the transaction's structure matches a CoinJoin in the
+  pseudo-sources: `Outside inputs <txid>` when non-wallet inputs are co-spent.
+  Named senders are added beside it: entity links on an outside input name
+  that input's owner, and a sender assigned to the transaction's wallet outputs
+  names the owner of every outside input. The pseudo-source stays, unclassified,
+  while some outside input has no owner: in a likely CoinJoin a sender assigned
+  to the wallet side never covers the other participants, so only entity links
+  on every outside input remove it. In a payjoin or other collaborative spend
+  an assigned sender replaces it.
+  `likelyCoinJoin` is set when the transaction's structure matches a CoinJoin in the
   shared detector `Core/ChainData/coinJoin.ts`: Whirlpool, Wasabi 1.x, WabiSabi,
-  JoinMarket or generic equal outputs, named by `coinJoinKind`), and
-  `Unknown (missing data)` (`missing`) when a wallet input's funding output was
+  JoinMarket or generic equal outputs, named by `coinJoinKind`. The other
+  pseudo-source is `Unknown (missing data)` (`missing`) when a wallet input's funding output was
   not derived or an input's previous output is unavailable. Missing data marks
   the output `incomplete`.
 - **Status.** `PROVENANCE_TAG_CLASSES` is the only tag matcher: `/^kyc$/i` and
@@ -56,8 +70,12 @@ script match used by `buildWalletMatches` / `verifiedWalletAddresses`.
   classification (an unclassified inflow, outside inputs or missing data), and
   `unknown` when nothing is classified.
 - **Contamination event.** A transaction with wallet inputs whose input union
-  holds both KYC and noKYC while no single input already did. Moving an already
-  mixed coin again does not repeat the event.
+  holds both KYC and noKYC while no single input already did. A KYC or noKYC tag
+  placed directly on a moved coin (its transaction, output or address) that adds
+  the other class to coins carrying only one also makes it mixed and records the
+  event, with `taggedOutputIds` naming the outputs the tag made mixed; one side
+  of the sources and inputs is then empty. Moving an already mixed coin again
+  does not repeat the event.
 - **Recipients.** An external output's recipients are anchored payment links
   (`sent`, whose spent anchors overlap this transaction's wallet inputs, with no
   output scope or a scope including the output) plus entity links on the output
@@ -66,8 +84,8 @@ script match used by `buildWalletMatches` / `verifiedWalletAddresses`.
   funded, directly or through internal transfers, by an output carrying it.
   An own-account recipient is a deposit, not a recipient: it is listed in the
   source's `depositedOwnAccountIds` and in `deposits` instead.
-- **Current coins.** Saved coin checks reconciled with loaded spenders, exactly
-  as Wallets does (`readWalletUtxoCheck` + `reconcileWalletUtxos`), give
+- **Current coins.** Saved coin checks reconciled with loaded spenders (of the
+  transactions that take part, above), as Wallets does (`readWalletUtxoCheck` + `reconcileWalletUtxos`), give
   `unspent-at-check`. A loaded wallet output with no loaded spender and no
   applicable check is `unknown`; one absent from a check of its address made
   after it confirmed is omitted.
@@ -87,7 +105,10 @@ through a bridge (`bridgeProvenance.ts`, a pure step called from
   paying it as recipient adds its funding union to the pool. An inflow whose
   sender is that counterparty inherits the union of every pooled outflow at or
   before its own block height (time-ordered, conservative: once value entered,
-  every later withdrawal may carry it). The counterparty appears as a source
+  every later withdrawal may carry it). A deposit in the same block that spends
+  the withdrawal's own value (withdrawn and deposited again) is not inherited by
+  that withdrawal, only by later ones. A linked output never joins a pool, even
+  when its recipient is an own account: its value comes back through the link. The counterparty appears as a source
   and adds its own tags, so a KYC-tagged venue makes every withdrawal KYC, with
   the pooled sources on top. An untagged own wallet passes value through
   without adding an unknown part; with nothing pooled yet, the inflow stays
@@ -97,16 +118,21 @@ through a bridge (`bridgeProvenance.ts`, a pure step called from
   outputs to inflow transactions (`provider`: Boltz, SideSwap, peg, other).
   A linked inflow inherits exactly the union of the linked outflows' funding,
   never a pool; outputs shared by several inflows form one N:M link. A linked
-  output that is not a loaded payment of a wallet outflow counts as missing
-  data. A link takes precedence over a pool for the same inflow.
+  output that has since been confirmed as an own wallet output carries its own
+  derived provenance. Any other linked output that is not a loaded payment of a
+  wallet outflow counts as missing data. A link takes precedence over a pool for
+  the same inflow.
 - **Merges.** The first time a pool or a link combines KYC and noKYC value,
   with no single contributing outflow already mixed, the bridged inflow gets a
   `ContaminationEvent` with `bridge` set and the contributing outflow outputs
   as its input IDs. A KYC venue's own tag on a withdrawal is not a merge.
-- **Disclosure.** An outflow whose funding is noKYC and that pays a recipient
-  tagged KYC (`party:` tag) records a `DisclosureEvent`: the venue now knows
-  those coins.
-- **Worklists.** Linked inflows never appear as inflows to label. Pooled
+- **Disclosure.** An outflow whose funding is noKYC and that pays a KYC venue
+  records a `DisclosureEvent`: the venue now knows those coins. A recipient is a
+  KYC venue when it is tagged KYC itself (`party:` tag) or when any inflow it
+  sent is classified KYC directly (a tag on that transaction, received output
+  or address; what a pooled withdrawal inherits does not count).
+- **Worklists.** Linked inflows do not appear as inflows to label, unless the
+  link cannot be resolved (missing data) and leaves them unclassified. Pooled
   inflows have a sender and leave the list once the result is classified; one
   withdrawn before any deposit says "No deposits into <account> before this
   withdrawal".
@@ -121,14 +147,25 @@ through a bridge (`bridgeProvenance.ts`, a pure step called from
   same internal/external split as everything else. A payment into a confirmed
   unknown wallet is an internal transfer, not an external output: it never
   joins a pool, is never offered as a link candidate and needs no recipient. A
-  link stored before its output was confirmed as own resolves that output as
-  missing data, like any other linked output that is not a payment.
+  link stored before its output was confirmed as own keeps working: the inflow
+  inherits that own output's provenance.
+
+## Known limitations
+
+- **Spend of an unloaded coin.** A wallet spend whose funding transaction is not
+  loaded and whose inputs carry no previous output cannot be told from an
+  inflow: no input matches a wallet script. It is classified as an inflow,
+  marked incomplete (`unknownInputCount`) and listed as an inflow to label, and
+  its external outputs ask for no recipient. Wallet relationships offer no
+  better signal: their spent evidence needs the same previous output. Loading
+  the funding transaction resolves it.
 
 ## Possible own wallets
 
 `findPossibleOwnWallets(workspace)` (`possibleOwnWallets.ts`) finds paths A -> X
 -> B between known wallets (workspace wallets and confirmed unknown wallets)
-through outside addresses, using only loaded transactions: from each outside
+through outside addresses, using only loaded transactions that take part
+(replaced and conflicting spends are left out as above): from each outside
 output a wallet paid, through loaded spenders, up to
 `POSSIBLE_OWN_WALLET_LIMITS.maxHops` (3) addresses, until a transaction spends
 into or out of a wallet. Transactions with more than 20 inputs or 10 outputs
@@ -256,7 +293,9 @@ result is recomputed from the new snapshot.
 - `App/Workspace/useWorkspaceProvenance.ts` shares one result per snapshot.
 - `App/Workspace/Workbenches/Wallet/Provenance/` is the Provenance workbench:
   inflow/outflow worklists, coins, mixing events, sources and the BIP329
-  inherited-label export (`provenanceLabels.ts`). KYC/noKYC quick buttons call
+  inherited-label export (`provenanceLabels.ts`). An incomplete output's label
+  says so: a KYC or noKYC status becomes `+unknown` and `missing data` is named,
+  for example `[KYC +unknown] Coinbase, missing data`. KYC/noKYC quick buttons call
   `setProvenanceClass` (`provenanceTags.ts`).
 - Graph's **KYC provenance** highlight is session-only and colors wallet
   outputs by `OutputProvenance.status`.

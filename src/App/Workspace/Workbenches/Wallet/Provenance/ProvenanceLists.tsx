@@ -243,6 +243,9 @@ export function MixingList({ viewing }: { viewing: Viewing }) {
                                 .join(', ')}`}
                         </span>
                       )}
+                      {event.taggedOutputIds && (
+                        <span className="provenance-badge">Combined by a tag</span>
+                      )}
                       <OpenButtons
                         ids={[`tx:${event.transactionId}`]}
                         label={label}

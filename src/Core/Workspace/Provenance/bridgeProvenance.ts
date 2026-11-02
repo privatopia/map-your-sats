@@ -23,6 +23,8 @@ export interface BridgeTransactionFacts {
   payments: readonly { outputId: string; recipientIds: readonly string[] }[];
   /** Counterparties assigned as senders to its wallet outputs (inflows only). */
   senderIds: readonly string[];
+  /** Transactions whose wallet outputs it spends. */
+  parents: readonly string[];
 }
 
 export interface BridgePlan {
@@ -33,6 +35,9 @@ export interface BridgePlan {
   dependencies: (txid: string) => readonly string[];
   linkOfInflow: (txid: string) => BridgeLink | undefined;
   linkOfOutput: (outputId: string) => BridgeLink | undefined;
+  /** Pool members an inflow does not inherit because they spend its own value (a withdrawal
+   * deposited again in the same block). */
+  poolExclusions: (txid: string) => ReadonlySet<string> | undefined;
 }
 
 interface PoolMember {
@@ -71,6 +76,7 @@ export function planBridges(input: {
   const linkByInflow = new Map<string, BridgeLink>();
   const linkByOutput = new Map<string, BridgeLink>();
   const dependencies = new Map<string, readonly string[]>();
+  const exclusions = new Map<string, Set<string>>();
   if (!active)
     return {
       active,
@@ -78,6 +84,7 @@ export function planBridges(input: {
       dependencies: () => NONE,
       linkOfInflow: () => undefined,
       linkOfOutput: () => undefined,
+      poolExclusions: () => undefined,
       pools,
       payments,
     };
@@ -87,15 +94,18 @@ export function planBridges(input: {
   }
   const facts = [...input.transactions()];
   const ranks = new Map<string, number>();
+  const parentsOf = new Map<string, readonly string[]>();
   for (const fact of facts) {
     ranks.set(fact.txid, fact.rank);
+    parentsOf.set(fact.txid, fact.parents);
     if (fact.payments.length)
       payments.set(fact.txid, new Set(fact.payments.map((payment) => payment.outputId)));
     if (!ownAccountIds.size) continue;
     const paid = new Map<string, string[]>();
     for (const payment of fact.payments)
       for (const party of payment.recipientIds)
-        if (ownAccountIds.has(party))
+        // A linked output comes back through its link, not through the account's pool.
+        if (ownAccountIds.has(party) && !linkByOutput.has(payment.outputId))
           paid.set(party, [...(paid.get(party) ?? []), payment.outputId]);
     for (const [party, outputIds] of paid) {
       const members = pools.get(party) ?? [];
@@ -105,6 +115,21 @@ export function planBridges(input: {
   }
   for (const members of pools.values())
     members.sort((a, b) => a.rank - b.rank || a.txid.localeCompare(b.txid));
+  // Whether `txid` spends value of `ancestor`, following spends within one rank: a descendant
+  // cannot sit at a lower height than its ancestor.
+  const descendsFrom = (txid: string, ancestor: string, rank: number) => {
+    const stack = [txid];
+    const seen = new Set(stack);
+    while (stack.length)
+      for (const parent of parentsOf.get(stack.pop()!) ?? []) {
+        if (parent === ancestor) return true;
+        if (!seen.has(parent) && ranks.get(parent) === rank) {
+          seen.add(parent);
+          stack.push(parent);
+        }
+      }
+    return false;
+  };
   for (const fact of facts) {
     const link = linkByInflow.get(fact.txid);
     if (link) {
@@ -122,7 +147,14 @@ export function planBridges(input: {
       const members = pools.get(party);
       if (!members) continue;
       const last = lastAtOrBefore(members, fact.rank);
-      for (let index = 0; index <= last; index++) parents.push(members[index].txid);
+      for (let index = 0; index <= last; index++) {
+        const member = members[index];
+        if (member.rank === fact.rank && descendsFrom(member.txid, fact.txid, fact.rank)) {
+          const skipped = exclusions.get(fact.txid) ?? new Set<string>();
+          skipped.add(member.txid);
+          exclusions.set(fact.txid, skipped);
+        } else parents.push(member.txid);
+      }
     }
     if (parents.length) dependencies.set(fact.txid, parents);
   }
@@ -132,6 +164,7 @@ export function planBridges(input: {
     dependencies: (txid) => dependencies.get(txid) ?? NONE,
     linkOfInflow: (txid) => linkByInflow.get(txid),
     linkOfOutput: (id) => linkByOutput.get(id),
+    poolExclusions: (txid) => exclusions.get(txid),
     pools,
     payments,
   };
@@ -145,6 +178,8 @@ export interface BridgeProfiles<P> {
   kyc: (profile: P) => boolean;
   noKyc: (profile: P) => boolean;
   sourceIds: (parts: readonly P[]) => readonly string[];
+  /** The derived profile of a wallet output, when it is one. */
+  output: (outputId: string) => P | undefined;
 }
 
 /** A merge of KYC and noKYC value that happened inside a pool or a link. */
@@ -201,9 +236,29 @@ export function createBridgeResolver<P>(plan: PlanState, profiles: BridgeProfile
     };
   };
 
-  function pool(party: string, rank: number): BridgeInheritance<P> {
+  function pool(party: string, rank: number, txid: string): BridgeInheritance<P> {
     const members = plan.pools.get(party) ?? [];
     const last = lastAtOrBefore(members, rank);
+    const skipped = plan.poolExclusions(txid);
+    if (skipped?.size) {
+      // Rare: the shared running unions include a member this inflow must not inherit.
+      const included = members.slice(0, last + 1).filter((member) => !skipped.has(member.txid));
+      const all = included.map((member) => ({
+        profile: funded.get(member.txid) ?? profiles.missing(),
+        outputIds: member.outputIds,
+      }));
+      const union = all.length ? profiles.union(all.map((part) => part.profile)) : undefined;
+      return {
+        kind: 'own-account',
+        parts: union ? [union] : [],
+        counterpartyIds: [party],
+        fundingTransactionIds: included.map((member) => member.txid),
+        fundingOutputIds: included.flatMap((member) => member.outputIds),
+        incomplete: included.some((member) => !funded.has(member.txid)),
+        emptyPoolIds: included.length ? NONE : [party],
+        merge: union ? mergeOf(`pool:${party}`, union, all) : undefined,
+      };
+    }
     const included = members.slice(0, last + 1);
     // Running unions over the pool in rank order, shared by every later withdrawal.
     let cache = prefixes.get(party);
@@ -255,11 +310,20 @@ export function createBridgeResolver<P>(plan: PlanState, profiles: BridgeProfile
     let incomplete = false;
     const parts: { profile: P; outputIds: readonly string[] }[] = [];
     for (const [txid, outputIds] of byTransaction) {
-      const profile = funded.get(txid);
-      // A linked output must be a payment of a derived outflow; anything else is unknown.
-      const valid = outputIds.every((id) => plan.payments.get(txid)?.has(id));
-      if (!profile || !valid) incomplete = true;
-      parts.push({ profile: profile && valid ? profile : profiles.missing(), outputIds });
+      const paid = outputIds.filter((id) => plan.payments.get(txid)?.has(id));
+      if (paid.length) {
+        const profile = funded.get(txid);
+        if (!profile) incomplete = true;
+        parts.push({ profile: profile ?? profiles.missing(), outputIds: paid });
+      }
+      // A linked output that is no payment is unknown, unless it has since been confirmed as
+      // an own wallet output: then it carries its own derived provenance.
+      for (const id of outputIds) {
+        if (paid.includes(id)) continue;
+        const own = profiles.output(id);
+        if (!own) incomplete = true;
+        parts.push({ profile: own ?? profiles.missing(), outputIds: [id] });
+      }
     }
     const union = profiles.union(parts.map((part) => part.profile));
     return {
@@ -291,7 +355,7 @@ export function createBridgeResolver<P>(plan: PlanState, profiles: BridgeProfile
       if (bridge) return link(bridge);
       const venues = senderIds.filter(plan.isOwnAccount);
       if (!venues.length) return undefined;
-      const pooled = venues.map((party) => pool(party, rank));
+      const pooled = venues.map((party) => pool(party, rank, txid));
       if (pooled.length === 1) return pooled[0];
       return {
         kind: 'own-account',

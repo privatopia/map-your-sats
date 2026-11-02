@@ -10,14 +10,11 @@ import { indexPreviousOutputs, type Transaction } from '../../ChainData';
 import { detectTransactionCoinJoin } from '../../ChainData/coinJoin';
 import { canonicalAddress } from '../entityReferences';
 import { verifiedWalletAddresses } from '../Wallets/walletRecords';
-import {
-  canonicalTransactionId,
-  loadedWalletTransactions,
-  validOutputIndex,
-} from '../Wallets/walletRelationships';
+import { canonicalTransactionId, validOutputIndex } from '../Wallets/walletRelationships';
 import { ownWalletDecisionFor } from '../Annotations/ownWallets';
 import type { Workspace } from '../workspace';
 import { addConfirmedOwnWallets } from './unknownWallets';
+import { activeTransactions } from './activeTransactions';
 
 /**
  * Possible own wallets, Tier 0: transfers between known wallets through addresses outside them,
@@ -187,7 +184,8 @@ export function findPossibleOwnWallets(
   addConfirmedOwnWallets(walletsByScript, new Map(), workspace.annotations.ownWallets, network);
   if (!walletsByScript.size) return EMPTY_RESULT;
 
-  const loaded = loadedWalletTransactions(workspace);
+  // Replaced and conflicting spends are left out, as in computeProvenance.
+  const loaded = activeTransactions(workspace);
   const prevouts = indexPreviousOutputs({
     network,
     transactions: workspace.chainData.transactions,

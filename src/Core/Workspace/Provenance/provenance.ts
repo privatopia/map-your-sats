@@ -9,11 +9,7 @@ import {
 } from '../Counterparties/counterparties';
 import type { CounterpartyLink } from '../Counterparties/counterpartyRecords';
 import { verifiedWalletAddresses } from '../Wallets/walletRecords';
-import {
-  canonicalTransactionId,
-  loadedWalletTransactions,
-  validOutputIndex,
-} from '../Wallets/walletRelationships';
+import { canonicalTransactionId, validOutputIndex } from '../Wallets/walletRelationships';
 import { createWalletOutputEvidenceResolver } from '../Wallets/walletOutputEvidence';
 import { readWalletUtxoCheck } from '../Wallets/WalletUtxos/walletUtxoCheck';
 import { reconcileWalletUtxos } from '../Wallets/WalletUtxos/walletUtxoObservation';
@@ -22,6 +18,7 @@ import { isUnknownWalletId } from '../Annotations/ownWallets';
 import { addConfirmedOwnWallets } from './unknownWallets';
 import type { BridgeProvider } from '../Annotations/bridges';
 import { createBridgeResolver, planBridges, type BridgeInheritance } from './bridgeProvenance';
+import { activeTransactions, transactionRank } from './activeTransactions';
 
 /** The single place that decides which tag names express a KYC classification. */
 export const PROVENANCE_TAG_CLASSES = Object.freeze({
@@ -161,6 +158,9 @@ export interface ContaminationEvent {
   /** Set when the merge happened inside an own-account pool or a link; the input IDs are
    * then the outflow outputs that carried the value into it. */
   bridge?: { kind: 'own-account' | 'link'; counterpartyIds: readonly string[]; bridgeId?: string };
+  /** Set when a KYC or noKYC tag on the transaction or on these wallet outputs, rather than
+   * the inputs, combined both classes. One side of the sources and inputs may then be empty. */
+  taggedOutputIds?: readonly string[];
 }
 
 /** noKYC value paid to a counterparty tagged KYC: the venue now knows those coins. */
@@ -344,11 +344,9 @@ function mergeSorted<T extends string | number>(
 }
 
 function placement(transaction: Transaction): { height?: number; mempool: boolean; rank: number } {
-  const height = transaction.status?.blockHeight;
+  const rank = transactionRank(transaction);
   const mempool = transaction.status?.kind === 'mempool';
-  if (Number.isSafeInteger(height) && height! >= 0 && !mempool)
-    return { height, mempool, rank: height! };
-  return { mempool, rank: mempool ? Number.MAX_SAFE_INTEGER - 1 : Number.MAX_SAFE_INTEGER };
+  return rank < Number.MAX_SAFE_INTEGER - 1 ? { height: rank, mempool, rank } : { mempool, rank };
 }
 
 /**
@@ -360,7 +358,8 @@ function placement(transaction: Transaction): { height?: number; mempool: boolea
 export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceResult {
   const network = workspace.network;
   const inspect = createWalletOutputEvidenceResolver(network);
-  const loaded = loadedWalletTransactions(workspace);
+  // Replaced and conflicting transactions are left out: they never spend or pay anything.
+  const loaded = activeTransactions(workspace);
   const prevouts = indexPreviousOutputs({
     network,
     transactions: workspace.chainData.transactions,
@@ -376,6 +375,8 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       walletsByScript.set(address.scripthash, ids);
       walletAddressByScript.set(address.scripthash, address.address);
     }
+  // Wallet order in the document never changes the result.
+  for (const ids of walletsByScript.values()) ids.sort();
   addConfirmedOwnWallets(
     walletsByScript,
     walletAddressByScript,
@@ -435,14 +436,13 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     return result;
   };
   // Senders named by entity links on non-wallet input outputs/addresses (Review's "related" sources).
+  const inputEntityIds = (input: Facts['foreignInputs'][number]) => {
+    if (!entityLinks) return [];
+    const address = addressOf(input.output);
+    return [input.id, address ? `addr:${canonicalAddress(address)}` : undefined];
+  };
   const foreignInputParties = (foreignInputs: Facts['foreignInputs']) =>
-    entityParties(
-      foreignInputs.flatMap((input) => {
-        if (!entityLinks) return [];
-        const address = addressOf(input.output);
-        return [input.id, address ? `addr:${canonicalAddress(address)}` : undefined];
-      }),
-    );
+    entityParties(foreignInputs.flatMap(inputEntityIds));
   const receivedPartiesOf = (txid: string, output: OwnOutput) => [
     ...counterparties
       .forRelationship({
@@ -473,8 +473,6 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
         ]),
       ]);
   };
-  const partyIsKyc = (id: string) =>
-    (tagIndex.get(`party:${id}`) ?? []).some((name) => classifyProvenanceTag(name) === 'kyc');
 
   // Sources registry. Internally sources are integer indexes in order of first appearance,
   // which keeps the set unions of large consolidation histories cheap.
@@ -643,6 +641,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     });
   }
 
+  const outputProfiles = new Map<string, Profile>();
   // Own-account pools and confirmed links add ordering edges: a bridged inflow is derived
   // after the outflows it inherits from.
   const bridgePlan = planBridges({
@@ -666,6 +665,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
                 .filter((output) => output.payable)
                 .map((output) => ({ outputId: output.id, recipientIds: recipientsFor(output) }))
             : [],
+          parents: fact.ownInputs.map((input) => input.parent),
           senderIds: fact.ownInputs.length
             ? []
             : [
@@ -684,6 +684,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     kyc: (value) => value.kyc,
     noKyc: (value) => value.noKyc,
     sourceIds: (parts) => idsOfIndexes(sortedIndexes(parts.flatMap((part) => part.sources))),
+    output: (id) => outputProfiles.get(id),
   });
   // A bridged inflow's senders pass value through: they add their own tags and appear as
   // sources, but leave it unclassified only when nothing is inherited, or when an ordinary
@@ -726,6 +727,25 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     incomplete: (previous?.incomplete ?? false) || inherited.incomplete,
     emptyPoolIds: sortedUnique([...(previous?.emptyPoolIds ?? []), ...inherited.emptyPoolIds]),
   });
+  // A recipient is a KYC venue when it is tagged KYC itself, or when an inflow it sent is
+  // classified KYC directly (on the transaction, the received output or its address).
+  const isKycTag = (name: string) => classifyProvenanceTag(name) === 'kyc';
+  const kycVenues = new Set<string>();
+  if (tagIndex.size)
+    for (const fact of facts.values()) {
+      if (fact.ownInputs.length) continue;
+      const txTags = tagIndex.get(`tx:${fact.txid}`) ?? EMPTY;
+      let inputParties: string[] | undefined;
+      for (const output of fact.ownOutputs) {
+        if (!txTags.some(isKycTag) && !outputTags(output.id, output.address).some(isKycTag))
+          continue;
+        inputParties ??= foreignInputParties(fact.foreignInputs);
+        for (const party of [...receivedPartiesOf(fact.txid, output), ...inputParties])
+          kycVenues.add(party);
+      }
+    }
+  const partyIsKyc = (id: string) =>
+    kycVenues.has(id) || (tagIndex.get(`party:${id}`) ?? []).some(isKycTag);
   const parentsOf = (node: Facts): readonly string[] => {
     const parents = node.ownInputs.map((input) => input.parent);
     const extra = bridgePlan.dependencies(node.txid);
@@ -762,7 +782,6 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     }
   }
 
-  const outputProfiles = new Map<string, Profile>();
   const outputScripts = new Map<string, string>();
   const outputs = new Map<string, OutputProvenance>();
   const transactions = new Map<string, TransactionProvenance>();
@@ -895,13 +914,12 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
         sortedIndexes(ownOutputs.flatMap((output) => outputProfiles.get(output.id)!.sources)),
       );
       if (bridged) bridges.set(txid, bridged);
-      // A linked inflow is explained by its link; a pooled one still needs a class when the
-      // pool and its sender leave it unclassified.
-      if (
-        !fact.coinbase &&
-        bridged?.kind !== 'link' &&
-        (missingSender.length || missingClassification)
-      )
+      // A linked inflow is explained by its link unless the link cannot be resolved and leaves
+      // it unclassified; a pooled one still needs a class when the pool and its sender leave it
+      // unclassified.
+      const linkExplains =
+        bridged?.kind === 'link' && !(bridged.incomplete && missingClassification);
+      if (!fact.coinbase && !linkExplains && (missingSender.length || missingClassification))
         inflows.push({
           transactionId: txid,
           height: where.height,
@@ -932,24 +950,31 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
         inputProfiles.push({ id: input.id, profile: inherited });
       }
       if (fact.foreignInputs.length) {
-        const parties = [
-          ...new Set([...ownOutputs.flatMap((output) => receivedParties(output)), ...inputParties]),
-        ];
+        const received = ownOutputs.flatMap((output) => receivedParties(output));
+        const parties = [...new Set([...received, ...inputParties])];
         assignedSenderIds = sortedUnique(parties);
-        const sourceIds = parties.length
-          ? parties.map(partySource)
-          : [
-              addSource({
-                id: `outside:${txid}`,
-                kind: 'outside-inputs',
-                name: `Outside inputs ${shortTransaction(txid)}`,
-                transactionId: txid,
-                likelyCoinJoin,
-                tags: EMPTY,
-              }),
-            ];
-        const tags = tagsOfSources(sourceIds);
-        parts.push(profile(sourceIds, tags, !isClassified(tags), false));
+        // Entity links name the owner of one outside input each. A sender assigned to the
+        // wallet side covers every outside input, except in a likely CoinJoin, where the other
+        // participants stay unknown whatever the user calls the transaction.
+        const covered =
+          (!likelyCoinJoin && received.length > 0) ||
+          fact.foreignInputs.every((input) => entityParties(inputEntityIds(input)).length > 0);
+        if (parties.length) {
+          const sourceIds = parties.map(partySource);
+          const tags = tagsOfSources(sourceIds);
+          parts.push(profile(sourceIds, tags, !isClassified(tags), false));
+        }
+        if (!covered) {
+          const outsideId = addSource({
+            id: `outside:${txid}`,
+            kind: 'outside-inputs',
+            name: `Outside inputs ${shortTransaction(txid)}`,
+            transactionId: txid,
+            likelyCoinJoin,
+            tags: EMPTY,
+          });
+          parts.push(profile([outsideId], EMPTY, true, false));
+        }
       }
       if (fact.unknownInputCount) parts.push(profile([missingSource()], EMPTY, true, true));
       inputUnion = union(parts);
@@ -978,6 +1003,28 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
           kycInputIds: kycInputs.map((entry) => entry.id),
           noKycInputIds: noKycInputs.map((entry) => entry.id),
         });
+      } else if (!(inputUnion.kyc && inputUnion.noKyc)) {
+        // A KYC or noKYC tag on this transaction or on one of its wallet outputs adds the
+        // other class to coins that carried only one: the merge happens here, by the tag.
+        const tagged = ownOutputs.filter((output) => {
+          const derived = outputProfiles.get(output.id)!;
+          return derived.kyc && derived.noKyc;
+        });
+        if (tagged.length)
+          contaminationEvents.push({
+            transactionId: txid,
+            height: where.height,
+            walletIds: sortedUnique([...inputWalletIds, ...outputWalletIds]),
+            kycSourceIds: idsOfIndexes(
+              sortedIndexes(parts.filter((part) => part.kyc).flatMap((part) => part.sources)),
+            ),
+            noKycSourceIds: idsOfIndexes(
+              sortedIndexes(parts.filter((part) => part.noKyc).flatMap((part) => part.sources)),
+            ),
+            kycInputIds: inputProfiles.filter((entry) => entry.profile.kyc).map((e) => e.id),
+            noKycInputIds: inputProfiles.filter((entry) => entry.profile.noKyc).map((e) => e.id),
+            taggedOutputIds: tagged.map((output) => output.id),
+          });
       }
     }
 
@@ -1109,7 +1156,8 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       height: number;
     }
   >();
-  for (const wallet of workspace.wallets.definitions) {
+  const walletsById = [...workspace.wallets.definitions].sort((a, b) => a.id.localeCompare(b.id));
+  for (const wallet of walletsById) {
     const check = readWalletUtxoCheck(workspace, wallet);
     if (!check) continue;
     for (const record of reconcileWalletUtxos(check.records, loaded, network).current) {
