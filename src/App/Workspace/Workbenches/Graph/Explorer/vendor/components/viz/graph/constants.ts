@@ -5,7 +5,7 @@ import type { EntityCategory } from '../../../analysisStubs';
 
 // ─── Node dimensions ────────────────────────────────────────────
 export const NODE_W = 180;
-export const NODE_H = 56;
+export const NODE_H = 72;
 export const COL_GAP = 100;
 export const ROW_GAP = 24;
 export const MARGIN = { top: 50, right: 40, bottom: 20, left: 40 };

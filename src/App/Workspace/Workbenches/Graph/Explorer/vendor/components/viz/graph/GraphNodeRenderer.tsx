@@ -8,7 +8,7 @@ import { ENTITY_CATEGORY_COLORS } from './constants';
 import { getNodeColor } from './layout';
 import { getLockTimeRx, getVersionFill } from './scriptStyles';
 import { ExpandedNode } from './ExpandedNode';
-import { NodeBadges } from './NodeBadges';
+import { BADGE_H, NodeBadges, badgesWidth, nodeBadgeList } from './NodeBadges';
 import { NodeExpandButtons } from './NodeExpandButtons';
 import { NodeLabelAnnotation, type NodeLabelAnnotationProps } from './NodeLabelAnnotation';
 import type { LayoutNode, LayoutEdge, GraphNode, TooltipData } from './types';
@@ -27,14 +27,22 @@ function resolveNodeStyling(
   version: number | undefined,
   node: LayoutNode,
 ) {
-  if (!provider) return { version, style: undefined, badges: undefined, label: undefined };
+  if (!provider)
+    return { version, style: undefined, badges: undefined, label: undefined, title: undefined };
   const ref = { txid: node.txid, tx: node.tx };
   return {
     version,
     style: provider.nodeStyle?.({ ...ref, isRoot: node.isRoot }),
     badges: provider.nodeBadges?.(ref),
     label: provider.nodeLabel?.(ref),
+    title: provider.nodeTitle?.(ref),
   };
+}
+
+/** Cut `text` to about `width` px of characters `charWidth` px wide, ending in an ellipsis. */
+function clip(text: string, width: number, charWidth: number): string {
+  const max = Math.max(1, Math.floor(width / charWidth));
+  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}\u2026`;
 }
 
 // ─── Props ──────────────────────────────────────────────────────
@@ -160,6 +168,7 @@ export function GraphNodeRenderer({
     style: providerStyle,
     badges: providerBadges,
     label: providerLabel,
+    title: providerTitle,
   } = resolveNodeStyling(styleProvider, styleVersion, node);
   const color = providerStyle?.stroke ?? getNodeColor(node, heatScore);
   const nodeFill = providerStyle?.fill;
@@ -181,6 +190,33 @@ export function GraphNodeRenderer({
     );
   const isLoading = loading.has(node.txid);
   const isExpandedNode = node.txid === expandedNodeTxid;
+
+  // Card text: headline, txid or summary, then a bottom row shared with the badges
+  const textWidth = node.width - 24;
+  const headline = providerTitle ?? providerLabel;
+  const badgeInputs = {
+    isCoinJoin: node.isCoinJoin,
+    coinJoinType: node.coinJoinType,
+    isOfac: node.entityOfac,
+    extraBadges: providerBadges,
+    isUnconfirmed: !node.confirmed,
+    unconfirmedLabel: t('graph.unconfirmed', { defaultValue: 'Unconfirmed' }),
+  };
+  const badgeY = node.y + node.height - BADGE_H - 5;
+  const detailWidth = node.width - 20 - badgesWidth(nodeBadgeList(badgeInputs));
+  const typeLabel = !node.isCoinJoin && node.inputCount > 0 ? txTypeLabel(txTypeOf(node.tx)) : '';
+  const detail =
+    providerTitle && providerLabel
+      ? { text: providerLabel, color: SVG_COLORS.foreground, strong: true }
+      : node.entityLabel
+        ? {
+            text: node.entityLabel,
+            color: ENTITY_CATEGORY_COLORS[node.entityCategory ?? 'unknown'],
+            strong: true,
+          }
+        : typeLabel
+          ? { text: typeLabel, color: SVG_COLORS.muted, strong: false }
+          : undefined;
 
   let nodeOpacity = 1;
   if (focusSpotlight && !focusSpotlight.nodes.has(node.txid)) nodeOpacity = 0.15;
@@ -398,20 +434,10 @@ export function GraphNodeRenderer({
         </rect>
       )}
 
-      {/* Badge pills */}
-      <NodeBadges
-        nodeX={node.x}
-        nodeY={node.y}
-        nodeWidth={node.width}
-        isCoinJoin={node.isCoinJoin}
-        coinJoinType={node.coinJoinType}
-        isOfac={node.entityOfac}
-        extraBadges={providerBadges}
-        isUnconfirmed={!node.confirmed}
-        unconfirmedLabel={t('graph.unconfirmed', { defaultValue: 'Unconfirmed' })}
-      />
+      {/* Badge pills on the bottom row */}
+      <NodeBadges nodeX={node.x} y={badgeY} nodeWidth={node.width} {...badgeInputs} />
 
-      {/* Heat map score: top-right, on the txid row, clear of the summary line and the expand buttons */}
+      {/* Heat map score: top-right, on the headline row, clear of the summary line and the expand buttons */}
       {heatMapActive && heatScore !== undefined && (
         <Text
           x={node.x + node.width - 8}
@@ -426,24 +452,48 @@ export function GraphNodeRenderer({
         </Text>
       )}
 
-      {/* Txid label */}
-      <Text
-        x={node.x + 10}
-        y={node.y + 20}
-        fontSize={11}
-        fill={svgTextColor(color)}
-        fontWeight={600}
-        fontFamily="monospace"
-      >
-        {truncateId(node.txid, 8)}
-      </Text>
+      {/* Headline: the user's label, else the counterparty, else the txid */}
+      {headline ? (
+        <>
+          <Text
+            x={node.x + 10}
+            y={node.y + 19}
+            fontSize={12}
+            fill={SVG_COLORS.foreground}
+            fontWeight={600}
+            data-testid="node-title"
+          >
+            {clip(headline, textWidth, 6.9)}
+          </Text>
+          <Text
+            x={node.x + 10}
+            y={node.y + 34}
+            fontSize={10}
+            fill={SVG_COLORS.muted}
+            fontFamily="monospace"
+          >
+            {truncateId(node.txid, 8)}
+          </Text>
+        </>
+      ) : (
+        <Text
+          x={node.x + 10}
+          y={node.y + 20}
+          fontSize={11}
+          fill={svgTextColor(color)}
+          fontWeight={600}
+          fontFamily="monospace"
+        >
+          {truncateId(node.txid, 8)}
+        </Text>
+      )}
 
       {/* Summary line */}
       {/* Shrinks (never wraps) to stay inside the node for very large values; visx measures with `style`, not `fontSize` */}
       <Text
         x={node.x + 10}
-        y={node.y + 38}
-        width={node.width - 24}
+        y={node.y + (headline ? 48 : 37)}
+        width={textWidth}
         scaleToFit="shrink-only"
         fontSize={10}
         style={{ fontSize: 10 }}
@@ -452,32 +502,17 @@ export function GraphNodeRenderer({
         {`${node.inputCount}in / ${node.outputCount}out - ${formatSats(totalValue)}`}
       </Text>
 
-      {/* Quick tx type label */}
-      {!node.entityLabel &&
-        !node.isCoinJoin &&
-        node.inputCount > 0 &&
-        node.txid !== expandedNodeTxid && (
-          <Text
-            x={node.x + 10}
-            y={node.y + 50}
-            fontSize={9}
-            fill={SVG_COLORS.muted}
-            fillOpacity={0.6}
-          >
-            {txTypeLabel(txTypeOf(node.tx))}
-          </Text>
-        )}
-
-      {/* Entity label + category */}
-      {node.entityLabel && (
+      {/* Bottom row: the counterparty when the headline is the user's label, else the type */}
+      {detail && (
         <Text
           x={node.x + 10}
-          y={node.y + 50}
-          fontSize={9}
-          fill={ENTITY_CATEGORY_COLORS[node.entityCategory ?? 'unknown']}
-          fontWeight={500}
+          y={badgeY + BADGE_H / 2 + 4}
+          fontSize={detail.strong ? 11 : 10}
+          fill={detail.color}
+          fontWeight={detail.strong ? 500 : 400}
+          data-testid="node-detail"
         >
-          {node.entityLabel}
+          {clip(detail.text, detailWidth, detail.strong ? 6.2 : 5.6)}
         </Text>
       )}
 
@@ -562,7 +597,7 @@ export function GraphNodeRenderer({
         canCollapse={canCollapse}
       />
 
-      <NodeLabelAnnotation node={node} defaultLabel={providerLabel} {...labelProps} />
+      <NodeLabelAnnotation node={node} {...labelProps} />
     </g>
   );
 }

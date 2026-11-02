@@ -1,7 +1,7 @@
 // Adapted from am-i-exposed (https://github.com/Copexit/am-i-exposed) @ 39c7992. MIT License, Copyright (c) 2026 Copexit.
 import { describe, it, expect } from 'vitest';
-import { findFreeY, computeFitView, computeAutoFitView } from '../layout';
-import { MIN_ZOOM } from '../constants';
+import { findFreeY, computeFitView, computeAutoFitView, computeNewestFitView } from '../layout';
+import { MIN_ZOOM, NODE_H, ROW_GAP } from '../constants';
 
 describe('findFreeY', () => {
   it('returns the target y when the column is free', () => {
@@ -11,7 +11,7 @@ describe('findFreeY', () => {
   it('nudges down one slot (NODE_H + ROW_GAP) per nearby collision, across all sources', () => {
     const laidOut = new Map([['a', { x: 10, y: 100 }]]);
     const overrides = new Map([['b', { x: -10, y: 180 }]]);
-    expect(findFreeY(0, 100, [laidOut, overrides])).toBe(260);
+    expect(findFreeY(0, 100, [laidOut, overrides])).toBe(100 + 2 * (NODE_H + ROW_GAP));
   });
 
   it('ignores the excluded txid', () => {
@@ -67,5 +67,26 @@ describe('computeAutoFitView', () => {
     const focus = [all[4]!, all[5]!];
     const vt = computeAutoFitView(all, focus, { width: 358, height: 400 })!;
     expect(vt).toEqual(computeFitView(focus, { width: 358, height: 400 }, 1));
+  });
+});
+
+describe('computeNewestFitView', () => {
+  const box = (x: number, y: number) => ({ x, y, w: 180, h: 72 });
+  const dims = { width: 900, height: 700 };
+
+  it('fits a graph that is readable as a whole', () => {
+    const all = [box(0, 0), box(280, 0)];
+    expect(computeNewestFitView([all[1]!], all, dims)).toEqual(computeFitView(all, dims, 1));
+  });
+
+  it('opens a long chain on its newest boxes at a readable zoom, clear of the legend', () => {
+    const all = Array.from({ length: 25 }, (_, i) => box(i * 280, 0));
+    const newestFirst = [...all].reverse();
+    const vt = computeNewestFitView(newestFirst, all, dims, 260)!;
+    expect(vt.scale).toBeGreaterThanOrEqual(0.8);
+    const onScreen = (b: { x: number; w: number }) =>
+      b.x * vt.scale + vt.x >= 260 && (b.x + b.w) * vt.scale + vt.x <= dims.width;
+    expect(onScreen(all[24]!)).toBe(true);
+    expect(onScreen(all[0]!)).toBe(false);
   });
 });

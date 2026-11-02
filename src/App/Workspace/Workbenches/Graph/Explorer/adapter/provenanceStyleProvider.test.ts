@@ -255,18 +255,49 @@ describe('provenance node styling', () => {
     expect(provider.nodeStyle!({ ...node(4), isRoot: false })?.aura).toBe(
       provenanceStatusColor('mixed'),
     );
-    expect(provider.nodeStyle!({ ...node(5), isRoot: false })).toBeUndefined();
+    expect(provider.nodeStyle!({ ...node(5), isRoot: false })?.aura).toBeUndefined();
     expect(provider.nodeStyle!({ ...node(901), isRoot: true })).toMatchObject({ aura: '' });
+  });
+
+  it('borders wallet transactions in the colour of the coins they moved, like the Coins chips', () => {
+    // An inflow from a KYC sender, a payment of those coins, and the mixed coins after tx 4
+    expect(provider.nodeStyle!({ ...node(1), isRoot: false })).toEqual({
+      stroke: provenanceStatusColor('kyc'),
+    });
+    expect(provider.nodeStyle!({ ...node(3), isRoot: false })?.stroke).toBe(
+      provenanceStatusColor('kyc'),
+    );
+    expect(provider.nodeStyle!({ ...node(5), isRoot: false })?.stroke).toBe(
+      provenanceStatusColor('mixed'),
+    );
+  });
+
+  it("heads a node with the user's transaction label and leaves the rest untitled", () => {
+    const titled = createProvenanceStyleProvider(result, {
+      version: 1,
+      transactionLabel: (txid) => (txid === id(3) ? '  Paid the shop ' : undefined),
+    });
+    expect(titled.nodeTitle!(node(3))).toBe('Paid the shop');
+    expect(titled.nodeTitle!(node(1))).toBeUndefined();
+    expect(provider.nodeTitle!(node(3))).toBeUndefined();
   });
 
   it('exposes the legend and the caller version', () => {
     expect(provider.version).toBe(7);
-    expect(provider.legend!.map((entry) => entry.label)).toHaveLength(5);
-    expect(provider.legend!.filter((entry) => entry.dash)).toHaveLength(1);
-    expect(provider.legend!.map((entry) => entry.label)).not.toContain('UW: your unknown wallet');
+    const legend = provider.legend!;
+    // Every edge colour, line style and badge the provider draws is explained
+    expect(legend.filter((entry) => !entry.dash && !entry.badge && !entry.width)).toHaveLength(4);
+    expect(legend.filter((entry) => entry.dash)).toHaveLength(1);
+    expect(legend.filter((entry) => entry.width)).toHaveLength(1);
+    expect(legend.flatMap((entry) => entry.badge ?? [])).toEqual(['IN', 'OUT', 'MIX']);
+    expect(legend.every((entry) => entry.group)).toBe(true);
     const again = computeProvenance(scenario());
     expect(provenanceVersion(result)).toBe(provenanceVersion(result));
     expect(provenanceVersion(again)).not.toBe(provenanceVersion(result));
+    const labels = {};
+    expect(provenanceVersion(result, labels)).toBe(provenanceVersion(result, labels));
+    expect(provenanceVersion(result, labels)).not.toBe(provenanceVersion(result));
+    expect(provenanceVersion(result, {})).not.toBe(provenanceVersion(result, labels));
   });
 
   it('draws with the requested theme and keeps the legend in step', () => {
@@ -301,7 +332,7 @@ describe('30-wallet fixture', () => {
       }
     }
     expect(payments).toBeGreaterThan(0);
-    expect(styled.legend).toHaveLength(5);
+    expect(styled.legend).toEqual(provenanceExplorerLegend());
   });
 });
 
@@ -337,7 +368,7 @@ describe('confirmed unknown wallets', () => {
     expect(style.title).toMatch(/^Your unknown wallet, /);
     expect(styled.nodeBadges!({ txid: id(3), tx: graphOf(3) }).map((b) => b.label)).toEqual(['UW']);
     expect(styled.nodeBadges!({ txid: id(1), tx: graphOf(1) }).map((b) => b.label)).toEqual(['IN']);
-    expect(styled.legend?.map((entry) => entry.label)).toContain('UW: your unknown wallet');
+    expect(styled.legend?.flatMap((entry) => entry.badge ?? [])).toContain('UW');
   });
 
   it.each(['light', 'dark'] as const)(
@@ -345,19 +376,20 @@ describe('confirmed unknown wallets', () => {
     (theme) => {
       const styled = createProvenanceStyleProvider(confirmed, { version: 1, theme });
       const badge = styled.nodeBadges!({ txid: id(3), tx: graphOf(3) })[0];
-      const entry = styled.legend!.at(-1)!;
-      expect(entry).toMatchObject({ label: 'UW: your unknown wallet', dash: '1 3' });
+      const entry = styled.legend!.find((legend) => legend.badge === 'UW')!;
+      const line = styled.legend!.find((legend) => legend.dash === '1 3')!;
       expect(badge.color).toBe(entry.color);
+      expect(line.color).toBe(entry.color);
       const others = provenanceExplorerLegend(theme).map((legend) => legend.color);
       expect(others).not.toContain(badge.color);
-      expect(styled.legend!.slice(0, -1)).toEqual(provenanceExplorerLegend(theme));
+      expect(styled.legend).toEqual(provenanceExplorerLegend(theme, true));
       expect(styledEdge(styled).color).toBe(provenanceStatusColor('unknown', theme));
     },
   );
 
   it('changes the unknown wallet colour with the theme', () => {
     const [light, dark] = (['light', 'dark'] as const).map(
-      (theme) => provenanceExplorerLegend(theme, true).at(-1)!.color,
+      (theme) => provenanceExplorerLegend(theme, true).find((entry) => entry.badge === 'UW')!.color,
     );
     expect(light).not.toBe(dark);
   });

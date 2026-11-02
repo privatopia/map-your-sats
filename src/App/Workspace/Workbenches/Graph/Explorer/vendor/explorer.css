@@ -437,7 +437,7 @@
   border-radius: var(--radius-card);
   background: color-mix(in srgb, var(--color-surface) 95%, transparent);
   box-shadow: var(--shadow-ambient);
-  font-size: 10px;
+  font-size: 11px;
 }
 .cgx-explorer .cgx-legend__toggle {
   width: 100%;
@@ -482,8 +482,23 @@
   gap: 6px;
   color: var(--color-muted);
 }
+.cgx-legend__grid--single {
+  grid-template-columns: 1fr;
+}
 .cgx-legend__line {
   flex-shrink: 0;
+}
+.cgx-legend__badge {
+  min-width: 30px;
+  flex-shrink: 0;
+  padding: 0 5px;
+  border: 0.75px solid;
+  border-radius: var(--radius-pill);
+  color: var(--color-ink);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
 }
 .cgx-legend__box {
   width: 10px;

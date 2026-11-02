@@ -69,15 +69,18 @@ export function useExplorerDataSources(
   }, [network, hasTransactions, cache, reads, visibleTransaction, backgroundTransaction]);
   const provenance = useWorkspaceProvenance(provenanceWorkspace, true);
   const theme = useColorTheme();
+  // Node headlines use the labels of the same shown snapshot as the provenance colours.
+  const entityAnnotations = provenanceWorkspace?.annotations.entities;
   const styleProvider = useMemo(
     () =>
       provenance
         ? createProvenanceStyleProvider(provenance, {
-            version: provenanceVersion(provenance),
+            version: provenanceVersion(provenance, entityAnnotations),
             theme,
+            transactionLabel: (txid) => entityAnnotations?.[`tx:${txid}`]?.label,
           })
         : undefined,
-    [provenance, theme],
+    [provenance, theme, entityAnnotations],
   );
   // Transactions the explorer has read this session, for adding one to the workspace.
   const cachedTransaction = useMemo(

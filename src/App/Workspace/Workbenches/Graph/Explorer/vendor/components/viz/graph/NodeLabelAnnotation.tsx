@@ -9,11 +9,6 @@ import { SvgCircleButton } from './SvgCircleButton';
 
 export interface NodeLabelAnnotationProps {
   node: LayoutNode;
-  /**
-   * Label from the host (GraphStyleProvider.nodeLabel), shown while the user has set none. It is
-   * drawn in the muted colour with a dashed outline so it does not read as a user annotation.
-   */
-  defaultLabel?: string;
   annotateMode?: boolean;
   nodeLabels?: Map<string, string>;
   onSetNodeLabel?: (txid: string, label: string) => void;
@@ -26,7 +21,6 @@ export interface NodeLabelAnnotationProps {
 
 export function NodeLabelAnnotation({
   node,
-  defaultLabel,
   annotateMode,
   nodeLabels,
   onSetNodeLabel,
@@ -37,12 +31,12 @@ export function NodeLabelAnnotation({
   commitLabel,
 }: NodeLabelAnnotationProps) {
   const { t } = useTranslation();
-  const userLabel = nodeLabels?.get(node.txid);
-  const label = userLabel ?? defaultLabel;
-  const isDefault = !userLabel && !!defaultLabel;
+  // Host labels (GraphStyleProvider.nodeTitle and nodeLabel) are drawn inside the node; this
+  // box holds only the labels the user writes in the graph.
+  const label = nodeLabels?.get(node.txid);
   const isEditingThis = editingLabel?.type === 'node' && editingLabel.txid === node.txid;
   if (!label && !isEditingThis) return null;
-  const labelColor = isDefault ? SVG_COLORS.muted : annotationColor();
+  const labelColor = annotationColor();
 
   const labelY = node.y + node.height + 4;
 
@@ -64,11 +58,10 @@ export function NodeLabelAnnotation({
         width={node.width}
         height={20}
         rx={4}
-        fill={isDefault ? SVG_COLORS.surfaceElevated : hexToRgba(annotationColor(), 0.12)}
+        fill={hexToRgba(annotationColor(), 0.12)}
         stroke={labelColor}
         strokeWidth={0.5}
         strokeOpacity={0.4}
-        strokeDasharray={isDefault ? '3 2' : undefined}
       />
       {isEditingThis ? (
         <foreignObject x={node.x + 4} y={labelY + 1} width={node.width - 8} height={18}>
@@ -103,7 +96,7 @@ export function NodeLabelAnnotation({
           fontSize={10}
           fill={labelColor}
           textAnchor="middle"
-          data-testid={isDefault ? 'node-default-label' : 'node-label'}
+          data-testid="node-label"
           fontWeight={500}
           style={{ pointerEvents: 'none' }}
         >
@@ -111,7 +104,7 @@ export function NodeLabelAnnotation({
         </Text>
       )}
       {/* Delete button in annotate mode */}
-      {annotateMode && !isEditingThis && userLabel && (
+      {annotateMode && !isEditingThis && label && (
         <SvgCircleButton
           cx={node.x + node.width - 4}
           cy={labelY - 2}
