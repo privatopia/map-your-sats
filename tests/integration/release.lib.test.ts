@@ -53,11 +53,11 @@ describe('release library', () => {
               invocation === 'git remote get-url --all origin' ||
               invocation === 'git remote get-url --push --all origin'
             ) {
-              return response('https://github.com/remcoros/chaingraph.git\n');
+              return response('https://github.com/privatopia/map-your-sats.git\n');
             }
             if (
               invocation ===
-              'gh repo view remcoros/chaingraph --json nameWithOwner,defaultBranchRef'
+              'gh repo view privatopia/map-your-sats --json nameWithOwner,defaultBranchRef'
             ) {
               return response(
                 JSON.stringify({
@@ -66,7 +66,7 @@ describe('release library', () => {
                 }),
               );
             }
-            if (invocation === 'gh api repos/remcoros/chaingraph/branches/main --method GET') {
+            if (invocation === 'gh api repos/privatopia/map-your-sats/branches/main --method GET') {
               return response(JSON.stringify({ protected: false }));
             }
             throw new Error(`Unexpected command: ${invocation}`);
@@ -78,15 +78,15 @@ describe('release library', () => {
 
   it.each([
     {
-      fetchUrls: 'https://evilgithub.com/remcoros/chaingraph.git\n',
+      fetchUrls: 'https://evilgithub.com/privatopia/map-your-sats.git\n',
       name: 'a lookalike fetch host',
-      pushUrls: 'https://github.com/remcoros/chaingraph.git\n',
+      pushUrls: 'https://github.com/privatopia/map-your-sats.git\n',
     },
     {
-      fetchUrls: 'https://github.com/remcoros/chaingraph.git\n',
+      fetchUrls: 'https://github.com/privatopia/map-your-sats.git\n',
       name: 'an additional push destination',
       pushUrls:
-        'git@github.com:remcoros/chaingraph.git\ngit@evilgithub.com:remcoros/chaingraph.git\n',
+        'git@github.com:privatopia/map-your-sats.git\ngit@evilgithub.com:privatopia/map-your-sats.git\n',
     },
   ])('refuses $name on origin', async ({ fetchUrls, pushUrls }) => {
     const directory = '/synthetic/chaingraph';
@@ -108,7 +108,7 @@ describe('release library', () => {
         },
       }),
     ).rejects.toThrow(
-      'Every Git remote origin URL must target github.com/remcoros/chaingraph for fetch and push.',
+      'Every Git remote origin URL must target github.com/privatopia/map-your-sats for fetch and push.',
     );
   });
 
@@ -220,10 +220,14 @@ describe('release library', () => {
 
   it('keeps the workflow and CLI pinned to the same key', async () => {
     const workflow = await readFile('.github/workflows/release.yml', 'utf8');
-    const match = workflow.match(/RELEASE_PRIMARY_FINGERPRINT: ([A-F0-9]{40})/);
+    const match = workflow.match(/RELEASE_PRIMARY_FINGERPRINT: '?([^'\n]+)'?\n/);
 
     expect(match?.[1]).toBe(RELEASE_CONFIG.signingFingerprint);
     expect(workflow.match(/RELEASE_PRIMARY_FINGERPRINT:/g)).toHaveLength(1);
+    // Until the maintainer pins a key, both carry the same explicit placeholder.
+    expect(RELEASE_CONFIG.signingFingerprint).toMatch(
+      /^(?:[A-F0-9]{40}|TODO: maintainer signing key)$/,
+    );
   });
 
   it('waits for the tag workflow, watches it, then returns the draft release', async () => {
@@ -239,7 +243,7 @@ describe('release library', () => {
       isDraft: true,
       isPrerelease: false,
       tagName: 'v0.2.0',
-      url: 'https://github.com/remcoros/chaingraph/releases/tag/v0.2.0',
+      url: 'https://github.com/privatopia/map-your-sats/releases/tag/v0.2.0',
     };
 
     const release = await waitForReleaseDraft(
@@ -268,13 +272,14 @@ describe('release library', () => {
                     headBranch: 'v0.2.0',
                     headSha: commit,
                     status: completed ? 'completed' : 'in_progress',
-                    url: 'https://github.com/remcoros/chaingraph/actions/runs/123',
+                    url: 'https://github.com/privatopia/map-your-sats/actions/runs/123',
                   },
                 ]),
               );
             }
             if (
-              invocation === 'gh run watch 123 --exit-status --compact --repo remcoros/chaingraph'
+              invocation ===
+              'gh run watch 123 --exit-status --compact --repo privatopia/map-your-sats'
             ) {
               return response();
             }
@@ -297,7 +302,7 @@ describe('release library', () => {
     expect(release).toEqual(draft);
     expect(sleeps).toBeGreaterThan(0);
     expect(commands).toContain(
-      'gh run watch 123 --exit-status --compact --repo remcoros/chaingraph',
+      'gh run watch 123 --exit-status --compact --repo privatopia/map-your-sats',
     );
     expect(events.join('\n')).toContain('Press Ctrl+C to stop watching');
   });
@@ -333,11 +338,11 @@ describe('release library', () => {
                 invocation === 'git remote get-url --all origin' ||
                 invocation === 'git remote get-url --push --all origin'
               ) {
-                return response('https://github.com/remcoros/chaingraph.git\n');
+                return response('https://github.com/privatopia/map-your-sats.git\n');
               }
               if (
                 invocation ===
-                'gh repo view remcoros/chaingraph --json nameWithOwner,defaultBranchRef'
+                'gh repo view privatopia/map-your-sats --json nameWithOwner,defaultBranchRef'
               ) {
                 return response(
                   JSON.stringify({
@@ -346,7 +351,9 @@ describe('release library', () => {
                   }),
                 );
               }
-              if (invocation === 'gh api repos/remcoros/chaingraph/branches/main --method GET') {
+              if (
+                invocation === 'gh api repos/privatopia/map-your-sats/branches/main --method GET'
+              ) {
                 return response(JSON.stringify({ protected: true }));
               }
               if (invocation.startsWith('gh pr list ')) {
@@ -361,12 +368,12 @@ describe('release library', () => {
                       mergedAt: '2026-09-22T10:00:00Z',
                       number: 42,
                       state: 'MERGED',
-                      url: 'https://github.com/remcoros/chaingraph/pull/42',
+                      url: 'https://github.com/privatopia/map-your-sats/pull/42',
                     },
                   ]),
                 );
               }
-              if (invocation === 'gh pr diff 42 --name-only --repo remcoros/chaingraph') {
+              if (invocation === 'gh pr diff 42 --name-only --repo privatopia/map-your-sats') {
                 return response('CHANGELOG.md\npackage.json\npackage-lock.json\n');
               }
               if (invocation === `git show ${pullHead}:package.json`) {
@@ -395,7 +402,7 @@ describe('release library', () => {
               }
               if (
                 invocation ===
-                `gh run list --workflow check.yml --commit ${mergeCommit} --limit 20 --json databaseId,status,conclusion,headBranch,headSha,url,event --repo remcoros/chaingraph`
+                `gh run list --workflow check.yml --commit ${mergeCommit} --limit 20 --json databaseId,status,conclusion,headBranch,headSha,url,event --repo privatopia/map-your-sats`
               ) {
                 return response(
                   JSON.stringify([
@@ -406,7 +413,7 @@ describe('release library', () => {
                       headBranch: branch,
                       headSha: mergeCommit,
                       status: 'completed',
-                      url: 'https://github.com/remcoros/chaingraph/actions/runs/101',
+                      url: 'https://github.com/privatopia/map-your-sats/actions/runs/101',
                     },
                     {
                       conclusion: 'success',
@@ -415,7 +422,7 @@ describe('release library', () => {
                       headBranch: 'other-branch',
                       headSha: mergeCommit,
                       status: 'completed',
-                      url: 'https://github.com/remcoros/chaingraph/actions/runs/102',
+                      url: 'https://github.com/privatopia/map-your-sats/actions/runs/102',
                     },
                   ]),
                 );
@@ -441,9 +448,11 @@ describe('release library', () => {
     const changelog =
       '# Changelog\n\n## [Unreleased]\n\n## [0.2.0] - 2026-09-22\n\nRelease notes.\n';
     const response = (stdout = '', status = 0, stderr = '') => ({ stderr, status, stdout });
+    const signingFingerprint = 'A'.repeat(40);
 
     await expect(
       runReleaseCli(['0.2.0', '--dry-run'], {
+        signingFingerprint,
         cwd: directory,
         isTTY: false,
         runner: {
@@ -454,11 +463,11 @@ describe('release library', () => {
               invocation === 'git remote get-url --all origin' ||
               invocation === 'git remote get-url --push --all origin'
             ) {
-              return response('https://github.com/remcoros/chaingraph.git\n');
+              return response('https://github.com/privatopia/map-your-sats.git\n');
             }
             if (
               invocation ===
-              'gh repo view remcoros/chaingraph --json nameWithOwner,defaultBranchRef'
+              'gh repo view privatopia/map-your-sats --json nameWithOwner,defaultBranchRef'
             ) {
               return response(
                 JSON.stringify({
@@ -467,7 +476,7 @@ describe('release library', () => {
                 }),
               );
             }
-            if (invocation === 'gh api repos/remcoros/chaingraph/branches/main --method GET') {
+            if (invocation === 'gh api repos/privatopia/map-your-sats/branches/main --method GET') {
               return response(JSON.stringify({ protected: true }));
             }
             if (invocation.startsWith('gh pr list ')) {
@@ -482,12 +491,12 @@ describe('release library', () => {
                     mergedAt: '2026-09-22T10:00:00Z',
                     number: 42,
                     state: 'MERGED',
-                    url: 'https://github.com/remcoros/chaingraph/pull/42',
+                    url: 'https://github.com/privatopia/map-your-sats/pull/42',
                   },
                 ]),
               );
             }
-            if (invocation === 'gh pr diff 42 --name-only --repo remcoros/chaingraph') {
+            if (invocation === 'gh pr diff 42 --name-only --repo privatopia/map-your-sats') {
               return response('CHANGELOG.md\npackage.json\npackage-lock.json\n');
             }
             if (invocation === `git show ${pullHead}:package.json`) {
@@ -506,7 +515,7 @@ describe('release library', () => {
               return response(`${remoteTagOid}\trefs/tags/v0.2.0\n`);
             }
             if (invocation === 'git verify-tag --raw v0.2.0') {
-              return response(`[GNUPG:] VALIDSIG ${RELEASE_CONFIG.signingFingerprint}\n`);
+              return response(`[GNUPG:] VALIDSIG ${signingFingerprint}\n`);
             }
             if (invocation === 'git rev-parse v0.2.0^{commit}') return response(mergeCommit);
             if (invocation === 'git rev-parse refs/tags/v0.2.0') return response(localTagOid);
@@ -516,6 +525,94 @@ describe('release library', () => {
         write: () => {},
       }),
     ).rejects.toThrow('The remote release tag does not match the verified local tag object.');
+  });
+
+  it('refuses to verify a release tag until a signing key is configured', async () => {
+    const directory = '/synthetic/chaingraph';
+    const pullHead = '2'.repeat(40);
+    const mergeCommit = '3'.repeat(40);
+    const localTagOid = '4'.repeat(40);
+    const remoteTagOid = '5'.repeat(40);
+    const branch = 'release/v0.2.0';
+    const changelog =
+      '# Changelog\n\n## [Unreleased]\n\n## [0.2.0] - 2026-09-22\n\nRelease notes.\n';
+    const response = (stdout = '', status = 0, stderr = '') => ({ stderr, status, stdout });
+
+    await expect(
+      runReleaseCli(['0.2.0', '--dry-run'], {
+        signingFingerprint: 'TODO: maintainer signing key',
+        cwd: directory,
+        isTTY: false,
+        runner: {
+          run(command: string, args: string[]) {
+            const invocation = [command, ...args].join(' ');
+            if (invocation === 'git rev-parse --show-toplevel') return response(directory);
+            if (
+              invocation === 'git remote get-url --all origin' ||
+              invocation === 'git remote get-url --push --all origin'
+            ) {
+              return response('https://github.com/privatopia/map-your-sats.git\n');
+            }
+            if (
+              invocation ===
+              'gh repo view privatopia/map-your-sats --json nameWithOwner,defaultBranchRef'
+            ) {
+              return response(
+                JSON.stringify({
+                  defaultBranchRef: { name: 'main' },
+                  nameWithOwner: RELEASE_CONFIG.repository,
+                }),
+              );
+            }
+            if (invocation === 'gh api repos/privatopia/map-your-sats/branches/main --method GET') {
+              return response(JSON.stringify({ protected: true }));
+            }
+            if (invocation.startsWith('gh pr list ')) {
+              return response(
+                JSON.stringify([
+                  {
+                    baseRefName: 'main',
+                    headRefName: branch,
+                    headRefOid: pullHead,
+                    isDraft: false,
+                    mergeCommit: { oid: mergeCommit },
+                    mergedAt: '2026-09-22T10:00:00Z',
+                    number: 42,
+                    state: 'MERGED',
+                    url: 'https://github.com/privatopia/map-your-sats/pull/42',
+                  },
+                ]),
+              );
+            }
+            if (invocation === 'gh pr diff 42 --name-only --repo privatopia/map-your-sats') {
+              return response('CHANGELOG.md\npackage.json\npackage-lock.json\n');
+            }
+            if (invocation === `git show ${pullHead}:package.json`) {
+              return response(JSON.stringify({ version: '0.2.0' }));
+            }
+            if (invocation === `git show ${pullHead}:package-lock.json`) {
+              return response(
+                JSON.stringify({ packages: { '': { version: '0.2.0' } }, version: '0.2.0' }),
+              );
+            }
+            if (invocation === `git show ${pullHead}:CHANGELOG.md`) return response(changelog);
+            if (invocation === 'git show-ref --verify --quiet refs/tags/v0.2.0') {
+              return response();
+            }
+            if (invocation === 'git ls-remote origin refs/tags/v0.2.0') {
+              return response(`${remoteTagOid}\trefs/tags/v0.2.0\n`);
+            }
+            if (invocation === 'git verify-tag --raw v0.2.0') {
+              return response(`[GNUPG:] VALIDSIG ${'A'.repeat(40)}\n`);
+            }
+            if (invocation === 'git rev-parse v0.2.0^{commit}') return response(mergeCommit);
+            if (invocation === 'git rev-parse refs/tags/v0.2.0') return response(localTagOid);
+            throw new Error(`Unexpected command: ${invocation}`);
+          },
+        },
+        write: () => {},
+      }),
+    ).rejects.toThrow('No release signing key is configured.');
   });
 
   it('keeps preparation dry-runs read-only through the command seam', async () => {
@@ -545,11 +642,11 @@ describe('release library', () => {
               invocation === 'git remote get-url --all origin' ||
               invocation === 'git remote get-url --push --all origin'
             ) {
-              return response('git@github.com:remcoros/chaingraph.git\n');
+              return response('git@github.com:privatopia/map-your-sats.git\n');
             }
             if (
               invocation ===
-              'gh repo view remcoros/chaingraph --json nameWithOwner,defaultBranchRef'
+              'gh repo view privatopia/map-your-sats --json nameWithOwner,defaultBranchRef'
             ) {
               return response(
                 JSON.stringify({
@@ -558,7 +655,7 @@ describe('release library', () => {
                 }),
               );
             }
-            if (invocation === 'gh api repos/remcoros/chaingraph/branches/main --method GET') {
+            if (invocation === 'gh api repos/privatopia/map-your-sats/branches/main --method GET') {
               return response(JSON.stringify({ protected: true }));
             }
             if (invocation.startsWith('gh pr list ')) return response('[]');
@@ -630,11 +727,11 @@ describe('release library', () => {
               invocation === 'git remote get-url --all origin' ||
               invocation === 'git remote get-url --push --all origin'
             ) {
-              return response('https://github.com/remcoros/chaingraph.git\n');
+              return response('https://github.com/privatopia/map-your-sats.git\n');
             }
             if (
               invocation ===
-              'gh repo view remcoros/chaingraph --json nameWithOwner,defaultBranchRef'
+              'gh repo view privatopia/map-your-sats --json nameWithOwner,defaultBranchRef'
             ) {
               return response(
                 JSON.stringify({
@@ -643,7 +740,7 @@ describe('release library', () => {
                 }),
               );
             }
-            if (invocation === 'gh api repos/remcoros/chaingraph/branches/main --method GET') {
+            if (invocation === 'gh api repos/privatopia/map-your-sats/branches/main --method GET') {
               return response(JSON.stringify({ protected: true }));
             }
             if (invocation === 'git status --porcelain=v1 --untracked-files=all') {
@@ -671,12 +768,12 @@ describe('release library', () => {
                     mergedAt: null,
                     number: 42,
                     state: 'OPEN',
-                    url: 'https://github.com/remcoros/chaingraph/pull/42',
+                    url: 'https://github.com/privatopia/map-your-sats/pull/42',
                   },
                 ]),
               );
             }
-            if (invocation === 'gh pr diff 42 --name-only --repo remcoros/chaingraph') {
+            if (invocation === 'gh pr diff 42 --name-only --repo privatopia/map-your-sats') {
               return response('CHANGELOG.md\npackage.json\npackage-lock.json\n');
             }
             if (invocation === `git show-ref --verify --quiet refs/heads/${branch}`) {

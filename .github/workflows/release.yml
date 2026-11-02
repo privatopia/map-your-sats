@@ -26,11 +26,16 @@ jobs:
         name: Verify signed source tag
         shell: bash
         env:
-          # Keep this in sync with README.md. Key rotation is a reviewed source change.
-          RELEASE_PRIMARY_FINGERPRINT: 9D1BD304339B2D31CFA5637A2F5B10B929CAC959
+          # Keep this in sync with scripts/release/release.lib.mjs. Key rotation is a reviewed
+          # source change. TODO: maintainer signing key (full 40-character primary fingerprint).
+          RELEASE_PRIMARY_FINGERPRINT: 'TODO: maintainer signing key'
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          if ! [[ "$RELEASE_PRIMARY_FINGERPRINT" =~ ^[A-F0-9]{40}$ ]]; then
+            echo "No release signing key is configured." >&2
+            exit 1
+          fi
           test "$(git cat-file -t "$RELEASE_TAG")" = tag
           key_home=$(mktemp -d)
           trap 'rm -rf "$key_home"' EXIT

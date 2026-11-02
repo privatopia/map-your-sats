@@ -6,9 +6,11 @@ import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 
 export const RELEASE_CONFIG = Object.freeze({
-  repository: 'remcoros/chaingraph',
-  image: 'ghcr.io/remcoros/chaingraph',
-  signingFingerprint: '9D1BD304339B2D31CFA5637A2F5B10B929CAC959',
+  repository: 'privatopia/map-your-sats',
+  image: 'ghcr.io/privatopia/map-your-sats',
+  // TODO: maintainer signing key. Set the full 40-character primary key fingerprint here and in
+  // .github/workflows/release.yml. Signing and verification refuse to run until it is set.
+  signingFingerprint: 'TODO: maintainer signing key',
   checkWorkflow: 'check.yml',
   releaseWorkflow: 'release.yml',
   branchPrefix: 'release/',
@@ -28,7 +30,7 @@ const SEMVER =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
 const CANONICAL_ORIGIN =
-  /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)remcoros\/chaingraph(?:\.git)?\/?$/i;
+  /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)privatopia\/map-your-sats(?:\.git)?\/?$/i;
 
 export const RELEASE_HELP = `Usage:
   npm run release -- <X.Y.Z> [--dry-run] [--json]
@@ -335,7 +337,7 @@ function assertCanonicalOrigin(runtime) {
       urls.some((url) => !CANONICAL_ORIGIN.test(url))
     ) {
       throw new Error(
-        'Every Git remote origin URL must target github.com/remcoros/chaingraph for fetch and push.',
+        'Every Git remote origin URL must target github.com/privatopia/map-your-sats for fetch and push.',
       );
     }
   }
@@ -749,6 +751,20 @@ async function requireSuccessfulCheck(runtime, options, reporter, commit, defaul
   return true;
 }
 
+const FINGERPRINT = /^[A-F0-9]{40}$/;
+
+/** The pinned release key, from the runtime for tests or RELEASE_CONFIG. Fails closed while the
+ * configured value is not a full primary key fingerprint. */
+function pinnedFingerprint(runtime) {
+  const fingerprint = runtime?.signingFingerprint ?? RELEASE_CONFIG.signingFingerprint;
+  if (!FINGERPRINT.test(fingerprint)) {
+    throw new Error(
+      'No release signing key is configured. Set the maintainer signing key fingerprint in scripts/release/release.lib.mjs and .github/workflows/release.yml.',
+    );
+  }
+  return fingerprint;
+}
+
 function verifyTagSignature(runtime, tag) {
   const result = run(runtime, 'git', ['verify-tag', '--raw', tag], {
     allowFailure: true,
@@ -757,7 +773,7 @@ function verifyTagSignature(runtime, tag) {
     throw new Error(`The tag signature is invalid:\n${result.stderr || result.stdout}`);
   }
   const fingerprints = signaturePrimaryFingerprints(`${result.stdout}\n${result.stderr}`);
-  if (fingerprints.length !== 1 || fingerprints[0] !== RELEASE_CONFIG.signingFingerprint) {
+  if (fingerprints.length !== 1 || fingerprints[0] !== pinnedFingerprint(runtime)) {
     throw new Error('The tag signature does not match the pinned release key.');
   }
 }
@@ -807,7 +823,7 @@ async function createOrPushTag(runtime, options, reporter, commit) {
         'tag',
         '-s',
         '-u',
-        RELEASE_CONFIG.signingFingerprint,
+        pinnedFingerprint(runtime),
         '-m',
         `Chaingraph ${options.tag}`,
         options.tag,
@@ -970,7 +986,7 @@ function verifyDetachedSignature(runtime, signaturePath, mappingPath) {
     );
   }
   const fingerprints = signaturePrimaryFingerprints(`${result.stdout}\n${result.stderr}`);
-  if (fingerprints.length !== 1 || fingerprints[0] !== RELEASE_CONFIG.signingFingerprint) {
+  if (fingerprints.length !== 1 || fingerprints[0] !== pinnedFingerprint(runtime)) {
     throw new Error('The detached signature does not match the pinned release key.');
   }
 }
@@ -1004,13 +1020,7 @@ async function ensureDetachedSignature(runtime, options, reporter, files) {
     run(
       runtime,
       'gpg',
-      [
-        '--local-user',
-        RELEASE_CONFIG.signingFingerprint,
-        '--armor',
-        '--detach-sign',
-        files.mappingPath,
-      ],
+      ['--local-user', pinnedFingerprint(runtime), '--armor', '--detach-sign', files.mappingPath],
       { inherit: !options.json },
     );
     verifyDetachedSignature(runtime, files.signaturePath, files.mappingPath);
