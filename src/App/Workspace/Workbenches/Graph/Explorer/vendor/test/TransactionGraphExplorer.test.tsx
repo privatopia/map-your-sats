@@ -268,3 +268,83 @@ it('keeps the graph when the new roots are already in it and opens a single root
   await waitFor(() => expect(nodeGroup(container, GRANDCHILD)).not.toBeNull());
   expect(nodeGroup(container, ROOT)).toBeNull();
 });
+
+it("heads a node with the user's label, keeps the txid and puts the counterparty inside the card", async () => {
+  const titled: GraphStyleProvider = {
+    ...styleProvider,
+    nodeTitle: ({ txid }) => (txid === ROOT ? 'Deposit to exchange' : undefined),
+  };
+  const { container } = render(
+    <TransactionGraphExplorer
+      fetcher={makeFetcher()}
+      styleProvider={titled}
+      network="mainnet"
+      rootTxids={[ROOT, CHILD]}
+    />,
+  );
+  await waitFor(() => expect(nodeGroup(container, CHILD)).not.toBeNull());
+  const root = within(nodeGroup(container, ROOT) as unknown as HTMLElement);
+  expect(root.getByTestId('node-title').textContent).toBe('Deposit to exchange');
+  expect(root.getByText(/^aaaaaaaa\.\.\.aaaaaaaa$/)).toBeTruthy();
+  expect(root.getByTestId('node-detail').textContent).toBe('Exchange withdrawal');
+  // Host labels are never drawn as a floating annotation between cards
+  expect(container.querySelector('[data-testid="node-label"]')).toBeNull();
+  // Without a label the txid heads the node
+  const child = within(nodeGroup(container, CHILD) as unknown as HTMLElement);
+  expect(child.queryByTestId('node-title')).toBeNull();
+});
+
+it('opens the legend as the host asks, explains the provider entries and reports a toggle', async () => {
+  const onLegendOpenChange = vi.fn();
+  const view = (legendOpen: boolean) => (
+    <TransactionGraphExplorer
+      fetcher={makeFetcher()}
+      styleProvider={{
+        ...styleProvider,
+        legend: [
+          { label: 'noKYC', color: PROVENANCE_COLOR, group: 'Coin origin' },
+          { label: 'Payment received', color: PROVENANCE_COLOR, badge: 'IN', group: 'Badges' },
+        ],
+      }}
+      network="mainnet"
+      rootTxids={[ROOT]}
+      legendOpen={legendOpen}
+      onLegendOpenChange={onLegendOpenChange}
+    />
+  );
+  const { unmount } = render(view(true));
+  const legend = await screen.findByTestId('graph-legend');
+  expect(within(legend).getByRole('region', { name: 'Coin origin' })).toBeTruthy();
+  expect(
+    within(within(legend).getByRole('region', { name: 'Badges' })).getByText('IN'),
+  ).toBeTruthy();
+  // Script-type edge colours do not apply while provenance colours the edges
+  expect(within(legend).queryByText('Consolidation')).toBeNull();
+  fireEvent.click(within(legend).getByRole('button', { name: /legend/i }));
+  expect(onLegendOpenChange).toHaveBeenCalledWith(false);
+  expect(within(legend).queryByRole('region', { name: 'Coin origin' })).toBeNull();
+  unmount();
+
+  render(view(false));
+  const closed = await screen.findByTestId('graph-legend');
+  expect(
+    within(closed)
+      .getByRole('button', { name: /legend/i })
+      .getAttribute('aria-expanded'),
+  ).toBe('false');
+});
+
+it('shows a hover tooltip only after the pointer moves, not for a node that lands under it', async () => {
+  const { container } = render(
+    <TransactionGraphExplorer fetcher={makeFetcher()} network="mainnet" rootTxids={[ROOT]} />,
+  );
+  await waitFor(() => expect(nodeGroup(container, ROOT)).not.toBeNull());
+  const node = nodeGroup(container, ROOT)!;
+  fireEvent.mouseEnter(node);
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  fireEvent.mouseLeave(node);
+
+  fireEvent.mouseMove(node, { movementX: 4, movementY: 2 });
+  fireEvent.mouseEnter(node);
+  expect(await screen.findByRole('tooltip')).toBeTruthy();
+});

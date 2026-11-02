@@ -16,6 +16,24 @@ import { flowRoots } from './flowRoots';
 import './explorer-view.css';
 
 const OUTPUT = /^out:([0-9a-f]{64}):\d+$/;
+const LEGEND_KEY = 'map-your-sats.flow-legend-open';
+
+/** The legend starts open until the user closes it in this browser. */
+function readLegendOpen(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(LEGEND_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+function saveLegendOpen(open: boolean) {
+  try {
+    globalThis.localStorage?.setItem(LEGEND_KEY, open ? '1' : '0');
+  } catch {
+    // The choice then lasts only while the legend stays mounted.
+  }
+}
 
 /** The transaction a selected entity opens in Flow: itself, or an output's creating transaction. */
 function focusTxidOf(id: string | undefined): string | undefined {
@@ -66,6 +84,7 @@ export default function GraphExplorerView({ workspace }: { workspace: WorkspaceC
   // A selection made outside Flow (Entities, Inspector, a handoff) centres Flow on it; opening a
   // node inside Flow selects it without moving the view.
   const [browsedId, setBrowsedId] = useState<string>();
+  const [legendOpen] = useState(readLegendOpen);
   const focusTxid = selectedId !== browsedId ? focusTxidOf(selectedId) : undefined;
   const focus = focusTxid
     ? {
@@ -105,6 +124,8 @@ export default function GraphExplorerView({ workspace }: { workspace: WorkspaceC
         rootTxids={roots.txids}
         rootRequest={rootRequest}
         focus={focus}
+        legendOpen={legendOpen}
+        onLegendOpenChange={saveLegendOpen}
         onSelectTx={(txid) => {
           // Only a transaction the workspace holds can be inspected or picked as a scan target;
           // others stay explorer-only until added.
@@ -198,7 +219,7 @@ export default function GraphExplorerView({ workspace }: { workspace: WorkspaceC
           <span className="graph-explorer-note" role="status">
             Showing the {roots.txids.length} newest of {roots.total}{' '}
             {roots.source === 'entities'
-              ? 'listed transactions'
+              ? 'transactions listed in Entities'
               : roots.source === 'request'
                 ? 'requested transactions'
                 : 'transactions of this selection'}

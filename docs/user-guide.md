@@ -201,6 +201,13 @@ The **Graph** workbench puts **Flow**, a 2D transaction explorer, in the centre.
 **Scan** on the right. **Hide panels** in the Flow toolbar gives Flow the whole
 width.
 
+**Wallets** lists the workspace wallets with **Refresh all wallets**. The
+collapsed **Discovery settings** below hold the gap limit, addresses per branch
+and automatic refresh that the next refresh uses; a selected wallet's
+**Last check** in the Inspector shows the limits its last refresh used, and
+**Transactions in this wallet** counts that wallet only, while Flow's note
+counts the transactions listed in **Entities**.
+
 ### Workspace entities
 
 The workspace keeps the transactions, outputs and addresses you added: what you
@@ -219,7 +226,12 @@ listed in **Entities**, wallet transactions first and then newest first, up to
 where Flow starts.
 
 Each box is a transaction with its inputs on the left and outputs on the right.
-Expand an input or output to fetch the next transaction from your own node.
+Its headline is your label for the transaction, with the txid beneath; without
+a label it shows the sender or recipient name, or the txid. The bottom row names
+the counterparty under a label, and carries the **IN**, **OUT** and **MIX**
+badges. When Flow starts from several transactions it lays them out on a time
+axis, oldest on the left, and opens on the newest ones at a readable zoom; **0**
+or **Fit** shows all of them. Expand an input or output to fetch the next transaction from your own node.
 What Flow reads is kept only for the session; browsing never adds it to the
 workspace. Clicking a transaction that the workspace holds selects it for the
 Inspector without moving the view. A transaction your node returned but the
@@ -234,9 +246,12 @@ When a scan path is added, or another workbench shows several transactions at
 once, Flow starts from all of them until you select something else; **Back to
 selection** returns earlier.
 
-Edges are coloured by inherited provenance (KYC, noKYC, mixed, partial or
-outside), as described in the Flow legend; the toolbar switches back to script
-colours. Coins held by a confirmed unknown wallet keep their colour with a
+Edges and box borders are coloured by inherited provenance (KYC, noKYC, mixed
+or outside wallets), in the same colours as the Coins chips. A dashed edge has
+coins of partly unknown origin, and a thicker edge carries more bitcoin. The
+legend explains the colours, line styles and badges; it is open the first time
+and remembers in this browser whether you closed it. The toolbar switches edges
+back to script colours. Coins held by a confirmed unknown wallet keep their colour with a
 dotted line, and transactions that touch one carry a **UW** badge. Transactions
 shaped like a CoinJoin carry a badge naming the implementation (Whirlpool,
 Wasabi 1.x, WabiSabi, JoinMarket or CoinJoin); **Find connection** stops at
@@ -694,8 +709,8 @@ scanning. Analysis keeps its **Finding types** filter for algorithm categories;
 Wallet calls its broader queue facet **Review**, which also includes the
 current Analysis tools. **Older or unknown findings** appears there only when
 applicable. Analysis counts cover all findings in the current result scope and do not change with the priority,
-evidence or list pagination controls. Empty choices and groups are available
-through **Show all**.
+evidence or list pagination controls; before the first scan they show a dash.
+Empty choices and groups are available through **Show all**.
 
 | Tool                          | What it reports                                                                                    |
 | ----------------------------- | -------------------------------------------------------------------------------------------------- |

@@ -30,6 +30,8 @@ export interface ProvenanceStyleOptions {
   version: number;
   /** Light or dark drawing colours; defaults to the theme applied to the document. */
   theme?: ColorTheme;
+  /** The user's label for a transaction, shown as its node headline. */
+  transactionLabel?: (txid: string) => string | undefined;
 }
 
 /** One spent output's derived classification. */
@@ -82,27 +84,52 @@ function badges(theme: ColorTheme) {
   } as const satisfies Record<string, GraphBadge>;
 }
 
-/** Legend entries for the given theme; the unknown wallet entry only when one is in use. */
+const ORIGIN = 'Coin origin: lines and borders';
+const LINES = 'Lines';
+const BADGES = 'Badges';
+
+/** Legend entries for the given theme; the unknown wallet entries only when one is in use. */
 export function provenanceExplorerLegend(
   theme: ColorTheme = currentColorTheme(),
   unknownWallets = false,
 ): GraphLegendEntry[] {
+  const marks = THEME_MARKS[theme];
+  const BADGE = badges(theme);
+  const neutral = PROVENANCE_STATUS_COLORS[theme].unknown;
   const legend: GraphLegendEntry[] = [
     { label: PROVENANCE_GROUP_NAMES.kyc, color: provenanceStatusColor('kyc', theme) },
     { label: PROVENANCE_GROUP_NAMES.nokyc, color: provenanceStatusColor('nokyc', theme) },
     { label: PROVENANCE_GROUP_NAMES.mixed, color: provenanceStatusColor('mixed', theme) },
+    { label: 'Outside wallets', color: marks.outside },
+  ].map((entry) => ({ ...entry, group: ORIGIN }));
+  legend.push(
+    { label: 'Dashed: origin partly unknown', color: neutral, dash: PARTIAL_DASH, group: LINES },
+    ...(unknownWallets
+      ? [
+          {
+            label: 'Dotted: your unknown wallet',
+            color: marks.unknownWallet,
+            dash: UNKNOWN_WALLET_DASH,
+            group: LINES,
+          },
+        ]
+      : []),
+    { label: 'Thicker: more bitcoin', color: neutral, width: 4, group: LINES },
+    { label: 'Payment received', color: BADGE.in.color, badge: BADGE.in.label, group: BADGES },
+    { label: 'Payment sent', color: BADGE.out.color, badge: BADGE.out.label, group: BADGES },
     {
-      label: PROVENANCE_GROUP_NAMES.partial,
-      color: PROVENANCE_STATUS_COLORS[theme].unknown,
-      dash: PARTIAL_DASH,
+      label: 'KYC and noKYC combined',
+      color: BADGE.mix.color,
+      badge: BADGE.mix.label,
+      group: BADGES,
     },
-    { label: 'Outside wallets', color: THEME_MARKS[theme].outside },
-  ];
+  );
   if (unknownWallets)
     legend.push({
-      label: 'UW: your unknown wallet',
-      color: THEME_MARKS[theme].unknownWallet,
-      dash: UNKNOWN_WALLET_DASH,
+      label: 'Your unknown wallet',
+      color: marks.unknownWallet,
+      badge: BADGE.unknownWallet.label,
+      group: BADGES,
     });
   return legend;
 }
@@ -236,6 +263,16 @@ function sourceName(result: ProvenanceResult, counterpartyId: string) {
   return result.sources.get(`party:${counterpartyId}`)?.name;
 }
 
+/** Names of labelled senders only: the generic ones (unlabelled, outside inputs) name nobody. */
+function namedSources(result: ProvenanceResult, sourceIds: readonly string[]) {
+  return sourceIds.flatMap((id) => {
+    const source = result.sources.get(id);
+    return source && (source.kind === 'counterparty' || source.kind === 'label')
+      ? [source.name]
+      : [];
+  });
+}
+
 /** Pure styling from one provenance snapshot. */
 export function createProvenanceStyleProvider(
   result: ProvenanceResult,
@@ -274,11 +311,17 @@ export function createProvenanceStyleProvider(
         title: edgeTitle(result, combined),
       };
     },
-    nodeStyle: ({ txid }) => {
+    nodeStyle: ({ txid, tx }) => {
       const id = txid.toLowerCase();
       if (contaminated.has(id)) return { aura: statusColor('mixed'), stroke: statusColor('mixed') };
       if (!result.transactions.has(id)) return { stroke: marks.outside, aura: '' };
-      return undefined;
+      // The border carries the coins the transaction moved, like the Coins chips: what arrived
+      // in the wallets, or what left them.
+      const parts = tx.vout
+        .map((_, vout) => classifyOutput(result, id, vout))
+        .filter((part) => part.status !== undefined);
+      const status = parts.length ? combineClassifications(parts).status : undefined;
+      return status ? { stroke: statusColor(status) } : undefined;
     },
     nodeBadges: ({ txid }) => {
       const id = txid.toLowerCase();
@@ -293,6 +336,7 @@ export function createProvenanceStyleProvider(
       // CoinJoin badges come from the explorer's own analysis, which uses the same detector.
       return badges;
     },
+    nodeTitle: ({ txid }) => opts.transactionLabel?.(txid.toLowerCase())?.trim() || undefined,
     nodeLabel: ({ txid }) => {
       const transaction = result.transactions.get(txid.toLowerCase());
       if (!transaction) return undefined;
@@ -300,7 +344,7 @@ export function createProvenanceStyleProvider(
       if (transaction.kind === 'inflow')
         names = transaction.assignedSenderIds.length
           ? transaction.assignedSenderIds.flatMap((id) => sourceName(result, id) ?? [])
-          : provenanceSourceNames(transaction.senderSourceIds, result.sources);
+          : namedSources(result, transaction.senderSourceIds);
       else if (transaction.kind === 'outflow')
         names = transaction.recipientIds.flatMap(
           (id) => (result.recipients.get(id) ?? result.deposits.get(id))?.name ?? [],
@@ -310,14 +354,23 @@ export function createProvenanceStyleProvider(
   };
 }
 
-/** A version number that changes whenever a different provenance snapshot is styled. */
-const versions = new WeakMap<ProvenanceResult, number>();
+/**
+ * A version number that changes whenever a different provenance snapshot, or a different set of
+ * labels for its node headlines, is styled.
+ */
+const versions = new WeakMap<ProvenanceResult, WeakMap<object, number>>();
+const NO_LABELS = {};
 let lastVersion = 0;
-export function provenanceVersion(result: ProvenanceResult): number {
-  let version = versions.get(result);
+export function provenanceVersion(result: ProvenanceResult, labels: object = NO_LABELS): number {
+  let byLabels = versions.get(result);
+  if (!byLabels) {
+    byLabels = new WeakMap();
+    versions.set(result, byLabels);
+  }
+  let version = byLabels.get(labels);
   if (version === undefined) {
     version = ++lastVersion;
-    versions.set(result, version);
+    byLabels.set(labels, version);
   }
   return version;
 }

@@ -37,6 +37,10 @@ export interface TransactionGraphExplorerProps {
   sidebarActions?: (txid: string) => ReactNode;
   /** Called when the user opens a transaction node. */
   onSelectTx?: (txid: string) => void;
+  /** Whether the legend starts open. */
+  legendOpen?: boolean;
+  /** Called when the user opens or closes the legend, for example to remember the choice. */
+  onLegendOpenChange?: (open: boolean) => void;
   /** Extra class on the explorer's root element. It fills its container's height. */
   className?: string;
 }
@@ -56,6 +60,8 @@ export function TransactionGraphExplorer({
   focus,
   sidebarActions,
   onSelectTx,
+  legendOpen,
+  onLegendOpenChange,
   className,
 }: TransactionGraphExplorerProps) {
   const { t } = useTranslation();
@@ -141,6 +147,8 @@ export function TransactionGraphExplorer({
       onSelectTx={onSelectTx}
       centerRequest={focus}
       sidebarActions={sidebarActions}
+      legendOpen={legendOpen}
+      onLegendOpenChange={onLegendOpenChange}
       onSetAsRoot={(txid) => {
         const node = graph.nodes.get(txid);
         if (node) setRoot(node.tx);

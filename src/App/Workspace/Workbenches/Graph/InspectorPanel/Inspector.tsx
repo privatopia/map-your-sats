@@ -184,7 +184,7 @@ export function WalletInspector({
     wallet.scanComplete === true
       ? 'Gap limit reached on both branches.'
       : wallet.scanComplete === false
-        ? 'Partial scan. Refresh or increase Discovery limits.'
+        ? 'Partial scan. Refresh, or raise the limits in Discovery settings.'
         : 'Scan coverage not recorded.';
   return (
     <div className="wallet-inspector">
@@ -249,7 +249,7 @@ export function WalletInspector({
             <dd>{wallet.addresses.length}</dd>
           </div>
           <div>
-            <dt>Known transactions</dt>
+            <dt>Transactions in this wallet</dt>
             <dd>
               {knownHistory ? histories.size : wallet.scannedAt ? 'Not recorded' : 'Not checked'}
             </dd>
@@ -299,14 +299,14 @@ export function WalletInspector({
             )}
             {wallet.scanGap !== undefined && (
               <div>
-                <dt>Gap limit</dt>
+                <dt>Gap limit used</dt>
                 <dd>{wallet.scanGap}</dd>
               </div>
             )}
             {wallet.scanLimit !== undefined && (
               <div>
-                <dt>Addresses / branch</dt>
-                <dd>{wallet.scanLimit} max</dd>
+                <dt>Address limit used</dt>
+                <dd>{wallet.scanLimit.toLocaleString()} per branch</dd>
               </div>
             )}
           </dl>

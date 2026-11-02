@@ -462,6 +462,35 @@ export function computeAutoFitView(
   return computeFitView(focus, dims, 1);
 }
 
+/** The opening view does not zoom out past this to show more transactions. */
+const MIN_OPENING_SCALE = 0.8;
+
+/**
+ * Opening view of a graph: the newest boxes that fit at a readable zoom, taken in the given
+ * order (newest first) and framed like Fit. `leftInset` keeps a strip on the left free, for an
+ * open legend. Falls back to fitting everything when it is readable as a whole.
+ */
+export function computeNewestFitView(
+  newestFirst: Box[],
+  all: Box[],
+  dims?: ContainerDims,
+  leftInset = 0,
+): ViewTransform | null {
+  const { cw, ch } = getViewportDims(dims);
+  const inset = cw - leftInset > 320 ? leftInset : 0;
+  const area = { width: cw - inset, height: ch };
+  const shift = (vt: ViewTransform | null) => vt && { ...vt, x: vt.x + inset };
+  const whole = computeFitView(all, area, 1);
+  if (!whole || whole.scale >= MIN_OPENING_SCALE || newestFirst.length === 0) return shift(whole);
+  let shown = newestFirst.slice(0, 1);
+  for (let count = 2; count <= newestFirst.length; count++) {
+    const next = newestFirst.slice(0, count);
+    if ((computeFitView(next, area, 1)?.scale ?? 0) < MIN_OPENING_SCALE) break;
+    shown = next;
+  }
+  return shift(computeFitView(shown, area, 1));
+}
+
 // ─── Seeding positions for newly expanded nodes ─────────────────
 
 /** Horizontal offset of a backward-expanded node from its trigger node. */

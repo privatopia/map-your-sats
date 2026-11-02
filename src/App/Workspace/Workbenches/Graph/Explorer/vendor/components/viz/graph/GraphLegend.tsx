@@ -1,6 +1,7 @@
 // Adapted from am-i-exposed (https://github.com/Copexit/am-i-exposed) @ 39c7992. MIT License, Copyright (c) 2026 Copexit.
 // CoinJoin and entity entries (and their filters) are removed with the classification they
-// described. The host's provenance legend is shown when its styles are active.
+// described. The host's provenance legend replaces the node and edge sections while its styles
+// are active. The host chooses whether the legend starts open.
 import { useState } from 'react';
 import { useTranslation } from '../../../lib/i18n';
 import { SVG_COLORS } from '../shared/svgConstants';
@@ -13,37 +14,57 @@ interface GraphLegendProps {
   changeOutputs: Set<string>;
   /** GraphStyleProvider.legend, shown while provenance edges are active. */
   provenanceLegend?: readonly GraphLegendEntry[];
+  /** Whether the legend starts open. */
+  defaultOpen?: boolean;
+  /** Called when the user opens or closes the legend. */
+  onOpenChange?: (open: boolean) => void;
 }
 
-function LineSwatch({ color, dash }: { color: string; dash?: string }) {
+function LineSwatch({ color, dash, width = 2 }: { color: string; dash?: string; width?: number }) {
   return (
-    <svg width="16" height="6" aria-hidden className="cgx-legend__line">
+    <svg width="18" height="8" aria-hidden className="cgx-legend__line">
       <line
         x1="0"
-        y1="3"
-        x2="16"
-        y2="3"
+        y1="4"
+        x2="18"
+        y2="4"
         stroke={color}
-        strokeWidth="2"
+        strokeWidth={width}
         strokeDasharray={dash || undefined}
       />
     </svg>
   );
 }
 
+/** Host entries under their headings, in the order the headings first appear. */
+function groupEntries(entries: readonly GraphLegendEntry[], fallback: string) {
+  const groups = new Map<string, GraphLegendEntry[]>();
+  for (const entry of entries) {
+    const heading = entry.group ?? entries[0]?.group ?? fallback;
+    groups.set(heading, [...(groups.get(heading) ?? []), entry]);
+  }
+  return [...groups];
+}
+
 export function GraphLegend({
   fingerprintMode,
   changeOutputs,
   provenanceLegend,
+  defaultOpen = false,
+  onOpenChange,
 }: GraphLegendProps) {
   const { t } = useTranslation();
-  const [legendOpen, setLegendOpen] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(defaultOpen);
+  const hostLegend = provenanceLegend && provenanceLegend.length > 0 ? provenanceLegend : undefined;
 
   return (
     <div className="cgx-legend" data-testid="graph-legend">
       <button
         type="button"
-        onClick={() => setLegendOpen(!legendOpen)}
+        onClick={() => {
+          setLegendOpen(!legendOpen);
+          onOpenChange?.(!legendOpen);
+        }}
         aria-expanded={legendOpen}
         className="cgx-legend__toggle"
       >
@@ -64,57 +85,76 @@ export function GraphLegend({
       </button>
       {legendOpen && (
         <div className="cgx-legend__body">
-          {provenanceLegend && provenanceLegend.length > 0 && (
+          {hostLegend ? (
+            groupEntries(
+              hostLegend,
+              t('graphLegend.provenance', { defaultValue: 'Provenance' }),
+            ).map(([heading, entries]) => (
+              <section key={heading} aria-label={heading}>
+                <div className="cgx-legend__heading">{heading}</div>
+                <ul
+                  className={`cgx-legend__grid${entries.some((entry) => entry.label.length > 14) ? ' cgx-legend__grid--single' : ''}`}
+                >
+                  {entries.map((entry) => (
+                    <li key={entry.label} className="cgx-legend__item">
+                      {entry.badge ? (
+                        <span
+                          className="cgx-legend__badge"
+                          style={{
+                            borderColor: entry.color,
+                            background: `color-mix(in srgb, ${entry.color} 20%, transparent)`,
+                          }}
+                        >
+                          {entry.badge}
+                        </span>
+                      ) : (
+                        <LineSwatch color={entry.color} dash={entry.dash} width={entry.width} />
+                      )}
+                      {entry.label}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))
+          ) : (
             <>
               <div className="cgx-legend__heading">
-                {t('graphLegend.provenance', { defaultValue: 'Provenance' })}
+                {t('graphLegend.nodes', { defaultValue: 'Nodes' })}
               </div>
               <ul className="cgx-legend__grid">
-                {provenanceLegend.map((entry) => (
-                  <li key={entry.label} className="cgx-legend__item">
-                    <LineSwatch color={entry.color} dash={entry.dash} />
-                    {entry.label}
+                <li className="cgx-legend__item">
+                  <span className="cgx-legend__box" style={{ borderColor: SVG_COLORS.bitcoin }} />
+                  {t('graphLegend.rootTx', { defaultValue: 'Root tx' })}
+                </li>
+                <li className="cgx-legend__item">
+                  <span className="cgx-legend__box" style={{ borderColor: SVG_COLORS.low }} />
+                  {t('graphLegend.standard', { defaultValue: 'Transaction' })}
+                </li>
+              </ul>
+
+              <div className="cgx-legend__heading">
+                {t('graphLegend.edges', { defaultValue: 'Edges' })}
+              </div>
+              <ul className="cgx-legend__grid">
+                {SCRIPT_TYPE_LEGEND.map((s) => (
+                  <li key={s.type} className="cgx-legend__item">
+                    <LineSwatch color={s.color} dash={s.dash} />
+                    {s.label}
                   </li>
                 ))}
+                <li className="cgx-legend__item">
+                  <LineSwatch color={SVG_COLORS.critical} />
+                  {t('graphLegend.consolidation', { defaultValue: 'Consolidation' })}
+                </li>
+                {changeOutputs.size > 0 && (
+                  <li className="cgx-legend__item">
+                    <LineSwatch color={changeMarkedColor()} />
+                    {t('graphLegend.change', { defaultValue: 'Change' })}
+                  </li>
+                )}
               </ul>
             </>
           )}
-
-          <div className="cgx-legend__heading">
-            {t('graphLegend.nodes', { defaultValue: 'Nodes' })}
-          </div>
-          <ul className="cgx-legend__grid">
-            <li className="cgx-legend__item">
-              <span className="cgx-legend__box" style={{ borderColor: SVG_COLORS.bitcoin }} />
-              {t('graphLegend.rootTx', { defaultValue: 'Root tx' })}
-            </li>
-            <li className="cgx-legend__item">
-              <span className="cgx-legend__box" style={{ borderColor: SVG_COLORS.low }} />
-              {t('graphLegend.standard', { defaultValue: 'Transaction' })}
-            </li>
-          </ul>
-
-          <div className="cgx-legend__heading">
-            {t('graphLegend.edges', { defaultValue: 'Edges' })}
-          </div>
-          <ul className="cgx-legend__grid">
-            {SCRIPT_TYPE_LEGEND.map((s) => (
-              <li key={s.type} className="cgx-legend__item">
-                <LineSwatch color={s.color} dash={s.dash} />
-                {s.label}
-              </li>
-            ))}
-            <li className="cgx-legend__item">
-              <LineSwatch color={SVG_COLORS.critical} />
-              {t('graphLegend.consolidation', { defaultValue: 'Consolidation' })}
-            </li>
-            {changeOutputs.size > 0 && (
-              <li className="cgx-legend__item">
-                <LineSwatch color={changeMarkedColor()} />
-                {t('graphLegend.change', { defaultValue: 'Change' })}
-              </li>
-            )}
-          </ul>
 
           {fingerprintMode && (
             <>

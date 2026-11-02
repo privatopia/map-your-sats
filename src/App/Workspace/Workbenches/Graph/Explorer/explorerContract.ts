@@ -125,6 +125,12 @@ export interface GraphLegendEntry {
   label: string;
   color: string;
   dash?: string;
+  /** Line width of the swatch; defaults to 2. */
+  width?: number;
+  /** Shows the entry as a node badge with this text instead of a line. */
+  badge?: string;
+  /** Heading the entry is listed under; entries without one share the first heading. */
+  group?: string;
 }
 
 /** Injected styling. Anything returned overrides the explorer's own colouring. */
@@ -136,7 +142,10 @@ export interface GraphStyleProvider {
     isRoot: boolean;
   }): Partial<GraphNodeStyle> | undefined;
   nodeBadges?(node: { txid: string; tx: GraphTx }): GraphBadge[];
+  /** Counterparty or source name, shown inside the node. */
   nodeLabel?(node: { txid: string; tx: GraphTx }): string | undefined;
+  /** The user's own name for the transaction: the node headline, with the txid beneath it. */
+  nodeTitle?(node: { txid: string; tx: GraphTx }): string | undefined;
   legend?: GraphLegendEntry[];
   /** Bump to re-render when provenance data changes. */
   version?: number;

@@ -53,15 +53,15 @@ export function WorkspaceHome({
             <small>by Privatopia</small>
           </span>
         </div>
-        <span className="eyebrow">YOUR WALLET. YOUR PERSPECTIVE.</span>
+        <span className="eyebrow">LOCAL. PRIVATE. YOURS.</span>
         <h1>
-          Follow the coins.
+          See where your sats came from.
           <br />
-          <span>Keep the context.</span>
+          <span>KYC, noKYC or mixed.</span>
         </h1>
         <p>
-          A workspace for tracing Bitcoin activity, understanding your wallets, and making your own
-          connections.
+          Trace every coin in your wallets back to its source and see which ones are tied to your
+          identity. Everything runs on your own node and stays encrypted in your browser.
         </p>
         <div className="welcome-actions">
           <button className="primary" onClick={onCreate}>
@@ -76,23 +76,23 @@ export function WorkspaceHome({
         <ul className="welcome-trust">
           <li>
             <Server size={15} aria-hidden="true" />
-            <span>Fully self-hosted</span>
+            <span>Runs on your own node</span>
           </li>
           <li>
             <LockKeyhole size={15} aria-hidden="true" />
-            <span>Encrypted workspaces</span>
+            <span>Encrypted in your browser</span>
           </li>
           <li>
             <Waypoints size={15} aria-hidden="true" />
-            <span>Transaction flow graph</span>
+            <span>Trace coins to their source</span>
           </li>
           <li>
             <Wallet size={15} aria-hidden="true" />
-            <span>Wallet review/analysis</span>
+            <span>KYC, noKYC and mixed coins</span>
           </li>
           <li>
             <PencilLine size={15} aria-hidden="true" />
-            <span>Annotate your findings</span>
+            <span>Label senders and recipients</span>
           </li>
           <li>
             <Tags size={15} aria-hidden="true" />
