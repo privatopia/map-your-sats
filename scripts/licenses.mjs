@@ -51,8 +51,15 @@ for (const font of localFonts) {
     `\n\`\`\`text\n${normalize(text)}\n\`\`\`\n`,
   );
 }
-// Data vendored into the repository, each with its notice beside it.
+// Code and data vendored into the repository, each with its notice beside it.
 const localData = [
+  {
+    name: 'BTC-Tracker exchange CSV parsers',
+    file: 'src/Core/Workspace/Trades/import/',
+    notice: 'src/Core/Workspace/Trades/import/BTC-Tracker.LICENSE.txt',
+    license: 'MIT',
+    source: 'https://github.com/wilqq-the/BTC-Tracker',
+  },
   {
     name: 'BIP39 English wordlist',
     file: 'src/Core/Workspace/Wallets/bip39English.ts',
