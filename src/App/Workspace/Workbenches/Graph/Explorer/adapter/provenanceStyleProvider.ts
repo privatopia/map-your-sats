@@ -8,6 +8,7 @@ import {
   PROVENANCE_STATUS_NAMES,
   provenanceSourceNames,
 } from '../../../../../../Core/Workspace/Provenance/provenanceLabels';
+import { provenanceAttention } from '../../../../../../Core/Workspace/Provenance/attention';
 import { outpointReference } from '../../../../../../Core/Workspace/entityReferences';
 import { isUnknownWalletId } from '../../../../../../Core/Workspace/Annotations/ownWallets';
 import {
@@ -283,6 +284,7 @@ export function createProvenanceStyleProvider(
   const marks = THEME_MARKS[theme];
   const BADGE = badges(theme);
   const statusColor = (status: ProvenanceStatus) => provenanceStatusColor(status, theme);
+  const attention = provenanceAttention(result);
   return {
     version: opts.version,
     legend: provenanceExplorerLegend(
@@ -337,6 +339,11 @@ export function createProvenanceStyleProvider(
       return badges;
     },
     nodeTitle: ({ txid }) => opts.transactionLabel?.(txid.toLowerCase())?.trim() || undefined,
+    nodeAttention: ({ txid }) =>
+      (attention.byTransaction.get(txid.toLowerCase()) ?? []).map(({ kind, label }) => ({
+        kind,
+        label,
+      })),
     nodeLabel: ({ txid }) => {
       const transaction = result.transactions.get(txid.toLowerCase());
       if (!transaction) return undefined;

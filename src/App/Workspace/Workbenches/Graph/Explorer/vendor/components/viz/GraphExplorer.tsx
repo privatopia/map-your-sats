@@ -56,6 +56,10 @@ export interface GraphExplorerProps {
   centerRequest?: { txid: string; key: string };
   /** Extra actions for the open transaction, rendered in the sidebar header. */
   sidebarActions?: (txid: string) => ReactNode;
+  /** Host content for the open transaction, shown at the top of the sidebar. */
+  sidebarPanel?: (txid: string) => ReactNode;
+  /** Called after a node's attention marker opened that node in the sidebar. */
+  onAttention?: (txid: string) => void;
   /** Whether the legend starts open. */
   legendOpen?: boolean;
   /** Called when the user opens or closes the legend. */
@@ -96,6 +100,8 @@ export function GraphExplorer(props: GraphExplorerProps) {
     onSetAsRoot,
     centerRequest,
     sidebarActions,
+    sidebarPanel,
+    onAttention,
     legendOpen = false,
     onLegendOpenChange,
     className,
@@ -690,6 +696,20 @@ export function GraphExplorer(props: GraphExplorerProps) {
       if (graph.expandedNodeTxid !== txid) onSelectTx?.(txid);
       void graph.toggleExpand(txid);
     },
+    // A marker always opens its node (a second click keeps it open) and reveals the sidebar
+    onAttention: (txid: string) => {
+      clearHighlight();
+      if (pickMode) {
+        dispatch({ type: 'PICK_NODE', txid });
+        return;
+      }
+      if (graph.expandedNodeTxid !== txid) {
+        onSelectTx?.(txid);
+        void graph.expandNode(txid);
+      }
+      dispatch({ type: 'SET_SIDEBAR_COLLAPSED', collapsed: false });
+      onAttention?.(txid);
+    },
     outspendCache: graph.outspendCache,
     onExpandInput: handleExpandInput,
     onExpandOutput: handleExpandOutput,
@@ -827,6 +847,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
         onSetAsRoot={onSetAsRoot}
         onFindConnection={graph.fetcher ? openConnection : undefined}
         actions={sidebarActions?.(expandedTxid)}
+        panel={sidebarPanel?.(expandedTxid)}
       />
     );
 

@@ -1,5 +1,5 @@
 import { useMemo, type CSSProperties } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, GitBranch } from 'lucide-react';
 import type { PossibleOwnWalletResult } from '../../../../../Core/Workspace/Provenance/possibleOwnWallets';
 import { Amount } from '../../../../Controls/Display/Amount';
 import { ProvenanceMark } from '../../../../Controls/Display/ProvenanceStatusBadge';
@@ -72,11 +72,14 @@ export function ProvenanceOverview({
   possible,
   onOpenCoins,
   onOpenSection,
+  onStartInFlow,
 }: {
   editing: Pick<ProvenanceEditing, 'workspace' | 'result'>;
   possible: PossibleOwnWalletResult;
   onOpenCoins: (filter: { group?: ProvenanceStatusGroup; walletId?: string }) => void;
   onOpenSection: (section: OverviewTarget) => void;
+  /** Opens the oldest transaction of that list in Flow, with its quick labels. */
+  onStartInFlow?: (section: 'inflows' | 'outflows') => void;
 }) {
   const { workspace, result } = editing;
   const totals = useMemo(() => coinTotals(result.coins), [result.coins]);
@@ -240,11 +243,20 @@ export function ProvenanceOverview({
       {steps.length ? (
         <ul className="provenance-next" aria-label="Next steps">
           {steps.map((step) => (
-            <li key={step.target}>
+            <li key={step.target} className="provenance-next-item">
               <button className="provenance-next-step" onClick={() => onOpenSection(step.target)}>
                 {step.text}
                 <ChevronRight size={14} aria-hidden="true" />
               </button>
+              {onStartInFlow && (step.target === 'inflows' || step.target === 'outflows') && (
+                <button
+                  className="provenance-next-flow"
+                  aria-label={`${step.text}: start in Flow`}
+                  onClick={() => onStartInFlow(step.target as 'inflows' | 'outflows')}
+                >
+                  <GitBranch size={14} aria-hidden="true" /> Start in Flow
+                </button>
+              )}
             </li>
           ))}
         </ul>

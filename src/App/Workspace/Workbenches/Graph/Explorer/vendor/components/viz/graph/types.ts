@@ -177,6 +177,8 @@ export interface GraphCanvasProps {
   provenanceEdges?: boolean;
   /** Injected node and edge styling. */
   styleProvider?: GraphStyleProvider;
+  /** A node's attention marker (GraphStyleProvider.nodeAttention) was activated. */
+  onAttention?: (txid: string) => void;
   /**
    * GraphStyleProvider.version, passed separately so memoized children see a bump even when the
    * provider object itself is unchanged.

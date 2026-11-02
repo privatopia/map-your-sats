@@ -42,6 +42,8 @@ interface GraphSidebarProps {
   onFindConnection?: (txid: string) => void;
   /** Host actions for this transaction, shown above the graph actions. */
   actions?: ReactNode;
+  /** Host content for this transaction, shown above the tabs. */
+  panel?: ReactNode;
 }
 
 export function GraphSidebar({
@@ -61,6 +63,7 @@ export function GraphSidebar({
   onSetAsRoot,
   onFindConnection,
   actions,
+  panel,
 }: GraphSidebarProps) {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<Tab>('io');
@@ -137,6 +140,8 @@ export function GraphSidebar({
         })}
         <span>{formatSats(totalValue)}</span>
       </div>
+
+      {panel}
 
       <div className="cgx-tabs" role="tablist">
         <button

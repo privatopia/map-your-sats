@@ -29,6 +29,7 @@ export function GraphCanvas({
   onExpandInput,
   onExpandOutput,
   onCollapse,
+  onAttention,
   containerWidth,
   containerHeight,
   tooltip,
@@ -535,6 +536,7 @@ export function GraphCanvas({
               onExpandInput={onExpandInput}
               onExpandOutput={onExpandOutput}
               onCollapse={onCollapse}
+              onAttention={onAttention}
               onExpandPortInput={onExpandPortInput}
               onExpandPortOutput={onExpandPortOutput}
               handleNodeClick={handleNodeClick}

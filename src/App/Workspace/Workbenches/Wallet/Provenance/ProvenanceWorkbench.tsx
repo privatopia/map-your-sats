@@ -2,6 +2,10 @@ import { useId, useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import { download } from '../../../../../Core/Browser/download';
 import { allWalletScripthashes } from '../../../../../Core/Workspace/Provenance/inheritance';
+import {
+  isInflowReason,
+  provenanceAttention,
+} from '../../../../../Core/Workspace/Provenance/attention';
 import { exportInheritedLabels } from '../../../../../Core/Workspace/Provenance/provenanceLabels';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { AnchoredPopover } from '../../../../Controls/AnchoredPopover';
@@ -79,6 +83,8 @@ export interface ProvenanceWorkbenchViewProps {
   onNotice: (message: string) => void;
   onOpenRecord: ProvenanceEditing['onOpenRecord'];
   onAddWallet: () => void;
+  /** A section another workbench asked for; a new token shows it again. */
+  sectionRequest?: { section: ProvenanceSection; token: number };
 }
 
 export function ProvenanceWorkbenchView({
@@ -90,8 +96,14 @@ export function ProvenanceWorkbenchView({
   onNotice,
   onOpenRecord,
   onAddWallet,
+  sectionRequest,
 }: ProvenanceWorkbenchViewProps) {
   const [section, setSection] = useState<ProvenanceSection>('overview');
+  const [appliedRequest, setAppliedRequest] = useState(sectionRequest?.token);
+  if (sectionRequest && sectionRequest.token !== appliedRequest) {
+    setAppliedRequest(sectionRequest.token);
+    setSection(sectionRequest.section);
+  }
   const [coinFilter, setCoinFilter] = useState<{
     group?: ProvenanceStatusGroup;
     walletId?: string;
@@ -247,6 +259,16 @@ export function ProvenanceWorkbenchView({
             setSection('coins');
           }}
           onOpenSection={setSection}
+          onStartInFlow={(target) => {
+            // The oldest transaction of that list that still needs information, in Flow.
+            const attention = provenanceAttention(result);
+            const txid = attention.questions.find(
+              (id) =>
+                isInflowReason(attention.byTransaction.get(id)![0]!.reason) ===
+                (target === 'inflows'),
+            );
+            if (txid) onOpenRecord([`tx:${txid}`], 'show');
+          }}
         />
       ) : section === 'inflows' ? (
         <InflowWorklist
@@ -323,6 +345,7 @@ export function ProvenanceWorkbench({ workspace }: { workspace: WorkspaceControl
         onNotice={setNotice}
         onOpenRecord={(ids, presentation) => actions.openRecord(ids, presentation)}
         onAddWallet={() => dialogs.openAddWallet()}
+        sectionRequest={workspace.provenance.sectionRequest}
       />
     </section>
   );

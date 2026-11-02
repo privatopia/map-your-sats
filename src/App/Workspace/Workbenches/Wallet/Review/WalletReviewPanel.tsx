@@ -77,7 +77,10 @@ import { WalletDecisionButtons, type WalletDecisionAction } from './WalletReview
 import { WalletRelatedSelection } from '../WalletRelatedSelection';
 import { matchRelatedEntities } from '../walletRelatedSelection';
 import { WalletRowAttention } from './WalletRowAttention';
-import { TransactionProvenanceBadge } from '../TransactionProvenanceBadge';
+import {
+  TransactionAttentionMarks,
+  TransactionProvenanceBadge,
+} from '../TransactionProvenanceBadge';
 import { WalletHelp } from '../../../../Controls/Display/WalletHelp';
 import { TransactionTimestamp } from '../../../../Controls/Display/TransactionBlockTime';
 import { walletRecordBlockObservation } from '../../../../../Core/Workspace/Wallets/walletRecordBlockObservation';
@@ -1515,11 +1518,14 @@ export function WalletReviewPanel(
                             </span>
                           )}
                           {row.walletTransaction && row.txid && (
-                            <TransactionProvenanceBadge
-                              workspace={workspace}
-                              txid={row.txid}
-                              direction={row.walletTransaction.direction}
-                            />
+                            <>
+                              <TransactionAttentionMarks workspace={workspace} txid={row.txid} />
+                              <TransactionProvenanceBadge
+                                workspace={workspace}
+                                txid={row.txid}
+                                direction={row.walletTransaction.direction}
+                              />
+                            </>
                           )}
                           {row.kind !== 'address' && row.txid && (
                             <TransactionTimestamp

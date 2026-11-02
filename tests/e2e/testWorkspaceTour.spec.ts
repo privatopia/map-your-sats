@@ -64,6 +64,27 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByTestId('flow-view')).toBeVisible();
     await shot(page, `${theme}-02-flow`);
 
+    // Label an unknown from Flow: Next unknown opens the oldest one with its quick labels.
+    const unknowns = page.getByRole('group', { name: 'Transactions to label' });
+    await expect(unknowns).toContainText('11 to label');
+    await unknowns.getByRole('button', { name: 'Next unknown' }).click();
+    const quickLabel = page.getByTestId('quick-label');
+    await expect(quickLabel).toBeVisible();
+    await page.getByRole('button', { name: 'Collapse flow panel' }).click();
+    await expect(page.getByTestId('node-attention').first()).toBeVisible();
+    await shot(page, `${theme}-02-flow-quick-label`);
+    await quickLabel.getByRole('button', { name: 'Cash meetup' }).click();
+    await quickLabel.getByRole('button', { name: 'noKYC', exact: true }).click();
+    await expect(unknowns).toContainText('10 to label');
+    await shot(page, `${theme}-02-flow-quick-label-done`);
+    // Both edits are ordinary workspace edits: Undo puts the unknown back.
+    for (let step = 0; step < 2; step++)
+      await page
+        .getByRole('button', { name: /^Undo: / })
+        .first()
+        .click();
+    await expect(unknowns).toContainText('11 to label');
+
     await workbench(page, 'Analysis');
     await shot(page, `${theme}-03-analysis`);
 
@@ -80,6 +101,18 @@ for (const theme of ['light', 'dark'] as const) {
         .replace(/^-|-$/g, '');
       await shot(page, `${theme}-1${index}-provenance-${slug}`);
     }
+
+    // A combined KYC and noKYC event shown on the graph: its warning explains what happened.
+    await page.getByRole('button', { name: 'KYC + noKYC combined', exact: false }).first().click();
+    await page
+      .getByRole('button', { name: /^Show .* on graph$/ })
+      .first()
+      .click();
+    await expect(page.getByTestId('quick-label')).toBeVisible();
+    await expect(
+      page.locator('[data-testid="node-attention"][data-kind="warning"]'),
+    ).not.toHaveCount(0);
+    await shot(page, `${theme}-20-flow-warning`);
 
     expect(errors, errors.join('\n')).toEqual([]);
     expect([...requests], 'requests outside 127.0.0.1').toEqual([]);
