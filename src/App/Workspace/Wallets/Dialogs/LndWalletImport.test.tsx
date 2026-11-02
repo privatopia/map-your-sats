@@ -44,13 +44,14 @@ const exportJson = JSON.stringify({
 
 afterEach(() => cleanup());
 
-function openLnd(existingWallets: Wallet[] = []) {
+function openLnd(existingWallets: Wallet[] = [], addressesPerBranch = 200) {
   const onAddMany = vi.fn();
   const onClose = vi.fn();
   render(
     createElement(WalletDialog, {
       network: 'mainnet',
       existingWallets,
+      addressesPerBranch,
       onAdd: vi.fn(),
       onAddMany,
       onClose,
@@ -180,4 +181,27 @@ it('adds manually entered account keys with the hybrid m/49 option', () => {
   expect(added[0]).toMatchObject({ scriptType: 'p2sh-p2wpkh', changeScriptType: 'p2wpkh' });
   expect(added[0]).not.toHaveProperty('scanFloor');
   expect(added[1]).toMatchObject({ scriptType: 'p2tr' });
+});
+
+it('counts manual keys at the session addresses per branch against the workspace limit', () => {
+  const crowded = {
+    id: '60000000-0000-4000-8000-000000000002',
+    name: 'Large wallet',
+    key: accountKey("m/84'/0'/5'", ZPUB),
+    scriptType: 'p2wpkh' as const,
+    color: '#8e5cd9',
+    addresses: Array.from({ length: 49_700 }),
+  } as unknown as Wallet;
+  const { onAddMany } = openLnd([crowded], 200);
+  fireEvent.click(screen.getByRole('radio', { name: 'Account keys' }));
+  fireEvent.change(screen.getByRole('textbox', { name: /Taproot account key/ }), {
+    target: { value: accountKey("m/86'/0'/0'", XPUB) },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Review accounts' }));
+  // Two branches of 200 addresses do not fit in the remaining 300.
+  expect(screen.getByRole('alert').textContent).toMatch(/up to 400 addresses.*room for 300/);
+  const add = screen.getByRole('button', { name: 'Add 1 wallet' });
+  expect(add).toHaveProperty('disabled', true);
+  fireEvent.click(add);
+  expect(onAddMany).not.toHaveBeenCalled();
 });

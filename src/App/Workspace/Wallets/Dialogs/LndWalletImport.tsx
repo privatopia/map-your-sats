@@ -39,10 +39,13 @@ function typeText(plan: WalletPlan): string {
 export function LndWalletImport({
   network,
   existingWallets,
+  addressesPerBranch,
   onAdd,
 }: {
   network: Network;
   existingWallets: readonly Wallet[];
+  /** The session's addresses checked per branch, which refresh raises to each scan floor. */
+  addressesPerBranch: number;
   onAdd: (wallets: Wallet[]) => void;
 }) {
   const [source, setSource] = useState<'json' | 'keys'>('json');
@@ -229,7 +232,7 @@ export function LndWalletImport({
     row.plan.kind === 'wallet' && !row.duplicate && !deselected.has(row.index) ? [row.plan] : [],
   );
   const channelKeys = plans.filter((plan) => plan.kind === 'channel-keys');
-  const budget = lndAddressBudget(chosen, existingWallets);
+  const budget = lndAddressBudget(chosen, existingWallets, addressesPerBranch);
   const capacity = Math.max(0, MAX_WALLETS - existingWallets.length);
   const capped = chosen.some((plan) => plan.capped);
   const withoutCounts = chosen.some((plan) => !plan.scanFloor);
@@ -311,14 +314,18 @@ export function LndWalletImport({
           </span>
         </p>
       )}
-      {budget.planned > 0 && (
-        <p
-          className={budget.fits ? 'muted small' : 'error-text'}
-          role={budget.fits ? undefined : 'alert'}
-        >
-          {budget.fits
-            ? `Every refresh checks at least ${budget.planned.toLocaleString('en-US')} addresses for these wallets, beyond the usual gap limit, because LND skips addresses.`
-            : `These wallets need ${budget.planned.toLocaleString('en-US')} addresses, but the workspace has room for ${Math.max(0, budget.limit - budget.existing).toLocaleString('en-US')} of its ${budget.limit.toLocaleString('en-US')}. Deselect accounts or use a separate workspace.`}
+      {budget.floor > 0 && budget.fits && (
+        <p className="muted small">
+          Every refresh checks at least {budget.floor.toLocaleString('en-US')} addresses for these
+          wallets, beyond the usual gap limit, because LND skips addresses.
+        </p>
+      )}
+      {!budget.fits && (
+        <p className="error-text" role="alert">
+          These wallets can need up to {budget.planned.toLocaleString('en-US')} addresses, but the
+          workspace has room for{' '}
+          {Math.max(0, budget.limit - budget.existing).toLocaleString('en-US')} of its{' '}
+          {budget.limit.toLocaleString('en-US')}. Deselect accounts or use a separate workspace.
         </p>
       )}
       {capped && (

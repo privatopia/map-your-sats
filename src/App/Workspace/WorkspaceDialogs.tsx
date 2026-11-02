@@ -152,6 +152,7 @@ export function WalletDialogs({ workspace }: Props) {
         <WalletDialog
           network={activeWorkspace.network}
           existingWallets={activeWorkspace.wallets.definitions}
+          addressesPerBranch={workspace.wallet.discovery.addressesPerBranch}
           canDetect={workspace.canLoadChainData}
           onAddMany={(added) => {
             const workspaceId = activeWorkspace.id;

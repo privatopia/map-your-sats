@@ -242,21 +242,37 @@ describe('creating LND wallets', () => {
     expect(deriveWalletAddresses(created[0], 'mainnet', 1, 0, 1)[0].address).toMatch(/^bc1q/);
   });
 
-  it('counts floor addresses against the workspace-wide wallet address limit', () => {
+  it('counts each branch at the larger of the session limit and the floor against the workspace limit', () => {
     const plans = wallets(readLndAccounts(JSON.stringify(mainnetExport()), 'mainnet'));
-    const budget = lndAddressBudget(plans, []);
-    expect(budget).toEqual({
+    const floor = 112 + 103 + 240 + 137 + 102 + 161;
+    expect(lndAddressBudget(plans, [], 100)).toEqual({
       planned: 112 + 103 + 240 + 137 + 102 + 161,
+      floor,
       existing: 0,
       limit: 50_000,
       fits: true,
     });
+    // A refresh checks up to the session's addresses per branch even where the floor is lower.
+    expect(lndAddressBudget(plans, [], 200).planned).toBe(200 + 200 + 240 + 200 + 200 + 200);
     const full = [{ addresses: Array.from({ length: 49_500 }) }] as unknown as Wallet[];
-    expect(lndAddressBudget(plans, full).fits).toBe(false);
+    expect(lndAddressBudget(plans, full, 0).fits).toBe(false);
   });
 });
 
 describe('manual LND keys', () => {
+  it('counts manual keys without key counts at the session limit on both branches', () => {
+    const plans = wallets(
+      planManualLndAccounts(
+        { nested: '', segwit: accountKey("m/84'/0'/0'", 'zpub'), taproot: '' },
+        false,
+        'mainnet',
+      ),
+    );
+    expect(plans).toHaveLength(1);
+    expect(lndAddressBudget(plans, [], 200)).toMatchObject({ planned: 400, floor: 0 });
+    const nearlyFull = [{ addresses: Array.from({ length: 49_700 }) }] as unknown as Wallet[];
+    expect(lndAddressBudget(plans, nearlyFull, 200).fits).toBe(false);
+  });
   it('plans up to three keys with an optional hybrid m/49 account', () => {
     const keys = {
       nested: accountKey("m/49'/0'/0'", 'ypub'),

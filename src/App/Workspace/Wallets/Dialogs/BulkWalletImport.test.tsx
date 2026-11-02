@@ -166,6 +166,7 @@ it('switches the add-wallet dialog to several wallets', () => {
     createElement(WalletDialog, {
       network: 'mainnet',
       existingWallets: [],
+      addressesPerBranch: 200,
       onAdd: vi.fn(),
       onAddMany,
       onClose,

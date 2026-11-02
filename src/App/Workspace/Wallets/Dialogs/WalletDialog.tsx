@@ -15,6 +15,7 @@ import './wallet-dialog.css';
 export function WalletDialog({
   network,
   existingWallets = [],
+  addressesPerBranch,
   canDetect = false,
   onAdd,
   onAddMany,
@@ -22,6 +23,8 @@ export function WalletDialog({
 }: {
   network: Network;
   existingWallets?: readonly Wallet[];
+  /** Addresses checked per branch on refresh, for the LND import's address budget. */
+  addressesPerBranch: number;
   canDetect?: boolean;
   onAdd: (w: Wallet) => void;
   onAddMany?: (wallets: Wallet[]) => void;
@@ -75,6 +78,7 @@ export function WalletDialog({
         <LndWalletImport
           network={network}
           existingWallets={existingWallets}
+          addressesPerBranch={addressesPerBranch}
           onAdd={(wallets) => {
             onAddMany(wallets);
             onClose();

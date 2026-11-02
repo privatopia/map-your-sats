@@ -27,7 +27,7 @@ import type { Network } from '../../Bitcoin/network';
 import { scanWallet } from '../Wallets/scanning';
 import { applyWalletScan } from '../Wallets/walletActivity';
 import { sameWalletDerivation } from '../Wallets/walletDerivation';
-import type { Wallet } from '../Wallets/wallets';
+import { MAX_WORKSPACE_WALLET_ADDRESSES, type Wallet } from '../Wallets/wallets';
 import {
   addressNeedsCoinCheck,
   fetchWalletUtxos,
@@ -161,6 +161,17 @@ interface Inputs {
       }
     | undefined;
   fetchScope?: TransactionFetchScope;
+}
+
+/** Wallet addresses a workspace holds, which saving limits to `MAX_WORKSPACE_WALLET_ADDRESSES`. */
+function walletAddressCount(workspace: Workspace): number {
+  return workspace.wallets.definitions.reduce((sum, entry) => sum + entry.addresses.length, 0);
+}
+
+function addressLimitError(wallet: Wallet): Error {
+  return new Error(
+    `${wallet.name} was not refreshed: the workspace would exceed its ${MAX_WORKSPACE_WALLET_ADDRESSES.toLocaleString('en-US')} wallet address limit.`,
+  );
 }
 
 export function createChainDataAcquisition({
@@ -539,6 +550,9 @@ export function createChainDataAcquisition({
           result.wallet,
           result.transactions,
         );
+        // A workspace over the address limit could no longer be saved.
+        if (walletAddressCount(discoveredWorkspace) > MAX_WORKSPACE_WALLET_ADDRESSES)
+          throw addressLimitError(wallet);
         const discovered = discoveredWorkspace.wallets.definitions.find(
           (entry) => entry.id === wallet.id,
         )!;
@@ -640,8 +654,12 @@ export function createChainDataAcquisition({
         const committed = currentSession(session.data.id);
         committed?.edit((current) => {
           if (!isBound(current)) return current;
-          accepted = true;
           let next = applyWalletScan(current, result.wallet, result.transactions);
+          if (walletAddressCount(next) > MAX_WORKSPACE_WALLET_ADDRESSES) {
+            failure ??= { error: addressLimitError(wallet) };
+            return current;
+          }
+          accepted = true;
           if (!sameBase(current)) return next;
           if (coinsComplete || Object.keys(coins.observations).length) {
             const recorded = withWalletCoins(next, coins.observations);
