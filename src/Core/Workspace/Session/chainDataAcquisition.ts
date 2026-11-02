@@ -734,9 +734,18 @@ export function createChainDataAcquisition({
           requestSignal(options.signal),
         );
         let accepted = false;
+        const fingerprints = new Map<string, string>();
         requireSession(options.signal).edit((current) => {
           if (!analysisScanMatches(analysis, current)) return current;
           accepted = true;
+          // Each wallet's own input fingerprint, so its next refresh skips unchanged evidence.
+          for (const entry of current.wallets.definitions.filter((item) =>
+            walletIds.includes(item.id),
+          ))
+            fingerprints.set(
+              entry.id,
+              analysisInputFingerprint(current, analysisScanScope(current, undefined, entry).txids),
+            );
           return {
             ...current,
             analysis: {
@@ -747,6 +756,8 @@ export function createChainDataAcquisition({
         }, false);
         if (!accepted)
           throw new DOMException('Wallet evidence changed during analysis.', 'AbortError');
+        if (!analysis.reports.some((report) => report.status === 'error'))
+          for (const [id, fingerprint] of fingerprints) analyzedInputs.set(id, fingerprint);
         return analysis;
       },
       watchedAddresses: async (addresses, options = {}) => {
