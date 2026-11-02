@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { fetchCurrentUtxo } from '../../../../../../Core/ChainData/utxoStatus';
 import { useChainDataReads, useTransactionFetch } from '../../../../TransactionFetchProvider';
 import type { Workspace } from '../../../../../../Core/Workspace/workspace';
@@ -24,6 +24,16 @@ export function useExplorerDataSources(
   );
   const network = workspace?.network;
   const transactions = workspace?.chainData.transactions;
+  const hasTransactions = !!transactions;
+  // The fetcher reads the latest loaded transactions here, so accepted chain data (an import,
+  // a refresh) does not replace it and abort the explorer's in-flight loads.
+  const latest = useRef<{ network: typeof network; transactions: typeof transactions }>({
+    network,
+    transactions,
+  });
+  useLayoutEffect(() => {
+    latest.current = { network, transactions };
+  }, [network, transactions]);
   const visibleTransaction = useTransactionFetch('visible');
   const backgroundTransaction = useTransactionFetch('background');
   const reads = useChainDataReads();
@@ -33,12 +43,16 @@ export function useExplorerDataSources(
     [network, reads],
   );
   const fetcher = useMemo(() => {
-    if (!network || !transactions || !cache) return undefined;
-    const snapshot = { network, chainData: { transactions } };
+    if (!network || !hasTransactions || !cache) return undefined;
     return createChaingraphFetcher({
       network,
       cache,
-      getWorkspace: () => snapshot,
+      getWorkspace: () => {
+        const current = latest.current;
+        return current.network && current.transactions
+          ? { network: current.network, chainData: { transactions: current.transactions } }
+          : undefined;
+      },
       reads: reads && {
         transaction: (id, signal, priority) =>
           (priority === 'background' ? backgroundTransaction : visibleTransaction)(
@@ -52,7 +66,7 @@ export function useExplorerDataSources(
           fetchCurrentUtxo(network, txid, vout, expected, signal),
       },
     });
-  }, [network, transactions, cache, reads, visibleTransaction, backgroundTransaction]);
+  }, [network, hasTransactions, cache, reads, visibleTransaction, backgroundTransaction]);
   const provenance = useWorkspaceProvenance(provenanceWorkspace, true);
   const theme = useColorTheme();
   const styleProvider = useMemo(

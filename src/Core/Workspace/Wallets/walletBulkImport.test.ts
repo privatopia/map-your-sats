@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { base58check } from '@scure/base';
 import { sha256 } from '@noble/hashes/sha2.js';
 import {
+  BulkImportPrivateKeyError,
   bulkWalletStatuses,
+  containsPrivateMaterial,
   decideScriptType,
   detectWalletScriptTypes,
   inspectBulkWalletEntry,
@@ -21,6 +23,12 @@ const xprv =
   'xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi';
 // Bitcoin wiki's published WIF example.
 const wif = '5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ';
+// The same key compressed, and as raw hex.
+const compressedWif = 'KwdMAjGmerYanjeui5SHS7JkmpZvVipYvB2LJGU1ZxJwYvP98617';
+const rawKey = '0c28fca386c7a227600b2fe50b7cae11ec86d3bf1fbe471be89827e19d72aa1d';
+// The public BIP39 test vector for an all-zero seed.
+const seed =
+  'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const master =
   'xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8';
 const base58 = base58check(sha256);
@@ -83,14 +91,41 @@ describe('wallet list parsing', () => {
     expect(extra.error).toContain('at most three fields');
   });
 
-  it('rejects private keys in any field and never keeps them', () => {
-    const entries = parseWalletLines(`Hot | ${xprv}\n${xprv} | swapped\nWif;${wif}`);
-    expect(entries).toHaveLength(3);
-    for (const entry of entries) {
-      expect(entry).toMatchObject({ privateKey: true, key: '', name: '' });
-      expect(JSON.stringify(entry)).not.toContain(xprv.slice(4, 30));
-    }
-    expect(JSON.stringify(entries)).not.toContain(wif);
+  it('rejects the whole list when any part holds private material', () => {
+    const lists = [
+      `Hot | ${xprv}`,
+      `${xprv} | swapped`,
+      `Wif;${wif}`,
+      `Compressed | ${compressedWif}`,
+      `Savings | ${zpub}\nDescriptor | wpkh([d34db33f/84h/0h/0h]${xprv}/0/*)`,
+      `Savings | ${zpub}\n${seed} | ${xpub}`,
+      `Savings | ${zpub}\n# ${seed}`,
+      `Raw | ${rawKey}`,
+      `Savings | ${zpub} | ${rawKey.toUpperCase()}`,
+      `Savings | ${reversion(xprv, 0x04b2430c)}`,
+    ];
+    for (const list of lists)
+      expect(() => parseWalletLines(list), list.slice(0, 40)).toThrow(BulkImportPrivateKeyError);
+    expect(() => parseWalletLines(`Hot | ${xprv}`)).toThrow(
+      'This text contains a private key or seed phrase. Nothing was imported or kept.',
+    );
+  });
+
+  it('accepts public keys and ordinary names without false alarms', () => {
+    expect(
+      parseWalletLines(
+        [
+          `my savings wallet from the old laptop | ${zpub}`,
+          `Spending | ${xpub} | taproot`,
+          `# keys exported from the node on the first of march`,
+        ].join('\n'),
+      ),
+    ).toHaveLength(2);
+    expect(containsPrivateMaterial(`${zpub} ${xpub} ${master}`)).toBe(false);
+    // An eleven-word run is below the shortest seed phrase.
+    expect(containsPrivateMaterial(seed.split(' ').slice(1).join(' '))).toBe(false);
+    // A base58 string shaped like a WIF key without a valid checksum is not one.
+    expect(containsPrivateMaterial(`5${wif.slice(1, -1)}x`)).toBe(false);
   });
 });
 
@@ -109,7 +144,6 @@ describe('BIP329 wallet records', () => {
         JSON.stringify({ type: 'xpub', ref: xpub, origin: "sh(wpkh([d34db33f/49'/0'/0']))" }),
         'not json',
         '',
-        JSON.stringify({ type: 'xpub', ref: xprv, label: 'Hot' }),
       ].join('\n'),
     );
     expect(ignored).toBe(2);
@@ -117,8 +151,27 @@ describe('BIP329 wallet records', () => {
       { line: 1, name: 'Savings', key: zpub, scriptType: undefined },
       { line: 3, name: 'Vault', key: xpub, scriptType: 'p2tr' },
       { line: 4, name: '', key: xpub, scriptType: 'p2sh-p2wpkh' },
-      { line: 7, name: '', key: '', privateKey: true, error: 'Private key rejected' },
     ]);
+  });
+
+  it('rejects the whole file when any record or field holds private material', () => {
+    const savings = JSON.stringify({ type: 'xpub', ref: zpub, label: 'Savings' });
+    const rows = [
+      { type: 'xpub', ref: xprv, label: 'Hot' },
+      { type: 'xpub', ref: `wpkh([d34db33f/84h/0h/0h]${xprv}/0/*)` },
+      { type: 'xpub', ref: zpub, label: seed },
+      { type: 'tx', ref: 'a'.repeat(64), label: `backup ${wif}` },
+      { type: 'xpub', ref: zpub, origin: rawKey },
+      { type: 'tx', ref: 'a'.repeat(64), label: 'Rent', note: { key: rawKey } },
+      { type: 'key', ref: rawKey },
+    ];
+    for (const row of rows)
+      expect(() => parseBip329Wallets(`${savings}\n${JSON.stringify(row)}`)).toThrow(
+        'This file contains a private key or seed phrase. Nothing was imported or kept.',
+      );
+    expect(() => parseBip329Wallets(`${savings}\nnot json ${rawKey}`)).toThrow(
+      BulkImportPrivateKeyError,
+    );
   });
 });
 

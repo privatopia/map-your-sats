@@ -15,7 +15,7 @@ import {
 /** Addresses checked beyond LND's reported key counts. LND hands out addresses that are
  * never used, so its counts are a better bound than a gap limit. */
 export const LND_KEY_COUNT_MARGIN = 100;
-const MAX_LND_EXPORT_BYTES = 5_000_000;
+export const MAX_LND_EXPORT_BYTES = 5_000_000;
 const MAX_LND_ACCOUNTS = 1_000;
 
 /** One account of `lncli wallet accounts list`, with field names normalized. */
@@ -337,18 +337,30 @@ export function lndWalletName(
   return `${groupName.trim()}${account} · ${plan.label}`.slice(0, MAX_WALLET_NAME_LENGTH);
 }
 
-/** Addresses the planned wallets check on every refresh, against the workspace limit. */
+/**
+ * Addresses the planned wallets can hold, against the workspace limit. Each branch is checked
+ * up to the session's addresses per branch, raised to the wallet's scan floor; `floor` is the
+ * part every refresh checks regardless of the gap limit.
+ */
 export function lndAddressBudget(
   plans: readonly Extract<LndAccountPlan, { kind: 'wallet' }>[],
   existing: readonly Pick<Wallet, 'addresses'>[],
-): { planned: number; existing: number; limit: number; fits: boolean } {
+  addressesPerBranch: number,
+): { planned: number; floor: number; existing: number; limit: number; fits: boolean } {
+  const perBranch = Math.max(0, Math.floor(addressesPerBranch));
+  const branch = (floor = 0) => Math.max(perBranch, Math.min(MAX_SCAN_FLOOR, floor));
   const planned = plans.reduce(
+    (sum, plan) => sum + branch(plan.scanFloor?.receive) + branch(plan.scanFloor?.change),
+    0,
+  );
+  const floor = plans.reduce(
     (sum, plan) => sum + (plan.scanFloor ? plan.scanFloor.receive + plan.scanFloor.change : 0),
     0,
   );
   const used = existing.reduce((sum, wallet) => sum + wallet.addresses.length, 0);
   return {
     planned,
+    floor,
     existing: used,
     limit: MAX_WORKSPACE_WALLET_ADDRESSES,
     fits: planned + used <= MAX_WORKSPACE_WALLET_ADDRESSES,

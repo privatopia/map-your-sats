@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sha256 } from '@noble/hashes/sha2.js';
 
 /**
  * Human-recorded fiat values of a purchase (inflow) or sale (outflow), kept beside the other
@@ -64,8 +65,11 @@ export const MAX_FIAT_RECORDS = 50_000;
 export const MAX_FIAT_EVIDENCE = 20;
 const MAX_FEE_BTC = 21_000_000;
 
-const hasDecimals = (places: number) => (value: number) =>
-  Math.abs(Math.round(value * 10 ** places) - value * 10 ** places) < 1e-6;
+/**
+ * True when `value` is the number a decimal with at most `places` decimals parses to. Compares
+ * the rounded decimal rather than an absolute tolerance, which large amounts exceed.
+ */
+const hasDecimals = (places: number) => (value: number) => Number(value.toFixed(places)) === value;
 const hasTwoDecimals = hasDecimals(2);
 
 /** A real calendar date in `YYYY-MM-DD` form. */
@@ -223,6 +227,28 @@ export function setTransactionFiat<T extends WithFiat>(
 export async function sha256Hex(data: ArrayBuffer | Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', data as BufferSource);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** Largest evidence file that is fingerprinted. */
+export const MAX_FIAT_EVIDENCE_BYTES = 1_000_000_000;
+const EVIDENCE_CHUNK_BYTES = 8 * 1024 * 1024;
+
+/**
+ * SHA-256 of an evidence file, read in bounded chunks so a large file never sits in memory
+ * whole. Larger files than `MAX_FIAT_EVIDENCE_BYTES` are refused before reading.
+ */
+export async function sha256HexOfFile(
+  file: Blob,
+  chunkBytes = EVIDENCE_CHUNK_BYTES,
+): Promise<string> {
+  if (file.size > MAX_FIAT_EVIDENCE_BYTES)
+    throw new Error(
+      `The file is larger than ${(MAX_FIAT_EVIDENCE_BYTES / 1_000_000_000).toLocaleString('en-US')} GB.`,
+    );
+  const hash = sha256.create();
+  for (let offset = 0; offset < file.size; offset += chunkBytes)
+    hash.update(new Uint8Array(await file.slice(offset, offset + chunkBytes).arrayBuffer()));
+  return [...hash.digest()].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 /** Add one evidence entry, replacing an entry for the same file. */

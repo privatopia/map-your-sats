@@ -57,7 +57,8 @@ export interface WalletScanEnvironment {
   ) => Promise<WalletRefreshResult>;
   analyze: (walletIds: string[], signal: AbortSignal) => Promise<AnalysisScan | undefined>;
   watchedAddresses: (signal: AbortSignal) => Promise<unknown>;
-  throttleAutosave: (active: boolean) => void;
+  /** Throttles autosave of the current session; the release applies to that same session. */
+  holdAutosave: () => () => void;
   notify: (message: string) => void;
 }
 
@@ -112,6 +113,10 @@ export class WalletScanQueue {
   private wake?: () => void;
   private modes = new Map<string, { activeOnly: boolean }>();
   private watchesDue = false;
+  /** Wallets scanned with deferred analysis that the next analysis pass covers. */
+  private analysisDue = new Set<string>();
+  /** An import joined while analysis was running, so another pass follows it. */
+  private analysisAgain = false;
   private disposed = false;
   private lastProgress = { id: '', at: -Infinity };
   /** Last attempt per wallet in this session, including failures, for monitoring cadence. */
@@ -167,10 +172,11 @@ export class WalletScanQueue {
         const rest = run.walletIds.filter((id) => !added.includes(id));
         const scanned = rest.filter((id) => run.wallets[id]?.status !== 'queued');
         const queued = rest.filter((id) => run.wallets[id]?.status === 'queued');
+        if (kind === 'import' && run.analysis === 'running') this.analysisAgain = true;
         return {
           ...run,
           kind: RANK[kind] > RANK[run.kind] ? kind : run.kind,
-          analysis: kind === 'import' && run.analysis === 'none' ? 'deferred' : run.analysis,
+          analysis: kind === 'import' && run.analysis !== 'running' ? 'deferred' : run.analysis,
           walletIds: options.front
             ? [...scanned, ...added, ...queued]
             : [...scanned, ...queued, ...added],
@@ -182,6 +188,8 @@ export class WalletScanQueue {
       });
       return this.draining ?? Promise.resolve();
     }
+    this.analysisDue.clear();
+    this.analysisAgain = false;
     this.publish({
       run: {
         kind,
@@ -251,13 +259,12 @@ export class WalletScanQueue {
   private start(): Promise<void> {
     const environment = this.environment;
     if (!environment) return Promise.resolve();
-    // One hold for the whole run, released with the same session's operations.
-    const throttle = environment.throttleAutosave;
-    throttle(true);
+    // One hold for the whole run, released on the session that took it.
+    const release = environment.holdAutosave();
     const draining = this.drain()
       .catch(() => {})
       .finally(() => {
-        throttle(false);
+        release();
         if (this.draining === draining) this.draining = undefined;
         this.updateRun((run) => ({
           ...run,
@@ -277,19 +284,99 @@ export class WalletScanQueue {
     return draining;
   }
 
+  /**
+   * Scans queued wallets, then runs deferred analysis and watched-address checks. Wallets
+   * queued meanwhile, or work interrupted by Pause, start another pass, so a request that
+   * arrives late in a run is never dropped.
+   */
   private async drain() {
+    for (;;) {
+      if (!(await this.scanQueued())) return;
+      const environment = this.environment;
+      const run = this.snapshot.run;
+      if (!environment || !run || run.cancelled || this.disposed || !environment.isCurrent())
+        return;
+      if (run.analysis === 'deferred') await this.analyzeDeferred(environment, run);
+      else if (this.watchesDue) await this.checkWatchedAddresses(environment);
+      if (!this.hasWork()) return;
+    }
+  }
+
+  /** True when a queued wallet, deferred analysis or watched-address check remains. */
+  private hasWork() {
+    const run = this.snapshot.run;
+    if (!run || run.cancelled || this.disposed) return false;
+    return (
+      run.paused ||
+      run.analysis === 'deferred' ||
+      this.watchesDue ||
+      run.walletIds.some((id) => run.wallets[id]?.status === 'queued')
+    );
+  }
+
+  private async analyzeDeferred(environment: WalletScanEnvironment, run: WalletScanRun) {
+    const ids = run.walletIds.filter(
+      (id) =>
+        this.analysisDue.has(id) && ['done', 'partial'].includes(run.wallets[id]?.status ?? ''),
+    );
+    if (!ids.length) {
+      this.updateRun((value) => ({ ...value, analysis: 'none' }));
+      return;
+    }
+    this.analysisAgain = false;
+    this.updateRun((value) => ({ ...value, analysis: 'running' }));
+    const controller = new AbortController();
+    const current = { id: '', controller, pausing: false };
+    this.current = current;
+    try {
+      await environment.analyze(ids, controller.signal);
+      for (const id of ids) this.analysisDue.delete(id);
+      this.updateRun((value) => ({ ...value, analysis: 'done' }));
+    } catch {
+      // Pause keeps the analysis due and runs it again on resume.
+      if (current.pausing) this.updateRun((value) => ({ ...value, analysis: 'deferred' }));
+      else {
+        for (const id of ids) this.analysisDue.delete(id);
+        this.updateRun((value) => ({ ...value, analysis: 'failed' }));
+      }
+    } finally {
+      if (this.current === current) this.current = undefined;
+    }
+    if (this.analysisAgain && this.snapshot.run?.analysis !== 'deferred')
+      this.updateRun((value) => ({ ...value, analysis: 'deferred' }));
+    this.analysisAgain = false;
+  }
+
+  private async checkWatchedAddresses(environment: WalletScanEnvironment) {
+    this.watchesDue = false;
+    this.attempted.set(WATCHED_ADDRESSES, Date.now());
+    const controller = new AbortController();
+    const current = { id: '', controller, pausing: false };
+    this.current = current;
+    try {
+      await environment.watchedAddresses(controller.signal);
+    } catch {
+      // Completed address checks are retained by the observation owner; Pause checks again.
+      if (current.pausing) this.watchesDue = true;
+    } finally {
+      if (this.current === current) this.current = undefined;
+    }
+  }
+
+  /** Scans queued wallets one at a time. False when the run should stop. */
+  private async scanQueued(): Promise<boolean> {
     for (;;) {
       const environment = this.environment;
       const run = this.snapshot.run;
       if (this.disposed || !environment || !run || run.cancelled || !environment.isCurrent())
-        return;
+        return false;
       if (run.paused) {
         await new Promise<void>((resolve) => (this.wake = resolve));
         this.wake = undefined;
         continue;
       }
       const id = run.walletIds.find((entry) => run.wallets[entry]?.status === 'queued');
-      if (!id) break;
+      if (!id) return true;
       const wallet = environment.wallet(id);
       if (!wallet) {
         this.setWallet(id, { status: 'not-scanned' });
@@ -303,15 +390,18 @@ export class WalletScanQueue {
       this.publish({
         refresh: { walletId: id, loading: true, message: `Refreshing ${wallet.name}`, error: '' },
       });
+      // During an import, analysis runs once at the end over every completed wallet.
+      const deferred = run.analysis === 'deferred';
       try {
         const result = await environment.refresh(wallet, {
           activeOnly: this.modes.get(id)?.activeOnly ?? false,
-          analysis: run.analysis === 'none',
+          analysis: !deferred,
           signal: controller.signal,
           onProgress: (progress) => this.progress(id, progress),
         });
-        if (!environment.isCurrent()) return;
+        if (!environment.isCurrent()) return false;
         const outcome = completedState(result);
+        if (deferred) this.analysisDue.add(id);
         this.setWallet(id, outcome.state);
         this.publish({
           checks: { ...this.snapshot.checks, [id]: { wallet: result.wallet, coins: result.coins } },
@@ -320,7 +410,7 @@ export class WalletScanQueue {
         if (this.snapshot.run?.kind === 'refresh' && this.snapshot.run.walletIds.length === 1)
           environment.notify(outcome.message);
       } catch (error) {
-        if (!environment.isCurrent() || this.disposed) return;
+        if (!environment.isCurrent() || this.disposed) return false;
         if (current.pausing) {
           this.setWallet(id, { status: 'queued' });
           this.publish({ refresh: { walletId: id, loading: false, message: 'Paused', error: '' } });
@@ -345,40 +435,6 @@ export class WalletScanQueue {
         }
       } finally {
         if (this.current === current) this.current = undefined;
-      }
-    }
-    const environment = this.environment;
-    const run = this.snapshot.run;
-    if (!environment || !run || run.cancelled || this.disposed) return;
-    if (run.analysis === 'deferred') {
-      const ids = run.walletIds.filter((id) =>
-        ['done', 'partial'].includes(run.wallets[id]?.status ?? ''),
-      );
-      if (ids.length) {
-        this.updateRun((value) => ({ ...value, analysis: 'running' }));
-        const controller = new AbortController();
-        this.current = { id: '', controller, pausing: false };
-        try {
-          await environment.analyze(ids, controller.signal);
-          this.updateRun((value) => ({ ...value, analysis: 'done' }));
-        } catch {
-          this.updateRun((value) => ({ ...value, analysis: 'failed' }));
-        } finally {
-          this.current = undefined;
-        }
-      } else this.updateRun((value) => ({ ...value, analysis: 'none' }));
-    }
-    if (this.watchesDue && environment.isCurrent() && !this.snapshot.run?.cancelled) {
-      this.watchesDue = false;
-      this.attempted.set(WATCHED_ADDRESSES, Date.now());
-      const controller = new AbortController();
-      this.current = { id: '', controller, pausing: false };
-      try {
-        await environment.watchedAddresses(controller.signal);
-      } catch {
-        // Completed address checks are retained by the observation owner.
-      } finally {
-        this.current = undefined;
       }
     }
   }

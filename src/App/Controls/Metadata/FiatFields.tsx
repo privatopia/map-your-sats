@@ -17,7 +17,7 @@ import {
   parsePremiumPercent,
   removeFiatEvidence,
   setTransactionFiat,
-  sha256Hex,
+  sha256HexOfFile,
   transactionFiat,
   type FiatChange,
   type FiatFeeCurrency,
@@ -139,7 +139,7 @@ export function FiatFields({
   ].filter((value) => value !== undefined).length;
   const addEvidence = async (file: File) => {
     try {
-      const sha256 = await sha256Hex(await file.arrayBuffer());
+      const sha256 = await sha256HexOfFile(file);
       const entry = { name: file.name.slice(0, 200) || 'Unnamed file', sha256 };
       addFiatEvidence(workspace, txid, entry);
       onChange((current) => addFiatEvidence(current, txid, entry));

@@ -11,6 +11,7 @@ import {
   parseFiatAmount,
   removeFiatEvidence,
   sha256Hex,
+  sha256HexOfFile,
   parsePremiumPercent,
   setTransactionFiat,
   transactionFiat,
@@ -159,6 +160,46 @@ describe('ramp details on fiat records', () => {
     expect(parseFeeAmount('1,5', 'EUR')).toBe(1.5);
     expect(parseFeeAmount('0.00012', 'BTC')).toBe(0.00012);
     expect(() => parseFeeAmount('0.001', 'EUR')).toThrow();
+  });
+
+  it('saves every amount and fee the input accepts, including large values', () => {
+    const workspace = createWorkspace('Large amounts', 'mainnet');
+    for (const text of [
+      '295714984.22',
+      '999999999999.99',
+      '1000000000000',
+      '0.07',
+      '1 234 567.89',
+    ]) {
+      const amount = parseFiatAmount(text)!;
+      const fee = parseFeeAmount(text, 'EUR')!;
+      const recorded = setTransactionFiat(workspace, txid, { amount, feeAmount: fee });
+      expect(transactionFiat(recorded, txid)).toMatchObject({ amount, feeAmount: fee });
+      expect(validateWorkspace(recorded, false).annotations.fiat).toEqual(
+        recorded.annotations.fiat,
+      );
+    }
+    for (const text of ['20999999.99999999', '123456.12345678', '0.00000001']) {
+      const fee = parseFeeAmount(text, 'BTC')!;
+      const recorded = setTransactionFiat(workspace, txid, { feeAmount: fee, feeCurrency: 'BTC' });
+      expect(transactionFiat(recorded, txid)).toMatchObject({ feeAmount: fee });
+    }
+    expect(() => setTransactionFiat(workspace, txid, { amount: 295714984.225 })).toThrow();
+    expect(() =>
+      setTransactionFiat(workspace, txid, { feeAmount: 123456.123456789, feeCurrency: 'BTC' }),
+    ).toThrow();
+  });
+
+  it('fingerprints evidence files in chunks and refuses oversized files before reading', async () => {
+    const bytes = new Uint8Array(1000).map((_, index) => index % 251);
+    const file = new Blob([bytes]);
+    expect(await sha256HexOfFile(file, 64)).toBe(await sha256Hex(bytes));
+    expect(await sha256HexOfFile(new Blob([]))).toBe(await sha256Hex(new Uint8Array()));
+    const huge = new Blob(['x']);
+    Object.defineProperty(huge, 'size', { value: 2_000_000_000 });
+    const slice = vi.spyOn(huge, 'slice');
+    await expect(sha256HexOfFile(huge)).rejects.toThrow('The file is larger than 1 GB.');
+    expect(slice).not.toHaveBeenCalled();
   });
 
   it('keeps evidence as name, local hash and note, one entry per file', async () => {

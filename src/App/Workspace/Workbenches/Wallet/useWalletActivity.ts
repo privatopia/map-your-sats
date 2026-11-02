@@ -120,7 +120,19 @@ export function useWalletActivity({
         const watched = session()?.data.chainData.watchedAddresses ?? [];
         if (watched.length) await transactions.observe.watchedAddresses(watched, { signal });
       },
-      throttleAutosave: (active) => session()?.throttleAutosave(active),
+      holdAutosave: () => {
+        // Bound to the session that takes the hold, so a release after lock and unlock
+        // cannot decrement a newer session's throttle.
+        const held = session();
+        if (!scope || held?.fetchScope !== scope) return () => {};
+        held.throttleAutosave(true);
+        let released = false;
+        return () => {
+          if (released) return;
+          released = true;
+          held.throttleAutosave(false);
+        };
+      },
       notify: setNotice,
     });
   });

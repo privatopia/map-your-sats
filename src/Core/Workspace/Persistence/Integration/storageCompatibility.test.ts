@@ -68,12 +68,7 @@ describe('storage names kept for compatibility with existing workspaces', () => 
     );
     expect(envelope.format).toBe('chaingraph-workspace');
   });
-
-  it('keeps the browser preference keys', () => {
-    const source = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
-    expect(source('../../../../App/Help/useTour.ts')).toContain("'chaingraph.tour.seen'");
-    expect(source('../../../../App/accentTheme.ts')).toContain("'chaingraph.accent-theme'");
-  });
+  // The browser preference keys are covered by src/App/browserPreferences.test.tsx.
 });
 
 describe('workspace files exported before the rename', () => {

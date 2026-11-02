@@ -81,6 +81,58 @@ describe('complete wallet refresh', () => {
     expect(data().name).toBe('Renamed workspace');
     expectObservations();
   });
+  it('rejects a refresh that would take the workspace over its wallet address limit', async () => {
+    const f = fixture();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ result: [] }))),
+    );
+    const other = {
+      ...f.wallet,
+      id: '30000000-0000-4000-8000-000000000002',
+      name: 'Large wallet',
+      addresses: Array.from({ length: 49_950 }, () => f.addresses[0]),
+    };
+    f.session.edit(
+      (current) => ({
+        ...current,
+        wallets: { ...current.wallets, definitions: [...current.wallets.definitions, other] },
+      }),
+      false,
+    );
+    const before = f.store.getUnlocked(f.session.data.id)!.data;
+    await expect(
+      f.acquisition.observe.walletRefresh(f.wallet, { gap: 20, maxIndex: 200 }),
+    ).rejects.toThrow(/Public wallet was not refreshed: .*50,000 wallet address limit/);
+    const after = f.store.getUnlocked(f.session.data.id)!.data;
+    expect(after.wallets).toBe(before.wallets);
+    expect(after.chainData.transactions[f.txid]).toBeUndefined();
+  });
+  it('does not analyse again on the first refresh after an accepted multi-wallet analysis', async () => {
+    const f = fixture();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ result: [] }))),
+    );
+    const scan = vi.spyOn(analysis, 'scanAnalysis');
+    // An import scans with analysis deferred, then analyses every wallet in one pass.
+    const imported = await f.acquisition.observe.walletRefresh(f.wallet, {
+      gap: 20,
+      maxIndex: 200,
+      analysis: false,
+    });
+    expect(scan).not.toHaveBeenCalled();
+    const pass = await f.acquisition.observe.walletAnalysis([f.wallet.id]);
+    expect(pass?.scope.txids).toEqual([f.txid]);
+    expect(scan).toHaveBeenCalledOnce();
+    const monitored = await f.acquisition.observe.walletRefresh(imported.wallet, {
+      gap: 20,
+      maxIndex: 200,
+      activeOnly: true,
+    });
+    expect(monitored.analysis).toBeUndefined();
+    expect(scan).toHaveBeenCalledOnce();
+  });
   it('continues beyond the first 100 addresses and only reruns analysis when material support changes', async () => {
     const f = fixture();
     const fetch = vi.fn(async () => new Response(JSON.stringify({ result: [] })));
