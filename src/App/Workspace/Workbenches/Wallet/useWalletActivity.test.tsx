@@ -341,3 +341,105 @@ describe('monitoring defaults', () => {
     expect(view.refresh).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('scan queue phases', () => {
+  const addImportedWallet = (view: ReturnType<typeof fixture>) =>
+    act(async () =>
+      view.store.getUnlocked(view.workspace.id)!.edit((current) => ({
+        ...current,
+        wallets: {
+          ...current.wallets,
+          definitions: [
+            ...current.wallets.definitions,
+            { ...current.wallets.definitions[0], id: importedId, scannedAt: undefined },
+          ],
+        },
+      })),
+    );
+  function holdAnalysis(view: ReturnType<typeof fixture>) {
+    const releases: (() => void)[] = [];
+    const analysis = vi.spyOn(view.acquisition.observe, 'walletAnalysis').mockImplementation(
+      (_ids, options) =>
+        new Promise((resolve, reject) => {
+          options?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('Aborted', 'AbortError')),
+          );
+          releases.push(() => resolve(undefined));
+        }),
+    );
+    return { analysis, release: () => releases.pop()?.() };
+  }
+
+  it('scans a wallet refresh requested while import analysis runs', async () => {
+    const view = fixture({ ready: true, busy: true, walletId: firstId });
+    const held = holdAnalysis(view);
+    await addImportedWallet(view);
+    view.rerender({ ready: true, busy: false, walletId: firstId });
+    await waitFor(() => expect(view.result.current.scan.run?.analysis).toBe('running'));
+    expect(held.analysis.mock.calls[0][0]).toEqual([importedId]);
+    let refreshed!: Promise<void>;
+    act(() => {
+      refreshed = view.result.current.run(
+        view.store.getUnlocked(view.workspace.id)!.data.wallets.definitions[0],
+      );
+    });
+    await act(async () => {
+      held.release();
+      await refreshed;
+    });
+    expect(view.refresh.mock.calls.map(([wallet]) => wallet.id)).toEqual([importedId, firstId]);
+    // The late refresh runs its own analysis, because the import pass already ended.
+    expect(view.refresh.mock.calls[1][1]).toMatchObject({ analysis: true });
+    const run = view.result.current.scan.run!;
+    expect(run.wallets[firstId]).toMatchObject({ status: 'done' });
+    expect(run).toMatchObject({ analysis: 'done', finished: true });
+  });
+
+  it('runs deferred analysis again after Pause and Resume instead of failing it', async () => {
+    const view = fixture({ ready: true, busy: true, walletId: firstId });
+    const held = holdAnalysis(view);
+    await addImportedWallet(view);
+    view.rerender({ ready: true, busy: false, walletId: firstId });
+    await waitFor(() => expect(view.result.current.scan.run?.analysis).toBe('running'));
+    act(() => view.result.current.scan.pause());
+    await waitFor(() =>
+      expect(view.result.current.scan.run).toMatchObject({ analysis: 'deferred', paused: true }),
+    );
+    expect(view.result.current.scan.run?.finished).toBe(false);
+    act(() => view.result.current.scan.resume());
+    await waitFor(() => expect(held.analysis).toHaveBeenCalledTimes(2));
+    await act(async () => held.release());
+    await waitFor(() =>
+      expect(view.result.current.scan.run).toMatchObject({ analysis: 'done', finished: true }),
+    );
+    expect(view.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases the autosave hold on the session that took it after lock and unlock', async () => {
+    const view = fixture({ ready: true, busy: true, walletId: firstId });
+    const pending: (() => void)[] = [];
+    const respond = view.refresh.getMockImplementation()!;
+    view.refresh.mockImplementation(
+      (wallet, options) =>
+        new Promise((resolve) => pending.push(() => resolve(respond(wallet, options)))),
+    );
+    const session = () => view.store.getUnlocked(view.workspace.id)!;
+    view.rerender({ ready: true, busy: false, walletId: firstId });
+    await waitFor(() => expect(pending).toHaveLength(1));
+    expect(session().autosaveThrottled).toBe(1);
+    view.rerender({ ready: false, busy: true, walletId: firstId });
+    await act(async () => {
+      await session().lock();
+      view.store.open(view.workspace, 'public fixture password');
+    });
+    view.rerender({ ready: true, busy: false, walletId: firstId });
+    await waitFor(() => expect(pending).toHaveLength(2));
+    expect(session().autosaveThrottled).toBe(1);
+    // The first session's scan ends now; its release must not touch the new session.
+    await act(async () => pending[0]());
+    await act(async () => {});
+    expect(session().autosaveThrottled).toBe(1);
+    await act(async () => pending[1]());
+    await waitFor(() => expect(session().autosaveThrottled).toBe(0));
+  });
+});
