@@ -58,7 +58,7 @@ describe('inherited BIP329 labels', () => {
         ]),
         sources,
       ),
-    ).toBe('[KYC +unknown] Coinbase, 2 unlabeled inflows, outside inputs, missing data');
+    ).toBe('[KYC +unknown] Coinbase, 2 unlabelled inflows, outside inputs, missing data');
     expect(inheritedLabelText(output(1, 'unknown', []), sources)).toBe('[UNKNOWN]');
   });
 

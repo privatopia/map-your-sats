@@ -6,12 +6,13 @@ import { openFixtureWorkspace } from '../fixtures/open-workspace';
 // themes. Screenshots land in artifacts/ (ignored by git) for manual review.
 const SHOTS = 'artifacts/tour';
 const SECTIONS = [
+  'Overview',
   'Inflows to label',
   'Outflows to label',
   'Coins',
-  'Mixing',
+  'KYC + noKYC combined',
   'Sources',
-  'Bridged',
+  'Accounts and swaps',
   'Possible own wallets',
 ];
 
@@ -73,7 +74,11 @@ for (const theme of ['light', 'dark'] as const) {
         ? control
         : page.getByRole('tab', { name: section, exact: false }).first();
       await tab.click();
-      await shot(page, `${theme}-1${index}-provenance-${section.toLowerCase().replace(/ /g, '-')}`);
+      const slug = section
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+      await shot(page, `${theme}-1${index}-provenance-${slug}`);
     }
 
     expect(errors, errors.join('\n')).toEqual([]);

@@ -1,5 +1,5 @@
-import { useId, useMemo, useState, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Pencil, Plus, X } from 'lucide-react';
 import { indexPreviousOutputs, type PreviousOutputIndex } from '../../../Core/ChainData';
 import {
   allWalletScripthashes,
@@ -22,6 +22,7 @@ import {
   type FiatChange,
   type FiatFeeCurrency,
   type FiatMethod,
+  type FiatRecord,
 } from '../../../Core/Workspace/Annotations/fiat';
 import type { Workspace } from '../../../Core/Workspace/workspace';
 
@@ -291,6 +292,91 @@ export function FiatFields({
         </span>
       )}
     </span>
+  );
+}
+
+/** "€3,000 paid · 6% premium · SEPA transfer", or undefined when nothing is recorded. */
+export function fiatSummary(
+  record: FiatRecord | undefined,
+  direction: 'paid' | 'received',
+): string | undefined {
+  if (!record) return undefined;
+  const parts: string[] = [];
+  if (record.amount !== undefined)
+    parts.push(
+      `${new Intl.NumberFormat(undefined, { style: 'currency', currency: record.currency }).format(record.amount)} ${direction}`,
+    );
+  if (record.premiumPercent !== undefined) parts.push(`${record.premiumPercent}% premium`);
+  if (record.method) parts.push(METHOD_NAMES[record.method]);
+  const more = [
+    record.feeAmount,
+    record.tradeDate,
+    record.externalRef,
+    record.evidence?.length,
+  ].filter((value) => value !== undefined).length;
+  if (more) parts.push(`${more} more detail${more === 1 ? '' : 's'}`);
+  return parts.length ? parts.join(' · ') : undefined;
+}
+
+/** Fiat fields behind "Add trade details" for dense lists: a compact summary with an edit
+ * action once something is recorded. */
+export function CollapsedFiatFields({
+  label,
+  ...props
+}: Parameters<typeof FiatFields>[0] & {
+  /** Names the record in the accessible names of the add and edit actions. */
+  label: string;
+}) {
+  const summary = fiatSummary(transactionFiat(props.workspace, props.txid), props.direction);
+  const [open, setOpen] = useState(false);
+  const fieldsRef = useRef<HTMLSpanElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const moveFocus = useRef(false);
+  useEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    if (open) fieldsRef.current?.querySelector<HTMLInputElement>('input')?.focus();
+    else toggleRef.current?.focus();
+  }, [open]);
+  const toggle = (next: boolean) => {
+    moveFocus.current = true;
+    setOpen(next);
+  };
+  if (open)
+    return (
+      <span className="fiat-disclosure" ref={fieldsRef}>
+        <FiatFields {...props} />
+        <button type="button" className="text-button" onClick={() => toggle(false)}>
+          Done
+        </button>
+      </span>
+    );
+  return summary ? (
+    <span className="fiat-summary">
+      <span className="fiat-summary-text">{summary}</span>
+      <button
+        ref={toggleRef}
+        type="button"
+        className="icon-button"
+        aria-label={`Edit trade details of ${label}`}
+        title="Edit trade details"
+        disabled={props.disabled}
+        onClick={() => toggle(true)}
+      >
+        <Pencil size={13} />
+      </button>
+    </span>
+  ) : (
+    <button
+      ref={toggleRef}
+      type="button"
+      className="text-button fiat-add"
+      aria-label={`Add trade details to ${label}`}
+      disabled={props.disabled}
+      onClick={() => toggle(true)}
+    >
+      <Plus size={13} aria-hidden="true" /> Add trade details
+    </button>
   );
 }
 

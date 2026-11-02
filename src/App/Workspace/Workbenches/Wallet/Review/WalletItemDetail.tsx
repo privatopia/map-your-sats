@@ -39,6 +39,7 @@ import { WalletCounterpartyContext } from '../WalletCounterparties';
 import { TransactionFiatFields } from '../../../../Controls/Metadata/FiatFields';
 import { WalletMetadataFields, WalletIconEdit } from '../WalletMetadataFields';
 import { WalletReference } from '../WalletReference';
+import { TransactionProvenanceBadge } from '../TransactionProvenanceBadge';
 import { CopyButton } from '../../../../Controls/CopyButton';
 import { ResponsiveIdentifier } from '../../../../Controls/Display/ResponsiveIdentifier';
 import { TransactionTimestamp } from '../../../../Controls/Display/TransactionBlockTime';
@@ -708,6 +709,13 @@ function WalletDetailFrame({
                   TRANSACTION
                   {row.walletTransaction && ` ${row.walletTransaction.direction.toUpperCase()}`}
                 </span>
+                {row.walletTransaction && row.txid && (
+                  <TransactionProvenanceBadge
+                    workspace={workspace}
+                    txid={row.txid}
+                    direction={row.walletTransaction.direction}
+                  />
+                )}
                 {matchesWalletStatus(row, 'open') && (
                   <span className="wallet-transaction-review-status">Needs review</span>
                 )}

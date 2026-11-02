@@ -15,10 +15,52 @@ export const PROVENANCE_STATUS_GROUPS: readonly ProvenanceStatusGroup[] = [
 export const PROVENANCE_GROUP_NAMES: Record<ProvenanceStatusGroup, string> = {
   kyc: 'KYC',
   nokyc: 'noKYC',
-  mixed: 'MIXED',
-  partial: '+unknown',
-  unknown: 'UNKNOWN',
+  mixed: 'Mixed',
+  partial: 'Partly unknown',
+  unknown: 'Unknown',
 };
+
+/** What each group means, for tooltips and accessible descriptions. */
+export const PROVENANCE_GROUP_DESCRIPTIONS: Record<ProvenanceStatusGroup, string> = {
+  kyc: 'Only from sources you marked KYC',
+  nokyc: 'Only from sources you marked noKYC',
+  mixed: 'KYC and noKYC coins combined',
+  partial: 'KYC or noKYC coins combined with unclassified coins from outside your wallets',
+  unknown: 'Only from sources you have not marked KYC or noKYC',
+};
+
+/** Status names in the app. Exported labels keep `PROVENANCE_STATUS_NAMES`. */
+export const PROVENANCE_STATUS_LABELS: Record<ProvenanceStatus, string> = {
+  kyc: 'KYC',
+  nokyc: 'noKYC',
+  mixed: 'Mixed',
+  'kyc+unknown': 'KYC + outside coins',
+  'nokyc+unknown': 'noKYC + outside coins',
+  unknown: 'Unknown',
+};
+
+/** Shape drawn beside a status, so the class never depends on colour alone. */
+export type ProvenanceMarkShape =
+  'circle' | 'diamond' | 'half' | 'ring' | 'hollow-diamond' | 'square';
+
+export function provenanceMarkShape(
+  status: ProvenanceStatus | ProvenanceStatusGroup,
+): ProvenanceMarkShape {
+  switch (status) {
+    case 'kyc':
+      return 'circle';
+    case 'nokyc':
+      return 'diamond';
+    case 'mixed':
+      return 'half';
+    case 'nokyc+unknown':
+      return 'hollow-diamond';
+    case 'unknown':
+      return 'square';
+    default:
+      return 'ring';
+  }
+}
 
 export function provenanceStatusGroup(status: ProvenanceStatus): ProvenanceStatusGroup {
   return status === 'kyc+unknown' || status === 'nokyc+unknown' ? 'partial' : status;
@@ -53,6 +95,12 @@ export function provenanceStatusColor(
 /** The same colour as a CSS custom property, so styled elements follow theme changes. */
 export function provenanceStatusCssColor(status: ProvenanceStatus): string {
   return `var(--color-provenance-${statusColorKey(status)})`;
+}
+
+/** Colour of a group: the partial group mixes both classes, so it takes the unknown hue as the
+ * Graph legend does. */
+export function provenanceGroupCssColor(group: ProvenanceStatusGroup): string {
+  return provenanceStatusCssColor(group === 'partial' ? 'unknown' : group);
 }
 
 /** Colors for KYC / noKYC tags created from the Provenance view. */

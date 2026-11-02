@@ -1,14 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import { download } from '../../../../../Core/Browser/download';
 import { allWalletScripthashes } from '../../../../../Core/Workspace/Provenance/inheritance';
 import { exportInheritedLabels } from '../../../../../Core/Workspace/Provenance/provenanceLabels';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
+import { AnchoredPopover } from '../../../../Controls/AnchoredPopover';
+import type { ProvenanceStatusGroup } from '../../../../Controls/Display/provenanceStatus';
 import type { WorkspaceController } from '../../../useWorkspace';
 import { useWorkspaceProvenance } from '../../../useWorkspaceProvenance';
 import { usePossibleOwnWallets } from '../../../usePossibleOwnWallets';
 import { PossibleOwnWalletList } from './PossibleOwnWallets';
-import { CoinList, MixingList, SourceList } from './ProvenanceLists';
+import { CoinList, CombinedList, SourceList } from './ProvenanceLists';
+import { ProvenanceOverview } from './ProvenanceOverview';
 import {
   BridgedList,
   InflowWorklist,
@@ -19,15 +22,50 @@ import { worklistProgress } from './provenanceView';
 import './provenance-workbench.css';
 
 export type ProvenanceSection =
-  'inflows' | 'outflows' | 'coins' | 'mixing' | 'sources' | 'bridged' | 'possible';
-const SECTIONS: { id: ProvenanceSection; label: string }[] = [
-  { id: 'inflows', label: 'Inflows to label' },
-  { id: 'outflows', label: 'Outflows to label' },
-  { id: 'coins', label: 'Coins' },
-  { id: 'mixing', label: 'Mixing' },
-  { id: 'sources', label: 'Sources' },
-  { id: 'bridged', label: 'Bridged' },
-  { id: 'possible', label: 'Possible own wallets' },
+  'overview' | 'inflows' | 'outflows' | 'coins' | 'combined' | 'sources' | 'accounts' | 'possible';
+const SECTIONS: { id: ProvenanceSection; label: string; description: string }[] = [
+  {
+    id: 'overview',
+    label: 'Overview',
+    description: 'How much of your coins is KYC, noKYC or mixed, and what is left to label.',
+  },
+  {
+    id: 'inflows',
+    label: 'Inflows to label',
+    description: 'Incoming payments that still need a sender or a KYC or noKYC class.',
+  },
+  {
+    id: 'outflows',
+    label: 'Outflows to label',
+    description: 'Payments you sent that still need a recipient.',
+  },
+  {
+    id: 'coins',
+    label: 'Coins',
+    description: 'Your current coins with the class and sources they carry from your labels.',
+  },
+  {
+    id: 'combined',
+    label: 'KYC + noKYC combined',
+    description: 'Transactions that spent KYC and noKYC coins together, which links them on chain.',
+  },
+  {
+    id: 'sources',
+    label: 'Sources',
+    description: 'Everyone who sent you coins, what you still hold from them and where it went.',
+  },
+  {
+    id: 'accounts',
+    label: 'Accounts and swaps',
+    description:
+      'Coins that came back from your own exchange or Lightning accounts or from a swap you linked.',
+  },
+  {
+    id: 'possible',
+    label: 'Possible own wallets',
+    description:
+      'Outside addresses that moved coins from one of your wallets to another, found in loaded transactions. A suggestion is not proof of ownership.',
+  },
 ];
 
 export interface ProvenanceWorkbenchViewProps {
@@ -53,8 +91,18 @@ export function ProvenanceWorkbenchView({
   onOpenRecord,
   onAddWallet,
 }: ProvenanceWorkbenchViewProps) {
-  const [section, setSection] = useState<ProvenanceSection>('inflows');
+  const [section, setSection] = useState<ProvenanceSection>('overview');
+  const [coinFilter, setCoinFilter] = useState<{
+    group?: ProvenanceStatusGroup;
+    walletId?: string;
+    /** Remounts the list so a new filter from the overview replaces the previous one. */
+    key: number;
+  }>({ key: 0 });
   const [newestFirst, setNewestFirst] = useState(false);
+  const [exportAnchor, setExportAnchor] = useState<HTMLButtonElement>();
+  const exportId = useId();
+  const descriptionId = useId();
+  if (exportAnchor && !active) setExportAnchor(undefined);
   const hasWallets = workspace.wallets.definitions.length > 0;
   const result = useWorkspaceProvenance(workspace, shown && hasWallets);
   const possible = usePossibleOwnWallets(workspace, shown && hasWallets);
@@ -87,15 +135,16 @@ export function ProvenanceWorkbenchView({
     onOpenRecord,
     possible,
   };
-  const counts: Record<ProvenanceSection, number> = {
+  const counts: Record<Exclude<ProvenanceSection, 'overview'>, number> = {
     inflows: result.worklists.inflows.length,
     outflows: result.worklists.outflows.length,
-    bridged: result.bridges.size,
+    accounts: result.bridges.size,
     possible: possible.clusters.length,
     coins: result.coins.length,
-    mixing: result.contaminationEvents.length + result.disclosureEvents.length,
+    combined: result.contaminationEvents.length + result.disclosureEvents.length,
     sources: result.sources.size,
   };
+  const current = SECTIONS.find((entry) => entry.id === section)!;
   const order = (
     <button
       className="provenance-order"
@@ -113,7 +162,7 @@ export function ProvenanceWorkbenchView({
     }
     download('inherited-labels.jsonl', exported.content, 'application/x-ndjson');
     onNotice(
-      `Exported ${exported.recordCount.toLocaleString()} inherited output labels as unencrypted JSONL${
+      `Exported ${exported.recordCount.toLocaleString()} inherited output labels in an unencrypted file${
         exported.omitted
           ? `; ${exported.omitted.toLocaleString()} spent outputs left out at the 10,000-record limit`
           : ''
@@ -124,31 +173,82 @@ export function ProvenanceWorkbenchView({
     <div className="provenance-body">
       <header className="provenance-header">
         <h1>Provenance</h1>
-        <span className="provenance-export">
-          <span className="muted small">Unencrypted JSONL</span>
-          <button disabled={!active} onClick={exportLabels}>
-            <Download size={14} /> Export inherited labels (BIP329)
-          </button>
-        </span>
+        <button
+          disabled={!active}
+          aria-haspopup="dialog"
+          aria-expanded={!!exportAnchor}
+          onClick={(event) => setExportAnchor(event.currentTarget)}
+        >
+          <Download size={14} aria-hidden="true" /> Export inherited labels
+        </button>
+        {exportAnchor && (
+          <AnchoredPopover
+            id={exportId}
+            anchor={exportAnchor}
+            title="Export inherited labels"
+            width={340}
+            className="compact-controls"
+            onClose={() => setExportAnchor(undefined)}
+          >
+            <div className="provenance-export">
+              <p>
+                Saves the KYC or noKYC class and sources of your wallet coins as a label file
+                (BIP329 JSONL) that Sparrow and other wallets can import.
+              </p>
+              <p className="provenance-export-warning">
+                The file is not encrypted. Anyone who gets it can see where your coins came from.
+              </p>
+              <div className="provenance-export-actions">
+                <button onClick={() => setExportAnchor(undefined)}>Cancel</button>
+                <button
+                  className="primary"
+                  onClick={() => {
+                    setExportAnchor(undefined);
+                    exportLabels();
+                  }}
+                >
+                  <Download size={14} aria-hidden="true" /> Download file
+                </button>
+              </div>
+            </div>
+          </AnchoredPopover>
+        )}
       </header>
       <nav className="provenance-tabs" aria-label="Provenance sections">
         {SECTIONS.map(({ id, label }) => (
           <button
             key={id}
             aria-pressed={section === id}
+            aria-describedby={section === id ? descriptionId : undefined}
             className={section === id ? 'active' : ''}
             onClick={() => setSection(id)}
           >
-            {label} <span className="wallet-count">{counts[id].toLocaleString()}</span>
+            {label}
+            {id !== 'overview' && (
+              <span className="wallet-count">{counts[id].toLocaleString()}</span>
+            )}
           </button>
         ))}
       </nav>
+      <p className="provenance-description small muted" id={descriptionId}>
+        {current.description}
+      </p>
       {result.incomplete && (
         <p className="provenance-notice small">
           Some funding transactions are not loaded, so some coins may have more sources than shown.
         </p>
       )}
-      {section === 'inflows' ? (
+      {section === 'overview' ? (
+        <ProvenanceOverview
+          editing={editing}
+          possible={possible}
+          onOpenCoins={(filter) => {
+            setCoinFilter((previous) => ({ ...filter, key: previous.key + 1 }));
+            setSection('coins');
+          }}
+          onOpenSection={setSection}
+        />
+      ) : section === 'inflows' ? (
         <InflowWorklist
           editing={editing}
           progress={progress.inflows}
@@ -163,14 +263,19 @@ export function ProvenanceWorkbenchView({
           walletScripthashes={walletScripthashes}
           toolbar={order}
         />
-      ) : section === 'bridged' ? (
+      ) : section === 'accounts' ? (
         <BridgedList editing={editing} newestFirst={newestFirst} toolbar={order} />
       ) : section === 'possible' ? (
         <PossibleOwnWalletList editing={editing} possible={possible} />
       ) : section === 'coins' ? (
-        <CoinList viewing={editing} />
-      ) : section === 'mixing' ? (
-        <MixingList viewing={editing} />
+        <CoinList
+          key={coinFilter.key}
+          viewing={editing}
+          initialGroup={coinFilter.group}
+          initialWalletId={coinFilter.walletId}
+        />
+      ) : section === 'combined' ? (
+        <CombinedList viewing={editing} />
       ) : (
         <SourceList viewing={editing} />
       )}

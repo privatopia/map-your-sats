@@ -24,6 +24,7 @@ import {
   classifyProvenanceTag,
   computeProvenance,
   listOutflowsFundedBy,
+  transactionProvenanceStatus,
 } from './provenance';
 
 const id = (n: number) => n.toString(16).padStart(64, '0');
@@ -194,6 +195,19 @@ describe('computeProvenance', () => {
     });
     // The mixed coin moving again (T5) does not repeat the event.
     expect(result.outputs.get(out(5, 1))?.status).toBe('mixed');
+  });
+
+  it('states the class of the coins a transaction received or spent', () => {
+    const result = computeProvenance(labelledScenario());
+    expect(transactionProvenanceStatus(result, id(1), 'received')).toBe('kyc');
+    expect(transactionProvenanceStatus(result, id(1), 'sent')).toBeUndefined();
+    // T4 spends a KYC and a noKYC coin together.
+    expect(transactionProvenanceStatus(result, id(4), 'sent')).toBe('mixed');
+    expect(transactionProvenanceStatus(result, id(4), 'received')).toBe('mixed');
+    // A spent coin the result does not know adds an unknown part.
+    const withoutInput = { ...result, outputs: new Map(result.outputs) };
+    withoutInput.outputs.delete(out(2, 0));
+    expect(transactionProvenanceStatus(withoutInput, id(4), 'sent')).toBe('kyc+unknown');
   });
 
   it('carries the funding set to change outputs and closes recipients over each source', () => {

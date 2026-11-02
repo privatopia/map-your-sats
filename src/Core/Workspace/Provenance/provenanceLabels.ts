@@ -36,7 +36,7 @@ export function provenanceSourceNames(
     else if (source.kind === 'outside-inputs') outside = true;
     else missing = true;
   }
-  if (unlabeled) names.push(`${unlabeled} unlabeled inflow${unlabeled === 1 ? '' : 's'}`);
+  if (unlabeled) names.push(`${unlabeled} unlabelled inflow${unlabeled === 1 ? '' : 's'}`);
   if (outside) names.push('outside inputs');
   if (missing) names.push(MISSING_DATA_NAME);
   return names;

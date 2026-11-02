@@ -379,6 +379,8 @@ it('opens a handed-over transaction in the sidebar and keeps shortcuts working i
   expect(sidebar()).toBeNull();
 
   const showInflowOnGraph = async () => {
+    const tabs = await screen.findByRole('navigation', { name: 'Provenance sections' });
+    fireEvent.click(within(tabs).getByRole('button', { name: /^Inflows to label/ }));
     const inflows = await screen.findByRole('region', { name: 'Inflows to label' });
     const row = within(inflows).getByRole('listitem', { name: `inflow ${short(INFLOW.txid)}` });
     await act(async () => {

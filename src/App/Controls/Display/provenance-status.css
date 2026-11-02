@@ -1,0 +1,19 @@
+.provenance-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px 0 6px;
+  border: 1px solid var(--provenance-status-color);
+  border-radius: var(--radius-pill);
+  color: var(--provenance-status-color);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.provenance-status.is-partial {
+  border-style: dashed;
+}
+.provenance-mark {
+  flex: none;
+}

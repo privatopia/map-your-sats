@@ -13,6 +13,27 @@ interface Confirming {
 
 export const ownWalletScore = (score: number) => `${Math.round(score * 100)}%`;
 
+export type OwnWalletConfidence = 'Very likely' | 'Possible' | 'Unlikely';
+
+/** Plain confidence for a suggestion's score; the percentage stays available on hover. */
+export function ownWalletConfidence(score: number): OwnWalletConfidence {
+  if (score >= 0.85) return 'Very likely';
+  if (score >= 0.4) return 'Possible';
+  return 'Unlikely';
+}
+
+export function ConfidenceBadge({ score }: { score: number }) {
+  const confidence = ownWalletConfidence(score);
+  return (
+    <span
+      className={`provenance-badge provenance-confidence is-${confidence === 'Very likely' ? 'high' : confidence === 'Possible' ? 'medium' : 'low'}`}
+      title={`Score ${ownWalletScore(score)}`}
+    >
+      {confidence}
+    </span>
+  );
+}
+
 /** Confirm a suggested cluster as the user's own unknown wallet in one edit. */
 export function confirmOwnWallet(editing: Confirming, cluster: PossibleOwnWallet, name?: string) {
   editing.onChange((current) =>
@@ -40,9 +61,8 @@ export function OwnWalletHint({
   if (!cluster) return null;
   return (
     <div className="provenance-row-fields provenance-hint">
-      <span>
-        Possibly a transfer via an unknown own wallet (score {ownWalletScore(cluster.score)})
-      </span>
+      <span>Transfer through an unknown wallet of yours?</span>
+      <ConfidenceBadge score={cluster.score} />
       <button
         disabled={!editing.active || editing.busy}
         aria-label={`This is mine: ${cluster.addresses.map((address) => short(address)).join(', ')}`}

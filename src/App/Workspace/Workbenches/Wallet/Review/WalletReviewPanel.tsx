@@ -77,6 +77,7 @@ import { WalletDecisionButtons, type WalletDecisionAction } from './WalletReview
 import { WalletRelatedSelection } from '../WalletRelatedSelection';
 import { matchRelatedEntities } from '../walletRelatedSelection';
 import { WalletRowAttention } from './WalletRowAttention';
+import { TransactionProvenanceBadge } from '../TransactionProvenanceBadge';
 import { WalletHelp } from '../../../../Controls/Display/WalletHelp';
 import { TransactionTimestamp } from '../../../../Controls/Display/TransactionBlockTime';
 import { walletRecordBlockObservation } from '../../../../../Core/Workspace/Wallets/walletRecordBlockObservation';
@@ -1048,6 +1049,11 @@ export function WalletReviewPanel(
                 : ''
             }
             onClick={() => changeTab(id)}
+            title={
+              id === 'review'
+                ? `${openReviewCount.toLocaleString()} open review items across this wallet's transactions, coins and addresses`
+                : undefined
+            }
           >
             <Icon size={14} /> {label}
             {id === 'review' && <span className="wallet-count">{openReviewCount}</span>}
@@ -1115,7 +1121,7 @@ export function WalletReviewPanel(
                   navigation.filter({ reviewOnly: !reviewOnly });
                 }}
               >
-                To review ({outstandingRecordCount})
+                {tabLabel} to review ({outstandingRecordCount})
               </button>
             )}
             {(tab === 'addresses' || tab === 'sources' || tab === 'destinations') && (
@@ -1219,7 +1225,7 @@ export function WalletReviewPanel(
                 }}
               >
                 <option value="all">All</option>
-                <option value="unlabeled">Unlabeled</option>
+                <option value="unlabeled">Unlabelled</option>
                 <option value="labeled">Labelled</option>
               </select>
             </label>
@@ -1507,6 +1513,13 @@ export function WalletReviewPanel(
                                           ? 'No annotation needed'
                                           : 'Cannot identify'}
                             </span>
+                          )}
+                          {row.walletTransaction && row.txid && (
+                            <TransactionProvenanceBadge
+                              workspace={workspace}
+                              txid={row.txid}
+                              direction={row.walletTransaction.direction}
+                            />
                           )}
                           {row.kind !== 'address' && row.txid && (
                             <TransactionTimestamp

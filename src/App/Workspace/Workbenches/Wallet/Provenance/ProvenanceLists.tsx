@@ -1,12 +1,16 @@
 import { useMemo, useState } from 'react';
 import { short } from '../../../../../Core/Formatting';
-import type { ProvenanceStatus } from '../../../../../Core/Workspace/Provenance/provenance';
-import { PROVENANCE_STATUS_NAMES } from '../../../../../Core/Workspace/Provenance/provenanceLabels';
+import type { CSSProperties } from 'react';
 import { Amount } from '../../../../Controls/Display/Amount';
 import {
+  ProvenanceMark,
+  ProvenanceStatusBadge as StatusBadge,
+} from '../../../../Controls/Display/ProvenanceStatusBadge';
+import {
+  PROVENANCE_GROUP_DESCRIPTIONS,
   PROVENANCE_GROUP_NAMES,
   PROVENANCE_STATUS_GROUPS,
-  provenanceStatusCssColor,
+  provenanceGroupCssColor,
   provenanceStatusGroup,
   type ProvenanceStatusGroup,
 } from '../../../../Controls/Display/provenanceStatus';
@@ -29,19 +33,6 @@ const euro = (amount: number) =>
   new Intl.NumberFormat(undefined, { style: 'currency', currency: 'EUR' }).format(amount);
 
 type Viewing = Pick<ProvenanceEditing, 'workspace' | 'result' | 'active' | 'onOpenRecord'>;
-
-export function StatusBadge({ status }: { status: ProvenanceStatus }) {
-  return (
-    <span
-      className="provenance-status"
-      style={
-        { '--provenance-status-color': provenanceStatusCssColor(status) } as React.CSSProperties
-      }
-    >
-      {PROVENANCE_STATUS_NAMES[status]}
-    </span>
-  );
-}
 
 function ShowMore({ shown, total, onMore }: { shown: number; total: number; onMore: () => void }) {
   return total > shown ? (
@@ -76,10 +67,18 @@ function OpenButtons({ ids, label, viewing }: { ids: string[]; label: string; vi
   );
 }
 
-export function CoinList({ viewing }: { viewing: Viewing }) {
+export function CoinList({
+  viewing,
+  initialGroup,
+  initialWalletId,
+}: {
+  viewing: Viewing;
+  initialGroup?: ProvenanceStatusGroup;
+  initialWalletId?: string;
+}) {
   const { workspace, result } = viewing;
-  const [group, setGroup] = useState<ProvenanceStatusGroup | 'all'>('all');
-  const [walletId, setWalletId] = useState('all');
+  const [group, setGroup] = useState<ProvenanceStatusGroup | 'all'>(initialGroup ?? 'all');
+  const [walletId, setWalletId] = useState(initialWalletId ?? 'all');
   const [limit, setLimit] = useState(PAGE);
   const walletCoins = useMemo(
     () =>
@@ -94,6 +93,7 @@ export function CoinList({ viewing }: { viewing: Viewing }) {
       ? walletCoins
       : walletCoins.filter((coin) => provenanceStatusGroup(coin.status) === group);
   const shown = coins.slice(0, limit);
+  const unchecked = coins.filter((coin) => coin.spendState === 'unknown').length;
   return (
     <section aria-label="Coins">
       <div className="provenance-section-heading">
@@ -103,19 +103,18 @@ export function CoinList({ viewing }: { viewing: Viewing }) {
               key={entry}
               aria-pressed={group === entry}
               className={group === entry ? 'active' : ''}
+              title={PROVENANCE_GROUP_DESCRIPTIONS[entry]}
               onClick={() => {
                 setGroup((current) => (current === entry ? 'all' : entry));
                 setLimit(PAGE);
               }}
             >
               <span
-                className="provenance-dot"
-                style={{
-                  backgroundColor: provenanceStatusCssColor(
-                    entry === 'partial' ? 'kyc+unknown' : entry,
-                  ),
-                }}
-              />
+                className="provenance-group-mark"
+                style={{ color: provenanceGroupCssColor(entry) } as CSSProperties}
+              >
+                <ProvenanceMark status={entry} />
+              </span>
               {PROVENANCE_GROUP_NAMES[entry]}
               <Amount value={totals[entry].valueSats} as="small" />
               <span className="wallet-count">{totals[entry].count.toLocaleString()}</span>
@@ -145,7 +144,12 @@ export function CoinList({ viewing }: { viewing: Viewing }) {
             ))}
         </select>
       </div>
-      <p className="provenance-keys small muted">Inherited from your labels</p>
+      {unchecked > 0 && (
+        <p className="provenance-keys small muted">
+          Spend status not checked for {unchecked.toLocaleString()} of these coins; some may already
+          be spent.
+        </p>
+      )}
       {!coins.length ? (
         <p className="provenance-empty">
           {result.coins.length
@@ -172,8 +176,10 @@ export function CoinList({ viewing }: { viewing: Viewing }) {
                         Incomplete
                       </span>
                     )}
-                    {coin.spendState === 'unknown' && (
-                      <span className="small muted">Spend status unknown</span>
+                    {coin.spendState === 'unspent-at-check' && (
+                      <span className="small muted" title={coin.checkedAt}>
+                        Unspent{coin.checkedAt ? ` at ${coin.checkedAt.slice(0, 10)}` : ''}
+                      </span>
                     )}
                     {loaded && (
                       <OpenButtons ids={[coin.outputId]} label={label} viewing={viewing} />
@@ -206,14 +212,14 @@ export function CoinList({ viewing }: { viewing: Viewing }) {
   );
 }
 
-export function MixingList({ viewing }: { viewing: Viewing }) {
+export function CombinedList({ viewing }: { viewing: Viewing }) {
   const { workspace, result } = viewing;
   const [limit, setLimit] = useState(PAGE);
   const events = [...result.contaminationEvents].reverse();
   const disclosures = [...result.disclosureEvents].reverse();
   const shown = events.slice(0, limit);
   return (
-    <section aria-label="Mixing">
+    <section aria-label="KYC + noKYC combined">
       {!events.length && !disclosures.length ? (
         <p className="provenance-empty">No transaction combines KYC and noKYC coins.</p>
       ) : (
@@ -274,8 +280,8 @@ export function MixingList({ viewing }: { viewing: Viewing }) {
           />
           {disclosures.length > 0 && (
             <>
-              <h2 className="provenance-subheading">noKYC coins disclosed to a KYC venue</h2>
-              <ol className="provenance-list" aria-label="noKYC coins disclosed to a KYC venue">
+              <h2 className="provenance-subheading">noKYC coins revealed to a KYC service</h2>
+              <ol className="provenance-list" aria-label="noKYC coins revealed to a KYC service">
                 {disclosures.map((event) => {
                   const label = `disclosure ${short(event.transactionId)}`;
                   return (

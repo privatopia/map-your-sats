@@ -893,7 +893,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
               : addSource({
                   id: `unlabeled:${txid}:${output.vout}`,
                   kind: 'unlabeled-inflow',
-                  name: `Unlabeled inflow ${shortTransaction(txid)}:${output.vout}`,
+                  name: `Unlabelled inflow ${shortTransaction(txid)}:${output.vout}`,
                   transactionId: txid,
                   outputId: output.id,
                   tags: EMPTY,
@@ -968,7 +968,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
           const outsideId = addSource({
             id: `outside:${txid}`,
             kind: 'outside-inputs',
-            name: `Outside inputs ${shortTransaction(txid)}`,
+            name: `Coins from people outside your wallets (${shortTransaction(txid)})`,
             transactionId: txid,
             likelyCoinJoin,
             tags: EMPTY,
@@ -1320,6 +1320,27 @@ export function provenanceStatus(
   if (value.kyc) return value.unclassified ? 'kyc+unknown' : 'kyc';
   if (value.noKyc) return value.unclassified ? 'nokyc+unknown' : 'nokyc';
   return 'unknown';
+}
+
+/** Class of the coins a wallet transaction received (its own outputs) or spent (its wallet
+ * inputs), combined like a consolidation. A spent coin missing from the result counts as
+ * unclassified. Undefined when the transaction has no such coins in the result. */
+export function transactionProvenanceStatus(
+  result: Pick<ProvenanceResult, 'transactions' | 'outputs'>,
+  transactionId: string,
+  direction: 'received' | 'sent',
+): ProvenanceStatus | undefined {
+  const transaction = result.transactions.get(transactionId);
+  const ids = direction === 'received' ? transaction?.ownOutputIds : transaction?.ownInputIds;
+  if (!ids?.length) return undefined;
+  const combined = { kyc: false, noKyc: false, unclassified: false };
+  for (const id of ids) {
+    const output = result.outputs.get(id);
+    combined.kyc ||= !!output?.kyc;
+    combined.noKyc ||= !!output?.noKyc;
+    combined.unclassified ||= !output || output.unclassified;
+  }
+  return provenanceStatus(combined);
 }
 
 export interface FundedOutflow {
