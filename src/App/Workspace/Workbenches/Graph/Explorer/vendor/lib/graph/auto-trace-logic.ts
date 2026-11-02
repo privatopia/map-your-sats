@@ -8,6 +8,7 @@
 
 import type { MempoolTransaction, MempoolOutspend } from '../api/types';
 import type { GraphNode, GraphExpansionFetcher, GraphAction } from './graph-reducer';
+import { isSpenderUnknown } from './outspends';
 import { analysis } from '../../analysisStubs';
 
 // ─── Types for callers ─────────────────────────────────────────────────
@@ -68,7 +69,7 @@ async function advanceHop(
   if (signal.aborted) return { stop: 'aborted' };
 
   const os = outspends[outputIndex];
-  if (!os || os.unknown || (os.spent && !os.txid)) return { stop: 'spender-unknown' };
+  if (!os || isSpenderUnknown(os)) return { stop: 'spender-unknown' };
   if (!os.spent) return { stop: 'unspent' };
   if (!os.txid) return { stop: 'spender-unknown' };
   const childTxid = os.txid;

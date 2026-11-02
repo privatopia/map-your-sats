@@ -12,8 +12,11 @@ export function GraphControls({
   groupOutputsToggle,
   provenanceHighlight = false,
   onProvenanceHighlight,
+  viewSwitch,
 }: {
   view: Workspace['view'];
+  /** Graph or Flow, shown first. */
+  viewSwitch?: ReactNode;
   /** Session-only provenance status coloring, offered beside the saved highlight modes. */
   provenanceHighlight?: boolean;
   onProvenanceHighlight?: (on: boolean) => void;
@@ -26,6 +29,7 @@ export function GraphControls({
 }) {
   return (
     <div className="graph-controls">
+      {viewSwitch}
       <div className="view-toggle">
         <button
           className={view.dimensions === 3 ? 'active' : ''}

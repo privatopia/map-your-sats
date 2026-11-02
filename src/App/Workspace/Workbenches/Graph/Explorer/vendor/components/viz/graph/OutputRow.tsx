@@ -1,6 +1,7 @@
 // Adapted from am-i-exposed (https://github.com/Copexit/am-i-exposed) @ 39c7992. MIT License, Copyright (c) 2026 Copexit.
 // Entity lines, linkability dots, linkability trace and change suggestions are removed. An
-// outspend marked `unknown` shows "Spender unknown" and stays expandable.
+// outspend marked `unknown`, missing, or spent without a txid shows "Spender unknown" (or "Spent,
+// spender unknown") and stays expandable.
 import { useTranslation } from '../../../lib/i18n';
 import { SVG_COLORS } from '../shared/svgConstants';
 import { formatSats } from '../../../lib/format';
@@ -9,6 +10,7 @@ import { getScriptTypeColor } from './scriptStyles';
 import { CopyButton } from '../../ui/CopyButton';
 import type { MempoolVin, MempoolVout, MempoolOutspend } from '../../../lib/api/types';
 import { isOpReturnOutput } from '../../../lib/analysis/heuristics/tx-utils';
+import { isKnownUnspent, isSpenderUnknown } from '../../../lib/graph/outspends';
 
 // ---------- Shared bits ----------
 
@@ -85,6 +87,8 @@ export interface OutputRowProps {
   index: number;
   txid: string;
   outspend?: MempoolOutspend;
+  /** True once the transaction's spend statuses are loaded, so a missing entry is unknown. */
+  loaded?: boolean;
   isChange: boolean;
   onToggleChange: (txid: string, outputIndex: number) => void;
   onExpandOutput?: (txid: string, outputIndex: number) => void;
@@ -97,6 +101,7 @@ export function OutputRow({
   index,
   txid,
   outspend,
+  loaded = !!outspend,
   isChange,
   onToggleChange,
   onExpandOutput,
@@ -109,12 +114,15 @@ export function OutputRow({
     (isOpReturnOutput(vout)
       ? t('graph.opReturn', { defaultValue: 'OP_RETURN' })
       : t('graph.unknown', { defaultValue: 'unknown' }));
-  const spenderUnknown = !!outspend?.unknown;
+  // Loaded but without a named spender: missing entry, unknown, or spent without a txid
+  const spenderUnknown = loaded && isSpenderUnknown(outspend);
   // Only a known unspent output is terminal; an unknown spender can be retried
-  const knownUnspent = outspend?.spent === false && !spenderUnknown;
+  const knownUnspent = isKnownUnspent(outspend);
   const canExpand = !isOpReturnOutput(vout) && vout.value > 0 && !knownUnspent;
   const status = spenderUnknown
-    ? t('graph.spenderUnknown', { defaultValue: 'Spender unknown' })
+    ? outspend?.spent
+      ? t('graph.spentSpenderUnknown', { defaultValue: 'Spent, spender unknown' })
+      : t('graph.spenderUnknown', { defaultValue: 'Spender unknown' })
     : outspend?.spent
       ? t('graph.ioTab.spent', { defaultValue: 'Spent' })
       : knownUnspent

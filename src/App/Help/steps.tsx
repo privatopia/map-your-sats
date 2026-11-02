@@ -191,7 +191,8 @@ export const WORKBENCH_TOUR: readonly TourStep[] = [
       <>
         Cubes are transactions, spheres are outputs, and arrows show which way the funds move. Drag
         empty space to orbit, scroll to zoom, and right-drag to pan. Switch to <strong>Flat</strong>{' '}
-        for a 2D layout.
+        for a 2D layout, or to <strong>Flow</strong> to follow the selection transaction by
+        transaction.
       </>
     ),
     tip: (

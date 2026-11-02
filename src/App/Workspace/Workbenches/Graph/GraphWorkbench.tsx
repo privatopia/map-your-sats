@@ -4,7 +4,8 @@ import { selectedAddress as selectedAddressForHistory } from './Address/addressH
 import { GraphLegend } from './GraphLegend';
 import { GraphContextToolbar, type GraphContextSideCounts } from './GraphContextToolbar';
 import { GraphControls } from './GraphControls';
-import { lazy, Suspense, useLayoutEffect, useMemo, useRef } from 'react';
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { GraphViewSwitch } from './GraphViewSwitch';
 import {
   ArrowLeft,
   ArrowRight,
@@ -33,6 +34,7 @@ import type { WorkspaceController } from '../../useWorkspace';
 import { InspectorPanel } from './InspectorPanel';
 import { EntitiesPanel } from './EntitiesPanel';
 const GraphView = lazy(() => import('./GraphView'));
+const GraphExplorerView = lazy(() => import('./Explorer/GraphExplorerView'));
 export function GraphWorkbench({ workspace }: { workspace: WorkspaceController }) {
   const {
     activeWorkspace,
@@ -54,6 +56,16 @@ export function GraphWorkbench({ workspace }: { workspace: WorkspaceController }
     workbenchEntry,
   } = workspace;
   const operation = workspaceOperation.status;
+  // The Flow view is session-only presentation, like the provenance highlight: it is not saved
+  // with the workspace view and returns to the graph when another workspace opens.
+  const [flowViewOwner, setFlowViewOwner] = useState<string>();
+  const flowView = !!activeWorkspace && flowViewOwner === activeWorkspace.id && !tour.step;
+  const viewSwitch = (
+    <GraphViewSwitch
+      mode={flowView ? 'flow' : 'graph'}
+      onChange={(mode) => setFlowViewOwner(mode === 'flow' ? activeWorkspace?.id : undefined)}
+    />
+  );
   const graphStageRef = useRef<HTMLElement>(null);
   const inspectorRef = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -546,8 +558,25 @@ export function GraphWorkbench({ workspace }: { workspace: WorkspaceController }
             />
           )}
           <div className="graph-renderer-region">
-            {!graph.nodes.length && (
+            {flowView && viewOwner === activeWorkspace.id && (
+              <Suspense
+                fallback={
+                  <div className="graph-empty">
+                    <LoaderCircle className="spin" />
+                    <p>Loading Flow view…</p>
+                  </div>
+                }
+              >
+                <GraphExplorerView
+                  key={activeWorkspace.id}
+                  workspace={workspace}
+                  viewSwitch={viewSwitch}
+                />
+              </Suspense>
+            )}
+            {!flowView && !graph.nodes.length && (
               <GraphControls
+                viewSwitch={viewSwitch}
                 smallAmountHiddenCount={amountGraph.hiddenCount}
                 view={activeWorkspace.view}
                 panelsCollapsed={panelsCollapsed}
@@ -555,7 +584,7 @@ export function GraphWorkbench({ workspace }: { workspace: WorkspaceController }
                 onChange={changeGraphView}
               />
             )}
-            {graph.nodes.length && viewOwner === activeWorkspace.id ? (
+            {flowView ? null : graph.nodes.length && viewOwner === activeWorkspace.id ? (
               <Suspense
                 fallback={
                   <div className="graph-empty">
@@ -605,6 +634,7 @@ export function GraphWorkbench({ workspace }: { workspace: WorkspaceController }
                   )}
                   toolbar={({ motionToggle, groupOutputsToggle }) => (
                     <GraphControls
+                      viewSwitch={viewSwitch}
                       motionToggle={motionToggle}
                       groupOutputsToggle={groupOutputsToggle}
                       smallAmountHiddenCount={amountGraph.hiddenCount}
@@ -673,7 +703,7 @@ export function GraphWorkbench({ workspace }: { workspace: WorkspaceController }
                 )}
               </div>
             )}
-            {!!graph.nodes.length && !visibleGraph.nodes.length && (
+            {!flowView && !!graph.nodes.length && !visibleGraph.nodes.length && (
               <div className="filtered-graph-empty">
                 <h3>
                   {!admittedGraph.nodes.length

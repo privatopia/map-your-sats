@@ -260,19 +260,28 @@ export function createChaingraphFetcher(deps: ChaingraphFetcherDeps): GraphExpan
         }
       });
       workspace(signal);
+      // Absent from the UTXO set (mempool included) means spent, but only for a confirmed
+      // transaction: an unconfirmed one may simply have left the mempool.
+      const confirmed = graphStatus(transaction.status).confirmed;
       for (const { output, observation } of checks)
         if (observation?.status === 'unspent') result.set(output.n, { spent: false });
+        else if (observation?.status === 'absent' && confirmed)
+          result.set(output.n, { spent: true, unknown: true });
     }
 
     signal?.throwIfAborted();
     return transaction.vout.map((output) => result.get(output.n) ?? { ...UNKNOWN });
   };
 
-  const getAddressTxs = async (address: string, maxPages = 1): Promise<GraphTx[]> => {
+  const getAddressTxs = async (
+    address: string,
+    maxPages = 1,
+    signal?: AbortSignal,
+  ): Promise<GraphTx[]> => {
     if (!reads?.addressHistory)
       throw new Error('Connect to a matching Bitcoin backend to load address history.');
-    workspace();
-    const history = await reads.addressHistory(address);
+    workspace(signal);
+    const history = await reads.addressHistory(address, signal);
     const pages = Number.isSafeInteger(maxPages) && maxPages > 0 ? maxPages : 1;
     const limit = Math.min(pages * ADDRESS_PAGE_SIZE, MAX_SCAN_TRANSACTIONS);
     // Mempool entries first, then newest confirmed, as in mempool-style address pages.
@@ -280,8 +289,8 @@ export function createChaingraphFetcher(deps: ChaingraphFetcherDeps): GraphExpan
       .sort((a, b) => Number(b.height <= 0) - Number(a.height <= 0) || b.height - a.height)
       .slice(0, limit)
       .map((entry) => entry.tx_hash);
-    const transactions = await mapLimit(ids, (txid) => loadRaw(txid, undefined, 'background'));
-    const current = workspace();
+    const transactions = await mapLimit(ids, (txid) => loadRaw(txid, signal, 'background'));
+    const current = workspace(signal);
     return transactions.map((transaction) => normalize(current, transaction));
   };
 

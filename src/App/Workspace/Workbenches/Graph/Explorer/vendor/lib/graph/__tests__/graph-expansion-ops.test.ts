@@ -180,6 +180,14 @@ describe('expandOutputOp', () => {
     expect(s.errors()[0]).toMatchObject({ error: 'Spender unknown' });
   });
 
+  it('treats outputs missing from a short outspends array as unknown, never unspent', async () => {
+    const r = makeTx({ txid: ROOT, vout: [makeVout(), makeVout()] });
+    const s = setup({ root: r, outspends: [makeOutspend()], addressTxs: {} });
+    await expandOutputOp(s.ctx, ROOT, 1);
+    expect(s.fetcher.getAddressTxs).toHaveBeenCalled();
+    expect(s.errors()[0]).toMatchObject({ error: 'Spender unknown' });
+  });
+
   it('never reports an unknown spender as unspent, and tries the address fallback', async () => {
     const r = root();
     const s = setup({

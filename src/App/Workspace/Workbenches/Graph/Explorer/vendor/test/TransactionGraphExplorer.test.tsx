@@ -217,3 +217,54 @@ it('re-resolves provider styles when only its version changes', async () => {
     within(nodeGroup(container, ROOT) as unknown as HTMLElement).getByText('noKYC'),
   ).toBeTruthy();
 });
+
+it('shows a spent output without a spender and a missing entry as unknown, never unspent', async () => {
+  const fetcher = makeFetcher();
+  // Output 0 is spent with no known spender; output 1 has no entry at all
+  vi.mocked(fetcher.getTxOutspends).mockResolvedValue([{ spent: true, unknown: true }]);
+  const { container } = render(
+    <TransactionGraphExplorer fetcher={fetcher} network="mainnet" rootTxids={[ROOT]} />,
+  );
+  await waitFor(() => expect(nodeGroup(container, ROOT)).not.toBeNull());
+  await act(async () => {
+    fireEvent.click(nodeGroup(container, ROOT)!.querySelector('rect[fill="transparent"]')!);
+  });
+  const sidebar = await screen.findByRole('complementary', { name: 'Transaction details' });
+  const rows = await within(sidebar).findAllByTestId('output-row');
+  await waitFor(() =>
+    expect(within(rows[0]!).getByRole('img', { name: /spent, spender unknown/i })).toBeTruthy(),
+  );
+  expect(within(rows[1]!).getByRole('img', { name: /^spender unknown$/i })).toBeTruthy();
+  for (const row of rows) {
+    expect(within(row).queryByRole('img', { name: /^unspent$/i })).toBeNull();
+    expect(within(row).getByRole('button', { name: 'Expand in graph' })).toBeTruthy();
+  }
+  expect(container.querySelectorAll('[data-testid="port-spender-unknown"]')).toHaveLength(2);
+});
+
+it('keeps the graph when the new roots are already in it and opens a single root on request', async () => {
+  const fetcher = makeFetcher();
+  const view = (rootTxids: string[], rootRequest?: number) => (
+    <TransactionGraphExplorer
+      fetcher={fetcher}
+      network="mainnet"
+      rootTxids={rootTxids}
+      rootRequest={rootRequest}
+    />
+  );
+  const { container, rerender } = render(view([ROOT, CHILD]));
+  await waitFor(() => expect(nodeGroup(container, CHILD)).not.toBeNull());
+  expect(fetcher.getTransaction).toHaveBeenCalledTimes(2);
+
+  // A root already in the graph: nothing is refetched or removed, and its details open
+  rerender(view([CHILD]));
+  const sidebar = await screen.findByRole('complementary', { name: 'Transaction details' });
+  expect(within(sidebar).getAllByTestId('output-row')).toHaveLength(1);
+  expect(nodeGroup(container, ROOT)).not.toBeNull();
+  expect(fetcher.getTransaction).toHaveBeenCalledTimes(2);
+
+  // A root outside the graph rebuilds it
+  rerender(view([GRANDCHILD], 1));
+  await waitFor(() => expect(nodeGroup(container, GRANDCHILD)).not.toBeNull());
+  expect(nodeGroup(container, ROOT)).toBeNull();
+});

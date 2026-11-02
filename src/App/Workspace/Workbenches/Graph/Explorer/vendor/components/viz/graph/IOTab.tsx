@@ -4,6 +4,7 @@ import { useTranslation } from '../../../lib/i18n';
 import { InputRow, OutputRow } from './OutputRow';
 import type { MempoolTransaction, MempoolOutspend } from '../../../lib/api/types';
 import { isOpReturnOutput } from '../../../lib/analysis/heuristics/tx-utils';
+import { isKnownUnspent } from '../../../lib/graph/outspends';
 
 export interface IOTabProps {
   tx: MempoolTransaction;
@@ -55,7 +56,7 @@ export function IOTab({
     if (isOpReturnOutput(v) || v.value === 0) return [];
     const os = outspends?.[i];
     // Known unspent is skipped; an unknown spender stays expandable
-    if (os && os.spent === false && !os.unknown) return [];
+    if (isKnownUnspent(os)) return [];
     return [i];
   });
 
@@ -170,6 +171,7 @@ export function IOTab({
               index={i}
               txid={tx.txid}
               outspend={outspends?.[i]}
+              loaded={!!outspends}
               isChange={changeOutputs.has(`${tx.txid}:${i}`)}
               onToggleChange={onToggleChange}
               onExpandOutput={onExpandOutput}

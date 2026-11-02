@@ -8,6 +8,7 @@
 
 import type { MempoolTransaction, MempoolOutspend } from '../api/types';
 import type { GraphNode, GraphExpansionFetcher, GraphAction } from './graph-reducer';
+import { isSpenderUnknown } from './outspends';
 
 /** Minimal accessors that expansion operations need from the hook. */
 export interface ExpansionContext {
@@ -144,7 +145,9 @@ export async function expandOutputOp(
     // Try outspends first (fast path). An unknown spender (or a spent output without a
     // spender txid) is missing evidence, so the address fallback gets a chance at it.
     const total = outspends.length;
-    const anyUnknown = outspends.some((os) => !os || os.unknown || (os.spent && !os.txid));
+    // A short array leaves the remaining outputs unknown.
+    const anyUnknown =
+      outspends.length < node.tx.vout.length || outspends.some((os) => isSpenderUnknown(os));
     const needsFallback = outspendsFailed || total === 0 || anyUnknown;
 
     if (!needsFallback) {

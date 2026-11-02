@@ -16,6 +16,7 @@ import {
   type ExpansionContext,
 } from '../lib/graph/graph-expansion-ops';
 import { planPathNodes } from '../lib/graph/path-to-graph';
+import { normalizeOutspends } from '../lib/graph/outspends';
 import type { ConnectionPath } from '../lib/graph/connection-search';
 
 // Re-export types that consumers import from this module
@@ -131,9 +132,14 @@ export function useGraphExpansion(
           // The graph was replaced while this was in flight - the entry belongs to the old graph.
           if (stateRef.current.rootTxid !== root || outspendsGen.current !== gen) return;
           const prev = outspendsRef.current;
+          // One entry per output: a short array or a spent entry without a txid is unknown
+          const outputCount = stateRef.current.nodes.get(txid)?.tx.vout.length ?? result.length;
           const next = {
             root,
-            cache: new Map(prev.root === root ? prev.cache : []).set(txid, result),
+            cache: new Map(prev.root === root ? prev.cache : []).set(
+              txid,
+              normalizeOutspends(result, outputCount),
+            ),
           };
           outspendsRef.current = next;
           setOutspends(next);
@@ -386,6 +392,7 @@ export function useGraphExpansion(
     reset,
     // Expanded node (UTXO ports)
     expandedNodeTxid,
+    expandNode,
     toggleExpand,
     expandPortInput,
     expandPortOutput,

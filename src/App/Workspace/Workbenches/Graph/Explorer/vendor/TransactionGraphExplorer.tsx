@@ -2,7 +2,7 @@
 //
 // Public entry of the vendored explorer. It owns the graph state (useGraphExpansion) and seeds the
 // roots; all chain data comes from `fetcher` and all provenance styling from `styleProvider`.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { GraphExplorer } from './components/viz/GraphExplorer';
 import { useGraphExpansion } from './hooks/useGraphExpansion';
 import { looksLikeAddress, type ExplorerNetwork } from './lib/network';
@@ -20,8 +20,14 @@ export interface TransactionGraphExplorerProps {
   styleProvider?: GraphStyleProvider;
   /** Network of the txids and addresses; used to check addresses typed into Find connection. */
   network: ExplorerNetwork;
-  /** Transactions to start from. One txid seeds a single root, several seed a multi-root graph. */
+  /**
+   * Transactions to start from. One txid seeds a single root, several seed a multi-root graph.
+   * When every new root is already in the graph, the graph is kept and a single root is opened
+   * instead of rebuilding.
+   */
   rootTxids: readonly string[];
+  /** Bump to apply `rootTxids` again, for example to focus a root the user navigated away from. */
+  rootRequest?: number;
   /** Called when the user opens a transaction node. */
   onSelectTx?: (txid: string) => void;
   /** Extra class on the explorer's root element. It fills its container's height. */
@@ -39,18 +45,35 @@ export function TransactionGraphExplorer({
   styleProvider,
   network,
   rootTxids,
+  rootRequest,
   onSelectTx,
   className,
 }: TransactionGraphExplorerProps) {
   const { t } = useTranslation();
   const graph = useGraphExpansion(fetcher);
-  const { setRoot, setMultiRoot } = graph;
+  const { setRoot, setMultiRoot, expandNode } = graph;
   const rootKey = rootTxids.join(',');
   const [load, setLoad] = useState<RootLoad>({ key: '', status: 'loading' });
+  // Read inside the effect only, so growing the graph does not re-apply the roots.
+  const nodesRef = useRef(graph.nodes);
+  useEffect(() => {
+    nodesRef.current = graph.nodes;
+  }, [graph.nodes]);
+  const applied = useRef<{ key: string; request?: number }>({ key: '' });
 
   useEffect(() => {
     const txids = rootKey ? [...new Set(rootKey.split(','))] : [];
     if (txids.length === 0) return;
+    const previous = applied.current;
+    applied.current = { key: rootKey, request: rootRequest };
+    // A new fetcher alone (fresher data) keeps the graph and its open node as they are.
+    const requested =
+      previous.key !== rootKey || (rootRequest !== undefined && previous.request !== rootRequest);
+    const nodes = nodesRef.current;
+    if (txids.every((txid) => nodes.has(txid))) {
+      if (requested && txids.length === 1) void expandNode(txids[0]!);
+      return;
+    }
     const ac = new AbortController();
     Promise.all(txids.map((txid) => fetcher.getTransaction(txid, ac.signal))).then(
       (txs: GraphTx[]) => {
@@ -64,9 +87,10 @@ export function TransactionGraphExplorer({
       },
     );
     return () => ac.abort();
-  }, [fetcher, rootKey, setRoot, setMultiRoot]);
+  }, [fetcher, rootKey, rootRequest, setRoot, setMultiRoot, expandNode]);
 
-  const status = load.key === rootKey ? load.status : 'loading';
+  const rootsInGraph = !!rootKey && rootKey.split(',').every((txid) => graph.nodes.has(txid));
+  const status = load.key === rootKey ? load.status : rootsInGraph ? 'ready' : 'loading';
   const isAddress = (address: string) => looksLikeAddress(address, network);
 
   if (!rootKey) return null;

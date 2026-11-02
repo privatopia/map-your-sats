@@ -8,6 +8,11 @@ export interface SelectOptions {
   preserveCamera?: boolean;
   /** False for programmatic selection, which never feeds a picking mode. */
   pickTarget?: boolean;
+  /**
+   * False selects a loaded entity without admitting it to the graph, for views that browse
+   * beyond the graph membership and must not change the workspace.
+   */
+  admit?: boolean;
 }
 
 /** Where a selection can be steered from, and what is selected right now. */
@@ -18,7 +23,7 @@ export interface WorkspaceSelection {
   setSelectedId: Dispatch<SetStateAction<string | undefined>>;
   selectedWallet: string | undefined;
   setSelectedWallet: Dispatch<SetStateAction<string | undefined>>;
-  /** Selects one entity, admitting it to the graph. Honours an installed picking mode. */
+  /** Selects one entity, admitting it to the graph unless told not to. Honours an installed picking mode. */
   select: (id: string, options?: SelectOptions) => void;
   /** Invalidates in-flight work that selected evidence, so late results are dropped. */
   invalidate: () => void;
@@ -108,10 +113,11 @@ export function useWorkspaceSelection({
       generation.current++;
       cameraPreserved.current = options?.preserveCamera ? id : undefined;
       // A click admits exactly one entity, never its transaction's other branches.
-      getUnlocked(currentRef.current?.id ?? '')?.edit(
-        (workspace) => addGraphNodes(workspace, [id]),
-        false,
-      );
+      if (options?.admit !== false)
+        getUnlocked(currentRef.current?.id ?? '')?.edit(
+          (workspace) => addGraphNodes(workspace, [id]),
+          false,
+        );
       setSelectedId(id);
       setGraphFilters((filters) =>
         filters.focus ? { ...filters, focus: { ...filters.focus, id } } : filters,

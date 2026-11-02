@@ -15,6 +15,7 @@
 
 import type { MempoolOutspend, MempoolTransaction } from '../api/types';
 import type { GraphExpansionFetcher } from './graph-reducer';
+import { isSpenderUnknown, normalizeOutspends } from './outspends';
 
 export type ConnectionKind =
   'direct' | 'a-funds-b' | 'b-funds-a' | 'shared-ancestor' | 'shared-descendant';
@@ -346,10 +347,14 @@ export async function findConnections(
         if (signal?.aborted) stop = 'aborted';
       });
       for (const t of expandable) {
-        (outspends.get(t) ?? []).forEach((o, vout) => {
-          // Unspent, or spent with no known spender: a natural end. An unknown spender is
-          // missing evidence, not an end of the chain, so it is counted for the summary.
-          if (o.unknown) unknownSpenders++;
+        const list = outspends.get(t);
+        const tx = txs.get(t);
+        // A failed lookup is already counted in fetchErrors
+        if (!list || !tx) continue;
+        normalizeOutspends(list, tx.vout.length).forEach((o, vout) => {
+          // Known unspent is a natural end. An unknown spender (missing entry, unknown, or spent
+          // without a txid) is missing evidence, not an end of the chain, so it is counted.
+          if (isSpenderUnknown(o)) unknownSpenders++;
           else if (o.spent && o.txid) add(o.txid, { from: t, outIndex: vout, inIndex: o.vin });
         });
       }

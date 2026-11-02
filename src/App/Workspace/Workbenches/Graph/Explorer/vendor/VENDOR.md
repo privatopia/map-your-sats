@@ -6,7 +6,7 @@
 - Licence: MIT, Copyright (c) 2026 Copexit (full text below). Every adapted file starts with
   the attribution line `// Adapted from am-i-exposed (...) @ 39c7992. MIT License, Copyright (c) 2026 Copexit.`
 
-This is a spike. The explorer is not wired into the Graph workbench yet.
+The Graph workbench mounts it as its Flow view through `../GraphExplorerView.tsx`.
 
 ## Public interface
 
@@ -18,6 +18,7 @@ This is a spike. The explorer is not wired into the Graph workbench yet.
 | `styleProvider` | Optional `GraphStyleProvider`: edge and node styles, badges, default node labels, legend, `version`.  |
 | `network`       | `'mainnet' \| 'testnet4'`; used only to check addresses typed into Find connection.                   |
 | `rootTxids`     | One txid seeds a single root (`setRoot`), several seed a multi-root graph (`setMultiRoot`).           |
+| `rootRequest`   | Optional; bump to apply `rootTxids` again, so a root already in the graph is opened.                  |
 | `onSelectTx`    | Optional; called when the user opens a transaction node.                                              |
 | `className`     | Optional class on the root element. The explorer fills its container's height (min 320px).            |
 
@@ -36,6 +37,7 @@ Paths mirror upstream `src/` so files can be compared one to one:
 | `hooks/useTheme.ts`             | Single dark palette; re-renders on `data-accent-theme`, accent read from `--color-accent` |
 | `lib/network.ts`                | Network type and a prefix/charset address check (replaces descriptor-based validation)    |
 | `lib/api/types.ts`              | `Mempool*` names aliased to the contract's `Graph*` types                                 |
+| `lib/graph/outspends.ts`        | Outspend tri-state helpers: unknown spender, known unspent, one entry per output          |
 | `lib/graph/annotation-types.ts` | In-memory annotation and layout-mode types from `saved-graph-types.ts`                    |
 | `lib/labels/bip329.ts`          | Record type, `cut`, `userPart`, serializer (from `lib/wallet/bip329.ts`)                  |
 | `test/`                         | Fixture factory, render smoke test, network/storage scan                                  |
@@ -69,12 +71,18 @@ Paths mirror upstream `src/` so files can be compared one to one:
 ## Behaviour changes
 
 - Outspend tri-state: `unknown: true` (or a missing entry, or `spent` without a txid) is shown as
-  "Spender unknown", never as unspent; the port and sidebar row stay expandable so the lookup can
+  "Spender unknown" ("Spent, spender unknown" when `spent` is true), never as unspent. The
+  outspend cache pads a short array to one entry per output (`normalizeOutspends`), and
+  connection search and output expansion treat missing entries the same way; the port and sidebar row stay expandable so the lookup can
   be retried; expansion tries a known spender first, then the address fallback, and reports
   "Spender unknown" instead of "Output not yet spent". Auto-trace stops with `spender-unknown`.
   Connection search counts unknown spenders in `SearchSummary.unknownSpenders` and says the
   results may be incomplete.
 - Unknown fees (`feeKnown: false`) show as unknown instead of a 0 fee rate.
+- Roots: when every new root is already in the graph, the graph is kept and a single root is
+  opened in the sidebar instead of rebuilding; `rootRequest` repeats that for unchanged roots. A
+  new `fetcher` alone never rebuilds. `useGraphExpansion` also returns `expandNode` for this.
+- Find connection passes its abort signal to `getAddressTxs`.
 - Styling seam: `computeEdgeStroke` takes the provider's `edgeStyle` in the new `'provenance'`
   edge mode, which is the initial mode when a provider with `edgeStyle` is given; the toolbar
   toggles it. `nodeStyle` overrides stroke, fill and aura before `getNodeColor`; `nodeBadges`
@@ -110,8 +118,9 @@ Ported from upstream: `graph-reducer`, `graph-expansion-ops`, `graph-helpers` (c
 only), `connection-search`, `path-to-graph`, `path-scoring` (answers injected through the stub
 interface), `auto-trace-logic` (peel chain only), `graph-labels-bip329`, `layout-*`,
 `edge-bundling`, `tx-type` (synthetic transactions only), `useGraphExplorerState`,
-`useKeyboardNavigation`, `usePanZoom`. Added: unknown-spender cases, provenance edge mode, the
-render smoke test and the network/storage scan.
+`useKeyboardNavigation`, `usePanZoom`. Added: unknown-spender cases (including spent without a
+spender and short outspend arrays), provenance edge mode, root reuse, the render smoke test and
+the network/storage scan.
 
 ## Licence
 

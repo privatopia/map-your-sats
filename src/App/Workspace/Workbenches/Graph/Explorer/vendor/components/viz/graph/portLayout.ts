@@ -9,6 +9,7 @@ import {
 import type { MempoolTransaction, MempoolOutspend } from '../../../lib/api/types';
 import type { GraphNode, PortLayout, PortPositionMap } from './types';
 import { isOpReturnOutput } from '../../../lib/analysis/heuristics/tx-utils';
+import { isSpenderUnknown } from '../../../lib/graph/outspends';
 
 /**
  * Pre-built spending index: maps "${txid}:${vout}" to the spender node info.
@@ -112,9 +113,9 @@ export function buildOutputPorts(
       value: vout.value,
       scriptType: vout.scriptpubkey_type,
       y: getPortY(nodeY, i, tx.vout.length, nodeHeight),
-      // Unknown is missing evidence, never "unspent"
-      spent: os?.unknown ? null : (os?.spent ?? null),
-      spendUnknown: !!os?.unknown,
+      // Unknown is missing evidence, never "unspent"; a spent output may still lack a spender
+      spent: os?.spent ? true : os && !isSpenderUnknown(os) ? false : null,
+      spendUnknown: !!outspends && isSpenderUnknown(os),
       spentByTxid,
       isExpandable: !isOpReturnOutput(vout) && vout.value > 0 && !isConsumed,
       isExpanded: isConsumed,

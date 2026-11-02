@@ -299,6 +299,25 @@ describe('findConnections', () => {
     expect(summary.stoppedBy).toBe('done');
   });
 
+  it('counts outputs without a named spender as unknown, including a short outspends array', async () => {
+    const { fetcher } = chain({ A: { outs: 3 }, B: { ins: ['A:0'] } });
+    const outspends = fetcher.getTxOutspends.bind(fetcher);
+    const partial: typeof fetcher = {
+      ...fetcher,
+      // Output 1: spent, spender unknown. Output 2: no entry.
+      getTxOutspends: async (txid) =>
+        txid === 'A' ? [(await outspends('A'))[0]!, { spent: true }] : outspends(txid),
+    };
+    const summary = await findConnections(
+      ['A'],
+      ['Z'],
+      partial,
+      { ...DEFAULT_CONNECTION_OPTIONS, maxHops: 1 },
+      { onResult: () => {}, isCoinJoin: () => false },
+    );
+    expect(summary.unknownSpenders).toBe(2);
+  });
+
   it('does not expand transactions wider than branchCap', async () => {
     const spec: Spec = { A: { outs: 5 }, B: {} };
     for (let v = 0; v < 5; v++) spec[`C${v}`] = { ins: [`A:${v}`] };

@@ -178,9 +178,26 @@ describe('getTxOutspends', () => {
     const withCheck = setup([parent], { spending: async () => result, currentUtxo });
     expect(await withCheck.fetcher.getTxOutspends(parent.txid)).toEqual([
       { spent: false },
-      { spent: false, unknown: true },
+      { spent: true, unknown: true },
       { spent: false },
     ]);
+  });
+
+  it('keeps an output of an unconfirmed transaction unknown when it is absent from the UTXO set', async () => {
+    const pending: Transaction = { ...parent, status: { kind: 'mempool' } };
+    const currentUtxo = vi.fn<NonNullable<ExplorerReads['currentUtxo']>>(async (txid, vout) => ({
+      ...unspent(txid, vout),
+      status: 'absent',
+    }));
+    const { fetcher } = setup([pending], {
+      spending: async () => spendingResult([], { exact: 'complete' }),
+      currentUtxo,
+    });
+    expect((await fetcher.getTxOutspends(pending.txid)).slice(0, 2)).toEqual([
+      { spent: false, unknown: true },
+      { spent: false, unknown: true },
+    ]);
+    expect(currentUtxo).toHaveBeenCalledTimes(2);
   });
 
   it('keeps a partial Electrum fallback unknown', async () => {
@@ -260,6 +277,26 @@ describe('getAddressTxs', () => {
     expect(page[1].txid).toBe(id(229));
     expect(new Set(transaction.mock.calls.map((call) => call[2]))).toEqual(new Set(['background']));
   });
+
+  it('passes cancellation to the history and transaction reads', async () => {
+    const controller = new AbortController();
+    const addressHistory = vi.fn<NonNullable<ExplorerReads['addressHistory']>>(async () => ({
+      history: [{ tx_hash: id(300), height: 1 }],
+      truncated: false,
+      scannedAt: '',
+    }));
+    const transaction = vi.fn<ExplorerReads['transaction']>(async (txid, signal) => {
+      controller.abort();
+      signal?.throwIfAborted();
+      return { ...spender(0, 0), txid };
+    });
+    const { fetcher } = setup([parent], { transaction, addressHistory });
+    await expect(fetcher.getAddressTxs!('bc1qexample', 1, controller.signal)).rejects.toMatchObject(
+      { name: 'AbortError' },
+    );
+    expect(addressHistory.mock.calls[0][1]).toBe(controller.signal);
+    expect(transaction.mock.calls[0][1]).toBe(controller.signal);
+  });
 });
 
 describe('workspace isolation', () => {
@@ -306,7 +343,8 @@ describe('workspace isolation', () => {
     });
     const outspends = await fetcher.getTxOutspends(parent.txid);
     expect(outspends[1]).toMatchObject({ spent: true, txid: remote.txid, vin: 0 });
-    expect(outspends[0]).toEqual({ spent: false, unknown: true });
+    // Gone from the UTXO set with no spender found: spent, spender unknown
+    expect(outspends[0]).toEqual({ spent: true, unknown: true });
     expect((await fetcher.getTransaction(id(8))).txid).toBe(id(8));
     const after = store.getUnlocked(workspace.id)!.data;
     expect(after).toBe(before);

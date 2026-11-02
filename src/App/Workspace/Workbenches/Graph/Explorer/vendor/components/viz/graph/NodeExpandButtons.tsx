@@ -5,6 +5,7 @@ import type { LayoutNode, GraphNode } from './types';
 import type { MempoolOutspend } from '../../../lib/api/types';
 import { isOpReturnOutput } from '../../../lib/analysis/heuristics/tx-utils';
 import { SvgCircleButton } from './SvgCircleButton';
+import { isKnownUnspent } from '../../../lib/graph/outspends';
 
 interface NodeExpandButtonsProps {
   node: LayoutNode;
@@ -77,7 +78,7 @@ export function NodeExpandButtons({
           if (outspends) {
             for (const [i, os] of outspends.entries()) {
               // Known unspent only: an unknown spender stays expandable so the lookup can be retried
-              if (!os.spent && !os.unknown) nonExpandable.add(i);
+              if (isKnownUnspent(os)) nonExpandable.add(i);
             }
           }
           if (nonExpandable.size >= node.tx.vout.length) return null;

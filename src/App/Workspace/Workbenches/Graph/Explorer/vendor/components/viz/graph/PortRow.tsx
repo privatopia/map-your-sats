@@ -120,7 +120,11 @@ export function PortRow({
           transform={`translate(${portX + PORT_COL_W - 10}, ${port.y})`}
           data-testid="port-spender-unknown"
         >
-          <title>{t('graph.spenderUnknown', { defaultValue: 'Spender unknown' })}</title>
+          <title>
+            {port.spent
+              ? t('graph.spentSpenderUnknown', { defaultValue: 'Spent, spender unknown' })
+              : t('graph.spenderUnknown', { defaultValue: 'Spender unknown' })}
+          </title>
           <text textAnchor="middle" y={3} fontSize={9} fontWeight={700} fill={SVG_COLORS.medium}>
             ?
           </text>

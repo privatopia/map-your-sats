@@ -531,6 +531,44 @@ reversing into sibling branches, targeting 50 terminal branches per direction;
 never fetches or admits nodes. Engine references are in
 [references.md](references.md#rendering).
 
+### Flow view: transaction explorer
+
+The Graph workbench offers a second, session-only view, **Flow**, beside the
+canvas. It is the 2D transaction explorer from am-i-exposed (MIT), vendored under
+`Graph/Explorer/vendor/` with its analysis, storage and network code removed
+(see its `VENDOR.md`). Decisions:
+
+- **Vendored, not rebuilt.** The explorer already solves click-to-expand
+  layout, port rows, connection search and auto-trace for one transaction at a
+  time, which the 3D canvas does not aim at. Vendoring keeps it diffable
+  against upstream; chaingraph owns only the contract and the adapter.
+- **One data seam.** `explorerContract.ts` is everything the explorer sees: a
+  `GraphExpansionFetcher` for transactions, outspends and address history, and
+  a `GraphStyleProvider` for colours, badges and the legend. The adapter
+  (`useExplorerDataSources`) serves workspace transactions first, then session
+  reads from the user's own node, and colours edges from the shared provenance
+  snapshot; `styleProvider.version` changes with each recomputed snapshot.
+- **No workspace writes on browse.** The fetcher never uses `observe`; what it
+  reads stays in a bounded per-session cache dropped on lock or switch. Roots
+  come from the shared selection (transaction, an output's creating and loaded
+  spending transactions, an address's loaded transactions), else from up to 25
+  wallet transactions in `view.graphNodeIds`, newest first. Opening a
+  transaction the workspace holds selects it with `admit: false`, so the
+  Inspector follows without changing graph membership. Handoffs keep working
+  because they select; a repeated focus request on the same selection reaches
+  the explorer as `rootRequest`, which opens a root that is already in its
+  graph instead of rebuilding it.
+- **Unknown is never unspent.** An outspend is unspent only with positive
+  evidence (a current UTXO-set check or an unspendable script). An output of a
+  confirmed transaction that is absent from the UTXO set is
+  `{ spent: true, unknown: true }`; a failed or partial search, a missing entry
+  or a short outspend array is unknown and stays expandable.
+- **Network at the boundary.** `explorerNetwork` maps the workspace network to
+  the explorer's `'mainnet' | 'testnet4'`; anything else shows a not-supported
+  message instead of rendering.
+
+The view is a lazily loaded chunk; the tour always shows the canvas.
+
 ### Filtering, selection and batch edits
 
 `GraphFilters` holds every user-visible dimension: entity type, label and tag

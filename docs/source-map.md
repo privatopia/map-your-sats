@@ -55,6 +55,7 @@ src/
           TagsPanel/                tag-management panel
           Filters/                  filter controls and Graph filtering
           Renderer/                 Three.js, layout, camera and picking
+          Explorer/                 Flow view: vendored 2D explorer, contract and adapter
         Wallet/
           WalletWorkbench.tsx       wallet view and controller binding
           useWalletNavigation.ts    per-tab positions, selections and contextual return

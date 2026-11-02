@@ -106,10 +106,10 @@ export function useConnectionSearch(fetcher: GraphExpansionFetcher | null) {
         if (e.kind === 'txid') return [e.value];
         if (!fetcher.getAddressTxs) return 'failed';
         try {
-          // First page of history only. The client takes no signal here: an abort or timeout drops the result.
+          // First page of history only. An abort cancels the lookup; a timeout drops the result.
           let timer: ReturnType<typeof setTimeout> | undefined;
           const list = await Promise.race([
-            fetcher.getAddressTxs(e.value, 1),
+            fetcher.getAddressTxs(e.value, 1, signal),
             new Promise<never>((_, reject) => {
               timer = setTimeout(
                 () => reject(new Error('timeout')),

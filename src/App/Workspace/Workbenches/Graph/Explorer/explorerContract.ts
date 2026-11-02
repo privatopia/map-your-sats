@@ -58,10 +58,17 @@ export interface GraphTxStatus {
 }
 
 /**
- * One entry per output, index-aligned with vout.
- * Missing evidence is never unspent: `unknown: true` means the spender could not be determined
- * (no spender index, partial Electrum fallback). In that case `spent` is false but must not be
- * presented as "unspent".
+ * Spend status of one output. Missing evidence is never unspent:
+ *
+ * - `{ spent: false }` (no `unknown`): positive evidence that the output is unspent, such as a
+ *   current UTXO-set check, or an output that can never be spent (OP_RETURN).
+ * - `{ spent: true, txid, vin }`: spent by a known transaction.
+ * - `{ spent: true, unknown: true }` without `txid`: spent, spender unknown. Use it when the
+ *   output is known to be gone from the UTXO set but no spender has been found. A `spent: true`
+ *   entry without `txid` means the same, with or without the flag.
+ * - `{ spent: false, unknown: true }`: the spend status could not be determined (no spender
+ *   index, partial Electrum fallback, failed lookup). `spent` is false here only for shape
+ *   compatibility; it must never be presented as unspent.
  */
 export interface GraphOutspend {
   spent: boolean;
@@ -73,9 +80,13 @@ export interface GraphOutspend {
 
 export interface GraphExpansionFetcher {
   getTransaction(txid: string, signal?: AbortSignal): Promise<GraphTx>;
+  /**
+   * One entry per output, index-aligned with `vout`. An array shorter than `vout` is allowed:
+   * every missing entry means the spend status is unknown, never unspent.
+   */
   getTxOutspends(txid: string, signal?: AbortSignal): Promise<GraphOutspend[]>;
-  /** Optional fallback and address lookups. */
-  getAddressTxs?(address: string, maxPages?: number): Promise<GraphTx[]>;
+  /** Optional address history, newest first, used as a fallback and for Find connection. */
+  getAddressTxs?(address: string, maxPages?: number, signal?: AbortSignal): Promise<GraphTx[]>;
 }
 
 export type ProvenanceEdgeClass =

@@ -321,6 +321,28 @@ Hover a node for a card with identifiers, value, and compact actions. Connection
 lines do not open cards. The Inspector and the entity list provide the same
 actions with the keyboard.
 
+### Flow view
+
+**Graph** and **Flow** at the start of the graph controls switch between the
+canvas and a 2D transaction explorer. The choice lasts for the session and
+returns to **Graph** when another workspace opens.
+
+Flow starts from the selection: a selected transaction, the transactions that
+create and spend a selected output, or the loaded transactions that pay or
+spend a selected address. Without a selection it starts from the wallet
+transactions on the graph, newest first, up to 25; a note says when more are
+on the graph. Selecting something else, or **Show on graph** from another
+workbench, moves Flow to it. Expand inputs and outputs to follow funds through
+transactions you have not loaded. Those transactions come from your own node
+and are kept only for the session; browsing never adds them to the workspace.
+
+Edges are coloured by inherited provenance (KYC, noKYC, mixed, partial or
+outside), as described in the Flow legend; the toolbar switches back to script
+colours. Opening a transaction that the workspace holds shows it in the
+Inspector. An output is shown as unspent only when the node confirms it is in
+the UTXO set; otherwise it is marked spent with an unknown spender, or its
+spender is unknown.
+
 ### Filters
 
 The **Filters** popover (also **More filters** in **Entities**) restricts the
