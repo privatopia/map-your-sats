@@ -47,6 +47,8 @@ export interface GraphExplorerState {
 
   // View
   viewTransform: ViewTransform | undefined;
+  /** The explorer has framed the graph at least once; a remounted canvas then keeps the view. */
+  framed: boolean;
 
   // Edge coloring
   edgeMode: EdgeMode;
@@ -99,7 +101,8 @@ type GraphExplorerAction =
   | { type: 'SET_NODE_LABELS'; labels: Map<string, string> }
   | { type: 'SET_EDGE_LABELS'; labels: Map<string, string> }
   | { type: 'SET_LABELS'; nodeLabels: Map<string, string>; edgeLabels: Map<string, string> }
-  | { type: 'SET_VIEW_TRANSFORM'; vt: ViewTransform | undefined }
+  /** `framed`: set by the explorer's own framing (fit, centring), not by pan or zoom gestures. */
+  | { type: 'SET_VIEW_TRANSFORM'; vt: ViewTransform | undefined; framed?: boolean }
   | { type: 'SET_EDGE_MODE'; mode: EdgeMode }
   | { type: 'CYCLE_EDGE_MODE'; hasProvenance: boolean }
   | { type: 'SET_FINGERPRINT_MODE'; active: boolean }
@@ -198,7 +201,7 @@ function graphExplorerReducer(
     case 'SET_EDGE_LABELS':
       return { ...state, edgeLabels: action.labels };
     case 'SET_VIEW_TRANSFORM':
-      return { ...state, viewTransform: action.vt };
+      return { ...state, viewTransform: action.vt, framed: state.framed || !!action.framed };
     case 'SET_EDGE_MODE':
       return { ...state, edgeMode: action.mode };
     case 'CYCLE_EDGE_MODE':
@@ -304,6 +307,7 @@ function createInitialState({
     nodeLabels: new Map(),
     edgeLabels: new Map(),
     viewTransform: { x: 0, y: 0, scale: 1 },
+    framed: false,
     edgeMode: initialEdgeMode,
     fingerprintMode: false,
     changeOutputs: new Set(),

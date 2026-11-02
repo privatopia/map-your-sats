@@ -204,6 +204,11 @@ export interface GraphCanvasProps {
   escapeTaken?: boolean;
   /** Roots added by a connection path: removable like any node. */
   removableRoots?: ReadonlySet<string>;
+  /**
+   * Centre the roots when the canvas first mounts (default). Off once the explorer has framed the
+   * graph, so a canvas remounted after being hidden keeps the view.
+   */
+  autoCenter?: boolean;
 }
 
 export interface MinimapProps {

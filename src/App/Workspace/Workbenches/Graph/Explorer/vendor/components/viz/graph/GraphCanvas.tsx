@@ -75,6 +75,7 @@ export function GraphCanvas({
   excludedTxids,
   escapeTaken,
   removableRoots,
+  autoCenter = true,
 }: GraphCanvasProps) {
   // Subscribe to accent changes so SVG_COLORS.bitcoin resolves fresh values on re-render
   useTheme();
@@ -190,7 +191,7 @@ export function GraphCanvas({
   // so it can compute the correct centering without guessing.
   const hasAutoCenteredRef = useRef(false);
   useEffect(() => {
-    if (!onViewTransformChange || hasAutoCenteredRef.current) return;
+    if (!onViewTransformChange || hasAutoCenteredRef.current || !autoCenter) return;
     if (layoutNodes.length === 0 || containerWidth <= 0) return;
     const ch = containerHeight ?? 0;
     if (ch <= 0) return;
@@ -201,7 +202,7 @@ export function GraphCanvas({
     const avgX = targets.reduce((s, n) => s + n.x + n.width / 2, 0) / targets.length;
     const avgY = targets.reduce((s, n) => s + n.y + n.height / 2, 0) / targets.length;
     onViewTransformChange({ x: containerWidth / 2 - avgX, y: ch / 2 - avgY, scale: 1 });
-  }, [layoutNodes, containerWidth, containerHeight, onViewTransformChange]);
+  }, [layoutNodes, containerWidth, containerHeight, onViewTransformChange, autoCenter]);
 
   const svgWidth = Math.max(containerWidth, width);
   const svgHeight = Math.max(isFullscreen ? (containerHeight ?? height) : height, 150);

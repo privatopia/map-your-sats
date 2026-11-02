@@ -153,7 +153,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
       pointerMovedRef.current = false;
       hideTooltip();
       dispatch({ type: 'SET_HOVERED_NODE', txid: null });
-      dispatch({ type: 'SET_VIEW_TRANSFORM', vt });
+      dispatch({ type: 'SET_VIEW_TRANSFORM', vt, framed: true });
     },
     [dispatch, hideTooltip],
   );
@@ -734,6 +734,8 @@ export function GraphExplorer(props: GraphExplorerProps) {
     selectMode,
     excludedTxids,
     removableRoots: graph.addedRoots,
+    // Once the explorer has framed the graph, a remounted canvas keeps that view
+    autoCenter: !state.framed,
     // The explorer's key handler owns Escape while any of these is open
     escapeTaken: selection.size > 0 || selectMode || pickMode || !!connection,
     // In pick mode a click (with or without a modifier) sets the connection's To
