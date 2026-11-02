@@ -24,6 +24,11 @@ import { formatLocalTimestamp } from '../../../../Controls/Display/transactionTi
 import type { EntitySelection } from '../../../Selection/useEntitySelection';
 import EntityBrowser from './EntityBrowser';
 import { ResponsiveIdentifier } from '../../../../Controls/Display/ResponsiveIdentifier';
+import { DEFAULT_INTERVAL_SECONDS, MONITOR_DEFAULT_WALLET_LIMIT } from '../../walletMonitoring';
+
+function formatRefreshInterval(seconds: number) {
+  return seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds}s`;
+}
 interface Props {
   activeWorkspace: Workspace;
   tagsPanel?: ReactNode;
@@ -272,15 +277,19 @@ export function EntitiesPanelDetail({
                 onChange={(e) => setMonitorActivity(e.target.checked)}
               />
               <span>
-                Automatic refresh every {activeWorkspace.view.walletRefreshIntervalSeconds ?? 60}s
+                Automatic refresh every{' '}
+                {formatRefreshInterval(
+                  activeWorkspace.view.walletRefreshIntervalSeconds ?? DEFAULT_INTERVAL_SECONDS,
+                )}
               </span>
             </label>
             <p className="small muted">
               {monitorActivity
                 ? 'Monitoring while unlocked. '
                 : 'Refresh to check for new activity. '}
-              Each refresh checks history and all discovered addresses, downloads up to 500
-              transactions per wallet, and updates analysis when material evidence changes.
+              Each refresh checks one wallet at a time: addresses with history and the gap, up to
+              500 new transactions per wallet. Monitoring starts off for workspaces with more than{' '}
+              {MONITOR_DEFAULT_WALLET_LIMIT} wallets.
             </p>
           </div>
         </>

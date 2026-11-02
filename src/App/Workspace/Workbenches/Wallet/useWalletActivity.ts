@@ -16,6 +16,7 @@ import {
   type WalletScanRun,
   type WalletScanSnapshot,
 } from './walletScanQueue';
+import { DEFAULT_INTERVAL_SECONDS, MONITOR_DEFAULT_WALLET_LIMIT } from '../walletMonitoring';
 
 export interface WalletDiscovery {
   gapLimit: number;
@@ -46,9 +47,7 @@ interface Inputs {
   canLoadChainData: boolean;
   automatic: { walletId?: string; ready: boolean; busy: boolean };
 }
-/** Background monitoring is on by default only up to this many wallets. */
-export const MONITOR_DEFAULT_WALLET_LIMIT = 10;
-export const DEFAULT_INTERVAL_SECONDS = 15 * 60;
+export { DEFAULT_INTERVAL_SECONDS, MONITOR_DEFAULT_WALLET_LIMIT };
 /** Monitoring refreshes at most one due wallet per tick. */
 const MAX_TICK_MS = 60_000;
 

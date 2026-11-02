@@ -35,12 +35,15 @@ export function FlowPanel(props: FlowPanelProps) {
   };
   const annotation = selected ? workspace.annotations.entities[selected.id] : undefined;
 
+  // Without a transaction, output or address there is no body to show, so the panel
+  // stays at header height and leaves the space to Flow.
+  const headerOnly = { ...height, open: false, fullHeight: false };
   if (!selected)
     return selectedWallet ? (
-      <FlowPanelShell {...height} header={<WalletFlowHeader wallet={selectedWallet} />} />
+      <FlowPanelShell {...headerOnly} header={<WalletFlowHeader wallet={selectedWallet} />} />
     ) : (
       <FlowPanelShell
-        {...height}
+        {...headerOnly}
         header={
           <span className="flow-panel-header">
             <span className="flow-panel-title">

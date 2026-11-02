@@ -41,7 +41,7 @@ async function unlockSeededWorkspace(page: Page, name: string) {
   const dialog = page.getByRole('dialog', { name: 'Unlock workspace' });
   await dialog.getByLabel('Password', { exact: true }).fill(password);
   await dialog.getByRole('button', { name: 'Unlock workspace', exact: true }).click();
-  await expect(page.getByTestId('graph-view')).toBeVisible();
+  await expect(page.getByTestId('flow-view')).toBeVisible();
 }
 
 test('a fragment reference adds to a workspace after unlock and clears the URL', async ({

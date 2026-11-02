@@ -593,10 +593,12 @@ export function BridgeVia({
   const sourceIds = [
     ...new Set(outputIds.flatMap((id) => result.outputs.get(id)?.sourceIds ?? [])),
   ].sort((a, b) => venue(a) - venue(b));
-  const labels = sourceIds.map((id) => {
+  const labels = sourceIds.flatMap((id) => {
     const source = result.sources.get(id);
     const own = source?.tags.map(classifyProvenanceTag).find(Boolean);
-    return `${source?.name ?? id}${own ? ` (${own === 'kyc' ? 'KYC' : 'noKYC'})` : ''}`;
+    // An unclassified venue only repeats the name already shown in "Via ...".
+    if (!own && venue(id) === 0) return [];
+    return [`${source?.name ?? id}${own ? ` (${own === 'kyc' ? 'KYC' : 'noKYC'})` : ''}`];
   });
   const via =
     bridge.kind === 'own-account'
@@ -611,7 +613,7 @@ export function BridgeVia({
       <span className="provenance-field-label">{via}</span>
       {labels.length ? (
         <span title={labels.join(' + ')}>{labels.join(' + ')}</span>
-      ) : (
+      ) : bridge.kind === 'own-account' ? null : (
         <span className="muted">Nothing paid in yet</span>
       )}
       {bridge.incomplete && (

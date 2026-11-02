@@ -637,7 +637,7 @@ describe('Provenance links to outflows', () => {
     section('Bridged');
     const [bridged] = screen.getAllByRole('listitem');
     expect(within(bridged).getByText('Via Phoenix')).toBeDefined();
-    expect(within(bridged).getByText(/^Phoenix \+ Unlabeled inflow/)).toBeDefined();
+    expect(within(bridged).getByText(/^Unlabeled inflow/)).toBeDefined();
     expect(within(bridged).queryByRole('button', { name: /^Unlink/ })).toBeNull();
   });
 
