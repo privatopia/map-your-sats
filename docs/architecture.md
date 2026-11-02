@@ -254,6 +254,34 @@ configured concurrency and queue depth. Host and Origin are validated against
 loopback or `CORS_ALLOW_ORIGINS`. None of this is authentication: the deployment
 model is one trusted user. See [deployment.md](deployment.md).
 
+### Decision: historical prices from the user's own mempool
+
+The owner accepted fetching fiat prices from their own mempool instance. A network
+file may set `MAPYOURSATS_MEMPOOL_URL`; `GET /api/prices?network=&currency=` then
+proxies `GET /api/v1/historical-price?currency=` without a timestamp. One request
+returns the whole series, so the backend never learns which dates the user traded
+on, and no per-trade lookups exist. The route is read-only, validates network and
+currency, refuses redirects, applies the network's request timeout and a 16 MiB
+read bound, and checks for a `prices` list before passing the body through. An
+unconfigured network answers `prices_not_configured`; discovery lists configured
+ones as `priceNetworks`.
+
+Each network keeps the last series per currency in memory for 10 minutes and
+shares one upstream call between concurrent requests. This is the one exception to
+"no cache of anything looked up": the series is public market data, identical for
+every caller, and holds nothing about the user. There is still no database or disk
+state.
+
+The browser owns parsing and use (`Core/Workspace/Trades/prices/`). It reduces the
+mempool JSON, a Kraken OHLCVT CSV, or a plain `date,price` CSV to one ascending
+series of integer cents, keeping the last point per UTC day. `priceAt` returns the
+nearest earlier point and labels its resolution from the spacing around it (EUR
+older than about two years is weekly in mempool). The series is cached in the
+encrypted workspace under `view.prices` with its own version; presentation writes
+carry through Undo and Redo, a malformed or newer cache is dropped on load rather
+than blocking the workspace, and old workspaces load without it. Refreshing is an
+explicit action. A manually recorded price always wins over the series.
+
 ### Browser build and asset caching
 
 Vite groups React and its runtime, Zod, Bitcoin/crypto dependencies and the

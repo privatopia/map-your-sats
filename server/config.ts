@@ -24,6 +24,8 @@ export interface NetworkConfig {
   readonly electrumPending: number;
   readonly maxResponseBytes: number;
   readonly maxHistory: number;
+  /** The user's own mempool instance for historical prices, ending in `/`; absent when unset. */
+  readonly mempoolUrl?: string;
 }
 export interface ServerConfig {
   readonly networks: Readonly<Partial<Record<Network, NetworkConfig>>>;
@@ -90,6 +92,7 @@ export function loadNetworkConfig(network: Network, env: NodeJS.ProcessEnv): Net
   if (electrumHost.length > 253 || /[\s/@?#]/.test(electrumHost))
     throw new Error('Invalid configuration: FULCRUM_HOST');
   required(env, 'FULCRUM_PORT');
+  const mempoolUrl = mempoolBaseUrl(productEnv(env, 'MEMPOOL_URL'));
   return Object.freeze({
     network,
     coreUrl: coreUrl.href,
@@ -109,7 +112,29 @@ export function loadNetworkConfig(network: Network, env: NodeJS.ProcessEnv): Net
     electrumPending: integer(env, 'FULCRUM_MAX_PENDING', 256, 0, 10000),
     maxResponseBytes: integer(env, 'MAX_RESPONSE_BYTES', 5242880, 1024, 67108864),
     maxHistory: integer(env, 'MAX_ADDRESS_HISTORY_TXS', 1000, 1, 1000000),
+    ...(mempoolUrl ? { mempoolUrl } : {}),
   });
+}
+/** Validates MAPYOURSATS_MEMPOOL_URL: http(s), no credentials, query or fragment. */
+function mempoolBaseUrl(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`Invalid configuration: ${productEnvName('MEMPOOL_URL')}`);
+  }
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
+    throw new Error(`Invalid configuration: ${productEnvName('MEMPOOL_URL')}`);
+  // A base such as https://host/mempool keeps its path when the API path is resolved against it.
+  if (!url.pathname.endsWith('/')) url.pathname += '/';
+  return url.href;
 }
 /** Shared HTTP settings only. Upstream values in env cannot affect the supplied pairs. */
 export function loadConfig(

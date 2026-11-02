@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+import {
+  compactDaily,
+  parseMempoolPrices,
+  parsePriceFile,
+  priceAt,
+  resolvePrice,
+  type PricePoint,
+} from './priceSeries';
+
+const day = (iso: string) => Date.parse(iso) / 1000;
+
+// Synthetic body in the shape of mempool's /api/v1/historical-price, newest first.
+const MEMPOOL = {
+  prices: [
+    { time: day('2024-03-02T12:00:00Z'), EUR: 57_000.5, USD: 62_000 },
+    { time: day('2024-03-02T08:00:00Z'), EUR: 56_000, USD: 61_000 },
+    { time: day('2024-03-01T23:00:00Z'), EUR: 55_000, USD: 60_000 },
+    { time: day('2024-02-29T23:00:00Z'), EUR: -1, USD: 59_000 },
+    { time: day('2021-01-04T00:00:00Z'), EUR: 25_000, USD: 30_000 },
+    { time: day('2020-12-28T00:00:00Z'), EUR: 22_000, USD: 27_000 },
+  ],
+  exchangeRates: { USDEUR: 0.92 },
+};
+
+describe('parseMempoolPrices', () => {
+  it('keeps the last price of each UTC day in ascending order and drops missing prices', () => {
+    expect(parseMempoolPrices(MEMPOOL, 'EUR')).toEqual([
+      [day('2020-12-28T00:00:00Z'), 2_200_000],
+      [day('2021-01-04T00:00:00Z'), 2_500_000],
+      [day('2024-03-01T23:00:00Z'), 5_500_000],
+      [day('2024-03-02T12:00:00Z'), 5_700_050],
+    ]);
+  });
+
+  it('rejects a body without the requested currency', () => {
+    expect(() => parseMempoolPrices({ prices: [] }, 'CHF')).toThrow('no CHF prices');
+    expect(() => parseMempoolPrices({}, 'EUR')).toThrow();
+  });
+});
+
+describe('priceAt', () => {
+  const series = { points: parseMempoolPrices(MEMPOOL, 'EUR') };
+
+  it('returns the nearest earlier price with its resolution', () => {
+    expect(priceAt(series, '2024-03-02T10:00:00Z')).toEqual({
+      cents: 5_500_000,
+      at: '2024-03-01T23:00:00.000Z',
+      resolution: 'daily',
+    });
+    expect(priceAt(series, '2020-12-30T00:00:00Z')).toMatchObject({
+      cents: 2_200_000,
+      resolution: 'weekly',
+    });
+  });
+
+  it('has no price before the first point or well after the last one', () => {
+    expect(priceAt(series, '2020-01-01T00:00:00Z')).toBeUndefined();
+    expect(priceAt(series, '2024-03-10T00:00:00Z')).toBeUndefined();
+    expect(priceAt(undefined, '2024-03-02T00:00:00Z')).toBeUndefined();
+  });
+
+  it('lets a manual price win over the series', () => {
+    expect(resolvePrice('2024-03-02T10:00:00Z', { manualCents: 6_000_000, series })).toEqual({
+      source: 'manual',
+      cents: 6_000_000,
+    });
+    expect(resolvePrice('2024-03-02T10:00:00Z', { series })).toMatchObject({
+      source: 'series',
+      cents: 5_500_000,
+    });
+  });
+});
+
+describe('parsePriceFile', () => {
+  it('reads a headerless Kraken OHLCVT file using the close', () => {
+    const csv = `${day('2024-01-01T00:00:00Z')},40000.0,41000.0,39000.0,40500.5,12.5,300\n${day('2024-01-02T00:00:00Z')},40500.5,42000,40000,41000,10,250\n`;
+    expect(parsePriceFile(csv, 'EUR')).toEqual({
+      source: 'kraken-ohlcvt',
+      points: [
+        [day('2024-01-01T00:00:00Z'), 4_050_050],
+        [day('2024-01-02T00:00:00Z'), 4_100_000],
+      ],
+    });
+  });
+
+  it('reads plain date,price files with or without a header, and mempool JSON', () => {
+    expect(parsePriceFile('date,eur\n2024-01-01,40000.10\n2024-01-02,41000', 'EUR').points).toEqual(
+      [
+        [day('2024-01-01T00:00:00Z'), 4_000_010],
+        [day('2024-01-02T00:00:00Z'), 4_100_000],
+      ],
+    );
+    expect(parsePriceFile('2024-01-01;40000,10', 'EUR').points).toEqual([
+      [day('2024-01-01T00:00:00Z'), 4_000_010],
+    ]);
+    expect(parsePriceFile(JSON.stringify(MEMPOOL), 'USD').source).toBe('mempool-json');
+    expect(() => parsePriceFile('hello,world', 'EUR')).toThrow('No prices');
+  });
+});
+
+it('compactDaily drops points outside bitcoin history and invalid prices', () => {
+  const points: PricePoint[] = [
+    [1_000, 100],
+    [day('2024-01-01T00:00:00Z'), 0],
+    [day('2024-01-01T00:00:00Z'), 1.5],
+    [day('2024-01-02T00:00:00Z'), 100],
+  ];
+  expect(compactDaily(points)).toEqual([[day('2024-01-02T00:00:00Z'), 100]]);
+});

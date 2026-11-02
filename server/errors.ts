@@ -6,7 +6,8 @@ export class SafeError extends Error {
       | 'network_not_configured'
       | 'core_prevout_unavailable'
       | 'core_spender_unavailable'
-      | 'address_history_limit',
+      | 'address_history_limit'
+      | 'prices_not_configured',
   ) {
     super(message);
   }

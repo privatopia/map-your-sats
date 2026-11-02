@@ -2,18 +2,30 @@ import { NETWORKS, type Network, type NetworkConfig, type ServerConfig } from '.
 import { CoreClient } from './core';
 import { ElectrumClient } from './electrum';
 import { SafeError } from './errors';
+import { MempoolPriceClient } from './prices';
 import { validateSpenderResult } from './rpc-schema';
+
+/** A whole EUR series is about 2 MB; the bound leaves room for growth and more currencies. */
+const MAX_PRICE_BYTES = 16 * 1024 * 1024;
 
 /** Connection metadata only. Each pair owns its sockets, queues and genesis identity. */
 class NetworkPair {
   readonly core: CoreClient;
   readonly electrum: ElectrumClient;
+  /** Historical prices from the user's own mempool instance, when configured. */
+  readonly prices?: MempoolPriceClient;
   private cachedGenesis?: string;
   // Operational capability metadata only. Never retain outpoints or results.
   private spenderRetryAt = 0;
   constructor(readonly config: NetworkConfig) {
     this.core = new CoreClient(config);
     this.electrum = new ElectrumClient(config);
+    if (config.mempoolUrl)
+      this.prices = new MempoolPriceClient({
+        baseUrl: config.mempoolUrl,
+        timeoutMs: config.requestTimeoutMs,
+        maxBytes: MAX_PRICE_BYTES,
+      });
   }
   async genesis(signal: AbortSignal): Promise<string> {
     if (this.cachedGenesis) return this.cachedGenesis;
@@ -78,6 +90,9 @@ export class NetworkRegistry {
     return [...this.pairs]
       .filter(([, pair]) => pair.config.useTxoSpenderIndex)
       .map(([network]) => network);
+  }
+  priceNetworks(): Network[] {
+    return [...this.pairs].filter(([, pair]) => pair.prices).map(([network]) => network);
   }
   get(network: unknown): NetworkPair {
     if (typeof network !== 'string' || !NETWORKS.includes(network as Network))

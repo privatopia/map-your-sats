@@ -61,6 +61,27 @@ explicit continuation. Graph expansion remains explicit, saved conflicting spend
 are retained, and a missing spender is never proof of an unspent output. Electrum
 is still required for wallet/address discovery and fallback. See [spender-index.md](spender-index.md) for reorg and coverage limits.
 
+## Optional historical prices from your mempool instance
+
+Set `MAPYOURSATS_MEMPOOL_URL` (or the earlier `CHAINGRAPH_MEMPOOL_URL`) in a network
+file to the base URL of your own mempool instance, for example
+`MAPYOURSATS_MEMPOOL_URL=http://umbrel.local:3006` or
+`MAPYOURSATS_MEMPOOL_URL=https://mempool.example/mempool`. Only `http:` and
+`https:` URLs without credentials, query or fragment are accepted; a path prefix is
+kept. The setting is per network file and is never read from the shared process
+environment.
+
+`GET /api/prices?network=mainnet&currency=EUR` then proxies mempool's
+`GET /api/v1/historical-price?currency=EUR` without a timestamp, so one request
+returns the whole series and no trade date leaves the browser. Currencies are EUR,
+USD, CHF and GBP. Requests use the file's `UPSTREAM_REQUEST_TIMEOUT_MS`, refuse
+redirects, stop reading past 16 MiB and require a JSON body with a `prices` list.
+Each network keeps the last series per currency in memory for 10 minutes; nothing
+is written to disk. Without the setting the endpoint answers 404 with
+`code: "prices_not_configured"`, and `GET /api/networks` lists configured networks
+under `priceNetworks`. Mempool's own data is hourly for recent years and coarser
+(weekly for EUR) further back.
+
 ## Local production container
 
 Requires Docker with BuildKit and a current Docker Compose v2. From this repository, start with a dedicated configuration directory:
