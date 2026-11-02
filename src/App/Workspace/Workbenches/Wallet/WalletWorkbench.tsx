@@ -51,7 +51,7 @@ export function WalletWorkbench({ workspace }: { workspace: WorkspaceController 
         )}
         tourPreview={
           tour.step?.view?.workbench === 'wallet'
-            ? { tab: tour.step.view.walletTab ?? 'review', example: tour.example.snapshot }
+            ? { tab: tour.step.view.walletTab ?? 'review' }
             : undefined
         }
         active={

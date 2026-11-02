@@ -1,8 +1,6 @@
 import './component-styles';
-import { DEMO_MODE } from '../buildMode';
 import { TransactionFetchProvider } from './Workspace/TransactionFetchProvider';
-import { ExamplesDialog } from './Examples/ExamplesDialog';
-import { BookOpen, FolderOpen, Info, Library, Plus } from 'lucide-react';
+import { BookOpen, FolderOpen, Info, Plus } from 'lucide-react';
 import { ToastNotification } from './Controls/ToastNotification';
 import { DeepLinkBanner } from './DeepLinkBanner';
 import { Modal } from './Dialogs';
@@ -13,8 +11,6 @@ import { HelpMenu } from './Help/HelpMenu';
 import { AboutDialog } from './Help/AboutDialog';
 import { WorkspaceHome } from './FrontPage/WorkspaceHome';
 
-import { AVAILABLE_WORKSPACE_TEMPLATES as WORKSPACE_TEMPLATES } from './Examples/workspaceTemplates';
-import { loadTemplateWorkspace } from './Examples/templateWorkspace';
 import { MAX_ENCRYPTED_FILE_BYTES } from '../Core/Workspace/Persistence';
 import { createWorkspace } from '../Core/Workspace/createWorkspace';
 
@@ -105,23 +101,15 @@ export default function App() {
           onClick={() => app.setAboutOpen('connection')}
           aria-label="Connection details"
           className={`connection connection-action ${app.connected ? 'online' : ''}`}
-          title={
-            DEMO_MODE
-              ? 'Saved public Bitcoin data, without a live backend'
-              : app.status?.error || app.statusError || 'Your self-hosted backend'
-          }
+          title={app.status?.error || app.statusError || 'Your self-hosted backend'}
         >
           <span className="status-dot" />
           <span className="connection-text">
-            {DEMO_MODE
-              ? 'Demo'
-              : app.connected
-                ? `${app.status?.network} · ${app.status?.height?.toLocaleString() ?? 'connected'}`
-                : 'Offline'}
+            {app.connected
+              ? `${app.status?.network} · ${app.status?.height?.toLocaleString() ?? 'connected'}`
+              : 'Offline'}
           </span>
-          <span className="connection-network">
-            {DEMO_MODE ? 'Saved data' : (app.displayNetwork ?? 'Offline')}
-          </span>
+          <span className="connection-network">{app.displayNetwork ?? 'Offline'}</span>
         </button>
         <HelpMenu
           actions={[
@@ -130,12 +118,6 @@ export default function App() {
               icon: <BookOpen size={15} aria-hidden="true" />,
               onSelect: () =>
                 activeWorkspace ? workspace.tour.start() : app.setAboutOpen('guide'),
-            },
-            {
-              label: 'Example workspaces',
-              icon: <Library size={15} aria-hidden="true" />,
-              disabled: !app.exampleNetworks?.length,
-              onSelect: () => app.setExamplesOpen(true),
             },
             {
               label: 'About Chaingraph',
@@ -151,9 +133,6 @@ export default function App() {
           saved={workspaces.saved}
           sessions={workspaces.unlocked}
           onCreate={app.startWorkspace}
-          networks={app.exampleNetworks}
-          onTemplate={app.setCreate}
-          onExamples={() => app.setExamplesOpen(true)}
           onOpenFile={() => fileInput.current?.click()}
           onActivate={app.activateWorkspace}
           onUnlock={app.setUnlock}
@@ -183,16 +162,6 @@ export default function App() {
         </TransactionFetchProvider>
       )}
       <WorkspaceSettingsDialog workspace={workspace} />
-      {app.examplesOpen && (
-        <ExamplesDialog
-          networks={app.exampleNetworks}
-          onClose={() => app.setExamplesOpen(false)}
-          onTemplate={(id) => {
-            app.setExamplesOpen(false);
-            app.setCreate(id);
-          }}
-        />
-      )}
       {app.aboutOpen && (
         <AboutDialog
           initialTab={app.aboutOpen}
@@ -249,51 +218,22 @@ export default function App() {
       />
       <WorkspaceLabelExchange workspace={workspace} />
       <EntityRemovalDialog workspace={workspace} />
-      {app.demoStartOpen && (
-        <Modal title="Start with an example" onClose={() => app.setDemoStartOpen(false)}>
-          <p>
-            This is the Chaingraph demo, using saved public Bitcoin data. Choose an example
-            workspace to explore transactions, review a wallet and try analysis.
-          </p>
-          <div className="button-row">
-            <button onClick={() => app.setDemoStartOpen(false)}>Cancel</button>
-            <button
-              className="primary"
-              onClick={() => {
-                app.setDemoStartOpen(false);
-                app.setExamplesOpen(true);
-              }}
-            >
-              Choose an example
-            </button>
-          </div>
-        </Modal>
-      )}
-      {app.create && (
+      {app.createOpen && (
         <CreateWorkspaceDialog
-          networks={app.exampleNetworks}
-          key={app.create}
-          template={WORKSPACE_TEMPLATES.find((template) => template.id === app.create)}
+          networks={app.availableNetworks}
           onCreate={async (request, signal) => {
-            const data = request.templateId
-              ? await loadTemplateWorkspace(
-                  request.templateId,
-                  request.name,
-                  request.description,
-                  signal,
-                )
-              : {
-                  ...createWorkspace(request.name, request.network),
-                  description: request.description,
-                };
+            const data = {
+              ...createWorkspace(request.name, request.network),
+              description: request.description,
+            };
             signal.throwIfAborted();
-            if (!app.exampleNetworks?.includes(data.network))
+            if (!app.availableNetworks?.includes(data.network))
               throw new Error(
                 `Backend does not support ${data.network}. Check the backend connection.`,
               );
             app.openWorkspace(data, request.password);
           }}
-          onClose={() => app.setCreate(undefined)}
+          onClose={() => app.setCreateOpen(false)}
         />
       )}
       {app.unlock && (

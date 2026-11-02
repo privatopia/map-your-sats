@@ -8,18 +8,10 @@ export function GuidedTour({
   steps,
   activeId,
   onStepChange,
-  previewStatus,
-  previewLabel,
 }: {
   steps: readonly TourStep[];
   activeId: string;
   onStepChange: (id: string | undefined) => void;
-  previewStatus?: {
-    onRetry: () => void;
-    loading: boolean;
-    error: string;
-  };
-  previewLabel?: string;
 }) {
   const index = Math.max(
     0,
@@ -41,7 +33,7 @@ export function GuidedTour({
   const copyRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     copyRef.current?.scrollTo({ top: 0, behavior: 'instant' });
-  }, [step?.id, previewLabel]);
+  }, [step?.id]);
   useEffect(() => {
     if (!contentsOpen) return;
     const navigation = navigationRef.current;
@@ -52,23 +44,15 @@ export function GuidedTour({
     if (item.top < bounds.top) navigation.scrollTop -= bounds.top - item.top;
     else if (item.bottom > bounds.bottom) navigation.scrollTop += item.bottom - bounds.bottom;
   }, [contentsOpen, step?.id]);
-  const dialogRef = useDialogFocus(
-    () => onStepChange(undefined),
-    '[aria-label="Help and samples"]',
-  );
+  const dialogRef = useDialogFocus(() => onStepChange(undefined), '[aria-label="Help"]');
   const returnFocusToContents = useEffectEvent(() => {
     if (!dialogRef.current?.contains(document.activeElement))
       contentsButton.current?.focus({ preventScroll: true });
   });
   useEffect(() => {
     returnFocusToContents();
-  }, [step?.id, previewLabel, previewStatus?.loading]);
+  }, [step?.id]);
   useEffect(() => {
-    if (previewStatus?.loading || previewStatus?.error) {
-      // oxlint-disable-next-line react/set-state-in-effect -- Measures the spotlight target from the laid-out DOM, which only exists after commit.
-      setSpotlight(undefined);
-      return;
-    }
     if (!step) return;
     let frame = 0;
     const visibleTarget = (selector?: string) =>
@@ -152,7 +136,7 @@ export function GuidedTour({
         if (element.isConnected) element.scrollTo({ top, left, behavior: 'instant' });
       }
     };
-  }, [step, previewLabel, previewStatus?.loading, previewStatus?.error]);
+  }, [step]);
   if (!step) return null;
   const Icon = step.icon;
   const onLeft = spotlight && spotlight.left + spotlight.width / 2 > innerWidth * 0.6;
@@ -223,23 +207,14 @@ export function GuidedTour({
             ))}
           </nav>
         )}
-        {previewLabel && <p className="tour-preview-label">{previewLabel}</p>}
         <div ref={copyRef} className="tour-copy" aria-live="polite" aria-atomic="true">
           <h2>
             <Icon size={22} aria-hidden="true" />
             {step.title}
           </h2>
           <p id="tour-description">{step.text}</p>
-          {!previewStatus?.loading &&
-            !previewStatus?.error &&
-            (!spotlight || spotlight.fallback) &&
-            step.missingTargetText && <p className="tour-prerequisite">{step.missingTargetText}</p>}
-          {previewStatus?.loading && <p role="status">Loading the public example...</p>}
-          {previewStatus?.error && (
-            <div className="tour-preview-error">
-              <p role="alert">{previewStatus.error}</p>
-              <button onClick={previewStatus.onRetry}>Try again</button>
-            </div>
+          {(!spotlight || spotlight.fallback) && step.missingTargetText && (
+            <p className="tour-prerequisite">{step.missingTargetText}</p>
           )}
           <div className="tour-tip">
             <Lightbulb size={16} aria-hidden="true" />

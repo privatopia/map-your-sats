@@ -4,37 +4,11 @@ import { readFileSync } from 'node:fs';
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const defaultSource = 'https://github.com/remcoros/chaingraph';
 const source = process.env.CHAINGRAPH_SOURCE_URL ?? defaultSource;
-const demo = process.env.CHAINGRAPH_DEMO === '1';
 if (source && !/^https:\/\/github\.com\/[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+\/?$/.test(source))
   throw new Error('CHAINGRAPH_SOURCE_URL must be an HTTPS GitHub repository URL.');
 export default defineConfig({
-  base: process.env.CHAINGRAPH_BASE_PATH ?? (demo ? '/chaingraph/' : '/'),
+  base: process.env.CHAINGRAPH_BASE_PATH ?? '/',
   plugins: [
-    {
-      name: 'static-demo-policy',
-      transformIndexHtml: {
-        order: 'post',
-        handler: () =>
-          demo
-            ? [
-                {
-                  tag: 'meta',
-                  attrs: {
-                    'http-equiv': 'Content-Security-Policy',
-                    content:
-                      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'",
-                  },
-                  injectTo: 'head-prepend',
-                },
-                {
-                  tag: 'meta',
-                  attrs: { name: 'referrer', content: 'no-referrer' },
-                  injectTo: 'head-prepend',
-                },
-              ]
-            : [],
-      },
-    },
     react({
       // React Compiler memoizes components and hooks automatically, which is the
       // safety net for a UI written with almost no hand-rolled useCallback/memo.
@@ -42,7 +16,7 @@ export default defineConfig({
       // App also owns pure helpers used by workers, not just React modules.
       // oxc-transform-react can register capitalised constants for Fast Refresh
       // even without JSX. Workers have no $RefreshReg$ runtime: instrumenting
-      // tagColors.ts broke example creation before its message handler loaded.
+      // tagColors.ts broke a worker before its message handler loaded.
       // Compile JSX modules and the use*.ts hook modules, not whole folders.
       // Keep explicit extensions so imported CSS is not parsed as JavaScript.
       // devWorkers.test.ts guards worker graphs and React compilation together.
@@ -58,7 +32,6 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(version),
     __SOURCE_URL__: JSON.stringify(source.replace(/\/$/, '')),
-    __DEMO_MODE__: demo,
   },
   server: {
     port: 3001,
@@ -78,7 +51,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: demo ? 'dist-demo' : 'dist',
+    outDir: 'dist',
     chunkSizeWarningLimit: 1500,
     rolldownOptions: {
       output: {
@@ -106,12 +79,6 @@ export default defineConfig({
         },
       },
     },
-    // Template snapshots are fetched and JSON.parsed at runtime. Small ones
-    // would otherwise be inlined as base64 data URLs, which both bloats the
-    // chunk that holds them and gives two of the nine templates a different
-    // loading path from the rest. Keep every snapshot an emitted file.
-    assetsInlineLimit: (filePath: string) =>
-      /templateData\/.*\.json$/.test(filePath) ? false : undefined,
   },
   // `vite preview` does not inherit `server.proxy`. Mirror it so a production
   // build can be exercised against a local backend the same way the dev server

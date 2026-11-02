@@ -1,8 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { runInNewContext } from 'node:vm';
-import { build, transform } from 'esbuild';
+import { build } from 'esbuild';
 import { transformSync } from 'oxc-transform-react';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createServer, loadConfigFromFile, type ViteDevServer } from 'vite';
@@ -77,20 +76,11 @@ it('runs the transform checks without watching the repository', () => {
   expect(server.config.server.watch).toBeNull();
 });
 
-it('can evaluate the example worker tag palette without a React window runtime', async () => {
-  const result = await server.transformRequest('/src/App/Controls/Metadata/tagColors.ts');
-  expect(result).not.toBeNull();
-  const { code } = await transform(result!.code, { format: 'cjs' });
-  const module = { exports: {} as { TAG_COLORS: string[] } };
-  runInNewContext(code, { module, exports: module.exports });
-  expect(module.exports.TAG_COLORS).toContain('#65cbbb');
-});
-
 it('keeps every worker source dependency free of React development instrumentation', async () => {
   const workers = readdirSync('src', { recursive: true })
     .filter((path): path is string => typeof path === 'string' && path.endsWith('.worker.ts'))
     .map((path) => `src/${path}`);
-  expect(workers).toContain('src/App/Examples/templateWorkspace.worker.ts');
+  expect(workers).toContain('src/App/Workspace/Annotations/labelExchange.worker.ts');
   const result = await build({
     entryPoints: workers,
     bundle: true,
@@ -106,7 +96,6 @@ it('keeps every worker source dependency free of React development instrumentati
   const modules = Object.keys(result.metafile.inputs).filter((path) =>
     /^src\/.*\.tsx?$/.test(path),
   );
-  expect(modules).toContain('src/App/Controls/Metadata/tagColors.ts');
   for (const path of modules) {
     const transformed = await server.transformRequest(`/${path}`);
     expect(transformed, path).not.toBeNull();

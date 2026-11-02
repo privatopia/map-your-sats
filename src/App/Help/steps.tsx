@@ -34,8 +34,6 @@ export interface TourStep {
   revealTarget?: boolean | 'start';
   missingTargetText?: ReactNode;
   when?: (context: TourContext) => boolean;
-  /** Preview with a temporary public example when the workspace has no wallet. */
-  requiresWallet?: boolean;
   /** Presentation only. App adapts these hints without changing saved workspace state. */
   view?: {
     workbench?: 'graph' | 'wallet';
@@ -59,7 +57,7 @@ export const WORKBENCH_TOUR: readonly TourStep[] = [
     icon: FolderOpen,
     target: '[data-tour="workspace-tabs"]',
     text: 'A workspace keeps your wallets, transactions and annotations together, one Bitcoin network per workspace. Open multiple using the tabs above.',
-    tip: 'Choose Example workspaces from Help to start with real transactions and annotations you can edit freely.',
+    tip: 'Keep an encrypted export as a backup. Open file on the Workspaces page restores it.',
   },
   {
     id: 'wallets',
@@ -78,12 +76,11 @@ export const WORKBENCH_TOUR: readonly TourStep[] = [
       </>
     ),
     missingTargetText:
-      'No wallet yet. Add a watch-only public key once the tour is done. For now, a temporary public example shows the three activity views.',
+      'No wallet yet. Add a watch-only public key once the tour is done to see the three activity views.',
     tip: 'This is a preview only. The tour will not refresh, check UTXOs, run analysis or save anything.',
   },
   {
     id: 'wallet-activity',
-    requiresWallet: true,
     label: 'Review and addresses',
     title: 'Recognise your activity',
     icon: ListChecks,
@@ -99,13 +96,11 @@ export const WORKBENCH_TOUR: readonly TourStep[] = [
         or from transaction details.
       </>
     ),
-    missingTargetText:
-      'These lists fill in once you add a wallet. Try the public demo wallet after the tour to see them in action.',
+    missingTargetText: 'These lists fill in once you add a wallet.',
     tip: 'A wallet match tells you which side is yours. A counterparty link is a note, not proof of ownership, and it will not split CoinJoin funds for you. A missing input just means that source evidence is incomplete.',
   },
   {
     id: 'wallet-filter',
-    requiresWallet: true,
     label: 'Filter and select',
     title: 'Narrow the list to what matters',
     icon: ListFilter,
@@ -132,7 +127,6 @@ export const WORKBENCH_TOUR: readonly TourStep[] = [
   },
   {
     id: 'wallet-decisions',
-    requiresWallet: true,
     label: 'Review and follow',
     title: 'Decide, then follow the context',
     icon: GitBranch,
@@ -213,7 +207,7 @@ export const WORKBENCH_TOUR: readonly TourStep[] = [
     fallbackTarget: '[data-tour="graph-stage"]',
     view: { panel: 'graph', flowOpen: true },
     missingTargetText:
-      'Select a loaded transaction or output after the tour to open its flow view. Example workspaces come with a useful starting selection already made.',
+      'Select a loaded transaction or output after the tour to open its flow view.',
     text: 'The flow view lines up inputs and outputs next to their transaction. Select an output and follow its spending arrow, or select an input to jump to the transaction that created it.',
     tip: 'A spending link points to an exact outpoint, so it is solid. Working out which other output carries the same funds onward is an inference though, especially through a CoinJoin.',
   },
@@ -265,7 +259,7 @@ export const WORKBENCH_TOUR: readonly TourStep[] = [
     target: '[data-tour="wallet-panel"]',
     view: { panel: 'left', leftTab: 'bookmarks' },
     text: 'Bookmark important transactions and outputs from the Inspector. This list gets you back to a useful point fast.',
-    tip: 'Example workspaces already include bookmarks for their starting transaction and other interesting outputs. Feel free to rename them as your investigation grows.',
+    tip: 'Bookmark a starting transaction and other interesting outputs, and rename them as your investigation grows.',
   },
   {
     id: 'saving',

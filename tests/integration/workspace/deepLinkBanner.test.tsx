@@ -25,12 +25,7 @@ import {
 import { installDomStubs } from '../../domStubs';
 
 installDomStubs();
-const policy = vi.hoisted(() => ({ connected: true, demo: false }));
-vi.mock('../../../src/buildMode', () => ({
-  get DEMO_MODE() {
-    return policy.demo;
-  },
-}));
+const policy = vi.hoisted(() => ({ connected: true }));
 vi.mock('../../../src/App/useBackendNetworks', () => ({
   useBackendNetworks: () => ({
     networks: ['mainnet', 'testnet4'],
@@ -82,7 +77,6 @@ function rpcCall(init?: RequestInit) {
 
 beforeEach(() => {
   policy.connected = true;
-  policy.demo = false;
   vi.stubEnv('SSR', true);
   window.history.replaceState(null, '', '/');
   localStorage.setItem('chaingraph.tour.seen', '1');
@@ -195,8 +189,7 @@ it.each(references)(
   },
 );
 
-it.each([false, true])('opens loaded references without live lookup (demo=%s)', async (demo) => {
-  policy.demo = demo;
+it('opens loaded references without live lookup', async () => {
   policy.connected = false;
   const view = setup({ cached: true });
   for (const { ref, selected } of references) {

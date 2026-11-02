@@ -1,5 +1,4 @@
 import { CopyButton } from '../Controls/CopyButton';
-import { DEMO_MODE } from '../../buildMode';
 import { Modal } from '../Dialogs/Modal';
 import { WorkspaceDetailsDialog } from './Dialogs/WorkspaceDetailsDialog';
 import { WalletDialog } from './Wallets/Dialogs/WalletDialog';
@@ -148,88 +147,73 @@ export function WalletDialogs({ workspace }: Props) {
           onClose={() => workspace.dialogs.closeWalletRename()}
         />
       )}
-      {workspace.dialogs.addWalletOpen &&
-        activeWorkspace &&
-        (DEMO_MODE ? (
-          <Modal
-            title="Explore the public wallet"
-            onClose={() => workspace.dialogs.closeAddWallet()}
-          >
-            <p>
-              Wallet discovery needs a live Bitcoin connection. Use the public BIP84 wallet example
-              to review saved transactions and coins.
-            </p>
-            <div className="button-row">
-              <button onClick={() => workspace.dialogs.closeAddWallet()}>Close</button>
-            </div>
-          </Modal>
-        ) : (
-          <WalletDialog
-            network={activeWorkspace.network}
-            existingWallets={activeWorkspace.wallets.definitions}
-            canDetect={workspace.canLoadChainData}
-            onAddMany={(added) => {
-              const workspaceId = activeWorkspace.id;
-              // Recheck against the latest definitions; the dialog's view may be stale.
-              const fresh = (current: Workspace) => {
-                const known = createWalletKeyIndex(current.wallets.definitions, current.network);
-                return added
-                  .filter((wallet) => {
-                    try {
-                      const { bip32Key } = parseExtendedPublicKey(wallet.key, current.network);
-                      return !known.find(bip32Key, wallet.scriptType);
-                    } catch {
-                      return false;
-                    }
-                  })
-                  .slice(0, Math.max(0, 100 - current.wallets.definitions.length));
-              };
-              const first = fresh(activeWorkspace)[0];
-              workspace.edit((current) => {
-                const wallets = current.id === workspaceId ? fresh(current) : [];
-                if (!wallets.length) return current;
-                return {
-                  ...current,
-                  wallets: {
-                    ...current.wallets,
-                    definitions: [...current.wallets.definitions, ...wallets],
-                  },
-                };
-              });
-              if (!first) return;
-              workspace.selection.setSelectedWallet(first.id);
-              workspace.selection.setSelectedId(undefined);
-              workspace.switchWorkbench('wallet', { focus: 'workbench' });
-            }}
-            onAdd={(newWallet) => {
-              if (
-                activeWorkspace.wallets.definitions.some(
-                  (wallet) =>
-                    wallet.key === newWallet.key && wallet.scriptType === newWallet.scriptType,
-                )
-              ) {
-                workspace.setError('That wallet is already in this workspace.');
-                return;
-              }
-              workspace.edit((current) => ({
+      {workspace.dialogs.addWalletOpen && activeWorkspace && (
+        <WalletDialog
+          network={activeWorkspace.network}
+          existingWallets={activeWorkspace.wallets.definitions}
+          canDetect={workspace.canLoadChainData}
+          onAddMany={(added) => {
+            const workspaceId = activeWorkspace.id;
+            // Recheck against the latest definitions; the dialog's view may be stale.
+            const fresh = (current: Workspace) => {
+              const known = createWalletKeyIndex(current.wallets.definitions, current.network);
+              return added
+                .filter((wallet) => {
+                  try {
+                    const { bip32Key } = parseExtendedPublicKey(wallet.key, current.network);
+                    return !known.find(bip32Key, wallet.scriptType);
+                  } catch {
+                    return false;
+                  }
+                })
+                .slice(0, Math.max(0, 100 - current.wallets.definitions.length));
+            };
+            const first = fresh(activeWorkspace)[0];
+            workspace.edit((current) => {
+              const wallets = current.id === workspaceId ? fresh(current) : [];
+              if (!wallets.length) return current;
+              return {
                 ...current,
                 wallets: {
                   ...current.wallets,
-                  definitions: [...current.wallets.definitions, newWallet],
+                  definitions: [...current.wallets.definitions, ...wallets],
                 },
-              }));
-              workspace.selection.setSelectedWallet(newWallet.id);
-              workspace.selection.setSelectedId(undefined);
-              workspace.graph.panels.setPanels((current) => ({
-                ...current,
-                right: { ...current.right, tab: 'inspect' },
-                mobile: 'right',
-              }));
-              workspace.switchWorkbench('wallet', { focus: 'workbench' });
-            }}
-            onClose={() => workspace.dialogs.closeAddWallet()}
-          />
-        ))}
+              };
+            });
+            if (!first) return;
+            workspace.selection.setSelectedWallet(first.id);
+            workspace.selection.setSelectedId(undefined);
+            workspace.switchWorkbench('wallet', { focus: 'workbench' });
+          }}
+          onAdd={(newWallet) => {
+            if (
+              activeWorkspace.wallets.definitions.some(
+                (wallet) =>
+                  wallet.key === newWallet.key && wallet.scriptType === newWallet.scriptType,
+              )
+            ) {
+              workspace.setError('That wallet is already in this workspace.');
+              return;
+            }
+            workspace.edit((current) => ({
+              ...current,
+              wallets: {
+                ...current.wallets,
+                definitions: [...current.wallets.definitions, newWallet],
+              },
+            }));
+            workspace.selection.setSelectedWallet(newWallet.id);
+            workspace.selection.setSelectedId(undefined);
+            workspace.graph.panels.setPanels((current) => ({
+              ...current,
+              right: { ...current.right, tab: 'inspect' },
+              mobile: 'right',
+            }));
+            workspace.switchWorkbench('wallet', { focus: 'workbench' });
+          }}
+          onClose={() => workspace.dialogs.closeAddWallet()}
+        />
+      )}
     </>
   );
 }

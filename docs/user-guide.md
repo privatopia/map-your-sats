@@ -6,7 +6,7 @@ private key. Amounts are shown in BTC with eight decimals grouped for reading,
 for example `0.00 025 000 BTC`; hover an amount for its exact satoshi value.
 Amount inputs take whole satoshis and fee rates use sat/vB.
 
-Choose an accent color using the swatches in **Help and samples**. Bitcoin orange
+Choose an accent color using the swatches in **Help**. Bitcoin orange
 is the default; your choice is remembered in this browser while the app stays dark.
 
 ## Workspaces
@@ -26,7 +26,7 @@ workspace from the Workspaces screen to unlock it, or delete a locked browser
 copy there.
 
 **Examples.** Choose an example on the welcome screen or under
-**Help and samples → Example workspaces**. Each contains real mainnet or
+**Help → Example workspaces**. Each contains real mainnet or
 testnet4 transactions with starter labels, tags, icons and bookmarks. Only
 networks configured on your backend appear. Set a password to create your own
 editable copy; no chain download is needed. Start from a bookmark and follow its
@@ -49,7 +49,7 @@ observed for those addresses at that time. The demo wallet's coverage ends at
 receive and change indexes 0 to 9, rather than establishing a full wallet balance.
 
 **Guided tour.** The first-use tour covers the main controls. Restart it any time
-from **Help and samples → Show guided tour**; use **Tour contents** to jump to a
+from **Help → Show guided tour**; use **Tour contents** to jump to a
 topic. The tour only previews panels and never changes your data.
 
 ### Backups and exchange

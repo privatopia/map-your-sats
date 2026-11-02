@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { DEMO_MODE } from '../../buildMode';
 import {
   FolderOpen,
   LockKeyhole,
@@ -13,8 +12,6 @@ import {
   Wallet,
   Waypoints,
 } from 'lucide-react';
-import type { Network } from '../../Core/Bitcoin';
-import { WorkspaceTemplateCards } from '../Examples/WorkspaceTemplateCards';
 import type { SavedWorkspace } from '../../Core/Workspace/Persistence';
 import type { UnlockedWorkspace } from '../../Core/Workspace/Session/WorkspaceStore';
 import { formatLocalTimestamp } from '../Controls/Display/transactionTime';
@@ -22,9 +19,6 @@ interface Props {
   saved: SavedWorkspace[];
   sessions: UnlockedWorkspace[];
   onCreate: () => void;
-  onExamples: () => void;
-  networks?: Network[];
-  onTemplate: (id: string) => void;
   onOpenFile: () => void;
   onActivate: (id: string) => void;
   onUnlock: (entry: SavedWorkspace) => void;
@@ -34,9 +28,6 @@ export function WorkspaceHome({
   saved,
   sessions,
   onCreate,
-  onExamples,
-  networks,
-  onTemplate,
   onOpenFile,
   onActivate,
   onUnlock,
@@ -74,12 +65,11 @@ export function WorkspaceHome({
             <Upload size={16} />
             Open file
           </button>
-          {!!networks?.length && <button onClick={onExamples}>Example workspaces</button>}
         </div>
         <ul className="welcome-trust">
           <li>
             <Server size={15} aria-hidden="true" />
-            <span>{DEMO_MODE ? 'Saved public Bitcoin data' : 'Fully self-hosted'}</span>
+            <span>Fully self-hosted</span>
           </li>
           <li>
             <LockKeyhole size={15} aria-hidden="true" />
@@ -182,35 +172,12 @@ export function WorkspaceHome({
         <div className="welcome-note">
           <ShieldCheck size={20} />
           <p>
-            {DEMO_MODE ? (
-              <>
-                This demo has no live Bitcoin connection. Explore saved examples and export your
-                encrypted workspace to continue on your own installation.
-              </>
-            ) : (
-              <>
-                <strong>
-                  Make sure to connect to your own back-end and Bitcoin/Electrum node.
-                </strong>{' '}
-                Wallet/xpub discovery happens in your browser, but the backend still receives
-                requests for script-hash and transaction queries.
-              </>
-            )}
+            <strong>Make sure to connect to your own back-end and Bitcoin/Electrum node.</strong>{' '}
+            Wallet/xpub discovery happens in your browser, but the backend still receives requests
+            for script-hash and transaction queries.
           </p>
         </div>
       </div>
-      {!!networks?.length && (
-        <section className="welcome-examples" aria-label="Example workspaces">
-          <div className="section-title">
-            <h2>Start with an example</h2>
-          </div>
-          <p className="small muted">
-            Real transactions, ready to explore. Each opens a new editable workspace with labels,
-            tags and a starting path.
-          </p>
-          <WorkspaceTemplateCards networks={networks} onTemplate={onTemplate} />
-        </section>
-      )}
     </main>
   );
 }

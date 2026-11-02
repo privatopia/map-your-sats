@@ -1,8 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { DEMO_MODE } from '../../../buildMode';
 import { ArrowRight, LockKeyhole } from 'lucide-react';
 import type { Network } from '../../../Core/Bitcoin';
-import type { WorkspaceTemplate } from '../../Examples/workspaceTemplates';
 import { Modal } from '../../Dialogs/Modal';
 import { focusDialogField, PasswordControls, PasswordField } from './PasswordControls';
 
@@ -11,25 +9,22 @@ export interface CreateWorkspaceRequest {
   description: string;
   network: Network;
   password: string;
-  templateId?: string;
 }
 
 export function CreateWorkspaceDialog({
   networks,
-  template,
   onCreate,
   onClose,
 }: {
   networks?: Network[];
-  template?: WorkspaceTemplate;
   onCreate: (request: CreateWorkspaceRequest, signal: AbortSignal) => Promise<void>;
   onClose: () => void;
 }) {
-  const [name, setName] = useState(template?.name ?? 'My investigation');
+  const [name, setName] = useState('My investigation');
   const suggestedName = useRef(true);
-  const [description, setDescription] = useState(template?.description ?? '');
-  const [net, setNet] = useState<Network | undefined>(template?.network ?? networks?.[0]);
-  const selectedNet = template?.network ?? (net && networks?.includes(net) ? net : networks?.[0]);
+  const [description, setDescription] = useState('');
+  const [net, setNet] = useState<Network | undefined>(networks?.[0]);
+  const selectedNet = net && networks?.includes(net) ? net : networks?.[0];
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const nameInput = useRef<HTMLInputElement>(null);
@@ -92,7 +87,6 @@ export function CreateWorkspaceDialog({
           description: description.trim(),
           network: selectedNet,
           password,
-          templateId: template?.id,
         },
         controller.signal,
       );
@@ -114,9 +108,7 @@ export function CreateWorkspaceDialog({
   return (
     <Modal title="Create a workspace" onClose={close} fallbackFocusSelector=".help-menu > button">
       <p className="muted">
-        {template
-          ? 'Start with real transactions, labels and tags.'
-          : 'A private space for your wallets, transactions, labels, and investigations.'}
+        A private space for your wallets, transactions, labels, and investigations.
       </p>
       <PasswordControls
         label="Create workspace encryption"
@@ -173,8 +165,8 @@ export function CreateWorkspaceDialog({
         </label>
         <label>
           Bitcoin network
-          {template || networks?.length === 1 ? (
-            <input disabled={busy} readOnly value={template?.network ?? selectedNet} />
+          {networks?.length === 1 ? (
+            <input disabled={busy} readOnly value={selectedNet} />
           ) : networks?.length ? (
             <select
               disabled={busy}
@@ -191,14 +183,6 @@ export function CreateWorkspaceDialog({
             <input disabled={busy} readOnly value="Unavailable" />
           )}
         </label>
-        {template && (
-          <p className="small muted">
-            The example uses {template.network}.{' '}
-            {DEMO_MODE
-              ? 'Explore its saved records without a live Bitcoin connection.'
-              : 'Bundled chain data is a snapshot; refresh or trace further through your backend.'}
-          </p>
-        )}
         <PasswordField
           value={password}
           onChange={(value) => {

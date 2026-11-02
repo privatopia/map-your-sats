@@ -122,12 +122,6 @@
   min-height: 0;
   margin: 0;
 }
-.label-example-files {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  margin-top: 8px;
-}
 .label-review {
   display: grid;
   flex-shrink: 0;
@@ -338,8 +332,7 @@
 }
 .label-options > summary,
 .label-text-changes > summary,
-.label-other-fields > summary,
-.label-examples > summary {
+.label-other-fields > summary {
   width: fit-content;
   color: var(--color-muted);
 }

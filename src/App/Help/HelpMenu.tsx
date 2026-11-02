@@ -50,8 +50,8 @@ export function HelpMenu({ actions }: { actions: HelpAction[] }) {
       <button
         ref={trigger}
         className="icon-button"
-        aria-label="Help and samples"
-        title="Help and samples"
+        aria-label="Help"
+        title="Help"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
@@ -74,7 +74,7 @@ export function HelpMenu({ actions }: { actions: HelpAction[] }) {
           id={id}
           ref={menu}
           role="menu"
-          aria-label="Help and samples"
+          aria-label="Help"
           className="dropdown help-menu-items"
           onKeyDown={(event) => {
             if (event.key === 'Escape') {

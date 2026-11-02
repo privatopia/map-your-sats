@@ -1,7 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { WorkspaceController } from '../useWorkspace';
 import { Modal } from '../../Dialogs/Modal';
-import { hasPublicDemoWallet } from '../../Examples/workspaceTemplates';
 import { WalletHelp as HelpTooltip } from '../../Controls/Display/WalletHelp';
 import {
   LABEL_PROFILES,
@@ -13,8 +12,6 @@ import {
 } from '../../../Core/Workspace/Annotations/labels';
 import { ExportFilePreview, ImportChanges, TransferOutcomes } from './LabelTransferReview';
 import './label-exchange.css';
-
-const exampleProfiles: LabelProfile[] = ['sparrow', 'keeper', 'btcpay', 'bluewallet', 'generic'];
 
 function SettingTitle({
   label,
@@ -571,38 +568,14 @@ export function LabelExchangeDialog({ workspace }: { workspace: WorkspaceControl
           aria-label={importing ? 'Import source' : 'Export destination'}
         >
           {transfer.kind === 'import' && (
-            <>
-              <div className="label-file-row">
-                <button type="button" onClick={annotations.pickLabelFile} disabled={transfer.busy}>
-                  {transfer.filename ? 'Change file' : 'Choose JSONL file'}
-                </button>
-                <span className={transfer.filename ? undefined : 'muted'}>
-                  {transfer.filename ?? 'No file selected'}
-                </span>
-              </div>
-              {!transfer.filename && hasPublicDemoWallet(activeWorkspace) && (
-                <details className="label-examples">
-                  <summary>Example files for the public demo wallet</summary>
-                  <div className="label-example-files">
-                    {exampleProfiles.map((exampleProfile) => (
-                      <a
-                        key={exampleProfile}
-                        href={`${import.meta.env.BASE_URL}examples/bip329/${exampleProfile}.jsonl`}
-                        download
-                      >
-                        {LABEL_PROFILES.find((item) => item.id === exampleProfile)!.name}
-                      </a>
-                    ))}
-                    <a
-                      href={`${import.meta.env.BASE_URL}examples/bip329/review-cases.jsonl`}
-                      download
-                    >
-                      Conflicts / errors
-                    </a>
-                  </div>
-                </details>
-              )}
-            </>
+            <div className="label-file-row">
+              <button type="button" onClick={annotations.pickLabelFile} disabled={transfer.busy}>
+                {transfer.filename ? 'Change file' : 'Choose JSONL file'}
+              </button>
+              <span className={transfer.filename ? undefined : 'muted'}>
+                {transfer.filename ?? 'No file selected'}
+              </span>
+            </div>
           )}
           <div className="label-exchange-fields">
             <ProfileField

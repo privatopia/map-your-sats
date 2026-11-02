@@ -23,7 +23,6 @@ import { buildGraph } from './graphEvidence';
 import { createWorkspace } from '../../../Core/Workspace/createWorkspace';
 import { CURRENT_WORKSPACE_VERSION } from '../../../Core/Workspace/workspace';
 import { parseWorkspace } from '../../../Core/Workspace/Persistence';
-import { createTemplateWorkspace } from '../../Examples/workspaceTemplates';
 import { showAllNodes } from './visibility';
 
 const a = 'a'.repeat(64);
@@ -398,26 +397,4 @@ describe('explicit canvas membership', () => {
     expect(graph.nodes.find((node) => node.id === outpointReference(a, 0))?.value).toBeUndefined();
     expect(projectGraphMembership(buildGraph(added), [outpointReference(a, 0)]).links).toEqual([]);
   });
-
-  it.each(['mainnet-wabisabi', 'testnet4-mixed-path'])(
-    'projects only the curated starting canvas for example %s',
-    async (template) => {
-      const w = await createTemplateWorkspace(template);
-      const root = transactionReference(w.view.panels!.flow!.transactionId!);
-      const graph = projectGraphMembership(buildGraph(w), w.view.graphNodeIds);
-      const visible = new Set(graph.nodes.map((node) => node.id));
-      expect(visible).toEqual(new Set(w.view.graphNodeIds));
-      expect(visible.has(root)).toBe(true);
-      expect(visible.has(w.view.selectionId!)).toBe(true);
-      expect(graph.links.some((link) => link.kind === 'spends' && link.target === root)).toBe(true);
-      expect(graph.links.some((link) => link.kind === 'creates' && link.source === root)).toBe(
-        true,
-      );
-      // The CoinJoin example opens on its complete transaction; the other keeps a
-      // curated subset of the loaded evidence.
-      if (template === 'mainnet-wabisabi') expect(visible.size).toBe(buildGraph(w).nodes.length);
-      else expect(visible.size).toBeLessThan(buildGraph(w).nodes.length);
-      expect(parseWorkspace(w)).toEqual(w);
-    },
-  );
 });

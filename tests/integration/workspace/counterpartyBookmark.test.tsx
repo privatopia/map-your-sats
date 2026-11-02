@@ -133,7 +133,6 @@ function Fixture({
       setError: vi.fn(),
       setNotice: vi.fn(),
       setNoticeSequence: vi.fn(),
-      setExamplesOpen: vi.fn(),
       setPendingGraphWorkspace: vi.fn(),
       registerGraphSnapshotFlush: vi.fn(),
       flushActiveGraph: () => activeWorkspaceRef.current?.id,

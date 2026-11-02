@@ -218,8 +218,6 @@ function matchesWalletCategory(
 
 export const WalletWorkbenchView = memo(
   function WalletWorkbenchView(props: WalletWorkbenchViewProps) {
-    const previewWorkspace = props.tourPreview?.example ?? props.workspace;
-    const previewWallet = props.tourPreview?.example?.wallets.definitions[0] ?? props.wallet;
     const walletIdentity = props.wallet ? `${props.workspace.id}:${props.wallet.id}` : undefined;
     const [mountedWallet, setMountedWallet] = useState<string>();
     const prepared =
@@ -240,7 +238,7 @@ export const WalletWorkbenchView = memo(
       });
       return () => cancelAnimationFrame(frame);
     }, [props.active, props.tourPreview, walletIdentity, retainWallet]);
-    if (!props.wallet && !previewWallet)
+    if (!props.wallet)
       return (
         <section className="wallet-workbench" aria-label="Wallet review workbench">
           <div className="wallet-empty" data-tour="wallet-empty">
@@ -258,7 +256,7 @@ export const WalletWorkbenchView = memo(
       );
     return (
       <>
-        {!retainWallet && props.active && !props.tourPreview && props.wallet && (
+        {!retainWallet && props.active && !props.tourPreview && (
           <section className="wallet-workbench is-preparing" aria-label="Wallet review workbench">
             <div className="wallet-preparing" role="status">
               <LoaderCircle size={16} className="spin" aria-hidden="true" />
@@ -266,7 +264,7 @@ export const WalletWorkbenchView = memo(
             </div>
           </section>
         )}
-        {retainWallet && props.wallet && (
+        {retainWallet && (
           <WalletReviewPanel
             key={walletIdentity}
             {...props}
@@ -275,23 +273,15 @@ export const WalletWorkbenchView = memo(
             wallet={props.wallet}
           />
         )}
-        {props.tourPreview && previewWallet && (
+        {props.tourPreview && (
           <WalletReviewPanel
-            key={`tour:${previewWorkspace.id}:${previewWallet.id}:${props.tourPreview.tab}`}
+            key={`tour:${props.workspace.id}:${props.wallet.id}:${props.tourPreview.tab}`}
             {...props}
             {...PREVIEW_ACTIONS}
             preparationCache={undefined}
             navigationSession={undefined}
             active={false}
-            workspace={previewWorkspace}
-            wallet={previewWallet}
-            sessionAnalysis={props.tourPreview.example ? undefined : props.sessionAnalysis}
-            canLoadChainData={props.tourPreview.example ? false : props.canLoadChainData}
-            chainDataDisabledReason={
-              props.tourPreview.example
-                ? 'Public example · preview only'
-                : props.chainDataDisabledReason
-            }
+            wallet={props.wallet}
           />
         )}
       </>

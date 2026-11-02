@@ -35,7 +35,10 @@ export class CoreClient {
     return this.limiter.run(async () => {
       if (this.closed) throw new SafeError('Server is shutting down', 503);
       if (!this.config.coreCookieFile && (!this.config.coreUser || !this.config.corePassword))
-        throw new SafeError('Bitcoin RPC is not configured; demo workspaces remain available', 503);
+        throw new SafeError(
+          'Bitcoin RPC is not configured; saved workspaces remain available',
+          503,
+        );
       const timeout = AbortSignal.timeout(this.config.requestTimeoutMs);
       const combined = AbortSignal.any(
         signal ? [signal, timeout, this.lifetime.signal] : [timeout, this.lifetime.signal],

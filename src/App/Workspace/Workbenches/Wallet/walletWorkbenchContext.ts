@@ -19,7 +19,6 @@ export interface WalletWorkbenchContext {
   /** Disposable presentation using real loaded rows, with all background work inactive. */
   tourPreview?: {
     tab: 'review' | 'sources' | 'transactions' | 'counterparties';
-    example?: Workspace;
   };
   workspace: Workspace;
   wallet?: Wallet;

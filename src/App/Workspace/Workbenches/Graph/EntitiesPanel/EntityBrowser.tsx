@@ -675,7 +675,7 @@ export default function EntityBrowser({
           <p className="empty-panel">
             {loadedCount
               ? 'No matching entities. Adjust or clear the filters.'
-              : 'Load a wallet, address, transaction or example to begin.'}
+              : 'Load a wallet, address or transaction to begin.'}
           </p>
         )}
       </div>

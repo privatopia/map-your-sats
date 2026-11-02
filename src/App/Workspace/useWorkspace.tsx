@@ -1,4 +1,3 @@
-import { DEMO_MODE } from '../../buildMode';
 import { resolveWalletUtxoObservation } from '../../Core/Workspace/Wallets/WalletUtxos/walletUtxoObservation';
 import { useWalletUtxos } from './Wallets/WalletUtxos';
 import type { WalletUtxoRecord } from '../../Core/Workspace/Wallets/walletRecords';
@@ -87,7 +86,6 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     status,
     unsupportedNetwork,
     connected,
-    setExamplesOpen,
     setNotice,
     setNoticeSequence,
     setError,
@@ -213,7 +211,6 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
   const workspaceOperation = useWorkspaceOperation(core);
   const tour = useTour({
     workspaceId: activeWorkspace?.id,
-    hasWallets: !!activeWorkspace?.wallets.definitions.length,
     hasSelection: !!selectedId,
     hasTransactions:
       !!activeWorkspace && Object.keys(activeWorkspace.chainData.transactions).length > 0,
@@ -326,7 +323,6 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     setNotice('');
     dialogs.closeAll();
     annotations.closeLabelTransfer();
-    setExamplesOpen(false);
     lookup.clear();
     lookup.setError('');
     setFocusRequest(undefined);
@@ -383,25 +379,22 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     setNotice,
   });
   const canLoadChainData =
-    !DEMO_MODE &&
     connected &&
     !!activeWorkspace &&
     !!networks?.includes(activeWorkspace.network) &&
     !activeWorkspace.demo;
-  const chainDataDisabledReason = DEMO_MODE
-    ? 'Live lookups are unavailable in this demo.'
-    : activeWorkspace?.demo
-      ? 'Legacy synthetic workspace. Live lookups are disabled; create an example workspace to explore real transactions.'
-      : unsupportedNetwork
-        ? `Backend does not support ${activeWorkspace!.network}.`
-        : discoveryError ||
-          (!networks
-            ? 'Discovering supported networks…'
-            : !status
-              ? `Checking ${activeWorkspace?.network ?? displayNetwork ?? 'Bitcoin'} connection…`
-              : !connected
-                ? `${activeWorkspace?.network ?? displayNetwork ?? 'Bitcoin'} backend is unavailable.`
-                : undefined);
+  const chainDataDisabledReason = activeWorkspace?.demo
+    ? 'Legacy synthetic workspace. Live lookups are disabled.'
+    : unsupportedNetwork
+      ? `Backend does not support ${activeWorkspace!.network}.`
+      : discoveryError ||
+        (!networks
+          ? 'Discovering supported networks…'
+          : !status
+            ? `Checking ${activeWorkspace?.network ?? displayNetwork ?? 'Bitcoin'} connection…`
+            : !connected
+              ? `${activeWorkspace?.network ?? displayNetwork ?? 'Bitcoin'} backend is unavailable.`
+              : undefined);
   const canTraceAncestry = canLoadChainData;
   const transactionEvidence = app.chainDataAcquisition;
   const evidenceWallet = wallet ?? activeWorkspace?.wallets.definitions[0];

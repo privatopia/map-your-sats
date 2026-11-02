@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createChainDataAcquisition } from '../Core/Workspace/Session/chainDataAcquisition';
 import type { Workspace } from '../Core/Workspace/workspace';
 import { useBackendNetworks } from './useBackendNetworks';
-import { DEMO_MODE } from '../buildMode';
 import { useWorkspaces } from './Workspace/useWorkspaces';
 import type { SavedWorkspace } from '../Core/Workspace/Persistence';
 import { appServices } from './appServices';
@@ -27,7 +26,6 @@ export function useAppState() {
   const [connectionCheck, setConnectionCheck] = useState(0);
   const { networks, statuses, discoveryError } = useBackendNetworks(connectionCheck);
   const allowNetwork =
-    !DEMO_MODE &&
     !!workspaceNetwork &&
     !!networks?.includes(workspaceNetwork) &&
     !!statuses[workspaceNetwork]?.connected &&
@@ -45,14 +43,13 @@ export function useAppState() {
       }),
     [workspaceId, workspaceNetwork, workspaceDemo, getUnlockedWorkspace, fetchScope, allowNetwork],
   );
-  const [create, setCreate] = useState<string>();
+  const [createOpen, setCreateOpen] = useState(false);
   const [unlock, setUnlock] = useState<SavedWorkspace>();
   const [fileDialog, setFileDialog] = useState<File>();
   const [aboutOpen, setAboutOpen] = useState<false | 'guide' | 'about' | 'connection'>(false);
   const displayNetwork = activeWorkspace?.network ?? networks?.[0];
   const status = displayNetwork ? statuses[displayNetwork] : undefined;
   const unsupportedNetwork =
-    !DEMO_MODE &&
     !!activeWorkspace &&
     !activeWorkspace.demo &&
     !!networks &&
@@ -65,10 +62,8 @@ export function useAppState() {
       : (status?.error ?? ''));
   const connected = !!status?.connected && !statusError;
   const [deleteEntry, setDeleteEntry] = useState<SavedWorkspace>();
-  const [examplesOpen, setExamplesOpen] = useState(false);
-  const [demoStartOpen, setDemoStartOpen] = useState(false);
-  const startWorkspace = () => (DEMO_MODE ? setDemoStartOpen(true) : setCreate('empty'));
-  const exampleNetworks = DEMO_MODE ? ['mainnet' as const] : discoveryError ? undefined : networks;
+  const startWorkspace = () => setCreateOpen(true);
+  const availableNetworks = discoveryError ? undefined : networks;
   const [deepLinkRef, setDeepLinkRef] = useState<string>();
   // A #?s= fragment is external navigation intent: consume it once and clear it
   // from the address bar so the reference never re-enters history or logs.
@@ -173,12 +168,10 @@ export function useAppState() {
     fetchScope,
     getUnlockedWorkspace,
     workspaceId,
-    create,
-    setCreate,
+    createOpen,
+    setCreateOpen,
     startWorkspace,
-    demoStartOpen,
-    setDemoStartOpen,
-    exampleNetworks,
+    availableNetworks,
     unlock,
     setUnlock,
     fileDialog,
@@ -197,8 +190,6 @@ export function useAppState() {
     connected,
     deleteEntry,
     setDeleteEntry,
-    examplesOpen,
-    setExamplesOpen,
     deepLinkRef,
     setDeepLinkRef,
     notice,

@@ -1,4 +1,4 @@
-/** Shared tag presets for editors, label grouping and example workspaces. */
+/** Shared tag presets for editors and label grouping. */
 export const TAG_COLOR = {
   red: '#e36d73',
   orange: '#e9944c',
