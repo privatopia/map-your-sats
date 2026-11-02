@@ -20,9 +20,23 @@
   font-size: var(--text-xl);
 }
 .provenance-export {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
+  display: grid;
+  gap: 8px;
+  font-size: var(--text-sm);
+}
+.provenance-export p {
+  margin: 0;
+}
+.provenance-export-warning {
+  padding: 6px 8px;
+  border-left: 3px solid var(--color-warning);
+  background: var(--color-tint);
+}
+.provenance-export-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
 }
 .provenance-workbench button {
   display: inline-flex;
@@ -57,6 +71,9 @@
 .provenance-tabs button.active .wallet-count {
   background: var(--color-accent);
   color: var(--color-accent-ink);
+}
+.provenance-description {
+  margin: 8px 0 0;
 }
 .provenance-notice {
   margin: 8px 0 0;
@@ -130,6 +147,9 @@
   gap: 4px 14px;
   min-width: 0;
 }
+.provenance-row-fields.is-top {
+  align-items: flex-start;
+}
 .provenance-row-summary strong {
   font-variant-numeric: tabular-nums;
 }
@@ -172,9 +192,17 @@
   background: var(--color-tint);
 }
 .provenance-destinations {
+  display: inline-grid;
+  justify-items: start;
+  gap: 2px;
+}
+.provenance-destination {
   display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
+  align-items: baseline;
+  gap: 8px;
+}
+.provenance-workbench .provenance-destinations .text-button {
+  padding: 0;
 }
 .provenance-class {
   display: inline-flex;
@@ -215,17 +243,6 @@
   background: transparent;
   color: var(--color-warning);
 }
-.provenance-status {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 7px;
-  border: 1px solid var(--provenance-status-color);
-  border-radius: var(--radius-pill);
-  color: var(--provenance-status-color);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  white-space: nowrap;
-}
 .provenance-totals {
   display: flex;
   flex-wrap: wrap;
@@ -242,10 +259,8 @@
   color: var(--color-muted);
   font-variant-numeric: tabular-nums;
 }
-.provenance-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+.provenance-group-mark {
+  display: inline-flex;
 }
 .provenance-held {
   margin-left: auto;
@@ -330,19 +345,40 @@
 .provenance-factors {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 14px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  gap: 4px 32px;
   color: var(--color-muted);
   font-size: var(--text-xs);
 }
-.provenance-factor-weight {
-  color: var(--color-flow-output);
-  font-variant-numeric: tabular-nums;
+.provenance-factors ul {
+  margin: 2px 0 0;
+  padding-left: 16px;
 }
-.provenance-factors .negative .provenance-factor-weight {
-  color: var(--color-warning);
+.provenance-workbench .provenance-why {
+  padding: 0;
+  font-size: var(--text-xs);
+}
+.provenance-why .is-open {
+  transform: rotate(180deg);
+}
+.provenance-confidence.is-high {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+.provenance-confidence.is-low {
+  border-color: var(--color-rule);
+  background: transparent;
+  color: var(--color-muted);
+}
+.provenance-decided-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.provenance-workbench .provenance-decided-name .icon-button {
+  padding: 3px;
+  border-color: transparent;
+  background: transparent;
 }
 .provenance-name {
   width: min(220px, 100%);
@@ -353,4 +389,228 @@
 }
 .provenance-decisions .provenance-subheading {
   margin-top: 0;
+}
+.provenance-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.provenance-workbench .provenance-shortcuts-button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-muted);
+}
+.provenance-shortcuts-hint {
+  margin: 0 0 6px;
+}
+.provenance-shortcuts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.provenance-shortcuts > div {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  align-items: center;
+}
+.provenance-shortcuts dd {
+  margin: 0;
+}
+.provenance-shortcuts kbd {
+  padding: 0 6px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  background: var(--color-tint);
+  font-family: inherit;
+  font-size: var(--text-xs);
+}
+
+/* Overview */
+.provenance-overview {
+  padding-top: 12px;
+}
+.provenance-overview-total {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-bottom: 8px;
+}
+.provenance-overview-total strong {
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+}
+.provenance-class-bar {
+  display: flex;
+  gap: 2px;
+  height: 28px;
+  overflow: hidden;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+.provenance-class-bar.compact {
+  height: 10px;
+  min-width: 120px;
+  border-radius: var(--radius-pill);
+}
+.provenance-class-segment {
+  --provenance-segment-light: color-mix(
+    in srgb,
+    var(--provenance-status-color) 45%,
+    var(--color-surface)
+  );
+  flex-basis: 0;
+  min-width: 3px;
+  background: var(--provenance-status-color);
+}
+/* Patterns repeat each class's shape cue so the bar never depends on hue alone. */
+.provenance-class-segment.is-nokyc {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--provenance-status-color) 0 6px,
+    var(--provenance-segment-light) 6px 9px
+  );
+}
+.provenance-class-segment.is-mixed {
+  background:
+    repeating-linear-gradient(45deg, transparent 0 5px, var(--provenance-segment-light) 5px 7px),
+    repeating-linear-gradient(
+      135deg,
+      var(--provenance-status-color) 0 5px,
+      var(--provenance-segment-light) 5px 7px
+    );
+}
+.provenance-class-segment.is-partial {
+  background: repeating-linear-gradient(
+    90deg,
+    var(--provenance-status-color) 0 3px,
+    var(--provenance-segment-light) 3px 6px
+  );
+}
+.provenance-class-segment.is-unknown {
+  background: var(--provenance-segment-light);
+}
+.provenance-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.provenance-workbench button.provenance-legend-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--color-rule);
+  border-top: 3px solid var(--provenance-status-color);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  text-align: left;
+}
+.provenance-workbench button.provenance-legend-item:hover:not(:disabled) {
+  background: var(--color-tint);
+}
+.provenance-workbench button.provenance-legend-item:disabled {
+  opacity: 0.6;
+}
+.provenance-legend-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.provenance-legend-swatch {
+  display: inline-flex;
+  color: var(--provenance-status-color);
+}
+.provenance-legend-share {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.provenance-legend-item small {
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+.provenance-overview-note {
+  margin: 8px 0 0;
+}
+.provenance-overview .provenance-subheading {
+  margin-top: 22px;
+}
+.provenance-table-scroll {
+  overflow-x: auto;
+  background: var(--color-surface);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-ambient);
+}
+.provenance-wallet-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.provenance-wallet-table th,
+.provenance-wallet-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-rule);
+  text-align: right;
+  white-space: nowrap;
+}
+.provenance-wallet-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.provenance-wallet-table thead th {
+  color: var(--color-faint);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.provenance-wallet-table th:first-child {
+  text-align: left;
+}
+.provenance-wallet-table tbody th {
+  font-weight: 600;
+}
+.provenance-workbench .provenance-wallet-table .text-button {
+  padding: 0;
+  font-weight: 600;
+}
+.provenance-wallet-table .provenance-wallet-bar-cell {
+  width: 18%;
+  min-width: 120px;
+  text-align: left;
+}
+.provenance-table-class {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.provenance-table-class svg {
+  color: var(--provenance-status-color);
+}
+.provenance-next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.provenance-workbench button.provenance-next-step {
+  border-color: var(--color-rule);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-link);
+  font-weight: 600;
+}
+.provenance-workbench button.provenance-next-step:hover {
+  background: var(--color-tint);
 }

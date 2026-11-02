@@ -1,5 +1,13 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { ArrowUpRight, Network, Plus, Tags, Unlink } from 'lucide-react';
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import { ArrowUpRight, Keyboard, Network, Plus, Tags, Unlink } from 'lucide-react';
+import { AnchoredPopover } from '../../../../Controls/AnchoredPopover';
 import type {
   InflowWorkItem,
   OutflowWorkItem,
@@ -20,7 +28,7 @@ import { listCounterpartiesForRelationship } from '../../../../../Core/Workspace
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { Amount } from '../../../../Controls/Display/Amount';
 import { BatchTagEditor, MetadataPopover } from '../../../../Controls/Metadata/MetadataEditors';
-import { FiatFields } from '../../../../Controls/Metadata/FiatFields';
+import { CollapsedFiatFields } from '../../../../Controls/Metadata/FiatFields';
 import { CounterpartyPicker } from '../WalletCounterparties';
 import { PROVENANCE_CLASS_COLORS } from '../../../../Controls/Display/provenanceStatus';
 import {
@@ -219,6 +227,54 @@ function Progress({ done, total, noun }: { done: number; total: number; noun: st
   );
 }
 
+const MOVE_KEYS: [string, string][] = [['↑ ↓', 'Previous or next payment']];
+const INFLOW_KEYS: [string, string][] = [
+  ...MOVE_KEYS,
+  ['S', 'Edit the sender'],
+  ['1', 'Mark KYC'],
+  ['2', 'Mark noKYC'],
+];
+const OUTFLOW_KEYS: [string, string][] = [...MOVE_KEYS, ['R', 'Edit the recipient']];
+
+/** Keyboard shortcuts of a worklist, on demand. */
+function Shortcuts({ keys }: { keys: readonly [string, string][] }) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement>();
+  const id = useId();
+  return (
+    <>
+      <button
+        className="provenance-shortcuts-button"
+        aria-haspopup="dialog"
+        aria-expanded={!!anchor}
+        onClick={(event) => setAnchor(event.currentTarget)}
+      >
+        <Keyboard size={14} aria-hidden="true" /> Shortcuts
+      </button>
+      {anchor && (
+        <AnchoredPopover
+          id={id}
+          anchor={anchor}
+          title="Shortcuts"
+          width={260}
+          onClose={() => setAnchor(undefined)}
+        >
+          <p className="small muted provenance-shortcuts-hint">Select a row first.</p>
+          <dl className="provenance-shortcuts">
+            {keys.map(([key, action]) => (
+              <div key={key}>
+                <dt>
+                  <kbd>{key}</kbd>
+                </dt>
+                <dd>{action}</dd>
+              </div>
+            ))}
+          </dl>
+        </AnchoredPopover>
+      )}
+    </>
+  );
+}
+
 function ordered<T>(rows: readonly T[], newestFirst: boolean): readonly T[] {
   return newestFirst ? [...rows].reverse() : rows;
 }
@@ -243,7 +299,10 @@ export function InflowWorklist({
     <section aria-label="Inflows to label">
       <div className="provenance-section-heading">
         <Progress {...progress} noun="Inflows" />
-        {toolbar}
+        <span className="provenance-toolbar">
+          {rows.length > 0 && <Shortcuts keys={INFLOW_KEYS} />}
+          {toolbar}
+        </span>
       </div>
       {!rows.length ? (
         <p className="provenance-empty">
@@ -253,7 +312,6 @@ export function InflowWorklist({
         </p>
       ) : (
         <>
-          <p className="provenance-keys small muted">↑ ↓ move · S sender · 1 KYC · 2 noKYC</p>
           <ol className="provenance-list" ref={listRef}>
             {shown.map((row, index) => (
               <InflowRow
@@ -375,23 +433,8 @@ function InflowRow({
         <ClassButtons editing={editing} ids={ids} label={label} />
         <TagList tags={tags} />
         <LinkToOutflow editing={editing} transactionId={row.transactionId} label={label} />
-      </div>
-      <OwnWalletHint editing={editing} txid={row.transactionId} />
-      {bridge && (
-        <div className="provenance-row-fields">
-          <BridgeVia editing={editing} bridge={bridge} />
-        </div>
-      )}
-      {/* Why a withdrawal from an own account still needs a class: it inherits nothing. */}
-      {row.missingClassification && !!bridge?.emptyPoolIds.length && (
-        <div className="provenance-row-fields provenance-hint">
-          No deposits into{' '}
-          {bridge.emptyPoolIds.map((id) => counterpartyName(workspace, id)).join(', ')} before this
-          withdrawal
-        </div>
-      )}
-      <div className="provenance-row-fields">
-        <FiatFields
+        <CollapsedFiatFields
+          label={label}
           workspace={workspace}
           txid={row.transactionId}
           direction="paid"
@@ -400,6 +443,12 @@ function InflowRow({
           onChange={editing.onChange}
         />
       </div>
+      <OwnWalletHint editing={editing} txid={row.transactionId} />
+      {bridge && (
+        <div className="provenance-row-fields">
+          <BridgeVia editing={editing} bridge={bridge} />
+        </div>
+      )}
     </li>
   );
 }
@@ -426,7 +475,10 @@ export function OutflowWorklist({
     <section aria-label="Outflows to label">
       <div className="provenance-section-heading">
         <Progress {...progress} noun="Outflows" />
-        {toolbar}
+        <span className="provenance-toolbar">
+          {rows.length > 0 && <Shortcuts keys={OUTFLOW_KEYS} />}
+          {toolbar}
+        </span>
       </div>
       {!rows.length ? (
         <p className="provenance-empty">
@@ -436,7 +488,6 @@ export function OutflowWorklist({
         </p>
       ) : (
         <>
-          <p className="provenance-keys small muted">↑ ↓ move · R recipient</p>
           <ol className="provenance-list" ref={listRef}>
             {shown.map((row, index) => (
               <OutflowRow
@@ -503,26 +554,17 @@ function OutflowRow({
         {row.collaborative && (
           <span
             className="provenance-badge"
-            title="Outside inputs were spent too; an output may belong to a co-spender"
+            title="Coins from people outside your wallets were spent in the same transaction; an output may belong to one of them"
           >
-            Collaborative
+            {transaction?.likelyCoinJoin ? 'Shared transaction (CoinJoin)' : 'Shared transaction'}
           </span>
         )}
         <RecordActions ids={[`tx:${row.transactionId}`]} label={label} editing={editing} />
       </div>
-      <div className="provenance-row-fields">
+      <div className="provenance-row-fields is-top">
         <span className="provenance-field">
           <span className="provenance-field-label">To</span>
-          <span className="provenance-destinations">
-            {destinations.map((output) => (
-              <span key={output.outputId}>
-                <code title={output.address ?? output.outputId}>
-                  {output.address ? short(output.address) : `Output ${output.vout}`}
-                </code>{' '}
-                <Amount value={output.valueSats} as="small" />
-              </span>
-            ))}
-          </span>
+          <Destinations outputs={destinations} />
         </span>
         <span className="provenance-field" data-recipient-picker>
           <span className="provenance-field-label">Recipient</span>
@@ -550,9 +592,9 @@ function OutflowRow({
           </span>
         </span>
       </div>
-      <OwnWalletHint editing={editing} txid={row.transactionId} />
       <div className="provenance-row-fields">
-        <FiatFields
+        <CollapsedFiatFields
+          label={label}
           workspace={workspace}
           txid={row.transactionId}
           direction="received"
@@ -563,7 +605,39 @@ function OutflowRow({
           onChange={editing.onChange}
         />
       </div>
+      <OwnWalletHint editing={editing} txid={row.transactionId} />
     </li>
+  );
+}
+
+const DESTINATIONS_SHOWN = 3;
+
+/** Paid addresses one per line, the rest behind "Show all". */
+function Destinations({
+  outputs,
+}: {
+  outputs: readonly { outputId: string; address?: string; vout: number; valueSats: number }[];
+}) {
+  const [all, setAll] = useState(false);
+  const shown = all ? outputs : outputs.slice(0, DESTINATIONS_SHOWN);
+  return (
+    <span className="provenance-destinations">
+      {shown.map((output) => (
+        <span key={output.outputId} className="provenance-destination">
+          <code title={output.address ?? output.outputId}>
+            {output.address ? short(output.address) : `Output ${output.vout}`}
+          </code>
+          <Amount value={output.valueSats} as="small" />
+        </span>
+      ))}
+      {outputs.length > DESTINATIONS_SHOWN && (
+        <button className="text-button" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all
+            ? 'Show fewer'
+            : `Show ${(outputs.length - DESTINATIONS_SHOWN).toLocaleString()} more`}
+        </button>
+      )}
+    </span>
   );
 }
 
@@ -587,34 +661,68 @@ export function BridgeVia({
 }) {
   const { workspace, result } = editing;
   const outputIds = result.transactions.get(bridge.transactionId)?.ownOutputIds ?? [];
-  // The account the inflow came from leads, followed by what was paid into it.
-  const venue = (id: string) =>
-    bridge.counterpartyIds.includes(result.sources.get(id)?.counterpartyId ?? '') ? 0 : 1;
-  const sourceIds = [
+  const classOf = (tags: readonly string[] | undefined) => {
+    const own = tags?.map(classifyProvenanceTag).find(Boolean);
+    return own ? ` (${own === 'kyc' ? 'KYC' : 'noKYC'})` : '';
+  };
+  const isVenue = (id: string) =>
+    bridge.counterpartyIds.includes(result.sources.get(id)?.counterpartyId ?? '');
+  // The account itself is named once, in "From"; the rest is what was paid into it.
+  const labels = [
     ...new Set(outputIds.flatMap((id) => result.outputs.get(id)?.sourceIds ?? [])),
-  ].sort((a, b) => venue(a) - venue(b));
-  const labels = sourceIds.flatMap((id) => {
+  ].flatMap((id) => {
+    if (isVenue(id)) return [];
     const source = result.sources.get(id);
-    const own = source?.tags.map(classifyProvenanceTag).find(Boolean);
-    // An unclassified venue only repeats the name already shown in "Via ...".
-    if (!own && venue(id) === 0) return [];
-    return [`${source?.name ?? id}${own ? ` (${own === 'kyc' ? 'KYC' : 'noKYC'})` : ''}`];
+    return [`${source?.name ?? id}${classOf(source?.tags)}`];
   });
-  const via =
-    bridge.kind === 'own-account'
-      ? `Via ${bridge.counterpartyIds.map((id) => counterpartyName(workspace, id)).join(', ')}`
-      : `Linked${bridge.provider ? ` via ${BRIDGE_PROVIDER_NAMES[bridge.provider]}` : ''} to ${
-          bridge.fundingTransactionIds.length === 1
-            ? `outflow ${short(bridge.fundingTransactionIds[0])}`
-            : `${bridge.fundingTransactionIds.length} outflows`
-        }`;
+  const venues = bridge.counterpartyIds
+    .map(
+      (id) =>
+        `${counterpartyName(workspace, id)}${classOf(result.sources.get(`party:${id}`)?.tags)}`,
+    )
+    .join(', ');
+  const named = !!bridge.provider && bridge.provider !== 'other';
+  const venueClassified = bridge.counterpartyIds.some(
+    (id) => !!classOf(result.sources.get(`party:${id}`)?.tags),
+  );
+  const empty = bridge.emptyPoolIds.length
+    ? 'No deposits before this withdrawal'
+    : bridge.kind === 'own-account' && venueClassified
+      ? undefined
+      : 'Source unknown';
   return (
-    <span className="provenance-field provenance-via">
-      <span className="provenance-field-label">{via}</span>
-      {labels.length ? (
-        <span title={labels.join(' + ')}>{labels.join(' + ')}</span>
-      ) : bridge.kind === 'own-account' ? null : (
-        <span className="muted">Nothing paid in yet</span>
+    <>
+      <span className="provenance-field provenance-via">
+        {bridge.kind === 'own-account' ? (
+          <>
+            <span className="provenance-field-label">From</span>
+            <span>{venues}</span>
+          </>
+        ) : (
+          <>
+            <span className="provenance-field-label">{named ? 'Swap' : 'Linked'}</span>
+            <span>
+              {named ? `${BRIDGE_PROVIDER_NAMES[bridge.provider!]}, from ` : 'From '}
+              {bridge.fundingTransactionIds.length === 1 ? (
+                <>
+                  outflow <code>{short(bridge.fundingTransactionIds[0])}</code>
+                </>
+              ) : (
+                `${bridge.fundingTransactionIds.length} outflows`
+              )}
+            </span>
+          </>
+        )}
+      </span>
+      {labels.length > 0 ? (
+        <span className="provenance-field provenance-via">
+          <span className="provenance-field-label">
+            {bridge.kind === 'own-account' ? 'Deposits from' : 'Funded by'}
+          </span>
+          <span title={labels.join(' + ')}>{labels.join(' + ')}</span>
+        </span>
+      ) : (
+        empty && <span className="muted">{empty}</span>
       )}
       {bridge.incomplete && (
         <span
@@ -624,7 +732,7 @@ export function BridgeVia({
           Incomplete
         </span>
       )}
-    </span>
+    </>
   );
 }
 
@@ -643,15 +751,15 @@ export function BridgedList({
   const rows = ordered([...result.bridges.values()], newestFirst);
   const shown = rows.slice(0, limit);
   return (
-    <section aria-label="Bridged inflows">
+    <section aria-label="Accounts and swaps">
       <div className="provenance-section-heading">
         <span />
         {toolbar}
       </div>
       {!rows.length ? (
         <p className="provenance-empty">
-          No inflow comes back from an own account or a linked swap. Mark an exchange account or
-          Lightning wallet as Own account, or use Link to outflow on an inflow.
+          No coins came back from an own account or a linked swap yet. Mark an exchange account or
+          Lightning wallet as Own account, or use Link to outflow on an incoming payment.
         </p>
       ) : (
         <>

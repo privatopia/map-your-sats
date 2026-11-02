@@ -4,7 +4,10 @@ import type {
 } from '../../../../../Core/Workspace/Provenance/provenance';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import type { PossibleOwnWalletResult } from '../../../../../Core/Workspace/Provenance/possibleOwnWallets';
-import { unknownWalletName } from '../../../../../Core/Workspace/Annotations/ownWallets';
+import {
+  unknownWalletId,
+  unknownWalletName,
+} from '../../../../../Core/Workspace/Annotations/ownWallets';
 import {
   PROVENANCE_STATUS_GROUPS,
   provenanceStatusGroup,
@@ -74,6 +77,54 @@ export function coinTotals(
     total.valueSats += coin.valueSats;
   }
   return totals;
+}
+
+export interface WalletCoinTotals {
+  walletId: string;
+  totals: Record<ProvenanceStatusGroup, ProvenanceTotals>;
+  valueSats: number;
+  count: number;
+}
+
+/** Coin totals per wallet: every workspace wallet, then confirmed unknown wallets that hold
+ * coins. A coin several wallets share counts in each of them. */
+export function walletCoinTotals(
+  workspace: Pick<Workspace, 'wallets'> & {
+    annotations: Pick<Workspace['annotations'], 'ownWallets'>;
+  },
+  coins: readonly ProvenanceCoin[],
+): WalletCoinTotals[] {
+  const byWallet = new Map<string, ProvenanceCoin[]>();
+  for (const coin of coins)
+    for (const walletId of coin.walletIds) {
+      const list = byWallet.get(walletId) ?? [];
+      list.push(coin);
+      byWallet.set(walletId, list);
+    }
+  const unknownIds = (workspace.annotations.ownWallets ?? [])
+    .filter((decision) => decision.status === 'confirmed')
+    .map(unknownWalletId)
+    .filter((id) => byWallet.has(id));
+  return [...workspace.wallets.definitions.map((wallet) => wallet.id), ...unknownIds].map(
+    (walletId) => {
+      const walletCoins = byWallet.get(walletId) ?? [];
+      return {
+        walletId,
+        totals: coinTotals(walletCoins),
+        valueSats: walletCoins.reduce((sum, coin) => sum + coin.valueSats, 0),
+        count: walletCoins.length,
+      };
+    },
+  );
+}
+
+/** Whole-number share for display; a small non-zero share reads "<1%". */
+export function sharePercent(part: number, total: number): string {
+  if (!total || !part) return '0%';
+  const percent = (part / total) * 100;
+  if (percent < 1) return '<1%';
+  if (percent > 99 && part < total) return '>99%';
+  return `${Math.round(percent)}%`;
 }
 
 /** Value and number of current coins carrying each source. */

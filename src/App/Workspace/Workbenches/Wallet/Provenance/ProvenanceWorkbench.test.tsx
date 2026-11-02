@@ -124,30 +124,28 @@ function Harness({ initial = fixture(), ...props }: Props) {
 const section = (name: string) =>
   fireEvent.click(
     within(screen.getByRole('navigation', { name: 'Provenance sections' })).getByRole('button', {
-      name: new RegExp(`^${name}`),
+      name: new RegExp(`^${name.replace(/[+]/g, '\\+')}`),
     }),
   );
 const rows = () => screen.queryAllByRole('listitem').map((item) => item.getAttribute('aria-label'));
+const openTradeDetails = (row: HTMLElement) =>
+  fireEvent.click(within(row).getByRole('button', { name: /^(Add|Edit) trade details/ }));
 
 describe('Provenance inflows', () => {
-  it('orders the worklists first, then coins, mixing, sources, bridged and own wallets', () => {
+  it('opens on the overview, followed by the worklists', () => {
     render(createElement(Harness));
-    const tabs = within(screen.getByRole('navigation', { name: 'Provenance sections' }))
-      .getAllByRole('button')
-      .map((tab) => tab.textContent?.replace(/\s*\d[\d,]*$/, ''));
-    expect(tabs).toEqual([
-      'Inflows to label',
-      'Outflows to label',
-      'Coins',
-      'Mixing',
-      'Sources',
-      'Bridged',
-      'Possible own wallets',
-    ]);
+    const tabs = within(
+      screen.getByRole('navigation', { name: 'Provenance sections' }),
+    ).getAllByRole('button');
+    expect(tabs[0].getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('region', { name: 'Overview' })).toBeDefined();
+    expect(tabs[1].textContent).toMatch(/^Inflows to label/);
+    expect(tabs[2].textContent).toMatch(/^Outflows to label/);
   });
 
   it('lists every unlabelled inflow across wallets and removes it once labelled', () => {
     render(createElement(Harness));
+    section('Inflows to label');
     expect(rows()).toEqual([
       `inflow ${id(1).slice(0, 8)}...${id(1).slice(-8)}`,
       `inflow ${id(2).slice(0, 8)}...${id(2).slice(-8)}`,
@@ -171,6 +169,7 @@ describe('Provenance inflows', () => {
 
   it('classifies the focused row from the keyboard and moves on to the next row', () => {
     render(createElement(Harness));
+    section('Inflows to label');
     const [first, second] = screen.getAllByRole('listitem');
     first.focus();
     fireEvent.keyDown(first, { key: 'ArrowDown' });
@@ -183,6 +182,7 @@ describe('Provenance inflows', () => {
 
   it('switches to newest first', () => {
     render(createElement(Harness));
+    section('Inflows to label');
     fireEvent.click(screen.getByRole('button', { name: 'Oldest first' }));
     expect(rows()[0]).toContain(id(2).slice(-8));
   });
@@ -205,6 +205,7 @@ describe('Provenance inflows', () => {
         },
       );
     render(createElement(Harness, { initial: workspace }));
+    section('Inflows to label');
     expect(rows()).toEqual([]);
     expect(screen.getByText(/2 of 2 labelled/)).toBeDefined();
   });
@@ -226,16 +227,55 @@ describe('Provenance outflows', () => {
   });
 });
 
+describe('Provenance overview', () => {
+  it('totals current coins by class and wallet and opens the matching sections', () => {
+    render(createElement(Harness, { initial: classified() }));
+    const overview = screen.getByRole('region', { name: 'Overview' });
+    // The only current coin is the 0.9 BTC change of the KYC + noKYC consolidation.
+    const classes = within(overview).getByRole('list', { name: 'Coins by class' });
+    const mixed = within(classes).getByRole('button', { name: /^Mixed/ });
+    expect(mixed.textContent).toContain('100%');
+    expect(
+      (within(classes).getByRole('button', { name: /^KYC/ }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    const savings = within(overview).getByRole('row', { name: /Savings/ });
+    expect(savings.textContent).toMatch(/0\.90/);
+    expect(within(overview).getByRole('row', { name: /Cold/ }).textContent).toMatch(
+      /No current coins/,
+    );
+
+    fireEvent.click(mixed);
+    const status = screen.getByRole('group', { name: 'Coin status' });
+    expect(
+      within(status)
+        .getByRole('button', { name: /^Mixed/ })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(rows()).toEqual([expect.stringMatching(/^coin /)]);
+
+    section('Overview');
+    fireEvent.click(screen.getByRole('button', { name: 'Show coins in Savings' }));
+    expect((screen.getByRole('combobox', { name: 'Wallet' }) as HTMLSelectElement).value).toBe(
+      SAVINGS.id,
+    );
+
+    section('Overview');
+    const steps = screen.getByRole('list', { name: 'Next steps' });
+    fireEvent.click(within(steps).getByRole('button', { name: /recipient/ }));
+    expect(screen.getByRole('region', { name: 'Outflows to label' })).toBeDefined();
+  });
+});
+
 describe('Provenance coins, mixing and sources', () => {
   it('totals coins by status and filters by status and wallet', () => {
     render(createElement(Harness, { initial: classified() }));
     section('Coins');
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
     const status = screen.getByRole('group', { name: 'Coin status' });
-    expect(within(status).getByRole('button', { name: /MIXED/ }).textContent).toContain('1');
+    expect(within(status).getByRole('button', { name: /^Mixed/ }).textContent).toContain('1');
     fireEvent.click(within(status).getByRole('button', { name: /^KYC/ }));
     expect(screen.getByText('No coins match these filters.')).toBeDefined();
-    fireEvent.click(within(status).getByRole('button', { name: /MIXED/ }));
+    fireEvent.click(within(status).getByRole('button', { name: /^Mixed/ }));
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
     fireEvent.change(screen.getByRole('combobox', { name: 'Wallet' }), {
       target: { value: COLD.id },
@@ -246,7 +286,7 @@ describe('Provenance coins, mixing and sources', () => {
   it('lists a mixing event and hands it to Graph', () => {
     const onOpenRecord = vi.fn();
     render(createElement(Harness, { initial: classified(), onOpenRecord }));
-    section('Mixing');
+    section('KYC + noKYC combined');
     const [event] = screen.getAllByRole('listitem');
     fireEvent.click(within(event).getByRole('button', { name: /on graph$/ }));
     expect(onOpenRecord).toHaveBeenCalledWith([`tx:${id(3)}`], 'show');
@@ -256,7 +296,7 @@ describe('Provenance coins, mixing and sources', () => {
 
   it('shows no mixing for unclassified coins', () => {
     render(createElement(Harness));
-    section('Mixing');
+    section('KYC + noKYC combined');
     expect(screen.getByText('No transaction combines KYC and noKYC coins.')).toBeDefined();
   });
 
@@ -274,6 +314,10 @@ describe('Provenance export and empty workspace', () => {
     const onNotice = vi.fn();
     render(createElement(Harness, { initial: classified(), onChange, onNotice }));
     fireEvent.click(screen.getByRole('button', { name: /Export inherited labels/ }));
+    // The dialog warns before anything is written.
+    expect(downloads.calls).toEqual([]);
+    const dialog = screen.getByRole('dialog', { name: /Export inherited labels/ });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Download/ }));
     const [[name, content]] = downloads.calls;
     expect(name).toBe('inherited-labels.jsonl');
     expect(content.split('\n').map((line) => JSON.parse(line))).toContainEqual({
@@ -302,6 +346,7 @@ describe('Provenance multi-wallet inflows', () => {
       [out(0, 1, 0.7), out(1, 3, 1.2)],
     );
     render(createElement(Harness, { initial: workspace }));
+    section('Inflows to label');
     const row = screen
       .getAllByRole('listitem')
       .find((item) => item.getAttribute('aria-label')?.endsWith(id(4).slice(-8)))!;
@@ -316,7 +361,9 @@ describe('Provenance multi-wallet inflows', () => {
 describe('Provenance fiat values', () => {
   it('records EUR paid and premium on an inflow row with the derived price', () => {
     render(createElement(Harness));
+    section('Inflows to label');
     const [row] = screen.getAllByRole('listitem');
+    openTradeDetails(row);
     const paid = within(row).getByRole('textbox', { name: 'EUR paid' });
     fireEvent.focus(paid);
     fireEvent.change(paid, { target: { value: '45000,5' } });
@@ -334,12 +381,21 @@ describe('Provenance fiat values', () => {
     fireEvent.blur(premium);
     expect(within(row).queryByRole('alert')).toBeNull();
     expect((premium as HTMLInputElement).value).toBe('6');
+    // Closed again, the row summarizes what was recorded.
+    fireEvent.click(within(row).getByRole('button', { name: 'Done' }));
+    expect(within(row).queryByRole('textbox', { name: 'EUR paid' })).toBeNull();
+    expect(within(row).getByText(/45[,.]000[.,]50.*6% premium/)).toBeDefined();
+    openTradeDetails(row);
+    expect((within(row).getByRole('textbox', { name: 'EUR paid' }) as HTMLInputElement).value).toBe(
+      '45000.5',
+    );
   });
 
   it('records EUR received on an outflow row against the external output value', () => {
     render(createElement(Harness, { initial: classified() }));
     section('Outflows to label');
     const [row] = screen.getAllByRole('listitem');
+    openTradeDetails(row);
     const received = within(row).getByRole('textbox', { name: 'EUR received' });
     fireEvent.focus(received);
     fireEvent.change(received, { target: { value: '590' } });
@@ -403,7 +459,8 @@ describe('Possible own wallets', () => {
     expect(rowOf(7)).toBeDefined();
     section('Possible own wallets');
     const [suggestion] = screen.getAllByRole('listitem');
-    expect(within(suggestion).getByRole('list', { name: /^Score factors/ })).toBeDefined();
+    fireEvent.click(within(suggestion).getByRole('button', { name: /^Why/ }));
+    expect(within(suggestion).getByRole('list', { name: /^Reasons for/ })).toBeDefined();
     fireEvent.change(within(suggestion).getByRole('textbox', { name: /^Name for/ }), {
       target: { value: 'Old phone' },
     });
@@ -418,6 +475,7 @@ describe('Possible own wallets', () => {
 
   it('confirms from the hint on an explained inflow row', () => {
     render(createElement(Harness, { initial: viaUnknownWallet() }));
+    section('Inflows to label');
     const row = rowOf(8)!;
     fireEvent.click(within(row).getByRole('button', { name: /^This is mine/ }));
     expect(rowOf(8)).toBeUndefined();
@@ -436,6 +494,7 @@ describe('Possible own wallets', () => {
       },
     };
     render(createElement(Harness, { initial: workspace }));
+    section('Inflows to label');
     const openPicker = () =>
       fireEvent.click(within(rowOf(11)!).getByRole('button', { name: /to an outflow$/ }));
     openPicker();
@@ -476,6 +535,7 @@ describe('Possible own wallets', () => {
 describe('Provenance counterparty templates', () => {
   it('creates a KYC exchange from a template, which labels and classifies the inflow', () => {
     render(createElement(Harness));
+    section('Inflows to label');
     const first = screen.getAllByRole('listitem')[0];
     fireEvent.click(within(first).getByRole('button', { name: /^Edit senders/ }));
     const dialog = screen.getByRole('dialog', { name: 'Senders' });
@@ -488,6 +548,7 @@ describe('Provenance counterparty templates', () => {
 
   it('creates a swap service from a template, which names the sender but leaves the class open', () => {
     render(createElement(Harness));
+    section('Inflows to label');
     const first = screen.getAllByRole('listitem')[0];
     fireEvent.click(within(first).getByRole('button', { name: /^Edit senders/ }));
     const dialog = screen.getByRole('dialog', { name: 'Senders' });
@@ -500,6 +561,7 @@ describe('Provenance counterparty templates', () => {
 
   it('offers matching templates while typing and none whose name already exists', () => {
     render(createElement(Harness));
+    section('Inflows to label');
     const first = screen.getAllByRole('listitem')[0];
     fireEvent.click(within(first).getByRole('button', { name: /^Edit senders/ }));
     const dialog = screen.getByRole('dialog', { name: 'Senders' });
@@ -526,7 +588,9 @@ describe('Provenance counterparty templates', () => {
 describe('Provenance trade details', () => {
   it('records a fee on a purchase and shows the price including it', () => {
     render(createElement(Harness));
+    section('Inflows to label');
     const [row] = screen.getAllByRole('listitem');
+    openTradeDetails(row);
     const paid = within(row).getByRole('textbox', { name: 'EUR paid' });
     fireEvent.focus(paid);
     fireEvent.change(paid, { target: { value: '50000' } });
@@ -551,6 +615,7 @@ describe('Provenance trade details', () => {
     render(createElement(Harness, { initial: classified() }));
     section('Outflows to label');
     const [row] = screen.getAllByRole('listitem');
+    openTradeDetails(row);
     const received = within(row).getByRole('textbox', { name: 'EUR received' });
     fireEvent.focus(received);
     fireEvent.change(received, { target: { value: '590' } });
@@ -571,7 +636,9 @@ describe('Provenance trade details', () => {
 
   it('keeps only the name and local fingerprint of an evidence file', async () => {
     render(createElement(Harness));
+    section('Inflows to label');
     const [row] = screen.getAllByRole('listitem');
+    openTradeDetails(row);
     fireEvent.click(within(row).getByRole('button', { name: /^Trade details/ }));
     const file = new File(['abc'], 'kraken-trade.pdf', { type: 'application/pdf' });
     fireEvent.change(within(row).getByLabelText('Add evidence file'), {
@@ -586,7 +653,9 @@ describe('Provenance trade details', () => {
 
   it('refuses an evidence file over the size limit without reading it', async () => {
     render(createElement(Harness));
+    section('Inflows to label');
     const [row] = screen.getAllByRole('listitem');
+    openTradeDetails(row);
     fireEvent.click(within(row).getByRole('button', { name: /^Trade details/ }));
     const file = new File(['abc'], 'statement-archive.zip');
     Object.defineProperty(file, 'size', { value: 4_000_000_000 });
@@ -617,6 +686,7 @@ describe('Provenance links to outflows', () => {
   it('offers only matching outflows, links the confirmed one and explains the inflow', () => {
     const onNotice = vi.fn();
     render(createElement(Harness, { initial: swapFixture(), onNotice }));
+    section('Inflows to label');
     const swapIn = () =>
       screen
         .queryAllByRole('listitem')
@@ -639,9 +709,9 @@ describe('Provenance links to outflows', () => {
 
     section('Outflows to label');
     expect(screen.getByText('Every outflow has a recipient.')).toBeDefined();
-    section('Bridged');
+    section('Accounts and swaps');
     const [bridged] = screen.getAllByRole('listitem');
-    expect(within(bridged).getByText(/Linked via SideSwap to outflow/)).toBeDefined();
+    expect(within(bridged).getByText(/SideSwap/)).toBeDefined();
     // Both inflows feeding the outflow (KYC and noKYC) come with it.
     expect(within(bridged).getByText(/Unlabelled inflow.*\+.*Unlabelled inflow/)).toBeDefined();
     fireEvent.click(within(bridged).getByRole('button', { name: /^Unlink/ }));
@@ -653,9 +723,9 @@ describe('Provenance links to outflows', () => {
   it('shows the pool an inflow from an own account still inherits from', () => {
     const workspace = phoenixPool();
     render(createElement(Harness, { initial: workspace }));
-    section('Bridged');
+    section('Accounts and swaps');
     const [bridged] = screen.getAllByRole('listitem');
-    expect(within(bridged).getByText('Via Phoenix')).toBeDefined();
+    expect(within(bridged).getByText('Phoenix')).toBeDefined();
     expect(within(bridged).getByText(/^Unlabelled inflow/)).toBeDefined();
     expect(within(bridged).queryByRole('button', { name: /^Unlink/ })).toBeNull();
   });
@@ -688,13 +758,14 @@ describe('Provenance links to outflows', () => {
         initial: setProvenanceClass(workspace, [`tx:${id(1)}`], undefined, colors),
       }),
     );
+    section('Inflows to label');
     const withdrawal = screen
       .getAllByRole('listitem')
       .find((item) => item.getAttribute('aria-label')?.endsWith(id(1).slice(-8)))!;
-    expect(within(withdrawal).getByText(/No deposits into Phoenix before/)).toBeDefined();
+    expect(within(withdrawal).getByText(/No deposits before this withdrawal/)).toBeDefined();
     // Classifying the withdrawal answers it.
     fireEvent.click(within(withdrawal).getByRole('button', { name: /^KYC/ }));
-    expect(screen.queryByText(/No deposits into Phoenix before/)).toBeNull();
+    expect(screen.queryByText(/No deposits before this withdrawal/)).toBeNull();
   });
 
   it('sums EUR paid on a pooled withdrawal for the account, not the pooled sources', () => {
@@ -751,8 +822,8 @@ describe('Provenance disclosures', () => {
       walletOutputIds: [`out:${id(1)}:0`],
     });
     render(createElement(Harness, { initial: workspace }));
-    section('Mixing');
-    const disclosures = screen.getByRole('list', { name: 'noKYC coins disclosed to a KYC venue' });
+    section('KYC + noKYC combined');
+    const disclosures = screen.getByRole('list', { name: /^noKYC coins revealed/ });
     const [row] = within(disclosures).getAllByRole('listitem');
     expect(within(row).getByText('To Kraken')).toBeDefined();
   });

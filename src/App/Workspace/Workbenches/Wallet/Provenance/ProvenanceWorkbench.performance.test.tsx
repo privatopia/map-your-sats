@@ -28,12 +28,14 @@ it('renders 30 wallets and 5,000 transactions in pages without recomputing for v
       onAddWallet: () => {},
     }),
   );
+  const overview = performance.now();
+  const tabs = within(screen.getByRole('navigation', { name: 'Provenance sections' }));
+  fireEvent.click(tabs.getByRole('button', { name: /^Inflows to label/ }));
   const rendered = performance.now();
   expect(detected - derived).toBeLessThan(1000);
   expect(result.worklists.inflows.length).toBeGreaterThan(50);
   expect(screen.getAllByRole('listitem')).toHaveLength(50);
   expect(screen.getByRole('button', { name: /^Show more/ })).toBeDefined();
-  const tabs = within(screen.getByRole('navigation', { name: 'Provenance sections' }));
   const [coinsTab, sourcesTab] = [/^Coins/, /^Sources/].map((name) =>
     tabs.getByRole('button', { name }),
   );
@@ -43,7 +45,7 @@ it('renders 30 wallets and 5,000 transactions in pages without recomputing for v
   fireEvent.click(sourcesTab);
   const sources = performance.now();
   console.info(
-    `Provenance view: derive ${(derived - started).toFixed(0)} ms, possible own wallets ${(detected - derived).toFixed(0)} ms, inflows ${(rendered - derived).toFixed(0)} ms, coins ${(coins - switched).toFixed(0)} ms, sources ${(sources - coins).toFixed(0)} ms (${result.worklists.inflows.length} inflows, ${result.worklists.outflows.length} outflows, ${result.coins.length} coins, ${result.sources.size} sources)`,
+    `Provenance view: derive ${(derived - started).toFixed(0)} ms, possible own wallets ${(detected - derived).toFixed(0)} ms, overview ${(overview - detected).toFixed(0)} ms, inflows ${(rendered - overview).toFixed(0)} ms, coins ${(coins - switched).toFixed(0)} ms, sources ${(sources - coins).toFixed(0)} ms (${result.worklists.inflows.length} inflows, ${result.worklists.outflows.length} outflows, ${result.coins.length} coins, ${result.sources.size} sources)`,
   );
   expect(screen.getAllByRole('listitem').length).toBeLessThanOrEqual(50);
 

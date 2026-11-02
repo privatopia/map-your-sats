@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Network } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
+import { ChevronDown, Network, Pencil } from 'lucide-react';
 import { short } from '../../../../../Core/Formatting';
 import {
   decideOwnWallet,
@@ -16,11 +16,9 @@ import type {
 import { Amount } from '../../../../Controls/Display/Amount';
 import { Names, type ProvenanceEditing } from './ProvenanceWorklists';
 import { transactionDate, walletNames } from './provenanceView';
-import { confirmOwnWallet, ownWalletScore } from './OwnWalletHint';
+import { ConfidenceBadge, confirmOwnWallet, ownWalletConfidence } from './OwnWalletHint';
 
 const PAGE = 50;
-
-const signed = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(1)}`;
 
 export function PossibleOwnWalletList({
   editing,
@@ -34,10 +32,6 @@ export function PossibleOwnWalletList({
   const shown = possible.clusters.slice(0, limit);
   return (
     <section aria-label="Possible own wallets">
-      <p className="provenance-keys small muted">
-        Outside addresses that moved coins from one of your wallets to another, found in loaded
-        transactions. A suggestion is not proof of ownership.
-      </p>
       {!possible.clusters.length ? (
         <p className="provenance-empty">
           No transfers between your wallets through outside addresses in the loaded transactions.
@@ -70,15 +64,18 @@ function ClusterRow({
 }) {
   const { workspace } = editing;
   const [name, setName] = useState('');
+  const [why, setWhy] = useState(false);
+  const whyId = useId();
   const label = `possible own wallet ${short(cluster.id)}`;
+  const likely = ownWalletConfidence(cluster.score) === 'Very likely';
+  const supporting = cluster.factors.filter((factor) => factor.logOdds >= 0);
+  const against = cluster.factors.filter((factor) => factor.logOdds < 0);
   const paidIn = cluster.paths.reduce((sum, path) => sum + path.hops[0].valueSats, 0);
   const disabled = !editing.active || editing.busy;
   return (
     <li className="provenance-row" aria-label={label}>
       <div className="provenance-row-summary">
-        <span className="provenance-badge" title="Probability from the factors below">
-          Score {ownWalletScore(cluster.score)}
-        </span>
+        <ConfidenceBadge score={cluster.score} />
         <Amount value={paidIn} as="strong" />
         <span className="muted">
           {walletNames(workspace, cluster.sourceWalletIds)} to{' '}
@@ -132,14 +129,42 @@ function ClusterRow({
           </span>
         </span>
       </div>
-      <ul className="provenance-factors" aria-label={`Score factors of ${label}`}>
-        {cluster.factors.map((factor) => (
-          <li key={factor.id} className={factor.logOdds < 0 ? 'negative' : ''}>
-            <span className="provenance-factor-weight">{signed(factor.logOdds)}</span>{' '}
-            {factor.label}
-          </li>
-        ))}
-      </ul>
+      <div className="provenance-row-fields">
+        <button
+          className="text-button provenance-why"
+          aria-expanded={why}
+          aria-controls={why ? whyId : undefined}
+          aria-label={`Why ${label}?`}
+          onClick={() => setWhy(!why)}
+        >
+          Why?
+          <ChevronDown size={13} aria-hidden="true" className={why ? 'is-open' : ''} />
+        </button>
+      </div>
+      {why && (
+        <div className="provenance-factors" id={whyId}>
+          {supporting.length > 0 && (
+            <div>
+              <span className="provenance-field-label">Points to you</span>
+              <ul aria-label={`Reasons for ${label}`}>
+                {supporting.map((factor) => (
+                  <li key={factor.id}>{factor.label}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {against.length > 0 && (
+            <div className="negative">
+              <span className="provenance-field-label">Points against</span>
+              <ul aria-label={`Reasons against ${label}`}>
+                {against.map((factor) => (
+                  <li key={factor.id}>{factor.label}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
       <div className="provenance-row-fields">
         <input
           className="provenance-name"
@@ -151,7 +176,7 @@ function ClusterRow({
           onChange={(event) => setName(event.target.value)}
         />
         <button
-          className="primary"
+          className={likely ? 'primary' : undefined}
           disabled={disabled}
           onClick={() => confirmOwnWallet(editing, cluster, name)}
         >
@@ -193,17 +218,13 @@ function DecisionList({
             <li key={decision.id} className="provenance-row" aria-label={label}>
               <div className="provenance-row-summary">
                 {decision.status === 'confirmed' ? (
-                  <input
-                    className="provenance-name"
-                    aria-label={`Name of ${label}`}
-                    placeholder={label}
-                    defaultValue={decision.name ?? ''}
-                    maxLength={100}
+                  <DecidedName
+                    decision={decision}
+                    label={label}
                     disabled={disabled}
-                    onBlur={(event) => {
-                      const value = event.target.value;
-                      editing.onChange((current) => renameOwnWallet(current, decision.id, value));
-                    }}
+                    onRename={(value) =>
+                      editing.onChange((current) => renameOwnWallet(current, decision.id, value))
+                    }
                   />
                 ) : (
                   <span>{label}</span>
@@ -231,5 +252,68 @@ function DecisionList({
         })}
       </ol>
     </section>
+  );
+}
+
+/** A confirmed wallet's name as text, edited in place from its pencil button. */
+function DecidedName({
+  decision,
+  label,
+  disabled,
+  onRename,
+}: {
+  decision: OwnWalletDecision;
+  label: string;
+  disabled: boolean;
+  onRename: (name: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const editRef = useRef<HTMLButtonElement>(null);
+  const done = useRef(false);
+  const finish = (value?: string) => {
+    if (done.current) return;
+    done.current = true;
+    if (value !== undefined && value.trim() !== (decision.name ?? '')) onRename(value);
+    setEditing(false);
+    requestAnimationFrame(() => editRef.current?.focus());
+  };
+  if (editing)
+    return (
+      <input
+        className="provenance-name"
+        aria-label={`Name of ${label}`}
+        placeholder={label}
+        defaultValue={decision.name ?? ''}
+        maxLength={100}
+        autoFocus
+        onBlur={(event) => finish(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            finish(event.currentTarget.value);
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            finish();
+          }
+        }}
+      />
+    );
+  return (
+    <span className="provenance-decided-name">
+      <strong>{label}</strong>
+      <button
+        ref={editRef}
+        className="icon-button"
+        aria-label={`Rename ${label}`}
+        title="Rename"
+        disabled={disabled}
+        onClick={() => {
+          done.current = false;
+          setEditing(true);
+        }}
+      >
+        <Pencil size={13} />
+      </button>
+    </span>
   );
 }
