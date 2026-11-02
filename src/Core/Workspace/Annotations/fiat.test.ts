@@ -11,6 +11,7 @@ import {
   parseFiatAmount,
   removeFiatEvidence,
   sha256Hex,
+  sha256HexOfFile,
   parsePremiumPercent,
   setTransactionFiat,
   transactionFiat,
@@ -187,6 +188,18 @@ describe('ramp details on fiat records', () => {
     expect(() =>
       setTransactionFiat(workspace, txid, { feeAmount: 123456.123456789, feeCurrency: 'BTC' }),
     ).toThrow();
+  });
+
+  it('fingerprints evidence files in chunks and refuses oversized files before reading', async () => {
+    const bytes = new Uint8Array(1000).map((_, index) => index % 251);
+    const file = new Blob([bytes]);
+    expect(await sha256HexOfFile(file, 64)).toBe(await sha256Hex(bytes));
+    expect(await sha256HexOfFile(new Blob([]))).toBe(await sha256Hex(new Uint8Array()));
+    const huge = new Blob(['x']);
+    Object.defineProperty(huge, 'size', { value: 2_000_000_000 });
+    const slice = vi.spyOn(huge, 'slice');
+    await expect(sha256HexOfFile(huge)).rejects.toThrow('The file is larger than 1 GB.');
+    expect(slice).not.toHaveBeenCalled();
   });
 
   it('keeps evidence as name, local hash and note, one entry per file', async () => {

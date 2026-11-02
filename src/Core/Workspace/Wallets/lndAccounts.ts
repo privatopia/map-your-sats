@@ -15,7 +15,7 @@ import {
 /** Addresses checked beyond LND's reported key counts. LND hands out addresses that are
  * never used, so its counts are a better bound than a gap limit. */
 export const LND_KEY_COUNT_MARGIN = 100;
-const MAX_LND_EXPORT_BYTES = 5_000_000;
+export const MAX_LND_EXPORT_BYTES = 5_000_000;
 const MAX_LND_ACCOUNTS = 1_000;
 
 /** One account of `lncli wallet accounts list`, with field names normalized. */

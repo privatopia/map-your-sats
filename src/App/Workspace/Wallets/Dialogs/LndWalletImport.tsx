@@ -8,6 +8,7 @@ import {
   planManualLndAccounts,
   readLndAccounts,
   LndImportError,
+  MAX_LND_EXPORT_BYTES,
   type LndAccountPlan,
 } from '../../../../Core/Workspace/Wallets/lndAccounts';
 import { createWalletKeyIndex } from '../../../../Core/Workspace/Wallets/walletBulkImport';
@@ -85,6 +86,10 @@ export function LndWalletImport({
   }
 
   async function loadFile(file: File) {
+    if (file.size > MAX_LND_EXPORT_BYTES) {
+      setError('The account list exceeds 5 MB.');
+      return;
+    }
     try {
       const content = await file.text();
       review(() => readLndAccounts(content, network));

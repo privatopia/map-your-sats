@@ -165,6 +165,20 @@ it('loads the account list from a file', async () => {
   await waitFor(() => expect(screen.getByRole('table', { name: 'Accounts to add' })).toBeDefined());
 });
 
+it('refuses an oversized account list file without reading it', async () => {
+  const { onAddMany } = openLnd();
+  const file = new File([exportJson], 'accounts.json');
+  Object.defineProperty(file, 'size', { value: 6_000_000 });
+  const text = vi.spyOn(file, 'text');
+  fireEvent.change(screen.getByTestId('lnd-accounts-file'), { target: { files: [file] } });
+  await waitFor(() =>
+    expect(screen.getByRole('alert').textContent).toBe('The account list exceeds 5 MB.'),
+  );
+  expect(text).not.toHaveBeenCalled();
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(onAddMany).not.toHaveBeenCalled();
+});
+
 it('adds manually entered account keys with the hybrid m/49 option', () => {
   const { onAddMany } = openLnd();
   fireEvent.click(screen.getByRole('radio', { name: 'Account keys' }));

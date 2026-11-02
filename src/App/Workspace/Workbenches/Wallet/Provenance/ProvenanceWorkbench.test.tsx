@@ -583,6 +583,25 @@ describe('Provenance trade details', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Remove kraken-trade.pdf' }));
     expect(within(row).queryByText('kraken-trade.pdf')).toBeNull();
   });
+
+  it('refuses an evidence file over the size limit without reading it', async () => {
+    render(createElement(Harness));
+    const [row] = screen.getAllByRole('listitem');
+    fireEvent.click(within(row).getByRole('button', { name: /^Trade details/ }));
+    const file = new File(['abc'], 'statement-archive.zip');
+    Object.defineProperty(file, 'size', { value: 4_000_000_000 });
+    const read = vi.spyOn(file, 'arrayBuffer');
+    const slice = vi.spyOn(file, 'slice');
+    fireEvent.change(within(row).getByLabelText('Add evidence file'), {
+      target: { files: [file] },
+    });
+    expect((await within(row).findByRole('alert')).textContent).toBe(
+      'Could not add the evidence file: The file is larger than 1 GB.',
+    );
+    expect(read).not.toHaveBeenCalled();
+    expect(slice).not.toHaveBeenCalled();
+    expect(within(row).queryByText('statement-archive.zip')).toBeNull();
+  });
 });
 
 /** The outflow in `fixture()` pays 0.59 BTC out; a day later 0.58705 BTC (0.5% less) returns. */
