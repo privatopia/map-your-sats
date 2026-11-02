@@ -7,7 +7,10 @@ import type { LayoutNode } from '../types';
 
 const N = { txid: 'n1', depth: 0 } as LayoutNode;
 
-function press(key: string, opts: { shiftKey?: boolean; selectMode?: boolean } = {}) {
+function press(
+  key: string,
+  opts: { shiftKey?: boolean; ctrlKey?: boolean; selectMode?: boolean } = {},
+) {
   const onToggleSelect = vi.fn();
   const onToggleExpand = vi.fn();
   const { result } = renderHook(() =>
@@ -29,6 +32,7 @@ function press(key: string, opts: { shiftKey?: boolean; selectMode?: boolean } =
   result.current({
     key,
     shiftKey: !!opts.shiftKey,
+    ctrlKey: !!opts.ctrlKey,
     target: document.body,
     preventDefault: () => {},
   } as unknown as React.KeyboardEvent);
@@ -49,5 +53,11 @@ describe('keyboard selection', () => {
     const plain = press('Enter');
     expect(plain.onToggleExpand).toHaveBeenCalledWith('n1');
     expect(plain.onToggleSelect).not.toHaveBeenCalled();
+  });
+
+  it('leaves Ctrl and Cmd combinations to the app and the browser', () => {
+    const { onToggleSelect, onToggleExpand } = press('Enter', { ctrlKey: true });
+    expect(onToggleExpand).not.toHaveBeenCalled();
+    expect(onToggleSelect).not.toHaveBeenCalled();
   });
 });

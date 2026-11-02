@@ -3,8 +3,9 @@
 // Differences from upstream: one render path (the explorer fills its container; the fullscreen
 // toggle pins that same tree over the page), no motion animations, no search, save, load, share,
 // heat map, Boltzmann or automatic change marking. Keyboard shortcuts are scoped to the explorer
-// element instead of the window. Provenance styling arrives through `styleProvider`.
-import { useRef, useEffect, useCallback, useMemo } from 'react';
+// element instead of the window. Provenance styling arrives through `styleProvider`. The host can
+// centre a node (`centerRequest`) and add sidebar actions (`sidebarActions`).
+import { useRef, useEffect, useCallback, useMemo, type ReactNode } from 'react';
 import { useTranslation } from '../../lib/i18n';
 import { useChartTooltip } from './shared/ChartTooltip';
 import { useFullscreen } from '../../hooks/useFullscreen';
@@ -47,6 +48,10 @@ export interface GraphExplorerProps {
   onSelectTx?: (txid: string) => void;
   /** Called with "Set as root" from the sidebar. Omit to hide the action. */
   onSetAsRoot?: (txid: string) => void;
+  /** A new `key` centres the view on `txid` (once it is laid out) and shows the sidebar. */
+  centerRequest?: { txid: string; key: string };
+  /** Extra actions for the open transaction, rendered in the sidebar header. */
+  sidebarActions?: (txid: string) => ReactNode;
   className?: string;
 }
 
@@ -68,7 +73,16 @@ function downloadText(text: string, filename: string) {
  * to expand forward.
  */
 export function GraphExplorer(props: GraphExplorerProps) {
-  const { graph, styleProvider, isAddress, onSelectTx, onSetAsRoot, className } = props;
+  const {
+    graph,
+    styleProvider,
+    isAddress,
+    onSelectTx,
+    onSetAsRoot,
+    centerRequest,
+    sidebarActions,
+    className,
+  } = props;
   const { t } = useTranslation();
   const tooltip = useChartTooltip<TooltipData>();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -400,6 +414,37 @@ export function GraphExplorer(props: GraphExplorerProps) {
     dispatch({ type: 'TOGGLE_LAYOUT_MODE' });
   }, [dispatch]);
 
+  // ─── Centre on request ─────────────────────────────────
+  // A request for a node that is not laid out yet waits for the next layout.
+  const pendingCenterRef = useRef<string | null>(null);
+  const centerTransform = useCallback(
+    (txid: string, scale: number): ViewTransform | undefined => {
+      const pos = nodePositionsRef.current.get(txid);
+      if (!pos) return undefined;
+      const { cw, ch } = getViewportDims(fitDims());
+      return {
+        x: cw / 2 - (pos.x + pos.w / 2) * scale,
+        y: ch / 2 - (pos.y + pos.h / 2) * scale,
+        scale,
+      };
+    },
+    [nodePositionsRef, fitDims],
+  );
+  const centerTxid = centerRequest?.txid;
+  const centerKey = centerRequest?.key;
+  const currentScale = viewTransform?.scale ?? 1;
+  const appliedCenterRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!centerTxid || centerKey === undefined || appliedCenterRef.current === centerKey) return;
+    appliedCenterRef.current = centerKey;
+    dispatch({ type: 'SET_SIDEBAR_COLLAPSED', collapsed: false });
+    const vt = centerTransform(centerTxid, currentScale);
+    if (vt) {
+      pendingCenterRef.current = null;
+      dispatch({ type: 'SET_VIEW_TRANSFORM', vt });
+    } else pendingCenterRef.current = centerTxid;
+  }, [centerTxid, centerKey, centerTransform, currentScale, dispatch]);
+
   // Auto-fit only when the set of visible nodes changes (load, expand, collapse,
   // new root) or a new canvas mounts; drags and manual pan/zoom are left alone.
   const fittedKeysRef = useRef<Set<string>>(new Set());
@@ -416,7 +461,8 @@ export function GraphExplorer(props: GraphExplorerProps) {
       const keys = new Set(info.nodePositions.keys());
       const added = prev.size > 0 ? [...keys].filter((k) => !prev.has(k)) : [];
       const changed = keys.size !== prev.size || added.length > 0;
-      if (!changed && !pendingFrameRef.current) return;
+      const pendingCenter = pendingCenterRef.current;
+      if (!changed && !pendingFrameRef.current && !pendingCenter) return;
       pendingFrameRef.current = false;
       const fitAll = fitAllNextRef.current;
       fitAllNextRef.current = false;
@@ -425,13 +471,28 @@ export function GraphExplorer(props: GraphExplorerProps) {
       requestAnimationFrame(() => {
         const pos = nodePositionsRef.current;
         const focus = [rootTxid, ...rootTxids, ...added].flatMap((id) => pos.get(id) ?? []);
-        const vt = fitAll
+        const fitted = fitAll
           ? computeFitView([...pos.values()], fitDims())
           : computeAutoFitView([...pos.values()], focus, fitDims());
+        // A pending centre request keeps the fitted zoom but centres its node
+        const center =
+          pendingCenter && pos.has(pendingCenter)
+            ? centerTransform(pendingCenter, fitted?.scale ?? 1)
+            : undefined;
+        if (center) pendingCenterRef.current = null;
+        const vt = center ?? fitted;
         if (vt) dispatch({ type: 'SET_VIEW_TRANSFORM', vt });
       });
     },
-    [handleLayoutComplete, rootTxid, rootTxids, nodePositionsRef, fitDims, dispatch],
+    [
+      handleLayoutComplete,
+      rootTxid,
+      rootTxids,
+      nodePositionsRef,
+      fitDims,
+      centerTransform,
+      dispatch,
+    ],
   );
 
   // ─── Stable callbacks ──────────────────────────────────
@@ -675,6 +736,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
         autoTraceStop={graph.lastAutoTraceStop}
         onSetAsRoot={onSetAsRoot}
         onFindConnection={graph.fetcher ? openConnection : undefined}
+        actions={sidebarActions?.(expandedTxid)}
       />
     );
 

@@ -1,7 +1,8 @@
 // Adapted from am-i-exposed (https://github.com/Copexit/am-i-exposed) @ 39c7992. MIT License, Copyright (c) 2026 Copexit.
 // The quick score, analysis tab, bookmarks, Boltzmann controls, "open in new tab" and "full scan"
-// are removed. The sidebar keeps the I/O and technical tabs and the graph actions.
-import { useState } from 'react';
+// are removed. The sidebar keeps the I/O and technical tabs and the graph actions, and shows the
+// host's `actions` above them.
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from '../../../lib/i18n';
 import { formatSats, calcVsize } from '../../../lib/format';
 import { truncateId } from '../../../lib/constants';
@@ -39,6 +40,8 @@ interface GraphSidebarProps {
   autoTraceStop?: string | null;
   /** Open the Find connection panel with this tx as From. */
   onFindConnection?: (txid: string) => void;
+  /** Host actions for this transaction, shown above the graph actions. */
+  actions?: ReactNode;
 }
 
 export function GraphSidebar({
@@ -57,6 +60,7 @@ export function GraphSidebar({
   autoTraceStop,
   onSetAsRoot,
   onFindConnection,
+  actions,
 }: GraphSidebarProps) {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<Tab>('io');
@@ -174,8 +178,9 @@ export function GraphSidebar({
         {activeTab === 'technical' && <TechnicalTab tx={tx} feeRate={feeRate} vsize={vsize} />}
       </div>
 
-      {(onFindConnection || onSetAsRoot) && (
+      {(actions || onFindConnection || onSetAsRoot) && (
         <div className="cgx-sidebar__actions">
+          {actions}
           {onFindConnection && (
             <button
               type="button"
