@@ -162,6 +162,36 @@ describe('bulk wallet validation', () => {
   });
 });
 
+describe('LND hybrid rows', () => {
+  const ypub = reversion(xpub, 0x049d7cb2);
+  it('parses the hybrid type and keeps ypub encodings compatible with it', () => {
+    const [entry] = parseWalletLines(`Umbrel | ${ypub} | hybrid`);
+    expect(entry).toMatchObject({ scriptType: 'p2sh-p2wpkh', changeScriptType: 'p2wpkh' });
+    const candidate = inspectBulkWalletEntry(entry, 'mainnet');
+    expect(candidate.error).toBeUndefined();
+    expect(candidate.fixedType).toBe('p2sh-p2wpkh');
+    expect(
+      inspectBulkWalletEntry(parseWalletLines(`Z | ${zpub} | hybrid`)[0], 'mainnet').error,
+    ).toBe('zpub requires p2wpkh.');
+  });
+
+  it('distinguishes a hybrid wallet from a plain nested wallet on the same key', () => {
+    const nested = wallet('Nested', ypub, 'p2sh-p2wpkh');
+    const rows = parseWalletLines(
+      [
+        `Hybrid | ${ypub} | hybrid`,
+        `Plain | ${ypub} | nested`,
+        `Again | ${ypub} | lnd-hybrid`,
+      ].join('\n'),
+    ).map((entry) => inspectBulkWalletEntry(entry, 'mainnet'));
+    expect(bulkWalletStatuses(rows, [nested], 'mainnet')).toEqual([
+      { kind: 'ready' },
+      { kind: 'duplicate', existing: 'Nested' },
+      { kind: 'duplicate', earlier: 'Hybrid' },
+    ]);
+  });
+});
+
 describe('script type detection', () => {
   const active = (type: Wallet['scriptType']) =>
     new Set(deriveAddresses(xpub, 'mainnet', type, 1, 0, 1).map((item) => item.scripthash));

@@ -189,6 +189,7 @@ export function EntitiesPanelDetail({
                       <small>
                         {item.addresses.filter((a) => a.history?.length).length} used addresses ·{' '}
                         {item.scriptType}
+                        {item.changeScriptType ? `, change ${item.changeScriptType}` : ''}
                       </small>
                       <small
                         title={item.scannedAt ? formatLocalTimestamp(item.scannedAt) : undefined}

@@ -1,5 +1,5 @@
-import type { Wallet } from './wallets';
-import { deriveAddresses } from './walletDerivation';
+import { MAX_SCAN_FLOOR, type Wallet } from './wallets';
+import { deriveWalletAddresses } from './walletDerivation';
 import type { Network } from '../../Bitcoin';
 import { type Transaction, withHistoryHeight } from '../../ChainData';
 
@@ -60,6 +60,21 @@ function createAsyncLimiter(limit: number) {
   };
 }
 
+/** Addresses this wallet must check on a branch regardless of the gap limit. */
+export function walletScanFloor(wallet: Pick<Wallet, 'scanFloor'>, branch: 0 | 1): number {
+  const floor = branch === 0 ? wallet.scanFloor?.receive : wallet.scanFloor?.change;
+  return Math.min(MAX_SCAN_FLOOR, Math.max(0, Math.floor(floor ?? 0)));
+}
+
+/** The per-branch address limit: the session limit, raised to the wallet's scan floor. */
+export function walletBranchLimit(
+  wallet: Pick<Wallet, 'scanFloor'>,
+  branch: 0 | 1,
+  maxIndex: number,
+): number {
+  return Math.max(maxIndex, walletScanFloor(wallet, branch));
+}
+
 export async function scanWallet(
   wallet: Wallet,
   network: Network,
@@ -107,16 +122,19 @@ export async function scanWallet(
     const branchAddresses: Wallet['addresses'] = [];
     let gap = 0;
     let index = 0;
+    const floor = walletScanFloor(wallet, branch);
+    const limit = walletBranchLimit(wallet, branch, options.maxIndex);
     const knownUsed = Math.max(
       -1,
       ...wallet.addresses
         .filter((a) => a.branch === branch && a.history?.length)
         .map((a) => a.index),
     );
-    while (index < options.maxIndex && (gap < options.gap || index <= knownUsed)) {
+    const unfinished = () => gap < options.gap || index <= knownUsed || index < floor;
+    while (index < limit && unfinished()) {
       scanSignal.throwIfAborted();
-      const size = Math.min(10, options.maxIndex - index);
-      const derived = deriveAddresses(wallet.key, network, wallet.scriptType, branch, index, size);
+      const size = Math.min(10, limit - index);
+      const derived = deriveWalletAddresses(wallet, network, branch, index, size);
       const histories = await Promise.all(
         derived.map((d) =>
           limitHistoryFetch(() => fetchHistory(network, d.scripthash, scanSignal), scanSignal),
@@ -139,7 +157,7 @@ export async function scanWallet(
     }
     return {
       addresses: branchAddresses,
-      complete: !(gap < options.gap || index <= knownUsed),
+      complete: !unfinished(),
     };
   };
   const branchPromises = ([0, 1] as const).map((branch) =>

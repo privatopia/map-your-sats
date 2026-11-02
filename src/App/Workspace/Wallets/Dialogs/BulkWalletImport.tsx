@@ -18,6 +18,11 @@ import {
   type HistoryLookup,
 } from '../../../../Core/Workspace/Wallets/walletBulkImport';
 import { MAX_WALLET_NAME_LENGTH, type Wallet } from '../../../../Core/Workspace/Wallets/wallets';
+import {
+  LND_HYBRID_NESTED,
+  walletScriptPolicyKey,
+  type WalletScriptPolicy,
+} from '../../../../Core/Workspace/Wallets/walletDerivation';
 
 const MAX_WALLETS = 100;
 const typeNames: Record<ScriptType, string> = {
@@ -26,6 +31,19 @@ const typeNames: Record<ScriptType, string> = {
   'p2sh-p2wpkh': 'Nested SegWit',
   p2pkh: 'Legacy',
 };
+const HYBRID_KEY = walletScriptPolicyKey(LND_HYBRID_NESTED);
+const HYBRID_NAME = 'Nested, native change (LND)';
+
+/** Type choices for a row: plain script types plus the LND hybrid where the key allows it. */
+function typeChoices(row: Row): { value: string; label: string; policy: WalletScriptPolicy }[] {
+  const plain = (row.fixedType ? [row.fixedType] : WALLET_SCRIPT_TYPES).map((type) => ({
+    value: type as string,
+    label: `${typeNames[type]}${row.activity?.includes(type) ? ' · activity' : ''}`,
+    policy: { scriptType: type } as WalletScriptPolicy,
+  }));
+  if (row.fixedType && row.fixedType !== LND_HYBRID_NESTED.scriptType) return plain;
+  return [...plain, { value: HYBRID_KEY, label: HYBRID_NAME, policy: LND_HYBRID_NESTED }];
+}
 
 type Detection = 'checking' | 'detected' | 'ambiguous' | 'no-activity' | 'failed' | 'not-checked';
 interface Row extends BulkWalletCandidate {
@@ -133,6 +151,9 @@ export function BulkWalletImport({
         ...candidate,
         name: candidate.name || (candidate.privateKey ? '' : `Wallet ${nextId.current + 1}`),
         scriptType: candidate.scriptType ?? existing?.scriptType,
+        changeScriptType: candidate.scriptType
+          ? candidate.changeScriptType
+          : existing?.changeScriptType,
         id: nextId.current++,
         selected: true,
         detection: needsDetection ? (canDetect ? 'checking' : 'not-checked') : undefined,
@@ -220,8 +241,9 @@ export function BulkWalletImport({
           />
         </label>
         <p className="muted small">
-          One wallet per line: name and key separated by |, tab or ;. Add legacy, nested, segwit or
-          taproot as a third field to set the type. Lines starting with # are ignored.
+          One wallet per line: name and key separated by |, tab or ;. Add legacy, nested, segwit,
+          taproot or hybrid (LND m/49') as a third field to set the type. Lines starting with # are
+          ignored.
         </p>
         {error && (
           <p role="alert" className="error-text">
@@ -271,6 +293,13 @@ export function BulkWalletImport({
                   ? firstReceiveAddress(row.key, network, row.scriptType)
                   : undefined;
               const label = row.name.trim() || `row ${index + 1}`;
+              const choices = typeChoices(row);
+              const choice = row.scriptType
+                ? walletScriptPolicyKey({
+                    scriptType: row.scriptType,
+                    changeScriptType: row.changeScriptType,
+                  })
+                : '';
               return (
                 <tr key={row.id} className={ready ? undefined : 'is-skipped'}>
                   <td>
@@ -305,30 +334,38 @@ export function BulkWalletImport({
                     {row.bip32Key && usable ? (
                       <select
                         aria-label={`Type for ${label}`}
-                        value={row.scriptType ?? ''}
-                        disabled={!!row.fixedType}
-                        onChange={(e) =>
+                        value={choice}
+                        disabled={choices.length < 2}
+                        onChange={(e) => {
+                          const policy = choices.find(
+                            (item) => item.value === e.target.value,
+                          )?.policy;
+                          if (!policy) return;
                           update(row.id, (current) => ({
                             ...current,
-                            scriptType: e.target.value as ScriptType,
+                            scriptType: policy.scriptType,
+                            changeScriptType: policy.changeScriptType,
                             selected: true,
-                          }))
-                        }
+                          }));
+                        }}
                       >
                         {!row.scriptType && (
                           <option value="" disabled>
                             Choose type
                           </option>
                         )}
-                        {(row.fixedType ? [row.fixedType] : WALLET_SCRIPT_TYPES).map((type) => (
-                          <option key={type} value={type}>
-                            {typeNames[type]}
-                            {row.activity?.includes(type) ? ' · activity' : ''}
+                        {choices.map((item) => (
+                          <option key={item.value} value={item.value}>
+                            {item.label}
                           </option>
                         ))}
                       </select>
                     ) : row.bip32Key && row.scriptType ? (
-                      typeNames[row.scriptType]
+                      choice === HYBRID_KEY ? (
+                        HYBRID_NAME
+                      ) : (
+                        typeNames[row.scriptType]
+                      )
                     ) : (
                       '—'
                     )}
@@ -387,6 +424,7 @@ export function BulkWalletImport({
                 name: row.name.trim(),
                 key: row.key,
                 scriptType: row.scriptType!,
+                ...(row.changeScriptType ? { changeScriptType: row.changeScriptType } : {}),
                 color: '#f7931a',
                 addresses: [],
               })),

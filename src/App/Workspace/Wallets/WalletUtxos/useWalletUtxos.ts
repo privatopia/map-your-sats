@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Wallet } from '../../../../Core/Workspace/Wallets/wallets';
+import { sameWalletDerivation } from '../../../../Core/Workspace/Wallets/walletDerivation';
 import type { Workspace } from '../../../../Core/Workspace/workspace';
 import type { ChainDataAcquisition } from '../../../../Core/Workspace/Session/chainDataAcquisition';
 import {
@@ -39,6 +40,7 @@ export function useWalletUtxos({
       walletId: wallet?.id,
       key: wallet?.key,
       scriptType: wallet?.scriptType,
+      changeScriptType: wallet?.changeScriptType,
       addresses: wallet?.addresses,
       scannedAt: wallet?.scannedAt,
       transactions,
@@ -49,6 +51,7 @@ export function useWalletUtxos({
       wallet?.id,
       wallet?.key,
       wallet?.scriptType,
+      wallet?.changeScriptType,
       wallet?.addresses,
       wallet?.scannedAt,
       transactions,
@@ -91,6 +94,7 @@ export function useWalletUtxos({
     completedCheck?.wallet.id === wallet?.id &&
     completedCheck?.wallet.key === wallet?.key &&
     completedCheck?.wallet.scriptType === wallet?.scriptType &&
+    completedCheck?.wallet.changeScriptType === wallet?.changeScriptType &&
     completedCheck?.wallet.addresses === wallet?.addresses
       ? completedCheck
       : undefined;
@@ -124,8 +128,7 @@ export function useWalletUtxos({
             latest.wallets.definitions.some(
               (item) =>
                 item.id === wallet.id &&
-                item.key === wallet.key &&
-                item.scriptType === wallet.scriptType &&
+                sameWalletDerivation(item, wallet) &&
                 item.addresses === wallet.addresses,
             ),
         );

@@ -198,6 +198,11 @@ export function validateWorkspace(data: unknown, verifyDerivation = true): Works
         'wallet-identity',
         'Wallet script type does not match its public key encoding.',
       );
+    if (wallet.changeScriptType === wallet.scriptType)
+      throw new WorkspaceValidationError(
+        'wallet-identity',
+        'Wallet change script type must differ from its receive script type.',
+      );
     const slots = new Set<string>();
     for (const address of wallet.addresses) {
       const slot = `${address.branch}/${address.index}`;
@@ -219,7 +224,7 @@ export function validateWorkspace(data: unknown, verifyDerivation = true): Works
         );
     }
     if (verifyDerivation)
-      verifyDerivedAddresses(wallet.key, parsed.network, wallet.scriptType, wallet.addresses);
+      verifyDerivedAddresses(wallet.key, parsed.network, wallet, wallet.addresses);
   }
   for (const address of parsed.chainData.watchedAddresses)
     addressToScriptHash(address, parsed.network);

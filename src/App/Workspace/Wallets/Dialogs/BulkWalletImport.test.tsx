@@ -184,3 +184,29 @@ it('switches the add-wallet dialog to several wallets', () => {
   });
   expect(onClose).toHaveBeenCalled();
 });
+
+it('adds a hybrid LND row with native change when the user picks that type', () => {
+  const onAdd = vi.fn();
+  render(
+    createElement(BulkWalletImport, {
+      network: 'mainnet',
+      existingWallets: [],
+      canDetect: false,
+      onAdd,
+    }),
+  );
+  fireEvent.change(screen.getByRole('textbox', { name: 'Wallets' }), {
+    target: { value: `Umbrel | ${ypub}` },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Review wallets' }));
+  const type = within(rowFor('Umbrel')).getByRole('combobox');
+  const hybrid = within(type).getByRole('option', { name: /LND/ }) as HTMLOptionElement;
+  fireEvent.change(type, { target: { value: hybrid.value } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add 1 wallet' }));
+  expect(onAdd.mock.calls[0][0][0]).toMatchObject({
+    name: 'Umbrel',
+    key: ypub,
+    scriptType: 'p2sh-p2wpkh',
+    changeScriptType: 'p2wpkh',
+  });
+});

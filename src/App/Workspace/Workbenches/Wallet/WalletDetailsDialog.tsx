@@ -41,8 +41,28 @@ export function WalletDetailsDialog({
           <dd>{wallet.name}</dd>
           <dt>Network</dt>
           <dd>{network === 'mainnet' ? 'Mainnet' : 'Testnet4'}</dd>
-          <dt>Script type</dt>
-          <dd>{scriptNames[wallet.scriptType]}</dd>
+          {wallet.changeScriptType && wallet.changeScriptType !== wallet.scriptType ? (
+            <>
+              <dt>Receive script type</dt>
+              <dd>{scriptNames[wallet.scriptType]}</dd>
+              <dt>Change script type</dt>
+              <dd>{scriptNames[wallet.changeScriptType]}</dd>
+            </>
+          ) : (
+            <>
+              <dt>Script type</dt>
+              <dd>{scriptNames[wallet.scriptType]}</dd>
+            </>
+          )}
+          {wallet.scanFloor && (
+            <>
+              <dt>Addresses always checked</dt>
+              <dd>
+                {wallet.scanFloor.receive.toLocaleString('en-US')} receive ·{' '}
+                {wallet.scanFloor.change.toLocaleString('en-US')} change
+              </dd>
+            </>
+          )}
           <dt>Account</dt>
           <dd>
             {account

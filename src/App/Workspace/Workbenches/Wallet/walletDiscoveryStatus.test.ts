@@ -50,3 +50,19 @@ it('does not suggest repeating a scan beyond the supported address cap', () => {
   }));
   expect(walletDiscoveryStatus(current)?.recovery).toBe('none');
 });
+
+it('measures a reached limit against the wallet scan floor, not the session limit', () => {
+  const current = wallet();
+  current.scanComplete = false;
+  current.scanFloor = { receive: 2400, change: 100 };
+  // Unused addresses at the session limit do not end a branch that the floor extends.
+  current.addresses = deriveAddresses(PUBLIC_ZPUB, 'mainnet', 'p2wpkh', 0, 190, 10).map(
+    (entry) => ({ ...entry, history: [] }),
+  );
+  expect(walletDiscoveryStatus(current)?.recovery).toBe('refresh');
+  current.addresses = deriveAddresses(PUBLIC_ZPUB, 'mainnet', 'p2wpkh', 0, 2390, 10).map(
+    (entry) => ({ ...entry, history: [] }),
+  );
+  expect(walletDiscoveryStatus(current)).toMatchObject({ recovery: 'none' });
+  expect(walletDiscoveryStatus(current)?.text).toContain('2,400');
+});

@@ -15,6 +15,7 @@ import {
 } from './labels';
 import { PUBLIC_ZPUB } from '../../../../tests/fixtures/bitcoin';
 import type { Workspace } from '../workspace';
+import { deriveWalletAddresses, LND_HYBRID_NESTED } from '../Wallets/walletDerivation';
 
 const txid = 'a'.repeat(64),
   addr = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
@@ -770,5 +771,51 @@ describe('destination-aware BIP329 export', () => {
     });
     expect(btcpay.blocked).toContain('1 MB');
     expect(btcpay.content).toBe('');
+  });
+});
+
+describe('BIP329 export of a hybrid LND wallet', () => {
+  it('includes native change address labels in wallet scope and one key record', () => {
+    const ypub =
+      'ypub6Ww3ibxVfGzLrAH1PNcjyAWenMTbbAosGNB6VvmSEgytSER9azLDWCxoJwW7Ke7icmizBMXrzBx9979FfaHxHcrArf3zbeJJJUZPf663zsP';
+    const workspace = createWorkspace('fixture', 'mainnet');
+    const policy = { key: ypub, ...LND_HYBRID_NESTED };
+    const [receive] = deriveWalletAddresses(policy, 'mainnet', 0, 0, 1);
+    const [change] = deriveWalletAddresses(policy, 'mainnet', 1, 0, 1);
+    const hybrid = {
+      id: crypto.randomUUID(),
+      name: 'Umbrel LND · nested',
+      ...policy,
+      color: '#8e5cd9',
+      addresses: [receive, change],
+    };
+    workspace.wallets.definitions.push(hybrid);
+    workspace.annotations.entities[`addr:${change.address}`] = {
+      ...emptyAnnotation,
+      label: 'Channel close change',
+    };
+    workspace.annotations.entities[`addr:${receive.address}`] = {
+      ...emptyAnnotation,
+      label: 'Deposit',
+    };
+    const plan = planLabelExport(workspace, {
+      ...defaultLabelExportOptions({ kind: 'wallet', walletId: hybrid.id }),
+      includeKeyLabels: true,
+      walletNameFallback: true,
+    });
+    expect(plan.issues).toEqual([]);
+    const records = plan.content.split('\n').map((line) => JSON.parse(line));
+    expect(records).toEqual(
+      expect.arrayContaining([
+        { type: 'addr', ref: change.address, label: 'Channel close change' },
+        { type: 'addr', ref: receive.address, label: 'Deposit' },
+        {
+          type: 'xpub',
+          ref: parseExtendedPublicKey(ypub, 'mainnet').bip32Key,
+          label: 'Umbrel LND · nested',
+        },
+      ]),
+    );
+    expect(records).toHaveLength(3);
   });
 });

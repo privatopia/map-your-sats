@@ -16,6 +16,11 @@ export const MAX_WALLET_REVIEWS = 20_000;
 export const MAX_WALLET_HISTORY_ENTRIES = 50_000;
 /** Wallet names are also exchanged as BIP329 extended-public-key labels. */
 export const MAX_WALLET_NAME_LENGTH = 255;
+/** Per-branch ceiling for wallets with a recorded scan floor. Two branches stay within
+ * the 10,000 addresses a wallet may hold; the workspace-wide 50,000 limit still applies. */
+export const MAX_SCAN_FLOOR = 5_000;
+/** Derived addresses across all wallets of a workspace. */
+export const MAX_WORKSPACE_WALLET_ADDRESSES = 50_000;
 
 export interface WalletReviewRecord {
   /** Absent on retained pre-goal acknowledgments. */
@@ -93,7 +98,15 @@ export interface Wallet {
   id: string;
   name: string;
   key: string;
+  /** Script type of receive branch 0, and of change branch 1 unless overridden. */
   scriptType: ScriptType;
+  /** Change branch 1 script type when it differs from receive, as in LND's BIP0049Plus
+   * hybrid account (nested receive, native change). Absent for ordinary wallets. */
+  changeScriptType?: ScriptType;
+  /** Addresses per branch to check on every refresh regardless of the gap limit, for
+   * wallets known to skip indexes (for example LND's reported key counts plus margin).
+   * Also raises the per-branch address limit to at most this value. */
+  scanFloor?: { receive: number; change: number };
   color: string;
   addresses: WalletAddress[];
   scannedAt?: string;
@@ -115,6 +128,13 @@ const walletSchema = z.object({
   name: z.string().min(1).max(MAX_WALLET_NAME_LENGTH),
   key: z.string().max(150),
   scriptType: z.enum(['p2pkh', 'p2sh-p2wpkh', 'p2wpkh', 'p2tr']),
+  changeScriptType: z.enum(['p2pkh', 'p2sh-p2wpkh', 'p2wpkh', 'p2tr']).optional(),
+  scanFloor: z
+    .object({
+      receive: z.number().int().min(0).max(MAX_SCAN_FLOOR),
+      change: z.number().int().min(0).max(MAX_SCAN_FLOOR),
+    })
+    .optional(),
   color: z.string().regex(/^#[0-9a-f]{6}$/i),
   addresses: z
     .array(

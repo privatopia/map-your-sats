@@ -26,6 +26,7 @@ import type { Workspace } from '../workspace';
 import type { Network } from '../../Bitcoin/network';
 import { scanWallet } from '../Wallets/scanning';
 import { applyWalletScan } from '../Wallets/walletActivity';
+import { sameWalletDerivation } from '../Wallets/walletDerivation';
 import type { Wallet } from '../Wallets/wallets';
 import { fetchWalletUtxos, type WalletUtxoBatch } from '../Wallets/WalletUtxos/fetchWalletUtxos';
 import {
@@ -422,10 +423,7 @@ export function createChainDataAcquisition({
         const session = requireSession(options.signal);
         const isBound = (current: Workspace) =>
           current.wallets.definitions.some(
-            (entry) =>
-              entry.id === wallet.id &&
-              entry.key === wallet.key &&
-              entry.scriptType === wallet.scriptType,
+            (entry) => entry.id === wallet.id && sameWalletDerivation(entry, wallet),
           );
         if (!isBound(session.data))
           throw new DOMException('Wallet was removed or replaced.', 'AbortError');

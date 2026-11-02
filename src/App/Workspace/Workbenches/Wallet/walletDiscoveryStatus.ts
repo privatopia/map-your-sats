@@ -1,29 +1,41 @@
 import type { Wallet } from '../../../../Core/Workspace/Wallets/wallets';
+import { walletBranchLimit } from '../../../../Core/Workspace/Wallets/scanning';
 
 export function walletDiscoveryStatus(
   wallet: Wallet,
 ): { text: string; hint?: string; recovery: 'refresh' | 'settings' | 'none' } | undefined {
   if (!wallet.scannedAt || wallet.scanComplete === true) return;
-  const limit = wallet.scanLimit;
+  const scanLimit = wallet.scanLimit;
   const gap = wallet.scanGap;
-  const hitLimit =
-    limit !== undefined &&
-    gap !== undefined &&
-    ([0, 1] as const).some((branch) => {
-      const addresses = wallet.addresses
-        .filter((entry) => entry.branch === branch)
-        .sort((a, b) => b.index - a.index);
-      if (addresses.some((entry) => entry.index >= limit && entry.history?.length)) return true;
-      const checked = addresses.filter((entry) => entry.index < limit);
-      if ((checked[0]?.index ?? -1) < limit - 1) return false;
-      let unused = 0;
-      for (const address of checked) {
-        if (!address.history || address.history.length) break;
-        unused++;
-      }
-      return unused < gap;
-    });
-  if (hitLimit && limit !== undefined)
+  // A wallet's scan floor raises its limit on that branch above the session setting.
+  const branchLimit = (branch: 0 | 1) =>
+    scanLimit === undefined ? undefined : walletBranchLimit(wallet, branch, scanLimit);
+  const limitedBranch =
+    scanLimit === undefined || gap === undefined
+      ? undefined
+      : ([0, 1] as const).find((branch) => {
+          const limit = branchLimit(branch)!;
+          const addresses = wallet.addresses
+            .filter((entry) => entry.branch === branch)
+            .sort((a, b) => b.index - a.index);
+          if (addresses.some((entry) => entry.index >= limit && entry.history?.length)) return true;
+          const checked = addresses.filter((entry) => entry.index < limit);
+          if ((checked[0]?.index ?? -1) < limit - 1) return false;
+          let unused = 0;
+          for (const address of checked) {
+            if (!address.history || address.history.length) break;
+            unused++;
+          }
+          return unused < gap;
+        });
+  const limit = limitedBranch === undefined ? undefined : branchLimit(limitedBranch);
+  if (limit !== undefined && limit > 1000)
+    return {
+      text: `Address limit for this wallet reached (${limit.toLocaleString('en-US')} per branch)`,
+      hint: 'Refresh can still update the addresses already discovered.',
+      recovery: 'none',
+    };
+  if (limit !== undefined)
     return {
       text:
         limit < 1000

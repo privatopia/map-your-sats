@@ -3,6 +3,7 @@ import type { Wallet } from './wallets';
 import type { Workspace } from '../workspace';
 
 import { clearContextProvenance } from '../transactionContext';
+import { sameWalletDerivation } from './walletDerivation';
 
 /** Immutable wallet evidence used by analyses, excluding refresh/UI bookkeeping. */
 export function walletEvidenceChanged(previous: Wallet[], next: Wallet[]): boolean {
@@ -14,7 +15,7 @@ export function walletEvidenceChanged(previous: Wallet[], next: Wallet[]): boole
         wallet.id !== other.id ||
         wallet.key !== other.key ||
         wallet.name !== other.name ||
-        wallet.scriptType !== other.scriptType ||
+        !sameWalletDerivation(wallet, other) ||
         wallet.addresses !== other.addresses
       );
     })
@@ -30,10 +31,7 @@ export function applyWalletScan(
   // A deleted wallet must not be resurrected by a late result.
   if (
     !current.wallets.definitions.some(
-      (wallet) =>
-        wallet.id === scanned.id &&
-        wallet.key === scanned.key &&
-        wallet.scriptType === scanned.scriptType,
+      (wallet) => wallet.id === scanned.id && sameWalletDerivation(wallet, scanned),
     )
   )
     return current;
@@ -96,8 +94,7 @@ export function carryScanMetadata(snapshot: Workspace, latest: Workspace): Works
   let changed = false;
   const wallets = snapshot.wallets.definitions.map((wallet) => {
     const current = latestById.get(wallet.id);
-    if (!current || current.key !== wallet.key || current.scriptType !== wallet.scriptType)
-      return wallet;
+    if (!current || !sameWalletDerivation(current, wallet)) return wallet;
     if (
       wallet.scannedAt === current.scannedAt &&
       wallet.refreshedAt === current.refreshedAt &&

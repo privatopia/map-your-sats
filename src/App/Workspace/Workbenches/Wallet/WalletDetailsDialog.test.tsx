@@ -68,3 +68,23 @@ it('closes through the shared dialog Escape behavior', () => {
   fireEvent.keyDown(document, { key: 'Escape' });
   expect(onClose).toHaveBeenCalledOnce();
 });
+
+it('shows separate receive and change script types for a hybrid wallet', () => {
+  const hybrid: Wallet = {
+    ...wallet,
+    key: 'ypub6Ww3ibxVfGzLrAH1PNcjyAWenMTbbAosGNB6VvmSEgytSER9azLDWCxoJwW7Ke7icmizBMXrzBx9979FfaHxHcrArf3zbeJJJUZPf663zsP',
+    scriptType: 'p2sh-p2wpkh',
+    changeScriptType: 'p2wpkh',
+    scanFloor: { receive: 1200, change: 340 },
+  };
+  render(
+    createElement(WalletDetailsDialog, { wallet: hybrid, network: 'mainnet', onClose: vi.fn() }),
+  );
+  const facts = screen.getByRole('dialog', { name: 'Wallet details' });
+  const value = (term: string) => screen.getByText(term).nextElementSibling?.textContent;
+  expect(facts).toBeDefined();
+  expect(value('Receive script type')).toContain('P2SH-P2WPKH');
+  expect(value('Change script type')).toContain('P2WPKH');
+  expect(value('Addresses always checked')).toContain('1,200');
+  expect(value('Addresses always checked')).toContain('340');
+});
