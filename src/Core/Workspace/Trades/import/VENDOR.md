@@ -17,7 +17,8 @@ BTC-Tracker licence is in [`BTC-Tracker.LICENSE.txt`](BTC-Tracker.LICENSE.txt) a
 `THIRD_PARTY_NOTICES.md` (`npm run licenses`).
 
 Written here without an upstream: `csv.ts` (RFC 4180 reader), `drafts.ts`, `registry.ts`,
-`mapped.ts` (user-mapped columns), the Kraken ledger importer and the Coinbase transaction
+`mapped.ts` (user-mapped columns and values), `entityLinks.ts`, `templateRecords.ts`,
+`templates.ts`, the Kraken ledger importer and the Coinbase transaction
 history importer.
 
 ## What was adapted
