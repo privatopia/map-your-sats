@@ -266,3 +266,21 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+.fiat-disclosure {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.fiat-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.fiat-summary .icon-button {
+  padding: 3px;
+  border-color: transparent;
+  background: transparent;
+}
