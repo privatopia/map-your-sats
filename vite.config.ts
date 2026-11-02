@@ -7,7 +7,6 @@ const source = process.env.CHAINGRAPH_SOURCE_URL ?? defaultSource;
 if (source && !/^https:\/\/github\.com\/[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+\/?$/.test(source))
   throw new Error('CHAINGRAPH_SOURCE_URL must be an HTTPS GitHub repository URL.');
 export default defineConfig({
-  base: process.env.CHAINGRAPH_BASE_PATH ?? '/',
   plugins: [
     react({
       // React Compiler memoizes components and hooks automatically, which is the
