@@ -469,6 +469,8 @@ export function GraphExplorer(props: GraphExplorerProps) {
   // ─── Centre on request ─────────────────────────────────
   // A request for a node that is not laid out yet waits for the next layout.
   const pendingCenterRef = useRef<string | null>(null);
+  // A node centred while a framing is scheduled stays centred when that framing lands.
+  const centeredSinceFrameRef = useRef<string | null>(null);
   const centerTransform = useCallback(
     (txid: string, scale: number): ViewTransform | undefined => {
       const pos = nodePositionsRef.current.get(txid);
@@ -493,6 +495,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
     const vt = centerTransform(centerTxid, currentScale);
     if (vt) {
       pendingCenterRef.current = null;
+      centeredSinceFrameRef.current = centerTxid;
       frame(vt);
     } else pendingCenterRef.current = centerTxid;
   }, [centerTxid, centerKey, centerTransform, currentScale, dispatch, frame]);
@@ -520,9 +523,10 @@ export function GraphExplorer(props: GraphExplorerProps) {
       const fitAll = fitAllNextRef.current;
       fitAllNextRef.current = false;
       fittedKeysRef.current = keys;
-      // rAF: run after GraphCanvas's own first-render root centering
       // The first framing of this graph opens on its newest roots
       const opening = prev.size === 0;
+      centeredSinceFrameRef.current = null;
+      // rAF: run after GraphCanvas's own first-render root centering
       requestAnimationFrame(() => {
         const pos = nodePositionsRef.current;
         const focus = [rootTxid, ...rootTxids, ...added].flatMap((id) => pos.get(id) ?? []);
@@ -543,11 +547,10 @@ export function GraphExplorer(props: GraphExplorerProps) {
                 legendOpenRef.current ? LEGEND_INSET : 0,
               )
             : computeAutoFitView([...pos.values()], focus, fitDims());
-        // A pending centre request keeps the fitted zoom but centres its node
+        // A pending or just applied centre request keeps the fitted zoom but centres its node
+        const target = pendingCenter ?? centeredSinceFrameRef.current;
         const center =
-          pendingCenter && pos.has(pendingCenter)
-            ? centerTransform(pendingCenter, fitted?.scale ?? 1)
-            : undefined;
+          target && pos.has(target) ? centerTransform(target, fitted?.scale ?? 1) : undefined;
         if (center) pendingCenterRef.current = null;
         const vt = center ?? fitted;
         if (vt) frame(vt);
