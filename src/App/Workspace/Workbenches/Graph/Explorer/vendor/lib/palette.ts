@@ -1,13 +1,14 @@
 // Adapted from am-i-exposed (https://github.com/Copexit/am-i-exposed) @ 39c7992. MIT License, Copyright (c) 2026 Copexit.
 /**
  * Single source of truth for color values needed in JS (SVG fills, canvas,
- * inline styles). HTML chrome uses explorer.css and chaingraph tokens instead.
+ * inline styles). HTML chrome uses explorer.css and the app's design tokens instead.
  *
- * DARK_COLORS mirrors chaingraph's dark tokens over the brand and severity
- * values in COLORS.
+ * LIGHT_COLORS and DARK_COLORS mirror the light Privatopia and navy dark tokens in tokens.css;
+ * themePalette() picks the set for the theme applied to the document (data-theme on <html>).
  */
 
-/** Brand and severity hues (shared by both themes and by rasterized images), plus the original dark neutrals. */
+/** Brand and severity hues (shared by both themes and by rasterized images), plus upstream's
+ * original dark neutrals. */
 export const COLORS = {
   background: '#0c0c0e',
   foreground: '#f0f0f2',
@@ -30,26 +31,40 @@ export const COLORS = {
   severityGood: '#28d065',
 } as const;
 
-/**
- * Dark neutrals. Chaingraph has a single dark palette, so upstream's light theme is dropped and
- * these values mirror chaingraph's tokens.css (--color-paper, --color-surface, --color-raised,
- * --color-ink, --color-muted, --color-faint, --color-rule) for SVG drawing that cannot read CSS.
- */
+/** Navy dark neutrals, mirroring tokens.css under data-theme="dark" (--color-paper,
+ * --color-surface, --color-raised, --color-ink, --color-muted, --color-faint, --color-rule). */
 export const DARK_COLORS = {
-  background: '#14191b',
-  foreground: '#edf0e9',
-  muted: '#a1adb0',
-  faint: '#859298',
-  surface1: '#1c2225',
-  surface2: '#242c2f',
-  cardBg: '#1c2225',
-  cardBorder: '#303a3e',
-  surfaceInset: '#14191b',
-  surfaceElevated: '#242c2f',
+  background: '#001a3a',
+  foreground: '#e8f1fa',
+  muted: '#b4c6da',
+  faint: '#97aeca',
+  surface1: '#002655',
+  surface2: '#0b3366',
+  cardBg: '#002655',
+  cardBorder: '#2a5288',
+  surfaceInset: '#001a3a',
+  surfaceElevated: '#0b3366',
   bitcoinText: '#f7931a',
   bitcoinDisplay: '#f7931a',
-  surfaceFloat: '#1c2225',
+  surfaceFloat: '#002655',
 } as const;
+
+/** Light Privatopia neutrals, mirroring the default tokens in tokens.css. */
+export const LIGHT_COLORS = {
+  background: '#f4f8fc',
+  foreground: '#1d3349',
+  muted: '#3a4f66',
+  faint: '#56697e',
+  surface1: '#ffffff',
+  surface2: '#edf4fa',
+  cardBg: '#ffffff',
+  cardBorder: '#c9d6e3',
+  surfaceInset: '#f4f8fc',
+  surfaceElevated: '#ffffff',
+  bitcoinText: '#a84b07',
+  bitcoinDisplay: '#a84b07',
+  surfaceFloat: '#ffffff',
+} satisfies Record<keyof typeof DARK_COLORS, string>;
 
 type Palette = Readonly<
   Record<keyof typeof COLORS | keyof typeof DARK_COLORS | keyof typeof DARK_FILLS, string>
@@ -64,8 +79,45 @@ const DARK_FILLS = {
   fillGood: COLORS.severityGood,
 } as const;
 
-/** Full resolved palette for JS-drawn surfaces (SVG, inline styles). */
+/** Light marks darken the severity hues so they read on white (at least 3:1). */
+const LIGHT_SEVERITY = {
+  severityCritical: '#b42318',
+  severityHigh: '#c2410c',
+  severityMedium: '#a16207',
+  severityLow: '#1d5fb4',
+  severityGood: '#1e7a3e',
+} as const;
+
+const LIGHT_FILLS = {
+  fillCritical: LIGHT_SEVERITY.severityCritical,
+  fillHigh: LIGHT_SEVERITY.severityHigh,
+  fillMedium: LIGHT_SEVERITY.severityMedium,
+  fillLow: LIGHT_SEVERITY.severityLow,
+  fillGood: LIGHT_SEVERITY.severityGood,
+} satisfies Record<keyof typeof DARK_FILLS, string>;
+
+/** Full resolved palettes for JS-drawn surfaces (SVG, inline styles). */
 export const DARK_PALETTE: Palette = { ...COLORS, ...DARK_COLORS, ...DARK_FILLS };
+export const LIGHT_PALETTE: Palette = {
+  ...COLORS,
+  ...LIGHT_SEVERITY,
+  ...LIGHT_COLORS,
+  ...LIGHT_FILLS,
+};
+
+export type PaletteTheme = 'light' | 'dark';
+
+/** The theme applied to the document; light outside a styled document. */
+export function paletteTheme(): PaletteTheme {
+  return typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark'
+    ? 'dark'
+    : 'light';
+}
+
+/** Palette for the given theme, by default the one applied to the document. */
+export function themePalette(theme: PaletteTheme = paletteTheme()): Palette {
+  return theme === 'dark' ? DARK_PALETTE : LIGHT_PALETTE;
+}
 
 /**
  * Fixed chart hues (Tailwind default-scale values plus the brand green), used
@@ -111,11 +163,15 @@ export const HUES = {
   neutral200: '#e5e5e5',
 } as const;
 
-/** Graph annotation accent (labels, shapes, selection). */
-export const ANNOTATION_COLOR = HUES.amber500;
+/** Graph annotation accent (labels, shapes, selection); darker amber on light surfaces. */
+export function annotationColor(theme: PaletteTheme = paletteTheme()): string {
+  return theme === 'dark' ? HUES.amber500 : '#a15c07';
+}
 
 /** Edge/legend color for outputs the user marked as change. */
-export const CHANGE_MARKED_COLOR = HUES.amber600;
+export function changeMarkedColor(theme: PaletteTheme = paletteTheme()): string {
+  return theme === 'dark' ? HUES.amber600 : '#b45309';
+}
 
 /** Parse "#rrggbb" into an [r, g, b] tuple. */
 export function hexToRgb(hex: string): [number, number, number] {

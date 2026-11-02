@@ -30,19 +30,19 @@ Paths mirror upstream `src/` so files can be compared one to one:
 `components/viz/GraphExplorer.tsx`, `components/viz/graph/*`, `components/viz/shared/*`,
 `components/ui/CopyButton.tsx`, `hooks/*`, `lib/*`. Files added here:
 
-| File                            | Purpose                                                                                   |
-| ------------------------------- | ----------------------------------------------------------------------------------------- |
-| `TransactionGraphExplorer.tsx`  | Public component: owns `useGraphExpansion(fetcher)`, seeds roots                          |
-| `analysisStubs.ts`              | The one interface every remaining analysis call goes through, with conservative stubs     |
-| `explorer.css`                  | `cgx-` prefixed chrome styles on chaingraph tokens, replacing Tailwind                    |
-| `lib/i18n.ts`                   | `useTranslation` shim: renders `defaultValue` (or `defaultValue_other`), interpolates     |
-| `hooks/useTheme.ts`             | Single dark palette; re-renders on `data-accent-theme`, accent read from `--color-accent` |
-| `lib/network.ts`                | Network type and a prefix/charset address check (replaces descriptor-based validation)    |
-| `lib/api/types.ts`              | `Mempool*` names aliased to the contract's `Graph*` types                                 |
-| `lib/graph/outspends.ts`        | Outspend tri-state helpers: unknown spender, known unspent, one entry per output          |
-| `lib/graph/annotation-types.ts` | In-memory annotation and layout-mode types from `saved-graph-types.ts`                    |
-| `lib/labels/bip329.ts`          | Record type, `cut`, `userPart`, serializer (from `lib/wallet/bip329.ts`)                  |
-| `test/`                         | Fixture factory, render smoke test, network/storage scan                                  |
+| File                            | Purpose                                                                                |
+| ------------------------------- | -------------------------------------------------------------------------------------- |
+| `TransactionGraphExplorer.tsx`  | Public component: owns `useGraphExpansion(fetcher)`, seeds roots                       |
+| `analysisStubs.ts`              | The one interface every remaining analysis call goes through, with conservative stubs  |
+| `explorer.css`                  | `cgx-` prefixed chrome styles on chaingraph tokens, replacing Tailwind                 |
+| `lib/i18n.ts`                   | `useTranslation` shim: renders `defaultValue` (or `defaultValue_other`), interpolates  |
+| `hooks/useTheme.ts`             | Light and dark palettes from `data-theme`; accent read from `--color-accent`           |
+| `lib/network.ts`                | Network type and a prefix/charset address check (replaces descriptor-based validation) |
+| `lib/api/types.ts`              | `Mempool*` names aliased to the contract's `Graph*` types                              |
+| `lib/graph/outspends.ts`        | Outspend tri-state helpers: unknown spender, known unspent, one entry per output       |
+| `lib/graph/annotation-types.ts` | In-memory annotation and layout-mode types from `saved-graph-types.ts`                 |
+| `lib/labels/bip329.ts`          | Record type, `cut`, `userPart`, serializer (from `lib/wallet/bip329.ts`)               |
+| `test/`                         | Fixture factory, render smoke test, network/storage scan                               |
 
 ## Removed
 

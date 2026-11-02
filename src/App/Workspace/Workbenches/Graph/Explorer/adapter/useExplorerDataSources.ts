@@ -3,6 +3,7 @@ import { fetchCurrentUtxo } from '../../../../../../Core/ChainData/utxoStatus';
 import { useChainDataReads, useTransactionFetch } from '../../../../TransactionFetchProvider';
 import type { Workspace } from '../../../../../../Core/Workspace/workspace';
 import { useWorkspaceProvenance } from '../../../../useWorkspaceProvenance';
+import { useColorTheme } from '../../../../../useColorTheme';
 import { createChaingraphFetcher, explorerCacheFor } from './chaingraphFetcher';
 import { createProvenanceStyleProvider, provenanceVersion } from './provenanceStyleProvider';
 
@@ -44,12 +45,16 @@ export function useExplorerDataSources(
     });
   }, [network, transactions, cache, reads, visibleTransaction, backgroundTransaction]);
   const provenance = useWorkspaceProvenance(workspace, true);
+  const theme = useColorTheme();
   const styleProvider = useMemo(
     () =>
       provenance
-        ? createProvenanceStyleProvider(provenance, { version: provenanceVersion(provenance) })
+        ? createProvenanceStyleProvider(provenance, {
+            version: provenanceVersion(provenance),
+            theme,
+          })
         : undefined,
-    [provenance],
+    [provenance, theme],
   );
   // Transactions the explorer has read this session, for adding one to the workspace.
   const cachedTransaction = useMemo(

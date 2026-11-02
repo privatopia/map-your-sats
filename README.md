@@ -1,20 +1,25 @@
-# Chaingraph
+# Map Your Sats by Privatopia
 
-<div align="center"><img src="public/favicon.svg" width="80px" /></div>
+<div align="center"><img src="public/brand/privatopia-mark.png" width="80px" alt="Privatopia logo" /></div>
 
-Chaingraph is a self-hosted, watch-only Bitcoin workbench for people who want to understand their wallets and follow activity on chain.
+Map Your Sats is a self-hosted, watch-only Bitcoin workbench for people who want to understand their wallets and follow activity on chain.
 
 It runs against your Bitcoin Core node and Electrum server. Workspace contents
 are saved encrypted in your browser; workspace names remain public.
 Saved records also work without a chain connection.
 
-> Chaingraph is not a custodial wallet or a public service. It never touches private keys, cannot sign or spend, and does not identify people.
+> Map Your Sats is not a custodial wallet or a public service. It never touches private keys, cannot sign or spend, and does not identify people.
+
+Based on [chaingraph](https://github.com/remcoros/chaingraph) by Remco Ros (MIT).
+Made by [Privatopia](https://privatopia.de).
 
 <p float="left" align="middle">
 <img src="docs/screenshots/readme-frontpage.png" width="99%" />
 <img src="docs/screenshots/readme-graph.png" width="49%" />
 <img src="docs/screenshots/readme-wallet.png" width="49%" />
 </p>
+
+The screenshots predate the Privatopia theme and will be replaced.
 
 ## What you can do
 
@@ -183,4 +188,8 @@ automatically and can be exported as encrypted files for backup or transfer.
 ## License
 
 [MIT license](LICENSE). Third-party dependency notices are in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The Work Sans font files are
+under the SIL Open Font License 1.1.
+
+The Privatopia name and logo identify the publisher and are not licensed under
+the MIT license.

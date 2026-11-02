@@ -475,7 +475,7 @@
 }
 
 .scan-guidance {
-  --guidance-color: #72ab42;
+  --guidance-color: var(--color-success);
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -486,7 +486,7 @@
   line-height: 1.6;
 }
 .scan-guidance.privacy {
-  --guidance-color: #c59035;
+  --guidance-color: var(--color-warning);
 }
 .scan-guidance.next-step {
   --guidance-color: var(--color-muted);

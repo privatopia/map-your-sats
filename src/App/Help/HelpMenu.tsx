@@ -1,14 +1,17 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { CircleHelp } from 'lucide-react';
+import { CircleHelp, Moon, Sun } from 'lucide-react';
 import { ACCENT_THEMES, applyAccentTheme, readAccentTheme, type AccentTheme } from '../accentTheme';
+import { COLOR_THEMES, applyColorTheme, readColorTheme, type ColorTheme } from '../colorTheme';
 
 const ACCENT_THEME_LABELS: Record<AccentTheme, string> = {
+  blue: 'Privatopia blue',
   orange: 'Bitcoin orange',
   red: 'Red',
   green: 'Green',
-  blue: 'Blue',
   purple: 'Purple',
 };
+
+const COLOR_THEME_LABELS: Record<ColorTheme, string> = { light: 'Light', dark: 'Dark' };
 
 export interface HelpAction {
   label: string;
@@ -20,6 +23,7 @@ export interface HelpAction {
 export function HelpMenu({ actions }: { actions: HelpAction[] }) {
   const [open, setOpen] = useState(false);
   const [accentTheme, setAccentTheme] = useState(readAccentTheme);
+  const [colorTheme, setColorTheme] = useState(readColorTheme);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -102,6 +106,29 @@ export function HelpMenu({ actions }: { actions: HelpAction[] }) {
             }
           }}
         >
+          <div className="help-mode-picker" role="group" aria-label="Color theme">
+            {COLOR_THEMES.map((theme) => (
+              <button
+                key={theme}
+                type="button"
+                role="menuitemradio"
+                tabIndex={-1}
+                className="help-mode-choice"
+                aria-checked={colorTheme === theme}
+                onClick={() => {
+                  setColorTheme(theme);
+                  applyColorTheme(theme);
+                }}
+              >
+                {theme === 'light' ? (
+                  <Sun size={14} aria-hidden="true" />
+                ) : (
+                  <Moon size={14} aria-hidden="true" />
+                )}
+                {COLOR_THEME_LABELS[theme]}
+              </button>
+            ))}
+          </div>
           <div className="help-theme-picker" role="group" aria-label="Accent theme">
             {ACCENT_THEMES.map((theme) => (
               <button

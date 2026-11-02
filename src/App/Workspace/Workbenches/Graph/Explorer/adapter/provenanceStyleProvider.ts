@@ -11,10 +11,11 @@ import {
 import { outpointReference } from '../../../../../../Core/Workspace/entityReferences';
 import {
   PROVENANCE_GROUP_NAMES,
+  PROVENANCE_STATUS_COLORS,
   provenanceStatusColor,
   provenanceStatusGroup,
 } from '../../../../../Controls/Display/provenanceStatus';
-import { TAG_COLOR } from '../../../../../Controls/Metadata/tagColors';
+import { currentColorTheme, type ColorTheme } from '../../../../../colorTheme';
 import type {
   GraphBadge,
   GraphEdgeStyle,
@@ -26,6 +27,8 @@ import type {
 export interface ProvenanceStyleOptions {
   /** Bump when provenance recomputes so the explorer re-renders. */
   version: number;
+  /** Light or dark drawing colours; defaults to the theme applied to the document. */
+  theme?: ColorTheme;
 }
 
 /** One spent output's derived classification. */
@@ -44,22 +47,49 @@ interface Flags {
   incomplete: boolean;
 }
 
-const OUTSIDE_COLOR = TAG_COLOR.silver;
 const PARTIAL_DASH = '4 3';
-const BADGE = {
-  in: { label: 'IN', color: TAG_COLOR.teal },
-  out: { label: 'OUT', color: TAG_COLOR.orange },
-  mix: { label: 'MIX', color: TAG_COLOR.red },
-  coinjoin: { label: 'CJ', color: TAG_COLOR.purple },
-} as const satisfies Record<string, GraphBadge>;
 
-export const PROVENANCE_EXPLORER_LEGEND: readonly GraphLegendEntry[] = Object.freeze([
-  { label: PROVENANCE_GROUP_NAMES.kyc, color: provenanceStatusColor('kyc') },
-  { label: PROVENANCE_GROUP_NAMES.nokyc, color: provenanceStatusColor('nokyc') },
-  { label: PROVENANCE_GROUP_NAMES.mixed, color: provenanceStatusColor('mixed') },
-  { label: PROVENANCE_GROUP_NAMES.partial, color: TAG_COLOR.slate, dash: PARTIAL_DASH },
-  { label: 'Outside wallets', color: OUTSIDE_COLOR },
-]);
+/** Edge and badge colours that are not provenance statuses, per theme. Badges carry their label,
+ * so their colours only need to read as marks on the theme's node surface. */
+const THEME_MARKS = {
+  light: {
+    outside: '#8c9bab',
+    outsideOpacity: 0.6,
+    badge: { in: '#0b6e7a', out: '#a84b07', mix: '#9f1239', coinjoin: '#6d3fc0' },
+  },
+  dark: {
+    outside: '#8aa1bf',
+    outsideOpacity: 0.45,
+    badge: { in: '#65cbbb', out: '#e9944c', mix: '#ff8a94', coinjoin: '#b39bff' },
+  },
+} as const;
+
+function badges(theme: ColorTheme) {
+  const color = THEME_MARKS[theme].badge;
+  return {
+    in: { label: 'IN', color: color.in },
+    out: { label: 'OUT', color: color.out },
+    mix: { label: 'MIX', color: color.mix },
+    coinjoin: { label: 'CJ', color: color.coinjoin },
+  } as const satisfies Record<string, GraphBadge>;
+}
+
+/** Legend entries for the given theme. */
+export function provenanceExplorerLegend(
+  theme: ColorTheme = currentColorTheme(),
+): GraphLegendEntry[] {
+  return [
+    { label: PROVENANCE_GROUP_NAMES.kyc, color: provenanceStatusColor('kyc', theme) },
+    { label: PROVENANCE_GROUP_NAMES.nokyc, color: provenanceStatusColor('nokyc', theme) },
+    { label: PROVENANCE_GROUP_NAMES.mixed, color: provenanceStatusColor('mixed', theme) },
+    {
+      label: PROVENANCE_GROUP_NAMES.partial,
+      color: PROVENANCE_STATUS_COLORS[theme].unknown,
+      dash: PARTIAL_DASH,
+    },
+    { label: 'Outside wallets', color: THEME_MARKS[theme].outside },
+  ];
+}
 
 function edgeClassOf(status: ProvenanceStatus): ProvenanceEdgeClass {
   const group = provenanceStatusGroup(status);
@@ -193,9 +223,13 @@ export function createProvenanceStyleProvider(
   opts: ProvenanceStyleOptions,
 ): GraphStyleProvider {
   const contaminated = new Set(result.contaminationEvents.map((event) => event.transactionId));
+  const theme = opts.theme ?? currentColorTheme();
+  const marks = THEME_MARKS[theme];
+  const BADGE = badges(theme);
+  const statusColor = (status: ProvenanceStatus) => provenanceStatusColor(status, theme);
   return {
     version: opts.version,
-    legend: [...PROVENANCE_EXPLORER_LEGEND],
+    legend: provenanceExplorerLegend(theme),
     edgeStyle: ({ fromTxid, outputIndices, fromTx }): Partial<GraphEdgeStyle> | undefined => {
       const combined = combineClassifications(
         outputIndices.map((vout) => classifyOutput(result, fromTxid, vout)),
@@ -206,18 +240,17 @@ export function createProvenanceStyleProvider(
         0,
       );
       return {
-        color: combined.status ? provenanceStatusColor(combined.status) : OUTSIDE_COLOR,
+        color: combined.status ? statusColor(combined.status) : marks.outside,
         width: edgeWidth(value),
         dash: combined.edgeClass === 'partial' || combined.incomplete ? PARTIAL_DASH : '',
-        opacity: combined.edgeClass === 'outside' ? 0.35 : 0.9,
+        opacity: combined.edgeClass === 'outside' ? marks.outsideOpacity : 0.9,
         title: edgeTitle(result, combined),
       };
     },
     nodeStyle: ({ txid }) => {
       const id = txid.toLowerCase();
-      if (contaminated.has(id))
-        return { aura: provenanceStatusColor('mixed'), stroke: provenanceStatusColor('mixed') };
-      if (!result.transactions.has(id)) return { stroke: OUTSIDE_COLOR, aura: '' };
+      if (contaminated.has(id)) return { aura: statusColor('mixed'), stroke: statusColor('mixed') };
+      if (!result.transactions.has(id)) return { stroke: marks.outside, aura: '' };
       return undefined;
     },
     nodeBadges: ({ txid }) => {

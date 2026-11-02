@@ -192,7 +192,7 @@ describe('provenance edge classes', () => {
 
   it('dims outputs outside the wallets', () => {
     expect(classifyOutput(result, id(901), 0).edgeClass).toBe('outside');
-    expect(edge(901, 1, [0])).toMatchObject({ opacity: 0.35, title: 'Outside wallets', dash: '' });
+    expect(edge(901, 1, [0])).toMatchObject({ opacity: 0.6, title: 'Outside wallets', dash: '' });
     const outside = edge(901, 1, [0]);
     expect(outside.color).not.toBe(provenanceStatusColor('kyc'));
   });
@@ -243,6 +243,21 @@ describe('provenance node styling', () => {
     const again = computeProvenance(scenario());
     expect(provenanceVersion(result)).toBe(provenanceVersion(result));
     expect(provenanceVersion(again)).not.toBe(provenanceVersion(result));
+  });
+
+  it('draws with the requested theme and keeps the legend in step', () => {
+    const dark = createProvenanceStyleProvider(result, { version: 7, theme: 'dark' });
+    expect(dark.legend![0].color).toBe(provenanceStatusColor('kyc', 'dark'));
+    expect(dark.legend![0].color).not.toBe(provider.legend![0].color);
+    expect(
+      dark.edgeStyle!({
+        fromTxid: id(1),
+        toTxid: id(3),
+        outputIndices: [0],
+        fromTx: graph(1),
+        toTx: graph(3),
+      })?.color,
+    ).toBe(provenanceStatusColor('kyc', 'dark'));
   });
 });
 

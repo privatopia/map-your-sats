@@ -13,7 +13,7 @@
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--color-surface) 96%, transparent);
-  box-shadow: 0 6px 24px #0005;
+  box-shadow: 0 6px 24px var(--color-shadow-strong);
   color: var(--color-ink);
   font-size: 11px;
 }

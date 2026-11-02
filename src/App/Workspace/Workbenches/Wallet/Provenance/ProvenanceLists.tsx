@@ -6,7 +6,7 @@ import { Amount } from '../../../../Controls/Display/Amount';
 import {
   PROVENANCE_GROUP_NAMES,
   PROVENANCE_STATUS_GROUPS,
-  provenanceStatusColor,
+  provenanceStatusCssColor,
   provenanceStatusGroup,
   type ProvenanceStatusGroup,
 } from '../../../../Controls/Display/provenanceStatus';
@@ -32,7 +32,9 @@ export function StatusBadge({ status }: { status: ProvenanceStatus }) {
   return (
     <span
       className="provenance-status"
-      style={{ '--provenance-status-color': provenanceStatusColor(status) } as React.CSSProperties}
+      style={
+        { '--provenance-status-color': provenanceStatusCssColor(status) } as React.CSSProperties
+      }
     >
       {PROVENANCE_STATUS_NAMES[status]}
     </span>
@@ -107,7 +109,7 @@ export function CoinList({ viewing }: { viewing: Viewing }) {
               <span
                 className="provenance-dot"
                 style={{
-                  backgroundColor: provenanceStatusColor(
+                  backgroundColor: provenanceStatusCssColor(
                     entry === 'partial' ? 'kyc+unknown' : entry,
                   ),
                 }}

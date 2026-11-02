@@ -4,15 +4,9 @@ import { Text } from '@visx/text';
 import type { GraphAnnotation } from '../../../lib/graph/annotation-types';
 import type { ViewTransform } from './types';
 import { SVG_COLORS } from '../shared/svgConstants';
-import { ANNOTATION_COLOR, hexToRgba } from '../../../lib/palette';
+import { annotationColor, hexToRgba } from '../../../lib/palette';
 import { useTheme } from '../../../hooks/useTheme';
 import { useAnnotationInteraction } from './useAnnotationInteraction';
-
-// ─── Annotation colors ──────────────────────────────────────────
-const ANNOTATION_ACCENT = ANNOTATION_COLOR; // amber (selection, shapes, labels)
-const ANNOTATION_ACCENT_FILL = hexToRgba(ANNOTATION_COLOR, 0.06);
-const ANNOTATION_ACCENT_PREVIEW = hexToRgba(ANNOTATION_COLOR, 0.08);
-const DELETE_COLOR = SVG_COLORS.critical; // red
 
 interface GraphAnnotationsProps {
   annotations: GraphAnnotation[];
@@ -38,6 +32,11 @@ export function GraphAnnotations({
 }: GraphAnnotationsProps) {
   const { t } = useTranslation();
   useTheme(); // re-render on theme change: note colors follow the surfaces
+  // ─── Annotation colors, resolved for the applied theme ────────
+  const ANNOTATION_ACCENT = annotationColor(); // amber (selection, shapes, labels)
+  const ANNOTATION_ACCENT_FILL = hexToRgba(ANNOTATION_ACCENT, 0.06);
+  const ANNOTATION_ACCENT_PREVIEW = hexToRgba(ANNOTATION_ACCENT, 0.08);
+  const DELETE_COLOR = SVG_COLORS.critical; // red
   const NOTE_BG = hexToRgba(SVG_COLORS.surfaceElevated, 0.9);
   const NOTE_TEXT = SVG_COLORS.foreground;
   const DEFAULT_BORDER = hexToRgba(SVG_COLORS.foreground, 0.2);

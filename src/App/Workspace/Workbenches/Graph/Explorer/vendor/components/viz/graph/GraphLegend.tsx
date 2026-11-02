@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { useTranslation } from '../../../lib/i18n';
 import { SVG_COLORS } from '../shared/svgConstants';
-import { CHANGE_MARKED_COLOR } from '../../../lib/palette';
+import { changeMarkedColor } from '../../../lib/palette';
 import { SCRIPT_TYPE_LEGEND } from './scriptStyles';
 import type { GraphLegendEntry } from '../../../../explorerContract';
 
@@ -110,7 +110,7 @@ export function GraphLegend({
             </li>
             {changeOutputs.size > 0 && (
               <li className="cgx-legend__item">
-                <LineSwatch color={CHANGE_MARKED_COLOR} />
+                <LineSwatch color={changeMarkedColor()} />
                 {t('graphLegend.change', { defaultValue: 'Change' })}
               </li>
             )}

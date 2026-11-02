@@ -9,6 +9,7 @@ import { useRef, useEffect, useCallback, useMemo, type ReactNode } from 'react';
 import { useTranslation } from '../../lib/i18n';
 import { useChartTooltip } from './shared/ChartTooltip';
 import { useFullscreen } from '../../hooks/useFullscreen';
+import { useTheme } from '../../hooks/useTheme';
 import { useConnectionSearch, type AddressValidator } from '../../hooks/useConnectionSearch';
 import type { ConnectionPath } from '../../lib/graph/connection-search';
 import { ConnectionPanel, CONNECTION_PANEL_INSET, SM_BREAKPOINT } from './graph/ConnectionPanel';
@@ -84,6 +85,9 @@ export function GraphExplorer(props: GraphExplorerProps) {
     className,
   } = props;
   const { t } = useTranslation();
+  // SVG colours resolve from module palettes when drawn; remount the drawing on a theme or
+  // accent change so memoized marks pick up the new values.
+  const { theme, accentTheme } = useTheme();
   const tooltip = useChartTooltip<TooltipData>();
   const scrollRef = useRef<HTMLDivElement>(null);
   const hasProvenance = !!styleProvider?.edgeStyle;
@@ -784,6 +788,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
         {chips}
       </div>
       <GraphViewport
+        key={`${theme}:${accentTheme}`}
         canvasProps={canvasProps}
         viewTransform={viewTransform}
         onViewTransformChange={setViewTransform}
