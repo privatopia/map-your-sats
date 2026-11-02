@@ -172,6 +172,28 @@ describe('own-account pools', () => {
     expect(names(result, result.disclosureEvents[0].noKycSourceIds)).toEqual(['Parents']);
   });
 
+  it('lists deposits into an own account apart from the recipients a source reached', () => {
+    let workspace = krakenScenario();
+    workspace.chainData.transactions[id(8)] = tx(8, [spend(5)], [output(0, 70, 0.39)], 107);
+    workspace = recipient(workspace, SHOP, 'Shop', id(8));
+    const result = computeProvenance(workspace);
+    expect(result.sources.get(`party:${PARENTS}`)).toMatchObject({
+      reachedRecipientIds: [SHOP],
+      depositedOwnAccountIds: [KRAKEN],
+    });
+    expect(result.sources.get(`party:${COINBASE}`)).toMatchObject({
+      reachedRecipientIds: [],
+      depositedOwnAccountIds: [KRAKEN],
+    });
+    expect([...result.recipients.keys()]).toEqual([SHOP]);
+    expect(names(result, result.deposits.get(KRAKEN)!.sourceIds).sort()).toEqual([
+      'Coinbase',
+      'Parents',
+    ]);
+    // The deposit still discloses the noKYC coins to the KYC venue.
+    expect(result.disclosureEvents.map((event) => event.transactionId)).toEqual([id(4)]);
+  });
+
   it('treats deposits as internal-like and pooled withdrawals as explained', () => {
     const result = computeProvenance(krakenScenario());
     expect(result.worklists.outflows).toEqual([]);

@@ -641,6 +641,18 @@ describe('Provenance links to outflows', () => {
     expect(within(bridged).queryByRole('button', { name: /^Unlink/ })).toBeNull();
   });
 
+  it('shows a deposit into an own account apart from the recipients a source reached', () => {
+    render(createElement(Harness, { initial: phoenixPool() }));
+    section('Sources');
+    const funded = screen
+      .getAllByRole('listitem')
+      .find((item) => item.getAttribute('aria-label')?.endsWith(`${id(1).slice(-8)}:0`))!;
+    const deposit = within(funded).getByText('Deposited into own account').parentElement!;
+    expect(within(deposit).getByText('Phoenix')).toBeDefined();
+    const reached = within(funded).getByText('Reached').parentElement!;
+    expect(within(reached).queryByText('Phoenix')).toBeNull();
+  });
+
   it('sums EUR paid on a pooled withdrawal for the account, not the pooled sources', () => {
     render(
       createElement(Harness, {
