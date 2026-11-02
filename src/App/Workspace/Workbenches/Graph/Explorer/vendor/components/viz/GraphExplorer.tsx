@@ -133,6 +133,9 @@ export function GraphExplorer(props: GraphExplorerProps) {
     [onLegendOpenChange],
   );
   const scrollRef = useRef<HTMLDivElement>(null);
+  // A requested node stays centred while opening it widens its column or the sidebar narrows
+  // the view, until the user moves the view or opens another node.
+  const keepCenteredRef = useRef<{ txid: string; opened: boolean; at?: string } | null>(null);
   const hasProvenance = !!styleProvider?.edgeStyle;
 
   // ─── Reducer state ──────────────────────────────────────
@@ -378,6 +381,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
       const gx = (cx - viewTransform.x) / viewTransform.scale;
       const gy = (cy - viewTransform.y) / viewTransform.scale;
       const s = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, viewTransform.scale * factor));
+      keepCenteredRef.current = null;
       frame({ x: cx - gx * s, y: cy - gy * s, scale: s });
     },
     [viewTransform, frame, containerDimsRef],
@@ -461,6 +465,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
   // dragged positions, expanded-node sizes), not a separately recomputed layout.
   const handleFitView = useCallback(() => {
     const vt = computeFitView([...nodePositionsRef.current.values()], fitDims());
+    keepCenteredRef.current = null;
     if (vt) frame(vt);
   }, [frame, nodePositionsRef, fitDims]);
 
@@ -493,10 +498,23 @@ export function GraphExplorer(props: GraphExplorerProps) {
   const centerTxid = centerRequest?.txid;
   const centerKey = centerRequest?.key;
   const currentScale = viewTransform?.scale ?? 1;
+  const expandedTxidRef = useRef(graph.expandedNodeTxid);
+  const scaleRef = useRef(currentScale);
+  useEffect(() => {
+    expandedTxidRef.current = graph.expandedNodeTxid;
+    scaleRef.current = currentScale;
+  });
   const appliedCenterRef = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!centerTxid || centerKey === undefined || appliedCenterRef.current === centerKey) return;
     appliedCenterRef.current = centerKey;
+    const pos = nodePositionsRef.current.get(centerTxid);
+    const dims = containerDimsRef.current;
+    keepCenteredRef.current = {
+      txid: centerTxid,
+      opened: false,
+      at: pos && `${pos.x},${pos.y},${pos.w},${pos.h},${dims.width},${dims.height}`,
+    };
     dispatch({ type: 'SET_SIDEBAR_COLLAPSED', collapsed: false });
     const vt = centerTransform(centerTxid, currentScale);
     if (vt) {
@@ -504,7 +522,16 @@ export function GraphExplorer(props: GraphExplorerProps) {
       centeredSinceFrameRef.current = centerTxid;
       frame(vt);
     } else pendingCenterRef.current = centerTxid;
-  }, [centerTxid, centerKey, centerTransform, currentScale, dispatch, frame]);
+  }, [
+    centerTxid,
+    centerKey,
+    centerTransform,
+    currentScale,
+    dispatch,
+    frame,
+    nodePositionsRef,
+    containerDimsRef,
+  ]);
 
   // Auto-fit only when the set of visible nodes changes (load, expand, collapse,
   // new root) or a new canvas mounts; drags and manual pan/zoom are left alone.
@@ -524,6 +551,22 @@ export function GraphExplorer(props: GraphExplorerProps) {
       const added = prev.size > 0 ? [...keys].filter((k) => !prev.has(k)) : [];
       const changed = keys.size !== prev.size || added.length > 0;
       const pendingCenter = pendingCenterRef.current;
+      const keep = keepCenteredRef.current;
+      if (keep) {
+        const expanded = expandedTxidRef.current;
+        keep.opened ||= expanded === keep.txid;
+        const pos = info.nodePositions.get(keep.txid);
+        if (!pos || (keep.opened && expanded !== keep.txid)) keepCenteredRef.current = null;
+        else {
+          const at = `${pos.x},${pos.y},${pos.w},${pos.h},${info.containerWidth},${info.containerHeight}`;
+          const moved = keep.at !== at;
+          keep.at = at;
+          if (moved && !changed && !pendingCenter) {
+            const vt = centerTransform(keep.txid, scaleRef.current);
+            if (vt) frame(vt);
+          }
+        }
+      }
       if (!changed && !pendingFrameRef.current && !pendingCenter) return;
       pendingFrameRef.current = false;
       const fitAll = fitAllNextRef.current;
@@ -578,6 +621,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
   // ─── Stable callbacks ──────────────────────────────────
   const setViewTransform = useCallback(
     (vt: ViewTransform | undefined) => {
+      keepCenteredRef.current = null;
       dispatch({ type: 'SET_VIEW_TRANSFORM', vt });
     },
     [dispatch],
