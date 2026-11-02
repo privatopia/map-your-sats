@@ -653,6 +653,31 @@ describe('Provenance links to outflows', () => {
     expect(within(reached).queryByText('Phoenix')).toBeNull();
   });
 
+  it('explains why a withdrawal from an own account with nothing paid in still needs a class', () => {
+    // Phoenix pays inflow 1 before the only deposit into it (outflow 3).
+    const workspace = phoenixPool();
+    workspace.counterparties!.links[1] = {
+      kind: 'wallet-transaction',
+      counterpartyId: workspace.counterparties!.links[1].counterpartyId,
+      walletId: SAVINGS.id,
+      transactionId: id(1),
+      direction: 'received',
+      walletOutputIds: [`out:${id(1)}:0`],
+    };
+    render(
+      createElement(Harness, {
+        initial: setProvenanceClass(workspace, [`tx:${id(1)}`], undefined, colors),
+      }),
+    );
+    const withdrawal = screen
+      .getAllByRole('listitem')
+      .find((item) => item.getAttribute('aria-label')?.endsWith(id(1).slice(-8)))!;
+    expect(within(withdrawal).getByText(/No deposits into Phoenix before/)).toBeDefined();
+    // Classifying the withdrawal answers it.
+    fireEvent.click(within(withdrawal).getByRole('button', { name: /^KYC/ }));
+    expect(screen.queryByText(/No deposits into Phoenix before/)).toBeNull();
+  });
+
   it('sums EUR paid on a pooled withdrawal for the account, not the pooled sources', () => {
     render(
       createElement(Harness, {

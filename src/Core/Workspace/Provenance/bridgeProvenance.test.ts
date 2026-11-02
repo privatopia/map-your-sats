@@ -227,6 +227,8 @@ describe('own-account pools', () => {
     // Nothing pooled and no class on the wallet: unknown, and still asks for a class.
     expect(result.outputs.get(out(3))!.status).toBe('unknown');
     expect(result.worklists.inflows.map((row) => row.transactionId)).toEqual([id(3)]);
+    expect(result.bridges.get(id(3))!.emptyPoolIds).toEqual([PHOENIX]);
+    expect(result.bridges.get(id(5))!.emptyPoolIds).toEqual([]);
     // The own wallet itself adds no unknown part.
     expect(result.outputs.get(out(5))!.status).toBe('nokyc');
     expect(result.outputs.get(out(7))!.status).toBe('mixed');

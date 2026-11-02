@@ -291,6 +291,7 @@ function InflowRow({
   workspace: Workspace;
 }) {
   const { result } = editing;
+  const bridge = result.bridges.get(row.transactionId);
   const senders = (result.transactions.get(row.transactionId)?.assignedSenderIds ?? []).map((id) =>
     counterpartyName(workspace, id),
   );
@@ -376,9 +377,17 @@ function InflowRow({
         <LinkToOutflow editing={editing} transactionId={row.transactionId} label={label} />
       </div>
       <OwnWalletHint editing={editing} txid={row.transactionId} />
-      {result.bridges.get(row.transactionId) && (
+      {bridge && (
         <div className="provenance-row-fields">
-          <BridgeVia editing={editing} bridge={result.bridges.get(row.transactionId)!} />
+          <BridgeVia editing={editing} bridge={bridge} />
+        </div>
+      )}
+      {/* Why a withdrawal from an own account still needs a class: it inherits nothing. */}
+      {row.missingClassification && !!bridge?.emptyPoolIds.length && (
+        <div className="provenance-row-fields provenance-hint">
+          No deposits into{' '}
+          {bridge.emptyPoolIds.map((id) => counterpartyName(workspace, id)).join(', ')} before this
+          withdrawal
         </div>
       )}
       <div className="provenance-row-fields">

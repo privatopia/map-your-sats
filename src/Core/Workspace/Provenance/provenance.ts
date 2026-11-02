@@ -188,6 +188,9 @@ export interface ProvenanceBridge {
   fundingOutputIds: readonly string[];
   /** Some pooled or linked outflow is not derived; more sources may apply. */
   incomplete: boolean;
+  /** Own accounts that sent the inflow before anything was paid into them: nothing is
+   * inherited from them, so the inflow keeps asking for a class unless it has one. */
+  emptyPoolIds: readonly string[];
 }
 
 /** One receiving wallet's anchored relationship, ready for the existing counterparty editors. */
@@ -721,6 +724,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       ...new Set([...(previous?.fundingOutputIds ?? []), ...inherited.fundingOutputIds]),
     ],
     incomplete: (previous?.incomplete ?? false) || inherited.incomplete,
+    emptyPoolIds: sortedUnique([...(previous?.emptyPoolIds ?? []), ...inherited.emptyPoolIds]),
   });
   const parentsOf = (node: Facts): readonly string[] => {
     const parents = node.ownInputs.map((input) => input.parent);
