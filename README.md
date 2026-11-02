@@ -27,7 +27,7 @@ help clients document the source of funds.
 <img src="docs/screenshots/flow-quick-label.png" width="49%" alt="Quick labels for an unknown inflow in Flow" />
 </p>
 <p align="center">
-<img src="docs/screenshots/buys-and-sells-ledger.png" width="99%" alt="Buys and sells ledger with venue accounts, payment accounts and premiums" />
+<img src="docs/screenshots/buys-and-sells-ledger.png" width="99%" alt="Buys &amp; sells ledger with venue accounts, payment accounts and premiums" />
 </p>
 
 The screenshots show the made-up [test workspace](docs/test-workspace.md).

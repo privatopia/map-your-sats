@@ -115,7 +115,7 @@ resolution, not persisted as per-account labels.
 | Imported record types            | Transactions, addresses and outputs                                 | The same six types as its export                                             |
 | Destination length               | Imported labels are trimmed and truncated to 50 UTF-16 units        | Ordinary labels use 255; xpub/scan labels are keystore names limited to 16   |
 | Origin                           | Omitted on export and ignored on import                             | Exported for chain records; mismatched origins are excluded during import    |
-| Comments and richer data         | BIP329 omits comments and colors; native JSON/CSV includes comments | May export unlabeled records and optional chain fields                       |
+| Comments and richer data         | BIP329 omits comments and colors; native JSON/CSV includes comments | May export unlabelled records and optional chain fields                       |
 | Empty label import               | Empty and missing labels are skipped                                | Blank labels are skipped                                                     |
 
 Sparrow can apply frozen-output `spendable` records independently of labels.

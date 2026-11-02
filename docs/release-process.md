@@ -109,7 +109,7 @@ wait or a confirmation checkpoint. Its ignored status report is written to
 operator, not release authority.
 
 Use `--dry-run` to inspect the next action without changing Git or GitHub
-release state. Use `--json` for an machine-readable report. Actions that push,
+release state. Use `--json` for a machine-readable report. Actions that push,
 publish or abort still require an interactive `y/N` confirmation.
 
 Stable versions and SemVer prereleases are supported. Leading `v` prefixes,
