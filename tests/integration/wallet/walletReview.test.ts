@@ -27,6 +27,11 @@ import {
   legacyWalletFindingEvidence,
 } from '../../../src/Core/Workspace/Wallets/walletReviewEvidence';
 import { walletReviewsSchema } from '../../../src/Core/Workspace/Wallets/wallets';
+import { linkInflowToOutflows } from '../../../src/Core/Workspace/Annotations/bridges';
+import { decideOwnWallet } from '../../../src/Core/Workspace/Annotations/ownWallets';
+import { setCounterpartyRamp } from '../../../src/Core/Workspace/Counterparties/rampProfiles';
+import { walletTransactionCounterpartySubject } from '../../../src/Core/Workspace/Counterparties/walletCounterpartySubjects';
+import { WalletPreparationCache } from '../../../src/Core/Workspace/Wallets/walletPreparation';
 
 const mine = (fill: number) => bitcoinAddress.toBech32(new Uint8Array(20).fill(fill), 0, 'bc');
 const MINE_A = mine(1);
@@ -1265,5 +1270,91 @@ describe('counterparty questions satisfied by inheritance', () => {
     expect(
       counterpartyGoals(workspace, other).find((item) => item.txid === id(3))?.relationshipKinds,
     ).toEqual(['source']);
+  });
+});
+
+describe('sender questions answered by a bridge or an own wallet', () => {
+  const OUTSIDE = mine(7);
+  // outside(5) pays OUTSIDE; inflow(4) spends it into MINE_A. spend(2) pays THEIRS.
+  const outside: Transaction = {
+    txid: id(5),
+    vin: [{ coinbase: '00' }],
+    vout: [{ n: 0, value: 0.4, scriptPubKey: { hex: script(OUTSIDE) } }],
+    status: { kind: 'confirmed' as const, blockHeight: 800001 },
+  };
+  const inflow: Transaction = {
+    txid: id(4),
+    vin: [{ txid: id(5), vout: 0 }],
+    vout: [{ n: 0, value: 0.38, scriptPubKey: { hex: script(MINE_A) } }],
+    status: { kind: 'confirmed' as const, blockHeight: 800002 },
+  };
+  const base = () =>
+    fixture({
+      chainData: {
+        transactions: Object.fromEntries(
+          [receipt, spend, outside, inflow].map((transaction) => [transaction.txid, transaction]),
+        ),
+      },
+    });
+  const senderGoal = (workspace: Workspace) =>
+    buildWalletReview(workspace, wallet).items.find(
+      (item) => item.goal === 'counterparty-context' && item.txid === id(4),
+    );
+  const withSender = (workspace: Workspace) =>
+    saveCounterparty(
+      workspace,
+      { id: partyId, name: 'Phoenix' },
+      walletTransactionCounterpartySubject(workspace, wallet, id(4), 'received'),
+    );
+  const colors = { kyc: '#5d83d4', noKyc: '#a4c977' };
+
+  it('asks who sent an ordinary inflow', () => {
+    expect(senderGoal(base())).toMatchObject({ status: 'open', relationshipKinds: ['source'] });
+  });
+
+  it('does not ask about an inflow linked to an outflow', () => {
+    const linked = linkInflowToOutflows(base(), {
+      id: '60000000-0000-4000-8000-000000000001',
+      inflowTransactionId: id(4),
+      outflowOutputIds: [`out:${id(2)}:1`],
+      provider: 'boltz',
+    });
+    expect(senderGoal(linked)).toBeUndefined();
+    // The payment into the swap still asks who received it.
+    expect(goal(build(linked), 'counterparty-context')).toBeDefined();
+  });
+
+  it('does not ask about a withdrawal from an own account, but keeps an ordinary sender', () => {
+    const assigned = withSender(base());
+    expect(senderGoal(assigned)).toMatchObject({ satisfied: true });
+    const ownAccount = setCounterpartyRamp(assigned, partyId, { rampKind: 'own-account' }, colors);
+    expect(senderGoal(ownAccount)).toBeUndefined();
+  });
+
+  it('does not ask about an inflow from a confirmed own wallet, unlike a rejected one', () => {
+    const decide = (status: 'confirmed' | 'rejected') =>
+      decideOwnWallet(base(), { addresses: [OUTSIDE], status });
+    expect(senderGoal(decide('confirmed'))).toBeUndefined();
+    expect(senderGoal(decide('rejected'))).toMatchObject({ status: 'open' });
+  });
+
+  it('updates the prepared wallet review when a link is added and undone', () => {
+    const workspace = base();
+    const cache = new WalletPreparationCache();
+    const question = (prepared: ReturnType<WalletPreparationCache['prepare']>) =>
+      prepared.review.items.find(
+        (item) => item.goal === 'counterparty-context' && item.txid === id(4),
+      );
+    expect(question(cache.prepare(workspace, wallet))).toBeDefined();
+    const linked = linkInflowToOutflows(workspace, {
+      id: '60000000-0000-4000-8000-000000000001',
+      inflowTransactionId: id(4),
+      outflowOutputIds: [`out:${id(2)}:1`],
+      provider: 'sideswap',
+    });
+    expect(question(cache.prepare(linked, wallet))).toBeUndefined();
+    const confirmed = decideOwnWallet(workspace, { addresses: [OUTSIDE], status: 'confirmed' });
+    expect(question(cache.prepare(confirmed, wallet))).toBeUndefined();
+    expect(question(cache.prepare(workspace, wallet))).toBeDefined();
   });
 });

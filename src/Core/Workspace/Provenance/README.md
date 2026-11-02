@@ -64,6 +64,8 @@ script match used by `buildWalletMatches` / `verifiedWalletAddresses`.
   or its address. Zero-value and OP_RETURN outputs need no recipient.
 - **Reached recipients.** Each source lists the recipients of every outflow
   funded, directly or through internal transfers, by an output carrying it.
+  An own-account recipient is a deposit, not a recipient: it is listed in the
+  source's `depositedOwnAccountIds` and in `deposits` instead.
 - **Current coins.** Saved coin checks reconciled with loaded spenders, exactly
   as Wallets does (`readWalletUtxoCheck` + `reconcileWalletUtxos`), give
   `unspent-at-check`. A loaded wallet output with no loaded spender and no
@@ -89,7 +91,8 @@ through a bridge (`bridgeProvenance.ts`, a pure step called from
   and adds its own tags, so a KYC-tagged venue makes every withdrawal KYC, with
   the pooled sources on top. An untagged own wallet passes value through
   without adding an unknown part; with nothing pooled yet, the inflow stays
-  unclassified and keeps asking for a class.
+  unclassified and keeps asking for a class, and its bridge lists the account
+  in `emptyPoolIds` so the worklist row can say why.
 - **Link.** `annotations.bridges` holds user-confirmed links from outflow
   outputs to inflow transactions (`provider`: Boltz, SideSwap, peg, other).
   A linked inflow inherits exactly the union of the linked outflows' funding,
@@ -104,7 +107,9 @@ through a bridge (`bridgeProvenance.ts`, a pure step called from
   tagged KYC (`party:` tag) records a `DisclosureEvent`: the venue now knows
   those coins.
 - **Worklists.** Linked inflows never appear as inflows to label. Pooled
-  inflows have a sender and leave the list once the result is classified.
+  inflows have a sender and leave the list once the result is classified; one
+  withdrawn before any deposit says "No deposits into <account> before this
+  withdrawal".
   Outputs paid into an own account have a recipient; linked outputs need none.
   Both are marked `bridged` on their external output.
 - **Suggestions.** `rankLinkCandidates` (`bridgeCandidates.ts`) lists payable
@@ -168,7 +173,8 @@ const result = computeProvenance(workspace); // ProvenanceResult
 `ProvenanceResult`:
 
 - `sources: Map<sourceId, ProvenanceSource>`: `kind`, display `name`,
-  `counterpartyId`, `tags`, `reachedRecipientIds`, `unassignedOutflowCount`.
+  `counterpartyId`, `tags`, `reachedRecipientIds`, `depositedOwnAccountIds`,
+  `unassignedOutflowCount`.
 - `outputs: Map<'out:txid:vout', OutputProvenance>`: `walletIds`, `valueSats`,
   `sourceIds`, `tags`, `status`, `kyc`, `noKyc`, `unclassified`, `incomplete`,
   `spentBy`.
@@ -177,12 +183,15 @@ const result = computeProvenance(workspace); // ProvenanceResult
   senders/receivers), `senderSourceIds` (derived senders), `assignedSenderIds`,
   `externalOutputs` with `recipientIds`, `recipientIds`, `likelyCoinJoin`,
   `coinJoinKind`, `incomplete`.
-- `recipients: Map<counterpartyId, { name, sourceIds }>`: the reverse closure.
+- `recipients: Map<counterpartyId, { name, sourceIds }>`: the reverse closure,
+  without own accounts. `deposits` has the same shape for own accounts paid
+  by outflows.
 - `contaminationEvents` (with `bridge` for merges inside a pool or link),
   `disclosureEvents`, `coins`, `incomplete`.
 - `bridges: Map<txid, ProvenanceBridge>`: each pooled or linked inflow with
   `kind`, own-account `counterpartyIds`, `bridgeId`/`provider`, the funding
-  outflow transactions and outputs, and `incomplete`.
+  outflow transactions and outputs, `incomplete`, and `emptyPoolIds` (own
+  accounts that sent the inflow before anything was paid into them).
 - `worklists.inflows` (missing sender and/or KYC classification) and
   `worklists.outflows` (payable external outputs without a recipient;
   `collaborative` for mixed transactions). Internal transfers never appear.
@@ -211,7 +220,11 @@ result is recomputed from the new snapshot.
   (`Counterparties/rampProfiles.ts`) sets `rampKind` and `platform` in one
   update and applies the kind's usual class (exchange, broker, ATM: KYC; P2P
   cash and online: noKYC) as the counterparty's `party:` tag unless the user
-  chose another class. `createCounterpartyFromTemplate` creates, classifies
+  chose another class. `swap-service` (Boltz, SideSwap and similar) usually has
+  no class: switching to it removes the previous kind's usual class. Swap
+  services are not pooled; their value comes back through a link. Older
+  documents that described a swap service only by the category "Swap service"
+  load unchanged. `createCounterpartyFromTemplate` creates, classifies
   and assigns a template counterparty in one update.
 - **Link (inflow row).** `linkInflowToOutflows` / `unlinkInflow`
   (`Annotations/bridges.ts`) with the outflow outputs the user confirmed.
@@ -224,10 +237,15 @@ result is recomputed from the new snapshot.
   (`Core/Workspace/Wallets/walletReview.ts`) asks "Who sent this?" /
   "Who received this?" only when `counterpartyInherited` (`inheritance.ts`)
   says inheritance does not answer it: a receipt funded only by wallet inputs
-  of any workspace wallet (change, cross-wallet moves) and a spend paying no
-  payable non-wallet output are satisfied. Transactions co-spending outside
-  inputs still ask. `WalletCounterpartyContext` uses the same rule and shows
-  the inherited senders read-only instead of a picker.
+  of any workspace wallet or confirmed own wallet (change, cross-wallet moves,
+  `withConfirmedOwnWalletScripts`) and a spend paying no payable non-wallet
+  output are satisfied. A receipt that `createBridgedInflowCheck` explains, a
+  linked inflow or one whose sender is an own account, is satisfied the same
+  way. Transactions co-spending outside inputs still ask. The prepared review
+  depends on `annotations.ownWallets` and `annotations.bridges` for this.
+  `WalletCounterpartyContext` uses the workspace-wallet rule and shows the
+  inherited senders read-only instead of a picker; bridged inflows keep their
+  picker so an own-account sender can still be changed.
 
 ## App
 

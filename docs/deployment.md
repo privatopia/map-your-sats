@@ -130,18 +130,18 @@ first upgrade from a chaingraph deployment, stop the old project once with
 
 ## Use a verified public release
 
-A public Chaingraph release has a PGP-signed `vX.Y.Z` source tag and two GitHub
-Release assets named `chaingraph-vX.Y.Z.release.json` and
-`chaingraph-vX.Y.Z.release.json.asc`. The signed JSON mapping is the canonical
-link from the source tag and commit to the immutable OCI index and its explicit
-`linux/amd64` and `linux/arm64` image manifests. Mutable GHCR tags and GitHub
-OIDC provenance are supplementary.
+A public Chaingraph release has a `vX.Y.Z` source tag and three GitHub Release
+files: `chaingraph-vX.Y.Z.release.json`, `chaingraph-vX.Y.Z-source.tar.gz` and
+`SHA256SUMS`. GitHub artifact attestations from the Release workflow sign each
+file and the container image. The attested JSON mapping is the link from the
+source tag and commit to the immutable OCI index and its explicit `linux/amd64`
+and `linux/arm64` image manifests. Mutable GHCR tags are not release authority.
 
 Follow the concise [release validation steps](../README.md#validating-a-release)
 before using the mapping's digest. Advanced users can
 [rebuild and compare a native OCI descriptor](../REPRODUCIBILITY.md). For normal
 deployment, set `CHAINGRAPH_IMAGE` to the verified
-`image.name@image.indexDigest` reference from the signed mapping. Keep the same
+`image.name@image.indexDigest` reference from the attested mapping. Keep the same
 `CHAINGRAPH_CONFIG_DIR`, then pull and start it:
 
 ```sh

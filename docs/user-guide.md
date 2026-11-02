@@ -524,9 +524,10 @@ Five tabs share the existing list and detail panel, with **Transactions** first:
   Select an identity to edit **Name**, **Category**, **Kind**, **Class**, **Tags**,
   **Note** or its icon beside each value. **Kind** says how money moves with it
   (exchange, broker, P2P cash, P2P online with a **Platform** such as Bisq,
-  ATM, mining, employer, gift, merchant, person or **Own account / service**);
-  choosing exchange, broker or ATM sets **KYC** and a P2P kind sets **noKYC**
-  unless you picked a class yourself. The class applies to every inflow from
+  ATM, mining, employer, gift, merchant, person, **Own account** or **Swap
+  service**); choosing exchange, broker or ATM sets **KYC** and a P2P kind sets
+  **noKYC** unless you picked a class yourself. A swap service has no usual
+  class, so choosing it clears the class the previous kind set. The class applies to every inflow from
   that counterparty. **Show in Transactions** filters the wallet list to its
   related activity. The **…** menu offers **Bookmark** and **Remove counterparty**,
   with confirmation before removal. Clicking a counterparty in Graph's **Bookmarks**
@@ -535,7 +536,10 @@ Five tabs share the existing list and detail panel, with **Transactions** first:
 - **Review** groups unmet annotation goals and applicable finding assessments.
   A transaction label, note or tag describes its purpose; senders and recipients
   identify who was involved. Edit these fields in the record details. Answered
-  questions disappear. **Needs review** appears beside the relevant field;
+  questions disappear. Who sent or received a move between your wallets is
+  answered by inheritance and never asked, and so is who sent an inflow that a
+  link, a withdrawal from an own account or a confirmed own wallet already
+  explains (see [Provenance](#provenance)). **Needs review** appears beside the relevant field;
   click it for the question, a shortcut to its editor, and **Unknown**, **Not needed**
   or **Later**. These keep the distinct cannot-identify, no-annotation-needed and
   review-later outcomes. The purpose question appears once beside **Label**, and
@@ -772,26 +776,31 @@ sources may apply. **Mixing** lists the transactions that first combined KYC
 and noKYC coins, including merges inside an own account or a link, and below
 them **noKYC coins disclosed to a KYC venue**: payments of noKYC coins to a
 counterparty tagged KYC. **Sources** shows each sender with its tags, the value it still holds in current coins and the
-recipients its value reached. The arrow on any row opens the record in the
+recipients its value reached. Payments into an own account are not recipients:
+they appear separately as **Deposited into own account**. The arrow on any row opens the record in the
 inspector, and the graph button opens it in Flow without adding anything else.
 Flow colours edges by this status.
 
-In Wallet review, moves between your wallets no longer ask who sent or
-received them; the record shows the inherited senders instead. Transactions
-that also spend outside inputs still ask.
+In Wallet review, moves between your wallets, including a confirmed own wallet,
+no longer ask who sent or received them; the record shows the inherited senders
+instead. Inflows explained by a link or withdrawn from an own account do not ask
+who sent them either. Transactions that also spend outside inputs still ask.
 
 **Templates.** The sender and recipient picker offers ready-made
 counterparties, such as **Kraken** (exchange, KYC), **Cash meetup** (P2P
 cash, noKYC), **Bisq** (P2P online, noKYC), **Phoenix** (own Lightning wallet)
-and **Boltz** (swap service). Type to find more. A template creates the
+and **Boltz** (swap service, no class). Type to find more, such as **SideSwap**. A template creates the
 counterparty with its kind and class and assigns it in one step.
 
 **Own accounts and swaps.** Coins you send to your own exchange account or
 Lightning wallet and later withdraw are still yours. Set that counterparty's
-**Kind** to **Own account / service**. Payments to it then count as moves into
-the account, and every inflow it sends inherits everything you paid into it up
+**Kind** to **Own account**. Payments to it then count as deposits into the
+account, and every inflow it sends inherits everything you paid into it up
 to that block, plus the account's own class: a withdrawal from a KYC exchange
-is always KYC, because the exchange knows the address. For a swap or peg
+is always KYC, because the exchange knows the address. A withdrawal from an
+untagged account before anything was paid into it inherits nothing, so it
+stays in **Inflows to label** until you classify it; its row says there were no
+deposits into the account before this withdrawal. For a swap or peg
 (Boltz, SideSwap, Liquid), press **Link to outflow…** on the inflow row. It
 lists outflows from the 48 hours before that paid out about the same amount
 less a 0.1 to 1% fee; tick the ones that belong to this swap, choose the

@@ -195,6 +195,27 @@ describe('public workspace persistence facade', () => {
     expect(await persistence.readFile(new Blob([file.contents]), password)).toEqual(workspace);
   });
 
+  it('loads swap services saved as a category before the swap-service kind existed', async () => {
+    const boltz = '50000000-0000-4000-8000-000000000004';
+    const sideswap = '50000000-0000-4000-8000-000000000005';
+    let workspace = createWorkspace('Public swap fixture', 'mainnet');
+    workspace = saveCounterparty(workspace, { id: boltz, name: 'Boltz', category: 'Swap service' });
+    workspace = saveCounterparty(workspace, { id: sideswap, name: 'SideSwap' });
+    workspace = setCounterpartyRamp(
+      workspace,
+      sideswap,
+      { rampKind: 'swap-service' },
+      { kyc: '#5d83d4', noKyc: '#a4c977' },
+    );
+    expect(parseWorkspace(workspace).counterparties?.definitions).toEqual([
+      { id: boltz, category: 'Swap service' },
+      { id: sideswap, rampKind: 'swap-service' },
+    ]);
+    const persistence = createWorkspacePersistence();
+    const file = await persistence.exportFile(workspace, password);
+    expect(await persistence.readFile(new Blob([file.contents]), password)).toEqual(workspace);
+  });
+
   it('rejects invalid fiat values in a saved document', () => {
     const workspace = createWorkspace('Public invalid fiat fixture', 'mainnet');
     const key = `tx:${'d'.repeat(64)}`;

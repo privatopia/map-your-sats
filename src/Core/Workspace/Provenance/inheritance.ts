@@ -1,5 +1,6 @@
 import { isOpReturn, sats, type Network } from '../../Bitcoin';
 import type { PreviousOutputIndex, Transaction } from '../../ChainData';
+import { confirmedOwnWalletScripts } from '../Annotations/ownWallets';
 import { verifiedWalletAddresses } from '../Wallets/walletRecords';
 import type { WalletOutputEvidenceResolver } from '../Wallets/walletOutputEvidence';
 import { canonicalTransactionId, validOutputIndex } from '../Wallets/walletRelationships';
@@ -26,6 +27,43 @@ export function allWalletScripthashes(
     for (const address of verifiedWalletAddresses(wallet, workspace.network))
       result.add(address.scripthash);
   return result;
+}
+
+/**
+ * Adds the scripts of confirmed own (unknown) wallets, which `computeProvenance` also treats as
+ * own: a move from or to one is an internal transfer, not an inflow or outflow.
+ */
+export function withConfirmedOwnWalletScripts(
+  scripthashes: ReadonlySet<string>,
+  workspace: Pick<Workspace, 'network'> & {
+    annotations: Pick<Workspace['annotations'], 'ownWallets'>;
+  },
+): ReadonlySet<string> {
+  const confirmed = confirmedOwnWalletScripts(workspace.annotations.ownWallets, workspace.network);
+  if (!confirmed.size) return scripthashes;
+  return new Set([...scripthashes, ...confirmed.keys()]);
+}
+
+/**
+ * Whether a bridge already explains who sent an inflow, the way `computeProvenance` derives it:
+ * a confirmed link names the transaction, or one of its senders is an own-account counterparty
+ * whose pool it inherits. The sender question is then answered by inheritance.
+ */
+export function createBridgedInflowCheck(
+  workspace: Pick<Workspace, 'counterparties'> & {
+    annotations: Pick<Workspace['annotations'], 'bridges'>;
+  },
+): (transactionId: string, senderIds: readonly string[]) => boolean {
+  const linked = new Set(
+    (workspace.annotations.bridges ?? []).flatMap((link) => link.inflowTransactionIds),
+  );
+  const ownAccounts = new Set(
+    (workspace.counterparties?.definitions ?? [])
+      .filter((party) => party.rampKind === 'own-account')
+      .map((party) => party.id),
+  );
+  return (transactionId, senderIds) =>
+    linked.has(transactionId) || senderIds.some((id) => ownAccounts.has(id));
 }
 
 /** Counts own and foreign inputs and payable external outputs with the same rules as

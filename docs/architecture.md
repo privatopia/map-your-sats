@@ -890,9 +890,14 @@ every deposit up to their block height. This is deliberately conservative
 until lots or account ledgers exist; FIFO is out of scope and will be an
 opt-in layer. A withdrawal from a KYC venue stays KYC because the venue knows
 the address, and noKYC deposits to a KYC counterparty are reported as
-disclosures rather than as mixing. Swaps and pegs are not pooled: the user
-confirms 1:1 or N:M links in `annotations.bridges`, the only persisted bridge
-state (pools need none). Candidates are ranked by fee band and time but never
+disclosures rather than as mixing. A deposit into an own account is not a
+recipient its sources reached; it is reported separately as a deposit. Swaps
+and pegs are not pooled: a `swap-service` counterparty (Boltz, SideSwap) has
+no usual class, and the user confirms 1:1 or N:M links in
+`annotations.bridges`, the only persisted bridge state (pools need none).
+Wallet Review treats an inflow a link or an own-account withdrawal explains,
+or one from a confirmed own wallet, like an internal transfer and does not ask
+who sent it. Candidates are ranked by fee band and time but never
 linked automatically, keeping human annotations separate from heuristics.
 
 The engine stays one pure pass. `bridgeProvenance.ts` plans the extra

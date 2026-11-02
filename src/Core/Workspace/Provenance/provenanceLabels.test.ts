@@ -9,6 +9,7 @@ const source = (id: string, kind: ProvenanceSource['kind'], name: string): Prove
   name,
   tags: [],
   reachedRecipientIds: [],
+  depositedOwnAccountIds: [],
   unassignedOutflowCount: 0,
 });
 const sources = new Map(

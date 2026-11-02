@@ -167,6 +167,8 @@ export interface BridgeInheritance<P> {
   fundingOutputIds: readonly string[];
   /** Some linked or pooled outflow could not be derived. */
   incomplete: boolean;
+  /** Own accounts sending the inflow that had nothing paid in at or before it. */
+  emptyPoolIds: readonly string[];
   /** Present the first time this pool or link combines KYC and noKYC value. */
   merge?: BridgeMerge;
 }
@@ -239,6 +241,7 @@ export function createBridgeResolver<P>(plan: PlanState, profiles: BridgeProfile
       fundingTransactionIds: included.map((member) => member.txid),
       fundingOutputIds: included.flatMap((member) => member.outputIds),
       incomplete,
+      emptyPoolIds: included.length ? NONE : [party],
       merge,
     };
   }
@@ -268,6 +271,7 @@ export function createBridgeResolver<P>(plan: PlanState, profiles: BridgeProfile
       fundingTransactionIds: [...byTransaction.keys()],
       fundingOutputIds: bridge.outflowOutputIds,
       incomplete,
+      emptyPoolIds: NONE,
       merge: mergeOf(`link:${bridge.id}`, union, parts),
     };
   }
@@ -296,6 +300,7 @@ export function createBridgeResolver<P>(plan: PlanState, profiles: BridgeProfile
         fundingTransactionIds: [...new Set(pooled.flatMap((entry) => entry.fundingTransactionIds))],
         fundingOutputIds: pooled.flatMap((entry) => entry.fundingOutputIds),
         incomplete: pooled.some((entry) => entry.incomplete),
+        emptyPoolIds: pooled.flatMap((entry) => entry.emptyPoolIds),
         merge: pooled.find((entry) => entry.merge)?.merge,
       };
     },

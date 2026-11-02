@@ -42,7 +42,9 @@ import { indexPreviousOutputs, type PreviousOutputIndex, type Transaction } from
 import {
   allWalletScripthashes,
   counterpartyInherited,
+  createBridgedInflowCheck,
   walletTransactionShape,
+  withConfirmedOwnWalletScripts,
 } from '../Provenance/inheritance';
 
 /** Reasons are factual presentation roles; annotation requirements are separate goals. */
@@ -658,6 +660,7 @@ export function buildWalletReview(
 
   // The question concerns a wallet receipt/payment, not the identity of every co-input.
   let ownScripts: ReadonlySet<string> | undefined;
+  let bridgedInflow: ReturnType<typeof createBridgedInflowCheck> | undefined;
   for (const record of records) {
     const transaction = loaded.get(record.txid);
     if (!transaction || record.direction === 'transfer') continue;
@@ -673,9 +676,12 @@ export function buildWalletReview(
     if (!walletOutputIds.length) continue;
     if (direction === 'received' && transaction.vin.every((input) => input.coinbase !== undefined))
       continue;
-    // Moves between the workspace's wallets inherit their senders (Provenance); only real
-    // inflows and outflows ask for a counterparty.
-    ownScripts ??= options.allWalletScripthashes ?? allWalletScripthashes(workspace);
+    // Moves between the workspace's wallets and confirmed own wallets inherit their senders
+    // (Provenance); only real inflows and outflows ask for a counterparty.
+    ownScripts ??= withConfirmedOwnWalletScripts(
+      options.allWalletScripthashes ?? allWalletScripthashes(workspace),
+      workspace,
+    );
     if (
       counterpartyInherited(
         walletTransactionShape(transaction, {
@@ -697,6 +703,19 @@ export function buildWalletReview(
       counterparties,
       related,
     );
+    // An inflow a bridge explains (a confirmed link, or a withdrawal from an own account)
+    // inherits what was paid in, like an internal transfer.
+    bridgedInflow ??= createBridgedInflowCheck(workspace);
+    if (
+      direction === 'received' &&
+      bridgedInflow(
+        record.txid,
+        contextSubjects.flatMap((subject) =>
+          subject.startsWith('party:') ? [subject.slice(6)] : [],
+        ),
+      )
+    )
+      continue;
     const nodeId = transactionReference(record.txid);
     pushGoal(
       {

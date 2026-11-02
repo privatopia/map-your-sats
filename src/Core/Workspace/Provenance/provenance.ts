@@ -65,8 +65,12 @@ export interface ProvenanceSource {
   likelyCoinJoin?: boolean;
   /** Tags on the counterparty identity itself; they are inherited with this source. */
   tags: readonly string[];
-  /** Recipient counterparties of outflows funded, directly or through internal transfers, by outputs carrying this source. */
+  /** Recipient counterparties of outflows funded, directly or through internal transfers, by
+   * outputs carrying this source. Own accounts are not recipients: see `depositedOwnAccountIds`. */
   reachedRecipientIds: readonly string[];
+  /** Own-account counterparties this source's value was deposited into. The value stays the
+   * user's and comes back through the account's pool. */
+  depositedOwnAccountIds: readonly string[];
   /** Payable outflow outputs funded by this source that have no recipient or link yet.
    * `listOutflowsFundedBy` lists them on demand. */
   unassignedOutflowCount: number;
@@ -184,6 +188,9 @@ export interface ProvenanceBridge {
   fundingOutputIds: readonly string[];
   /** Some pooled or linked outflow is not derived; more sources may apply. */
   incomplete: boolean;
+  /** Own accounts that sent the inflow before anything was paid into them: nothing is
+   * inherited from them, so the inflow keeps asking for a class unless it has one. */
+  emptyPoolIds: readonly string[];
 }
 
 /** One receiving wallet's anchored relationship, ready for the existing counterparty editors. */
@@ -237,6 +244,8 @@ export interface ProvenanceResult {
   /** Wallet-related loaded transactions in block-height order, parents before children. */
   transactions: ReadonlyMap<string, TransactionProvenance>;
   recipients: ReadonlyMap<string, ProvenanceRecipient>;
+  /** Own-account counterparties paid by outflows, with the sources deposited into each. */
+  deposits: ReadonlyMap<string, ProvenanceRecipient>;
   contaminationEvents: readonly ContaminationEvent[];
   disclosureEvents: readonly DisclosureEvent[];
   /** Inflows that inherit through an own-account pool or a link, keyed by txid. */
@@ -469,7 +478,10 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
 
   // Sources registry. Internally sources are integer indexes in order of first appearance,
   // which keeps the set unions of large consolidation histories cheap.
-  type SourceDraft = Omit<ProvenanceSource, 'reachedRecipientIds' | 'unassignedOutflowCount'>;
+  type SourceDraft = Omit<
+    ProvenanceSource,
+    'reachedRecipientIds' | 'depositedOwnAccountIds' | 'unassignedOutflowCount'
+  >;
   const registry: SourceDraft[] = [];
   const registryIndex = new Map<string, number>();
   const addSource = (source: SourceDraft) => {
@@ -712,6 +724,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       ...new Set([...(previous?.fundingOutputIds ?? []), ...inherited.fundingOutputIds]),
     ],
     incomplete: (previous?.incomplete ?? false) || inherited.incomplete,
+    emptyPoolIds: sortedUnique([...(previous?.emptyPoolIds ?? []), ...inherited.emptyPoolIds]),
   });
   const parentsOf = (node: Facts): readonly string[] => {
     const parents = node.ownInputs.map((input) => input.parent);
@@ -759,7 +772,10 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
   const inflows: InflowWorkItem[] = [];
   const outflows: OutflowWorkItem[] = [];
   // Outflow funding grouped by the funding profile; expanded per source once at the end.
-  const funding = new Map<Profile, { recipients: Set<string>; unassigned: number }>();
+  const funding = new Map<
+    Profile,
+    { recipients: Set<string>; deposits: Set<string>; unassigned: number }
+  >();
 
   const subjectsFor = (
     txid: string,
@@ -786,7 +802,8 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
 
   const fundingFor = (value: Profile) => {
     let entry = funding.get(value);
-    if (!entry) funding.set(value, (entry = { recipients: new Set(), unassigned: 0 }));
+    if (!entry)
+      funding.set(value, (entry = { recipients: new Set(), deposits: new Set(), unassigned: 0 }));
     return entry;
   };
 
@@ -995,7 +1012,10 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
           if (output.bridged) continue;
           missing.push(output.outputId);
           entry.unassigned++;
-        } else for (const recipient of output.recipientIds) entry.recipients.add(recipient);
+        } else
+          for (const recipient of output.recipientIds)
+            // A deposit into an own account is not a payment to a recipient.
+            (bridgePlan.isOwnAccount(recipient) ? entry.deposits : entry.recipients).add(recipient);
       }
       if (missing.length)
         outflows.push({
@@ -1182,19 +1202,29 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
   }
 
   const reached: (Set<string> | undefined)[] = [];
+  const deposited: (Set<string> | undefined)[] = [];
   const unassigned: number[] = [];
   const recipientSources = new Map<string, Set<number>>();
+  const depositSources = new Map<string, Set<number>>();
+  const collect = (
+    parties: ReadonlySet<string>,
+    index: number,
+    forward: (Set<string> | undefined)[],
+    back: Map<string, Set<number>>,
+  ) => {
+    if (!parties.size) return;
+    const set = (forward[index] ??= new Set());
+    for (const party of parties) {
+      set.add(party);
+      let sources = back.get(party);
+      if (!sources) back.set(party, (sources = new Set()));
+      sources.add(index);
+    }
+  };
   for (const [value, entry] of funding)
     for (const index of value.sources) {
-      if (entry.recipients.size) {
-        const set = (reached[index] ??= new Set());
-        for (const recipient of entry.recipients) {
-          set.add(recipient);
-          let back = recipientSources.get(recipient);
-          if (!back) recipientSources.set(recipient, (back = new Set()));
-          back.add(index);
-        }
-      }
+      collect(entry.recipients, index, reached, recipientSources);
+      collect(entry.deposits, index, deposited, depositSources);
       if (entry.unassigned) unassigned[index] = (unassigned[index] ?? 0) + entry.unassigned;
     }
   const finalSources = new Map<string, ProvenanceSource>();
@@ -1202,23 +1232,28 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     finalSources.set(source.id, {
       ...source,
       reachedRecipientIds: sortedUnique(reached[index] ?? []),
+      depositedOwnAccountIds: sortedUnique(deposited[index] ?? []),
       unassignedOutflowCount: unassigned[index] ?? 0,
     }),
   );
-  const recipients = new Map<string, ProvenanceRecipient>();
-  for (const id of [...recipientSources.keys()].sort())
-    recipients.set(id, {
-      counterpartyId: id,
-      name: partyName(id),
-      sourceIds: idsOfIndexes(sortedIndexes(recipientSources.get(id)!)),
-    });
+  const reverse = (back: Map<string, Set<number>>) => {
+    const parties = new Map<string, ProvenanceRecipient>();
+    for (const id of [...back.keys()].sort())
+      parties.set(id, {
+        counterpartyId: id,
+        name: partyName(id),
+        sourceIds: idsOfIndexes(sortedIndexes(back.get(id)!)),
+      });
+    return parties;
+  };
 
   return {
     network,
     sources: finalSources,
     outputs,
     transactions,
-    recipients,
+    recipients: reverse(recipientSources),
+    deposits: reverse(depositSources),
     contaminationEvents,
     disclosureEvents,
     bridges,

@@ -21,19 +21,23 @@ export const RAMP_KIND_NAMES: Record<RampKind, string> = {
   gift: 'Gift',
   merchant: 'Merchant',
   person: 'Person',
-  'own-account': 'Own account / service',
+  'own-account': 'Own account',
+  'swap-service': 'Swap service',
 };
 
 /**
  * Class a counterparty of this kind usually has. It is applied as the counterparty's own
- * KYC/noKYC tag (`party:<uuid>`), so provenance inherits it like any other sender tag.
+ * KYC/noKYC tag (`party:<uuid>`), so provenance inherits it like any other sender tag. `null`
+ * means usually neither: a swap service carries back what was swapped in, so switching to it
+ * removes the previous kind's usual class. Kinds left out keep whatever class there is.
  */
-export const RAMP_DEFAULT_CLASS: Partial<Record<RampKind, ProvenanceClass>> = {
+export const RAMP_DEFAULT_CLASS: Partial<Record<RampKind, ProvenanceClass | null>> = {
   exchange: 'kyc',
   broker: 'kyc',
   atm: 'kyc',
   'p2p-cash': 'noKyc',
   'p2p-online': 'noKyc',
+  'swap-service': null,
 };
 
 /** Suggestions for the platform of online P2P trades; any other name is accepted. */
@@ -70,7 +74,7 @@ export const RAMP_TEMPLATES: readonly RampTemplate[] = [
     featured: true,
   },
   { name: 'Phoenix', summary: 'Own Lightning wallet', rampKind: 'own-account', featured: true },
-  { name: 'Boltz', summary: 'Swap service', category: 'Swap service', featured: true },
+  { name: 'Boltz', summary: 'Swap service', rampKind: 'swap-service', featured: true },
   { name: 'Coinbase', summary: 'Exchange, KYC', rampKind: 'exchange', class: 'kyc' },
   { name: 'Bitstamp', summary: 'Exchange, KYC', rampKind: 'exchange', class: 'kyc' },
   { name: 'Bitcoin ATM', summary: 'ATM, KYC', rampKind: 'atm', class: 'kyc' },
@@ -95,7 +99,7 @@ export const RAMP_TEMPLATES: readonly RampTemplate[] = [
     platform: 'HodlHodl',
     class: 'noKyc',
   },
-  { name: 'SideSwap', summary: 'Swap service', category: 'Swap service' },
+  { name: 'SideSwap', summary: 'Swap service', rampKind: 'swap-service' },
 ];
 
 export function counterpartyClass(
@@ -107,9 +111,9 @@ export function counterpartyClass(
 }
 
 /**
- * Set a counterparty's ramp kind and platform in one update. A kind with a usual class sets it
- * when the counterparty has none yet, or still has the previous kind's usual class; a class the
- * user chose is kept. A platform only belongs to online P2P trades.
+ * Set a counterparty's ramp kind and platform in one update. A kind with a usual class (or
+ * usually none) sets it when the counterparty has none yet, or still has the previous kind's
+ * usual class; a class the user chose is kept. A platform only belongs to online P2P trades.
  */
 export function setCounterpartyRamp(
   workspace: Workspace,
@@ -141,12 +145,12 @@ export function setCounterpartyRamp(
       },
     };
   }
-  const wanted = rampKind && RAMP_DEFAULT_CLASS[rampKind];
-  if (wanted && existing.rampKind !== rampKind) {
+  const wanted = rampKind ? RAMP_DEFAULT_CLASS[rampKind] : undefined;
+  if (wanted !== undefined && existing.rampKind !== rampKind) {
     const current = counterpartyClass(next, id);
-    const previous = existing.rampKind && RAMP_DEFAULT_CLASS[existing.rampKind];
-    if (current === undefined || current === previous)
-      next = setProvenanceClass(next, [counterpartyReference(id)], wanted, colors);
+    const previous = existing.rampKind ? RAMP_DEFAULT_CLASS[existing.rampKind] : undefined;
+    if (current !== (wanted ?? undefined) && (current === undefined || current === previous))
+      next = setProvenanceClass(next, [counterpartyReference(id)], wanted ?? undefined, colors);
   }
   return next;
 }

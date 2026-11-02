@@ -31,6 +31,16 @@ describe('counterparty ramp kinds', () => {
     expect(counterpartyClass(own, PARTY)).toBe('kyc');
   });
 
+  it("gives a swap service no class, removing only the previous kind's usual one", () => {
+    const exchange = setCounterpartyRamp(withParty(), PARTY, { rampKind: 'exchange' }, COLORS);
+    const swap = setCounterpartyRamp(exchange, PARTY, { rampKind: 'swap-service' }, COLORS);
+    expect(definition(swap)).toEqual({ id: PARTY, rampKind: 'swap-service' });
+    expect(counterpartyClass(swap, PARTY)).toBeUndefined();
+    const chosen = setProvenanceClass(exchange, [`party:${PARTY}`], 'noKyc', COLORS);
+    const kept = setCounterpartyRamp(chosen, PARTY, { rampKind: 'swap-service' }, COLORS);
+    expect(counterpartyClass(kept, PARTY)).toBe('noKyc');
+  });
+
   it('keeps a class the user chose', () => {
     const chosen = setProvenanceClass(withParty(), [`party:${PARTY}`], 'noKyc', COLORS);
     const atm = setCounterpartyRamp(chosen, PARTY, { rampKind: 'atm' }, COLORS);
@@ -87,5 +97,19 @@ describe('counterparty ramp kinds', () => {
     expect(matchingRampTemplates('robo', []).map((template) => template.name)).toEqual([
       'RoboSats',
     ]);
+  });
+
+  it('creates swap services from their templates without a class', () => {
+    for (const name of ['Boltz', 'SideSwap']) {
+      const template = RAMP_TEMPLATES.find((entry) => entry.name === name)!;
+      const workspace = createCounterpartyFromTemplate(
+        createWorkspace('Templates', 'mainnet'),
+        template,
+        PARTY,
+        COLORS,
+      );
+      expect(definition(workspace)).toEqual({ id: PARTY, rampKind: 'swap-service' });
+      expect(counterpartyClass(workspace, PARTY)).toBeUndefined();
+    }
   });
 });

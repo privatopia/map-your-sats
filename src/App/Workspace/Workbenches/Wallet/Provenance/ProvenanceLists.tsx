@@ -349,6 +349,9 @@ export function SourceList({ viewing }: { viewing: Viewing }) {
               const reached = source.reachedRecipientIds.map(
                 (id) => result.recipients.get(id)?.name ?? counterpartyName(workspace, id),
               );
+              const deposited = source.depositedOwnAccountIds.map(
+                (id) => result.deposits.get(id)?.name ?? counterpartyName(workspace, id),
+              );
               return (
                 <li key={source.id} className="provenance-row" aria-label={source.name}>
                   <div className="provenance-row-summary">
@@ -405,6 +408,12 @@ export function SourceList({ viewing }: { viewing: Viewing }) {
                         </span>
                       )}
                     </span>
+                    {deposited.length > 0 && (
+                      <span className="provenance-field">
+                        <span className="provenance-field-label">Deposited into own account</span>
+                        <Names names={deposited} max={5} />
+                      </span>
+                    )}
                   </div>
                 </li>
               );

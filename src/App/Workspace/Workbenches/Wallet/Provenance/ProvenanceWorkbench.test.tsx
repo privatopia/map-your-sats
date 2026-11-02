@@ -486,6 +486,18 @@ describe('Provenance counterparty templates', () => {
     expect(rows()[0]).toContain(id(2).slice(-8));
   });
 
+  it('creates a swap service from a template, which names the sender but leaves the class open', () => {
+    render(createElement(Harness));
+    const first = screen.getAllByRole('listitem')[0];
+    fireEvent.click(within(first).getByRole('button', { name: /^Edit senders/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Senders' });
+    const templates = within(dialog).getByRole('group', { name: 'Templates' });
+    fireEvent.click(within(templates).getByRole('button', { name: /^Create Boltz/ }));
+    // Still listed: a swap service is neither KYC nor noKYC, so the inflow needs a class.
+    expect(rows()).toHaveLength(2);
+    expect(within(screen.getAllByRole('listitem')[0]).getByText(/Boltz/)).toBeDefined();
+  });
+
   it('offers matching templates while typing and none whose name already exists', () => {
     render(createElement(Harness));
     const first = screen.getAllByRole('listitem')[0];
@@ -627,6 +639,43 @@ describe('Provenance links to outflows', () => {
     expect(within(bridged).getByText('Via Phoenix')).toBeDefined();
     expect(within(bridged).getByText(/^Phoenix \+ Unlabeled inflow/)).toBeDefined();
     expect(within(bridged).queryByRole('button', { name: /^Unlink/ })).toBeNull();
+  });
+
+  it('shows a deposit into an own account apart from the recipients a source reached', () => {
+    render(createElement(Harness, { initial: phoenixPool() }));
+    section('Sources');
+    const funded = screen
+      .getAllByRole('listitem')
+      .find((item) => item.getAttribute('aria-label')?.endsWith(`${id(1).slice(-8)}:0`))!;
+    const deposit = within(funded).getByText('Deposited into own account').parentElement!;
+    expect(within(deposit).getByText('Phoenix')).toBeDefined();
+    const reached = within(funded).getByText('Reached').parentElement!;
+    expect(within(reached).queryByText('Phoenix')).toBeNull();
+  });
+
+  it('explains why a withdrawal from an own account with nothing paid in still needs a class', () => {
+    // Phoenix pays inflow 1 before the only deposit into it (outflow 3).
+    const workspace = phoenixPool();
+    workspace.counterparties!.links[1] = {
+      kind: 'wallet-transaction',
+      counterpartyId: workspace.counterparties!.links[1].counterpartyId,
+      walletId: SAVINGS.id,
+      transactionId: id(1),
+      direction: 'received',
+      walletOutputIds: [`out:${id(1)}:0`],
+    };
+    render(
+      createElement(Harness, {
+        initial: setProvenanceClass(workspace, [`tx:${id(1)}`], undefined, colors),
+      }),
+    );
+    const withdrawal = screen
+      .getAllByRole('listitem')
+      .find((item) => item.getAttribute('aria-label')?.endsWith(id(1).slice(-8)))!;
+    expect(within(withdrawal).getByText(/No deposits into Phoenix before/)).toBeDefined();
+    // Classifying the withdrawal answers it.
+    fireEvent.click(within(withdrawal).getByRole('button', { name: /^KYC/ }));
+    expect(screen.queryByText(/No deposits into Phoenix before/)).toBeNull();
   });
 
   it('sums EUR paid on a pooled withdrawal for the account, not the pooled sources', () => {

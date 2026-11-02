@@ -302,7 +302,9 @@ export function createProvenanceStyleProvider(
           ? transaction.assignedSenderIds.flatMap((id) => sourceName(result, id) ?? [])
           : provenanceSourceNames(transaction.senderSourceIds, result.sources);
       else if (transaction.kind === 'outflow')
-        names = transaction.recipientIds.flatMap((id) => result.recipients.get(id)?.name ?? []);
+        names = transaction.recipientIds.flatMap(
+          (id) => (result.recipients.get(id) ?? result.deposits.get(id))?.name ?? [],
+        );
       return names.length ? names.join(', ') : undefined;
     },
   };

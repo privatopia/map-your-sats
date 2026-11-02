@@ -100,31 +100,30 @@ in the [deployment guide](docs/deployment.md).
 
 ### Validating a release
 
-Each public container release has a signed source tag and a signed mapping that
-names its exact immutable image digest. Do not install from a mutable image tag.
+Each public release is signed by GitHub artifact attestations created by the
+project's Release workflow. The release files are a mapping that names the exact
+immutable image digest, a source archive and `SHA256SUMS`. Do not install from a
+mutable image tag.
 
-Obtain the release-signing public key and its full primary fingerprint through a
-channel you trust. Inspect the key with
-`gpg --show-keys --keyid-format long --with-fingerprint` and import it with
-`gpg --import` only if the fingerprint matches. Then verify both the source tag
-and the release mapping:
+With the [GitHub CLI](https://cli.github.com/), download the three files from
+the release and check them:
 
 ```sh
 TAG=v0.1.0
-git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
-git verify-tag "$TAG"
-ASSET="chaingraph-$TAG.release.json"
-# Download "$ASSET" and "$ASSET.asc" from the release, then:
-gpg --verify "$ASSET.asc" "$ASSET"
+REPO=privatopia/map-your-sats
+gh release download "$TAG" --repo "$REPO"
+sha256sum --check SHA256SUMS
+for file in SHA256SUMS chaingraph-"$TAG".release.json chaingraph-"$TAG"-source.tar.gz; do
+  gh attestation verify "$file" --repo "$REPO"
+done
+gh attestation verify "oci://ghcr.io/$REPO:${TAG#v}" --repo "$REPO"
 ```
 
-Both checks must report a good signature from the expected primary fingerprint.
-GnuPG may warn that the key is not certified with a trusted signature. That
-means you have not marked it trusted locally; still require the fingerprint.
-Confirm that the mapping's source commit equals
-`git rev-parse "$TAG^{commit}"`, then deploy `image.name@image.indexDigest` from
-the mapping as `CHAINGRAPH_IMAGE`. The [deployment guide](docs/deployment.md)
-covers that path. Advanced users can
+Every check must succeed. An attestation proves that the file or image was
+built by a workflow in that repository; it does not review the source. Confirm
+that the mapping's `source.tag` is `$TAG`, then deploy
+`image.name@image.indexDigest` from the mapping as `CHAINGRAPH_IMAGE`. The
+[deployment guide](docs/deployment.md) covers that path. Advanced users can
 [rebuild and compare a native OCI descriptor](REPRODUCIBILITY.md).
 
 ## Using Chaingraph
