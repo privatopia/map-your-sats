@@ -512,28 +512,7 @@ describe('Provenance links to outflows', () => {
   });
 
   it('shows the pool an inflow from an own account still inherits from', () => {
-    let workspace = swapFixture();
-    const venue = '20000000-0000-4000-8000-000000000009';
-    workspace = saveCounterparty(workspace, { id: venue, name: 'Phoenix' });
-    workspace.counterparties!.definitions = [{ id: venue, rampKind: 'own-account' }];
-    workspace.counterparties!.links = [
-      {
-        kind: 'wallet-transaction',
-        counterpartyId: venue,
-        walletId: SAVINGS.id,
-        transactionId: id(3),
-        direction: 'sent',
-        walletOutputIds: [`out:${id(1)}:0`],
-      },
-      {
-        kind: 'wallet-transaction',
-        counterpartyId: venue,
-        walletId: SAVINGS.id,
-        transactionId: id(4),
-        direction: 'received',
-        walletOutputIds: [`out:${id(4)}:0`],
-      },
-    ];
+    const workspace = phoenixPool();
     render(createElement(Harness, { initial: workspace }));
     section('Bridged');
     const [bridged] = screen.getAllByRole('listitem');
@@ -542,6 +521,46 @@ describe('Provenance links to outflows', () => {
     expect(within(bridged).queryByRole('button', { name: /^Unlink/ })).toBeNull();
   });
 
+  it('sums EUR paid on a pooled withdrawal for the account, not the pooled sources', () => {
+    render(
+      createElement(Harness, {
+        initial: setTransactionFiat(phoenixPool(), id(4), { amount: 300 }),
+      }),
+    );
+    section('Sources');
+    const recorded = screen.getAllByText(/in 1 recorded inflow/);
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0].closest('li')?.getAttribute('aria-label')).toBe('Phoenix');
+  });
+});
+
+function phoenixPool() {
+  let workspace = swapFixture();
+  const venue = '20000000-0000-4000-8000-000000000009';
+  workspace = saveCounterparty(workspace, { id: venue, name: 'Phoenix' });
+  workspace.counterparties!.definitions = [{ id: venue, rampKind: 'own-account' }];
+  workspace.counterparties!.links = [
+    {
+      kind: 'wallet-transaction',
+      counterpartyId: venue,
+      walletId: SAVINGS.id,
+      transactionId: id(3),
+      direction: 'sent',
+      walletOutputIds: [`out:${id(1)}:0`],
+    },
+    {
+      kind: 'wallet-transaction',
+      counterpartyId: venue,
+      walletId: SAVINGS.id,
+      transactionId: id(4),
+      direction: 'received',
+      walletOutputIds: [`out:${id(4)}:0`],
+    },
+  ];
+  return workspace;
+}
+
+describe('Provenance disclosures', () => {
   it('lists noKYC coins paid to a KYC venue beside the mixing events', () => {
     let workspace = classified();
     const exchange = '20000000-0000-4000-8000-000000000008';

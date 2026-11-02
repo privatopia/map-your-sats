@@ -94,7 +94,7 @@ export function worklistProgress(result: ProvenanceResult) {
 
 /** EUR recorded as paid on inflows each source sent, as a plain sum where recorded. */
 export function fiatPaidBySource(
-  result: Pick<ProvenanceResult, 'transactions'>,
+  result: Pick<ProvenanceResult, 'transactions'> & Partial<Pick<ProvenanceResult, 'bridges'>>,
   workspace: { annotations: Pick<Workspace['annotations'], 'fiat'> },
 ): ReadonlyMap<string, { amount: number; count: number }> {
   const sums = new Map<string, { amount: number; count: number }>();
@@ -104,7 +104,12 @@ export function fiatPaidBySource(
     if (transaction.kind !== 'inflow') continue;
     const record = records[`tx:${transaction.transactionId}`];
     if (record?.amount === undefined || record.currency !== 'EUR') continue;
-    for (const id of transaction.senderSourceIds) {
+    // A purchase withdrawn from an own account was paid to that account, not to the sources
+    // pooled in it.
+    const ids = result.bridges?.has(transaction.transactionId)
+      ? transaction.assignedSenderIds.map((id) => `party:${id}`)
+      : transaction.senderSourceIds;
+    for (const id of ids) {
       const sum = sums.get(id) ?? { amount: 0, count: 0 };
       sum.amount = Math.round((sum.amount + record.amount) * 100) / 100;
       sum.count++;
