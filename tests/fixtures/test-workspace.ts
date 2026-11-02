@@ -9,22 +9,35 @@ import {
   applyBatchLabel,
   applyEntityNote,
 } from '../../src/Core/Workspace/Annotations/batchMetadata';
-import { setTransactionFiat } from '../../src/Core/Workspace/Annotations/fiat';
+import { linkInflowToOutflows } from '../../src/Core/Workspace/Annotations/bridges';
+import { setTransactionFiat, type FiatChange } from '../../src/Core/Workspace/Annotations/fiat';
+import { decideOwnWallet } from '../../src/Core/Workspace/Annotations/ownWallets';
 import {
   saveCounterparty,
   setCounterpartySelection,
 } from '../../src/Core/Workspace/Counterparties/counterparties';
+import {
+  createCounterpartyFromTemplate,
+  RAMP_TEMPLATES,
+  setCounterpartyRamp,
+} from '../../src/Core/Workspace/Counterparties/rampProfiles';
+import type { RampKind } from '../../src/Core/Workspace/Counterparties/counterpartyRecords';
 import { walletTransactionCounterpartySubject } from '../../src/Core/Workspace/Counterparties/walletCounterpartySubjects';
 import { createWorkspace } from '../../src/Core/Workspace/createWorkspace';
+import { findPossibleOwnWallets } from '../../src/Core/Workspace/Provenance/possibleOwnWallets';
 import { setProvenanceClass } from '../../src/Core/Workspace/Provenance/provenanceTags';
-import { deriveAddresses } from '../../src/Core/Workspace/Wallets/walletDerivation';
+import { createLndWallets, readLndAccounts } from '../../src/Core/Workspace/Wallets/lndAccounts';
+import { walletScanFloor } from '../../src/Core/Workspace/Wallets/scanning';
+import { deriveWalletAddresses } from '../../src/Core/Workspace/Wallets/walletDerivation';
 import type { Wallet, WalletAddress } from '../../src/Core/Workspace/Wallets/wallets';
 import type { Workspace } from '../../src/Core/Workspace/workspace';
 
 /**
  * A made-up testnet4 workspace that tells one provenance story: KYC exchange buys, noKYC
  * cash purchases, a gift, internal moves, one contamination event, a CoinJoin-like
- * transaction and labelled payments. Every key comes from TEST_WORKSPACE_SEED_PHRASE below;
+ * transaction and labelled payments, followed by scenarios for ramp kinds, own accounts,
+ * swap links, possible own wallets, a Whirlpool mix and an Umbrel LND node (see
+ * `docs/test-workspace.md`). Every key comes from TEST_WORKSPACE_SEED_PHRASE below;
  * transaction IDs are hashes of fixed names and the transactions never existed on any chain.
  */
 
@@ -130,12 +143,99 @@ const WALLET_PLANS = [
   },
 ] as const satisfies readonly Omit<WalletPlan, 'id'>[];
 
-export type TestWalletKey = (typeof WALLET_PLANS)[number]['key'];
+/** Wallets of the Umbrel LND group, by the label the LND import gives each account. */
+const UMBREL_WALLET_KEYS = {
+  nested: 'umbrelNested',
+  segwit: 'umbrelSegwit',
+  taproot: 'umbrelTaproot',
+} as const;
+
+export type TestWalletKey =
+  | (typeof WALLET_PLANS)[number]['key']
+  | (typeof UMBREL_WALLET_KEYS)[keyof typeof UMBREL_WALLET_KEYS];
 
 /** Account public keys derived from the public test seed. Private keys never leave this call. */
 function accountKey(plan: Omit<WalletPlan, 'id'>): string {
   const seed = sha256(encoder.encode(TEST_WORKSPACE_SEED_PHRASE));
   return HDKey.fromMasterSeed(seed, plan.versions).derive(plan.path).publicExtendedKey;
+}
+
+// ---- Umbrel LND node ------------------------------------------------------------------------
+
+/** Group name the LND import uses for the Umbrel wallets. */
+export const UMBREL_LND_GROUP = 'Umbrel LND';
+const UMBREL_COLOR = '#d6b34a';
+/**
+ * Keys LND has handed out per account, as `lncli wallet accounts list` reports them. The
+ * story uses receive indexes 0 and 23 of the nested account, its first change index and the
+ * first change index of the taproot account.
+ */
+const UMBREL_KEY_COUNTS = {
+  nested: { external: 26, internal: 1 },
+  segwit: { external: 0, internal: 0 },
+  taproot: { external: 0, internal: 1 },
+};
+
+/**
+ * A fake `lncli wallet accounts list` export of the Umbrel node, shaped like lncli's own JSON.
+ * The node's seed is derived from the public test seed phrase with its own suffix, so its m/49'
+ * account does not repeat the P2P stack wallet. Only public keys are included.
+ */
+export function buildUmbrelLndAccounts(): string {
+  const seed = sha256(encoder.encode(`${TEST_WORKSPACE_SEED_PHRASE} / umbrel lnd node`));
+  const key = (path: string, versions: { private: number; public: number }) =>
+    HDKey.fromMasterSeed(seed, versions).derive(path).publicExtendedKey;
+  const account = (
+    name: string,
+    addressType: string,
+    path: string,
+    versions: { private: number; public: number },
+    counts = { external: 0, internal: 0 },
+  ) => ({
+    name,
+    address_type: addressType,
+    extended_public_key: key(path, versions),
+    master_key_fingerprint: null,
+    derivation_path: path,
+    external_key_count: counts.external,
+    internal_key_count: counts.internal,
+    watch_only: false,
+  });
+  return `${JSON.stringify(
+    {
+      accounts: [
+        account(
+          'default',
+          'HYBRID_NESTED_WITNESS_PUBKEY_HASH',
+          "m/49'/1'/0'",
+          UPUB,
+          UMBREL_KEY_COUNTS.nested,
+        ),
+        account('default', 'WITNESS_PUBKEY_HASH', "m/84'/1'/0'", VPUB, UMBREL_KEY_COUNTS.segwit),
+        account('default', 'TAPROOT_PUBKEY', "m/86'/1'/0'", TPUB, UMBREL_KEY_COUNTS.taproot),
+        account('act:0', 'WITNESS_PUBKEY_HASH', "m/1017'/1'/0'", TPUB),
+      ],
+    },
+    null,
+    4,
+  )}\n`;
+}
+
+/** The Umbrel wallets exactly as the LND import creates them, with fixed IDs. */
+function umbrelWallets(): Record<
+  (typeof UMBREL_WALLET_KEYS)[keyof typeof UMBREL_WALLET_KEYS],
+  Wallet
+> {
+  const plans = readLndAccounts(buildUmbrelLndAccounts(), NETWORK).flatMap((plan) =>
+    plan.kind === 'wallet' ? [plan] : [],
+  );
+  const created = createLndWallets(plans, UMBREL_LND_GROUP, UMBREL_COLOR);
+  return Object.fromEntries(
+    plans.map((plan, index) => [
+      UMBREL_WALLET_KEYS[plan.label],
+      { ...created[index], id: fixedUuid(11 + index) },
+    ]),
+  ) as Record<(typeof UMBREL_WALLET_KEYS)[keyof typeof UMBREL_WALLET_KEYS], Wallet>;
 }
 
 // ---- Outside world ----------------------------------------------------------------------------
@@ -161,6 +261,7 @@ export interface Coin extends Script {
   txid: string;
   vout: number;
   sats: number;
+  height: number;
   wallet?: TestWalletKey;
 }
 interface Destination extends Script {
@@ -169,38 +270,44 @@ interface Destination extends Script {
 }
 
 class StoryBuilder {
-  readonly transactions: Transaction[] = [];
-  private readonly used = new Map<string, { branch: 0 | 1; index: number }[]>();
+  private readonly added: { transaction: Transaction; order: number }[] = [];
   private readonly next = new Map<string, number>();
   private readonly derived = new Map<string, WalletAddress[]>();
   private readonly spent = new Set<string>();
-  private lastHeight = 0;
 
   constructor(private readonly wallets: Record<TestWalletKey, Wallet>) {}
 
-  /** Next unused receive (0) or change (1) address of a wallet. */
-  address(wallet: TestWalletKey, branch: 0 | 1 = 0): Script & { wallet: TestWalletKey } {
-    const slot = `${wallet}/${branch}`;
-    const index = this.next.get(slot) ?? 0;
-    this.next.set(slot, index + 1);
-    const { address, scriptHex } = this.walletAddress(wallet, branch, index);
-    return { address, hex: scriptHex, wallet };
+  /** Every transaction in block order; same-height transactions keep the order they were added. */
+  get transactions(): Transaction[] {
+    return [...this.added]
+      .sort(
+        (a, b) =>
+          a.transaction.status!.blockHeight! - b.transaction.status!.blockHeight! ||
+          a.order - b.order,
+      )
+      .map((entry) => entry.transaction);
   }
 
-  private walletAddress(wallet: TestWalletKey, branch: 0 | 1, index: number) {
+  /** Next unused receive (0) or change (1) address of a wallet. */
+  address(wallet: TestWalletKey, branch: 0 | 1 = 0): Script & { wallet: TestWalletKey } {
+    return this.addressAt(wallet, branch, this.next.get(`${wallet}/${branch}`) ?? 0);
+  }
+
+  /** A wallet address at an explicit index, as a node that skips indexes hands them out. */
+  addressAt(
+    wallet: TestWalletKey,
+    branch: 0 | 1,
+    index: number,
+  ): Script & { wallet: TestWalletKey } {
     const slot = `${wallet}/${branch}`;
+    this.next.set(slot, Math.max(this.next.get(slot) ?? 0, index + 1));
     let list = this.derived.get(slot);
     if (!list || list.length <= index) {
-      const plan = this.wallets[wallet];
-      list = deriveAddresses(plan.key, NETWORK, plan.scriptType, branch, 0, index + SCAN_GAP + 1);
+      list = deriveWalletAddresses(this.wallets[wallet], NETWORK, branch, 0, index + SCAN_GAP + 1);
       this.derived.set(slot, list);
     }
-    const entry = list[index];
-    const used = this.used.get(wallet) ?? [];
-    if (!used.some((item) => item.branch === branch && item.index === index))
-      used.push({ branch, index });
-    this.used.set(wallet, used);
-    return { address: entry.address, scriptHex: scriptHexOf(entry.address) };
+    const { address } = list[index];
+    return { address, hex: scriptHexOf(address), wallet };
   }
 
   /**
@@ -213,8 +320,6 @@ class StoryBuilder {
     inputs: readonly (Coin | { outside: Script; sats: number })[],
     outputs: readonly Destination[],
   ): { txid: string; coins: Coin[] } {
-    if (height < this.lastHeight) throw new Error(`${name} is out of story order.`);
-    this.lastHeight = height;
     const txid = hashHex(`tx:${name}`);
     const vin = inputs.map((input, index) => {
       if ('outside' in input)
@@ -229,6 +334,7 @@ class StoryBuilder {
         };
       const key = `${input.txid}:${input.vout}`;
       if (this.spent.has(key)) throw new Error(`${name} spends ${key} twice.`);
+      if (input.height > height) throw new Error(`${name} spends ${key} before it confirmed.`);
       this.spent.add(key);
       return {
         txid: input.txid,
@@ -249,16 +355,19 @@ class StoryBuilder {
       value: btc(output.sats),
       scriptPubKey: { hex: output.hex, address: output.address },
     }));
-    this.transactions.push({
-      txid,
-      vin,
-      vout,
-      vsize: 11 + inputs.length * 68 + outputs.length * 34,
-      status: {
-        kind: 'confirmed',
-        blockHeight: height,
-        blocktime: timeAt(height),
-        time: timeAt(height),
+    this.added.push({
+      order: this.added.length,
+      transaction: {
+        txid,
+        vin,
+        vout,
+        vsize: 11 + inputs.length * 68 + outputs.length * 34,
+        status: {
+          kind: 'confirmed',
+          blockHeight: height,
+          blocktime: timeAt(height),
+          time: timeAt(height),
+        },
       },
     });
     return {
@@ -267,6 +376,7 @@ class StoryBuilder {
         txid,
         vout: n,
         sats: output.sats,
+        height,
         address: output.address,
         hex: output.hex,
         wallet: output.wallet,
@@ -274,7 +384,10 @@ class StoryBuilder {
     };
   }
 
-  /** Wallet records as a completed scan leaves them: used addresses plus the gap, with history. */
+  /**
+   * Wallet records as a completed scan leaves them: used addresses plus the gap, or the
+   * wallet's scan floor when it is larger, with history.
+   */
   finishWallets(): Wallet[] {
     const history = new Map<string, { tx_hash: string; height: number }[]>();
     for (const transaction of this.transactions) {
@@ -289,19 +402,14 @@ class StoryBuilder {
         history.set(address, entries);
       }
     }
-    return Object.values(this.wallets).map((wallet) => {
-      const plan = WALLET_PLANS.find((item) => item.name === wallet.name)!;
+    return (Object.entries(this.wallets) as [TestWalletKey, Wallet][]).map(([key, wallet]) => {
       const addresses: WalletAddress[] = [];
       for (const branch of [0, 1] as const) {
-        const count = (this.next.get(`${plan.key}/${branch}`) ?? 0) + SCAN_GAP;
-        for (const entry of deriveAddresses(
-          wallet.key,
-          NETWORK,
-          wallet.scriptType,
-          branch,
-          0,
-          count,
-        )) {
+        const count = Math.max(
+          (this.next.get(`${key}/${branch}`) ?? 0) + SCAN_GAP,
+          walletScanFloor(wallet, branch),
+        );
+        for (const entry of deriveWalletAddresses(wallet, NETWORK, branch, 0, count)) {
           const entries = history.get(entry.address);
           addresses.push(entries ? { ...entry, history: entries } : entry);
         }
@@ -329,14 +437,38 @@ const PARTIES = {
   bitpanda: { id: fixedUuid(102), name: 'Bitpanda', category: 'Exchange' },
   coinbase: { id: fixedUuid(103), name: 'Coinbase', category: 'Exchange' },
   joe: { id: fixedUuid(104), name: 'Joe (P2P)', category: 'P2P cash' },
-  bisq: { id: fixedUuid(105), name: 'Bisq trade', category: 'P2P cash' },
+  bisq: { id: fixedUuid(105), name: 'Bisq trade', category: 'P2P online' },
   parents: { id: fixedUuid(106), name: 'Parents', category: 'Family' },
+  krakenAccount: { id: fixedUuid(107), name: 'Kraken account', category: 'Own account' },
+  phoenix: { id: fixedUuid(108), name: 'Phoenix' },
   hardwareShop: { id: fixedUuid(201), name: 'Hardware shop', category: 'Merchant' },
   friendLoan: { id: fixedUuid(202), name: 'Friend loan', category: 'Friend' },
   anna: { id: fixedUuid(203), name: 'P2P sale to Anna', category: 'P2P buyer' },
+  bisqBuyer: { id: fixedUuid(204), name: 'P2P sale on Bisq', category: 'P2P buyer' },
+  channels: { id: fixedUuid(205), name: 'Lightning channels', category: 'Lightning' },
 } as const;
 export type TestPartyKey = keyof typeof PARTIES;
 export const TEST_PARTIES: Readonly<Record<TestPartyKey, { id: string; name: string }>> = PARTIES;
+
+/** Ramp kinds as the counterparty editor records them; each applies its usual class. */
+const RAMPS: Partial<Record<TestPartyKey, { rampKind: RampKind; platform?: string }>> = {
+  kraken: { rampKind: 'exchange' },
+  bitpanda: { rampKind: 'exchange' },
+  coinbase: { rampKind: 'exchange' },
+  joe: { rampKind: 'p2p-cash' },
+  bisq: { rampKind: 'p2p-online', platform: 'Bisq' },
+  parents: { rampKind: 'gift' },
+  krakenAccount: { rampKind: 'own-account' },
+  hardwareShop: { rampKind: 'merchant' },
+  bisqBuyer: { rampKind: 'p2p-online', platform: 'Bisq' },
+};
+
+/** Made-up evidence: the SHA-256 of a fixed text. No such file exists. */
+export const TEST_EVIDENCE = {
+  name: 'TEST-DATA bitpanda-statement.pdf',
+  sha256: bytesToHex(sha256(encoder.encode('made-up test data: Bitpanda statement, not a file'))),
+  note: 'Test data: a made-up hash of a fixed text, not of a real file.',
+};
 
 // ---- The story --------------------------------------------------------------------------------
 
@@ -348,6 +480,8 @@ interface Inflow {
   kind?: 'kyc' | 'noKyc';
   eur?: number;
   premiumPercent?: number;
+  /** Further trade details: fee, method, date, reference, evidence. */
+  details?: FiatChange;
 }
 interface Outflow {
   name: string;
@@ -356,6 +490,7 @@ interface Outflow {
   recipient?: TestPartyKey;
   eur?: number;
   premiumPercent?: number;
+  details?: FiatChange;
 }
 
 /** Story landmarks the tests and the guided tour refer to. */
@@ -377,25 +512,69 @@ export interface TestWorkspaceStory {
   noKycChain: string[];
   /** The Post-mix coin that inherits the CoinJoin's outside inputs. */
   postMixCoin: string;
+  /** Scenarios for ramps, bridges, possible own wallets, CoinJoins and the Umbrel node. */
+  scenarios: TestWorkspaceScenarios;
+}
+
+export interface TestWorkspaceScenarios {
+  ramps: { exchangeBuy: string; cashMeetup: string; sale: string };
+  /** Own account at a KYC venue: withdrawals before, between and after two deposits. */
+  krakenAccount: {
+    withdrawals: { before: string; between: string; after: string };
+    kycDeposit: string;
+    noKycDeposit: string;
+    afterCoin: string;
+  };
+  /** Untagged Lightning wallet: an early withdrawal and a pool of KYC and noKYC deposits. */
+  phoenix: {
+    earlyWithdrawal: string;
+    kycDeposit: string;
+    noKycDeposit: string;
+    withdrawal: string;
+  };
+  /** Two separate 1:1 swaps, one KYC and one noKYC. */
+  boltz: { outputId: string; inflow: string }[];
+  /** One N:M link combining a KYC and a noKYC payment. */
+  sideSwap: { outputIds: string[]; inflows: string[] };
+  ownWallets: {
+    /** A to X to C, swept in full: an unconfirmed, high-scoring suggestion. */
+    sweep: { address: string; transactions: string[] };
+    /** Three outside hops, confirmed as an own wallet. */
+    confirmed: { name: string; addresses: string[]; transactions: string[]; arrival: string };
+    /** An outside input joins on the way. */
+    mixed: { address: string; transactions: string[] };
+    /** A round 0.01 BTC payment that later forwards into a wallet. */
+    round: { address: string; transactions: string[] };
+  };
+  whirlpool: { transaction: string; postMixCoin: string };
+  umbrel: {
+    /** Receive index past the gap limit of 20. */
+    farReceive: { index: number; address: string; transaction: string };
+    nestedChange: { address: string; transaction: string };
+    taprootChange: { address: string; transaction: string };
+  };
 }
 
 const out = (coin: Coin) => `out:${coin.txid}:${coin.vout}`;
 
 /** Build the test workspace. Deterministic: every call returns an identical document. */
 export function buildTestWorkspace(): TestWorkspaceStory {
-  const wallets = Object.fromEntries(
-    WALLET_PLANS.map((plan, index) => [
-      plan.key,
-      {
-        id: fixedUuid(index + 1),
-        name: plan.name,
-        key: accountKey(plan),
-        scriptType: plan.scriptType,
-        color: plan.color,
-        addresses: [],
-      } as Wallet,
-    ]),
-  ) as Record<TestWalletKey, Wallet>;
+  const wallets = {
+    ...Object.fromEntries(
+      WALLET_PLANS.map((plan, index) => [
+        plan.key,
+        {
+          id: fixedUuid(index + 1),
+          name: plan.name,
+          key: accountKey(plan),
+          scriptType: plan.scriptType,
+          color: plan.color,
+          addresses: [],
+        } as Wallet,
+      ]),
+    ),
+    ...umbrelWallets(),
+  } as Record<TestWalletKey, Wallet>;
   const story = new StoryBuilder(wallets);
   const inflows: Inflow[] = [];
   const outflows: Outflow[] = [];
@@ -749,6 +928,412 @@ export function buildTestWorkspace(): TestWorkspaceStory {
     'Move the rest of the gift',
   );
 
+  // ---- Scenarios: ramps, own accounts, swaps, possible own wallets, mixes, Umbrel ----
+  // These follow the main story in mid and late 2026. Transactions are put in block order
+  // when the document is assembled, so each scenario reads top to bottom.
+
+  /** Calendar date some days before a block, as a trade date. */
+  const tradeDate = (height: number, daysBefore: number) =>
+    new Date((timeAt(height) - daysBefore * 86_400) * 1000).toISOString().slice(0, 10);
+  /** A withdrawal from an outside service that keeps its own change. */
+  const withdraw = (
+    name: string,
+    height: number,
+    from: Script,
+    to: Script & { wallet: TestWalletKey },
+    sats: number,
+    sender?: TestPartyKey,
+    label?: string,
+  ) => {
+    const reserve = 30_000_000;
+    const tx = story.add(
+      name,
+      height,
+      [{ outside: from, sats: reserve }],
+      [
+        { ...to, sats },
+        { ...from, sats: reserve - sats - 1_500 },
+      ],
+    );
+    inflows.push({ name, txid: tx.txid, wallet: to.wallet, sender });
+    if (label) labels.push([`tx:${tx.txid}`, label]);
+    return tx.coins[0];
+  };
+  /** A swap service paying the user from its own funds, with no change. */
+  const swapIn = (
+    name: string,
+    height: number,
+    from: Script,
+    to: Script & { wallet: TestWalletKey },
+    sats: number,
+    label: string,
+  ) => {
+    const tx = story.add(name, height, [{ outside: from, sats: sats + 1_000 }], [{ ...to, sats }]);
+    inflows.push({ name, txid: tx.txid, wallet: to.wallet });
+    labels.push([`tx:${tx.txid}`, label]);
+    return tx.coins[0];
+  };
+
+  // Ramps: a Bitpanda buy with its fee, method, reference and a statement, a cash meetup with
+  // a premium and a sale on Bisq with a premium and a trade fee.
+  const bitpanda3 = exchangeBuy('bitpanda', 'savings', 18, 12, 3_000);
+  inflows.at(-1)!.details = {
+    feeAmount: 44.85,
+    feeCurrency: 'EUR',
+    method: 'sepa',
+    tradeDate: tradeDate(at(18, 12), 2),
+    externalRef: 'TEST-BP-2026-0001',
+    evidence: [TEST_EVIDENCE],
+  };
+  const exchangeBuyTx = inflows.at(-1)!.txid;
+  const joe3 = cashBuy('joe', 18, 15, 4_000, 6);
+  inflows.at(-1)!.details = { method: 'cash', tradeDate: tradeDate(at(18, 15), 0) };
+  const cashMeetupTx = inflows.at(-1)!.txid;
+  const bisqSale = pay(
+    'sale on bisq',
+    at(18, 20),
+    [anna2.change],
+    'p2p',
+    outsideAddress('Bisq buyer'),
+    400_000,
+    {
+      recipient: 'bisqBuyer',
+      eur: 387.3,
+      premiumPercent: 3,
+      details: {
+        feeAmount: 0.00012,
+        feeCurrency: 'BTC',
+        method: 'sepa',
+        externalRef: 'TEST-BISQ-0002',
+      },
+    },
+    'Sale on Bisq',
+  );
+
+  // Kraken account: the user's own account at a KYC venue. A withdrawal before any deposit,
+  // a KYC deposit, a withdrawal, a noKYC deposit (disclosed to Kraken) and a last withdrawal
+  // (to the Umbrel node, further below) that carries both.
+  const krakenAccount = outsideAddress('Kraken account withdrawals');
+  const krakenBefore = withdraw(
+    'kraken account withdrawal 1',
+    at(19, 2),
+    krakenAccount,
+    story.address('spending'),
+    300_000,
+    'krakenAccount',
+  );
+  const krakenKycDeposit = pay(
+    'kraken account kyc deposit',
+    at(19, 8),
+    [bitpanda3],
+    'savings',
+    outsideAddress('Kraken deposit address 1'),
+    1_500_000,
+    { recipient: 'krakenAccount' },
+    'Deposit to Kraken',
+  );
+  const krakenBetween = withdraw(
+    'kraken account withdrawal 2',
+    at(19, 15),
+    krakenAccount,
+    story.address('spending'),
+    400_000,
+    'krakenAccount',
+  );
+  const krakenNoKycDeposit = pay(
+    'kraken account nokyc deposit',
+    at(19, 22),
+    [joe3],
+    'p2p',
+    outsideAddress('Kraken deposit address 2'),
+    800_000,
+    { recipient: 'krakenAccount' },
+    'Deposit cash coins to Kraken',
+  );
+
+  // Phoenix: an untagged Lightning wallet. Its first withdrawal comes before anything was
+  // sent to it; then a KYC and a noKYC top-up pool together and a withdrawal carries both.
+  const phoenixNode = outsideAddress('Phoenix service', 'p2tr');
+  const phoenixEarly = withdraw(
+    'phoenix withdrawal 1',
+    at(19, 5),
+    phoenixNode,
+    story.address('spending'),
+    150_000,
+    'phoenix',
+  );
+  const phoenixKyc = pay(
+    'phoenix kyc deposit',
+    at(20, 4),
+    [krakenBefore],
+    'spending',
+    outsideAddress('Phoenix swap-in 1', 'p2tr'),
+    250_000,
+    { recipient: 'phoenix' },
+    'Top up Phoenix',
+  );
+  const phoenixNoKyc = pay(
+    'phoenix nokyc deposit',
+    at(20, 9),
+    [krakenNoKycDeposit.change],
+    'p2p',
+    outsideAddress('Phoenix swap-in 2', 'p2tr'),
+    200_000,
+    { recipient: 'phoenix' },
+    'Top up Phoenix',
+  );
+  withdraw(
+    'phoenix withdrawal 2',
+    at(20, 14),
+    phoenixNode,
+    story.address('spending'),
+    300_000,
+    'phoenix',
+  );
+  const phoenixWithdrawal = inflows.at(-1)!.txid;
+
+  // Boltz: two separate 1:1 swaps out and back in, one KYC and one noKYC.
+  const boltzOut1 = pay(
+    'boltz swap out 1',
+    at(20, 18),
+    [krakenBetween],
+    'spending',
+    outsideAddress('Boltz lockup 1', 'p2tr'),
+    200_000,
+    {},
+    'Boltz swap out',
+  );
+  const boltzIn1 = swapIn(
+    'boltz swap in 1',
+    at(20, 18) + 3,
+    outsideAddress('Boltz claim 1', 'p2tr'),
+    story.address('savings'),
+    198_900,
+    'Boltz swap back in',
+  );
+  const boltzOut2 = pay(
+    'boltz swap out 2',
+    at(21, 2),
+    [phoenixNoKyc.change],
+    'p2p',
+    outsideAddress('Boltz lockup 2', 'p2tr'),
+    150_000,
+    {},
+    'Boltz swap out',
+  );
+  const boltzIn2 = swapIn(
+    'boltz swap in 2',
+    at(21, 2) + 4,
+    outsideAddress('Boltz claim 2', 'p2tr'),
+    story.address('p2p'),
+    149_100,
+    'Boltz swap back in',
+  );
+
+  // Umbrel LND: nested receive at index 0, a channel open with native change, a receive at
+  // index 23 (past a gap limit of 20) and a channel open whose change goes to the taproot
+  // account, which receives nothing else.
+  const umbrelFunding = move(
+    'fund umbrel',
+    at(21, 5),
+    [boltzOut1.change],
+    story.addressAt('umbrelNested', 0, 0),
+    'Fund the Umbrel node',
+  );
+  const channel1 = pay(
+    'umbrel channel open 1',
+    at(21, 8),
+    [umbrelFunding],
+    'umbrelNested',
+    outsideAddress('Lightning channel 1', 'p2wsh'),
+    150_000,
+    { recipient: 'channels' },
+    'Open a Lightning channel',
+  );
+  const umbrelFar = story.addressAt('umbrelNested', 0, 23);
+  const krakenAfter = withdraw(
+    'kraken account withdrawal 3',
+    at(21, 12),
+    krakenAccount,
+    umbrelFar,
+    1_200_000,
+    'krakenAccount',
+  );
+  const umbrelTaprootChange = story.address('umbrelTaproot', 1);
+  const channel2 = story.add(
+    'umbrel channel open 2',
+    at(21, 20),
+    [krakenAfter],
+    [
+      { ...outsideAddress('Lightning channel 2', 'p2wsh'), sats: 800_000 },
+      { ...umbrelTaprootChange, sats: krakenAfter.sats - 800_000 - 1_600 },
+    ],
+  );
+  outflows.push({
+    name: 'umbrel channel open 2',
+    txid: channel2.txid,
+    wallet: 'umbrelNested',
+    recipient: 'channels',
+  });
+  labels.push([`tx:${channel2.txid}`, 'Open a second Lightning channel']);
+
+  // SideSwap: a KYC and a noKYC payment swapped to Liquid and back in two payouts (N:M).
+  const sideSwapOut1 = pay(
+    'sideswap peg-in 1',
+    at(21, 15),
+    [krakenKycDeposit.change],
+    'savings',
+    outsideAddress('SideSwap peg-in 1'),
+    500_000,
+    {},
+    'SideSwap swap to Liquid',
+  );
+  const sideSwapOut2 = pay(
+    'sideswap peg-in 2',
+    at(21, 15) + 1,
+    [boltzOut2.change],
+    'p2p',
+    outsideAddress('SideSwap peg-in 2'),
+    300_000,
+    {},
+    'SideSwap swap to Liquid',
+  );
+  const sideSwapPegOut = outsideAddress('SideSwap peg-out wallet');
+  const sideSwapIn = [
+    withdraw(
+      'sideswap return 1',
+      at(21, 16),
+      sideSwapPegOut,
+      story.address('spending'),
+      600_000,
+      undefined,
+      'SideSwap swap back',
+    ),
+    withdraw(
+      'sideswap return 2',
+      at(21, 17),
+      sideSwapPegOut,
+      story.address('spending'),
+      195_500,
+      undefined,
+      'SideSwap swap back',
+    ),
+  ];
+
+  // A Whirlpool-shaped mix: a P2P coin is split to the pool size, then mixed with four other
+  // participants into five equal 0.01 BTC outputs; one goes to Post-mix.
+  const premixSplit = story.add(
+    'whirlpool premix',
+    at(21, 25),
+    [sideSwapOut2.change],
+    [
+      { ...story.address('p2p', 1), sats: 1_003_500 },
+      { ...story.address('p2p', 1), sats: sideSwapOut2.change.sats - 1_003_500 - 1_600 },
+    ],
+  );
+  internal.push(premixSplit.txid);
+  labels.push([`tx:${premixSplit.txid}`, 'Prepare a coin for Whirlpool']);
+  const whirlpoolPeers = [1, 2, 3, 4].map((n) => ({
+    input: outsideAddress(`Whirlpool peer ${n} input`),
+    output: outsideAddress(`Whirlpool peer ${n} output`),
+  }));
+  const whirlpool = story.add(
+    'whirlpool mix',
+    at(22, 1),
+    [premixSplit.coins[0], ...whirlpoolPeers.map((p) => ({ outside: p.input, sats: 1_003_500 }))],
+    [
+      ...whirlpoolPeers.slice(0, 2).map((p) => ({ ...p.output, sats: 1_000_000 })),
+      { ...story.address('postmix'), sats: 1_000_000 },
+      ...whirlpoolPeers.slice(2).map((p) => ({ ...p.output, sats: 1_000_000 })),
+    ],
+  );
+  labels.push([`tx:${whirlpool.txid}`, 'Whirlpool mix']);
+
+  // Possible own wallets. A: Savings sweeps to an outside address that sweeps on to Cold
+  // storage within three blocks. Left as a suggestion.
+  const sweepAddress = outsideAddress('Possible own wallet A');
+  const sweep = story.add(
+    'sweep to outside address',
+    at(22, 3),
+    [sideSwapOut1.change],
+    [{ ...sweepAddress, sats: sideSwapOut1.change.sats - 1_400 }],
+  );
+  outflows.push({ name: 'sweep to outside address', txid: sweep.txid, wallet: 'savings' });
+  const sweepArrival = story.add(
+    'outside address to cold',
+    at(22, 3) + 3,
+    [sweep.coins[0]],
+    [{ ...story.address('cold'), sats: sweep.coins[0].sats - 1_200 }],
+  );
+  inflows.push({ name: 'outside address to cold', txid: sweepArrival.txid, wallet: 'cold' });
+
+  // B: a Coinbase coin passes three outside addresses (an old phone wallet) into Parents.
+  // Confirmed as an own wallet below, so the Coinbase label reaches Parents.
+  const coinbase3 = exchangeBuy('coinbase', 'spending', 19, 20, 1_500);
+  const phone = [1, 2, 3].map((n) => outsideAddress(`Old phone wallet ${n}`, 'p2tr'));
+  const toPhone = pay(
+    'to old phone wallet',
+    at(22, 10),
+    [coinbase3],
+    'spending',
+    phone[0],
+    912_300,
+    {},
+    'Send to the old phone wallet',
+  );
+  const phoneHops: string[] = [toPhone.txid];
+  let phoneCoin = toPhone.payment;
+  for (const [index, next] of [phone[1], phone[2], story.address('parents')].entries()) {
+    const tx = story.add(
+      `old phone hop ${index + 1}`,
+      at(22, 12 + index * 2),
+      [phoneCoin],
+      [{ ...next, sats: phoneCoin.sats - 1_000 }],
+    );
+    phoneHops.push(tx.txid);
+    phoneCoin = tx.coins[0];
+  }
+  labels.push([`tx:${phoneHops.at(-1)!}`, 'From the old phone wallet']);
+
+  // C: an outside input joins the coin on its way into P2P stack.
+  const mixedAddress = outsideAddress('Possible own wallet C');
+  const toMixed = pay(
+    'pay outside address c',
+    at(22, 20),
+    [toPhone.change],
+    'spending',
+    mixedAddress,
+    270_000,
+    {},
+  );
+  const mixedArrival = story.add(
+    'outside input joins',
+    at(22, 20) + 2,
+    [toMixed.payment, { outside: outsideAddress('Stranger input'), sats: 130_000 }],
+    [{ ...story.address('p2p'), sats: 270_000 + 130_000 - 1_200 }],
+  );
+  inflows.push({ name: 'outside input joins', txid: mixedArrival.txid, wallet: 'p2p' });
+
+  // D: a round 0.01 BTC payment that moves on to Spending a month later.
+  const roundAddress = outsideAddress('Possible own wallet D');
+  const roundPayment = pay(
+    'round payment',
+    at(22, 15),
+    [premixSplit.coins[1]],
+    'p2p',
+    roundAddress,
+    1_000_000,
+    {},
+    'Round payment',
+  );
+  const roundArrival = story.add(
+    'round payment forwarded',
+    at(23, 15),
+    [roundPayment.payment],
+    [{ ...story.address('spending'), sats: 1_000_000 - 1_200 }],
+  );
+  inflows.push({ name: 'round payment forwarded', txid: roundArrival.txid, wallet: 'spending' });
+
   // ---- Workspace document ----
   let workspace = createWorkspace(TEST_WORKSPACE_NAME, NETWORK);
   workspace = {
@@ -765,6 +1350,13 @@ export function buildTestWorkspace(): TestWorkspaceStory {
   };
   const walletOf = (key: TestWalletKey) =>
     workspace.wallets.definitions.find((wallet) => wallet.id === wallets[key].id)!;
+  // Phoenix is created from its template, as the counterparty picker offers it.
+  workspace = createCounterpartyFromTemplate(
+    workspace,
+    RAMP_TEMPLATES.find((template) => template.name === PARTIES.phoenix.name)!,
+    PARTIES.phoenix.id,
+    PROVENANCE_CLASS_COLORS,
+  );
 
   // Labels the way the Provenance worklists record them: senders, classes, recipients, EUR.
   for (const inflow of inflows) {
@@ -789,6 +1381,7 @@ export function buildTestWorkspace(): TestWorkspaceStory {
       workspace = setTransactionFiat(workspace, inflow.txid, {
         amount: inflow.eur,
         premiumPercent: inflow.premiumPercent,
+        ...inflow.details,
       });
   }
   for (const outflow of outflows) {
@@ -811,8 +1404,63 @@ export function buildTestWorkspace(): TestWorkspaceStory {
       workspace = setTransactionFiat(workspace, outflow.txid, {
         amount: outflow.eur,
         premiumPercent: outflow.premiumPercent,
+        ...outflow.details,
       });
   }
+  // Ramp kinds as the counterparty editor sets them. Kraken account is an own account at a
+  // KYC venue, so it also carries the KYC class; Phoenix stays untagged.
+  for (const [key, ramp] of Object.entries(RAMPS))
+    workspace = setCounterpartyRamp(
+      workspace,
+      PARTIES[key as TestPartyKey].id,
+      ramp,
+      PROVENANCE_CLASS_COLORS,
+    );
+  workspace = setProvenanceClass(
+    workspace,
+    [`party:${PARTIES.krakenAccount.id}`],
+    'kyc',
+    PROVENANCE_CLASS_COLORS,
+  );
+
+  // Links confirmed in the Provenance inflow worklist: two separate Boltz swaps and one
+  // SideSwap link joining two payments and two payouts.
+  workspace = linkInflowToOutflows(workspace, {
+    id: fixedUuid(301),
+    inflowTransactionId: boltzIn1.txid,
+    outflowOutputIds: [out(boltzOut1.payment)],
+    provider: 'boltz',
+  });
+  workspace = linkInflowToOutflows(workspace, {
+    id: fixedUuid(302),
+    inflowTransactionId: boltzIn2.txid,
+    outflowOutputIds: [out(boltzOut2.payment)],
+    provider: 'boltz',
+  });
+  workspace = linkInflowToOutflows(workspace, {
+    id: fixedUuid(303),
+    inflowTransactionId: sideSwapIn[0].txid,
+    outflowOutputIds: [out(sideSwapOut1.payment), out(sideSwapOut2.payment)],
+    provider: 'sideswap',
+    note: 'Swapped to Liquid and back in two payouts.',
+  });
+  workspace = linkInflowToOutflows(workspace, {
+    id: fixedUuid(304),
+    inflowTransactionId: sideSwapIn[1].txid,
+    outflowOutputIds: [out(sideSwapOut2.payment)],
+    provider: 'sideswap',
+  });
+
+  // The old phone wallet is confirmed from its suggestion, exactly as Provenance offers it.
+  const phoneCluster = findPossibleOwnWallets(workspace).clusters.find((cluster) =>
+    cluster.addresses.includes(phone[0].address),
+  )!;
+  const phoneWalletName = 'Old phone wallet';
+  workspace = decideOwnWallet(workspace, {
+    addresses: phoneCluster.addresses,
+    status: 'confirmed',
+    name: phoneWalletName,
+  });
   for (const [id, label, note] of labels) {
     workspace = applyBatchLabel(workspace, [id], label);
     if (note) workspace = applyEntityNote(workspace, id, note);
@@ -822,7 +1470,12 @@ export function buildTestWorkspace(): TestWorkspaceStory {
     `tx:${contamination.txid}`,
     'Contamination event: a KYC coin from Coinbase and a noKYC coin from Joe are spent together.',
   );
-  for (const txid of [contamination.txid, coinJoin.txid])
+  workspace = applyEntityNote(
+    workspace,
+    `tx:${krakenNoKycDeposit.txid}`,
+    'Disclosure: noKYC cash coins from Joe go to the KYC Kraken account.',
+  );
+  for (const txid of [contamination.txid, coinJoin.txid, krakenNoKycDeposit.txid, whirlpool.txid])
     workspace.annotations.entities[`tx:${txid}`].bookmarked = true;
   // Tag IDs are random when tags are created; fix them so the document is reproducible.
   workspace.annotations.tags = workspace.annotations.tags?.map((tag, index) => ({
@@ -849,5 +1502,52 @@ export function buildTestWorkspace(): TestWorkspaceStory {
     kycChain: [dca[0], cold1, cold2, cold4, cold5].map(out),
     noKycChain: [joe1, p2pConsolidated, p2pFresh, anna1.change, p2pHop, anna2.change].map(out),
     postMixCoin: out(postMix),
+    scenarios: {
+      ramps: { exchangeBuy: exchangeBuyTx, cashMeetup: cashMeetupTx, sale: bisqSale.txid },
+      krakenAccount: {
+        withdrawals: {
+          before: krakenBefore.txid,
+          between: krakenBetween.txid,
+          after: krakenAfter.txid,
+        },
+        kycDeposit: krakenKycDeposit.txid,
+        noKycDeposit: krakenNoKycDeposit.txid,
+        afterCoin: out(krakenAfter),
+      },
+      phoenix: {
+        earlyWithdrawal: phoenixEarly.txid,
+        kycDeposit: phoenixKyc.txid,
+        noKycDeposit: phoenixNoKyc.txid,
+        withdrawal: phoenixWithdrawal,
+      },
+      boltz: [
+        { outputId: out(boltzOut1.payment), inflow: boltzIn1.txid },
+        { outputId: out(boltzOut2.payment), inflow: boltzIn2.txid },
+      ],
+      sideSwap: {
+        outputIds: [out(sideSwapOut1.payment), out(sideSwapOut2.payment)],
+        inflows: sideSwapIn.map((coin) => coin.txid),
+      },
+      ownWallets: {
+        sweep: { address: sweepAddress.address, transactions: [sweep.txid, sweepArrival.txid] },
+        confirmed: {
+          name: phoneWalletName,
+          addresses: phone.map((entry) => entry.address),
+          transactions: phoneHops,
+          arrival: out(phoneCoin),
+        },
+        mixed: { address: mixedAddress.address, transactions: [toMixed.txid, mixedArrival.txid] },
+        round: {
+          address: roundAddress.address,
+          transactions: [roundPayment.txid, roundArrival.txid],
+        },
+      },
+      whirlpool: { transaction: whirlpool.txid, postMixCoin: out(whirlpool.coins[2]) },
+      umbrel: {
+        farReceive: { index: 23, address: umbrelFar.address, transaction: krakenAfter.txid },
+        nestedChange: { address: channel1.change.address, transaction: channel1.txid },
+        taprootChange: { address: umbrelTaprootChange.address, transaction: channel2.txid },
+      },
+    },
   };
 }
