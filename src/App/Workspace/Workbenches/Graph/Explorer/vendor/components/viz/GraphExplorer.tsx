@@ -5,7 +5,7 @@
 // heat map, Boltzmann or automatic change marking. Keyboard shortcuts are scoped to the explorer
 // element instead of the window. Provenance styling arrives through `styleProvider`. The host can
 // centre a node (`centerRequest`) and add sidebar actions (`sidebarActions`).
-import { useRef, useEffect, useCallback, useMemo, type ReactNode } from 'react';
+import { useRef, useEffect, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from '../../lib/i18n';
 import { useChartTooltip } from './shared/ChartTooltip';
 import { useFullscreen } from '../../hooks/useFullscreen';
@@ -514,10 +514,13 @@ export function GraphExplorer(props: GraphExplorerProps) {
     [dispatch],
   );
 
+  // The label file is plain JSON Lines, outside the encrypted workspace; say so like other exports
+  const [exportNotice, setExportNotice] = useState<string>();
   const { undo, reset: resetGraph } = graph;
   const reset = useCallback(() => {
     resetGraph();
     dispatch({ type: 'RESET_VIEW' });
+    setExportNotice(undefined);
   }, [resetGraph, dispatch]);
 
   const exportLabels =
@@ -525,6 +528,13 @@ export function GraphExplorer(props: GraphExplorerProps) {
       ? () => {
           const records = graphLabelsToBip329(nodeLabels, edgeLabels, edgesFromNodes(graph.nodes));
           downloadText(serializeBip329(records), 'graph-labels.jsonl');
+          setExportNotice(
+            t('graphExplorer.labelsExported', {
+              count: records.length,
+              defaultValue: 'Exported {{count}} graph label as unencrypted JSONL.',
+              defaultValue_other: 'Exported {{count}} graph labels as unencrypted JSONL.',
+            }),
+          );
         }
       : undefined;
 
@@ -819,6 +829,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
             {t('graphExplorer.fetching', { defaultValue: 'Fetching transactions...' })}
           </p>
         )}
+        {exportNotice && <p className="cgx-muted">{exportNotice}</p>}
         {lastError && (
           <p className="cgx-warn" data-testid="graph-error">
             {lastError}
