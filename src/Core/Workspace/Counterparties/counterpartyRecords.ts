@@ -8,7 +8,9 @@ import type { Annotation, WorkspaceTag } from '../Annotations/annotations';
 /**
  * How money moves between the user and a counterparty: the on/off ramp or relationship kind.
  * `own-account` marks the user's own off-chain account (an exchange account, a Lightning or
- * custodial wallet); provenance pools what is sent there and what comes back.
+ * custodial wallet); provenance pools what is sent there and what comes back. `swap-service`
+ * marks a swap or peg service such as Boltz or SideSwap; value through it is linked to the
+ * returning inflow rather than pooled. Kinds are only ever added, so older documents load.
  */
 export const RAMP_KINDS = [
   'exchange',
@@ -22,6 +24,7 @@ export const RAMP_KINDS = [
   'merchant',
   'person',
   'own-account',
+  'swap-service',
 ] as const;
 export type RampKind = (typeof RAMP_KINDS)[number];
 

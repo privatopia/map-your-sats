@@ -640,7 +640,7 @@ export function BridgedList({
       {!rows.length ? (
         <p className="provenance-empty">
           No inflow comes back from an own account or a linked swap. Mark an exchange account or
-          Lightning wallet as Own account / service, or use Link to outflow on an inflow.
+          Lightning wallet as Own account, or use Link to outflow on an inflow.
         </p>
       ) : (
         <>

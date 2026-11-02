@@ -486,6 +486,18 @@ describe('Provenance counterparty templates', () => {
     expect(rows()[0]).toContain(id(2).slice(-8));
   });
 
+  it('creates a swap service from a template, which names the sender but leaves the class open', () => {
+    render(createElement(Harness));
+    const first = screen.getAllByRole('listitem')[0];
+    fireEvent.click(within(first).getByRole('button', { name: /^Edit senders/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Senders' });
+    const templates = within(dialog).getByRole('group', { name: 'Templates' });
+    fireEvent.click(within(templates).getByRole('button', { name: /^Create Boltz/ }));
+    // Still listed: a swap service is neither KYC nor noKYC, so the inflow needs a class.
+    expect(rows()).toHaveLength(2);
+    expect(within(screen.getAllByRole('listitem')[0]).getByText(/Boltz/)).toBeDefined();
+  });
+
   it('offers matching templates while typing and none whose name already exists', () => {
     render(createElement(Harness));
     const first = screen.getAllByRole('listitem')[0];
