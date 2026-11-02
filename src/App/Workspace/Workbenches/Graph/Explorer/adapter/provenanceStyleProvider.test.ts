@@ -10,6 +10,7 @@ import {
 } from '../../../../../../Core/Workspace/Counterparties/counterparties';
 import { walletTransactionCounterpartySubject } from '../../../../../../Core/Workspace/Counterparties/walletCounterpartySubjects';
 import { createWorkspace } from '../../../../../../Core/Workspace/createWorkspace';
+import { decideOwnWallet } from '../../../../../../Core/Workspace/Annotations/ownWallets';
 import { computeProvenance } from '../../../../../../Core/Workspace/Provenance/provenance';
 import type { Wallet } from '../../../../../../Core/Workspace/Wallets/wallets';
 import type { Workspace } from '../../../../../../Core/Workspace/workspace';
@@ -284,5 +285,37 @@ describe('30-wallet fixture', () => {
     }
     expect(payments).toBeGreaterThan(0);
     expect(styled.legend).toHaveLength(5);
+  });
+});
+
+describe('confirmed unknown wallets', () => {
+  it('styles their outputs as own and badges the transactions that touch them', () => {
+    const through = [
+      tx(1, [attached(id(901), EXT + 1, 1.1)], [output(0, 1, 1)], 100),
+      tx(2, [spend(id(1), 0)], [output(0, EXT + 20, 0.7), output(1, 2, 0.29)], 101),
+      tx(3, [spend(id(2), 0)], [output(0, 3, 0.69)], 102),
+    ];
+    const workspace = createWorkspace('Unknown wallet styling', 'mainnet');
+    workspace.wallets.definitions = [W1, W2];
+    workspace.chainData.transactions = Object.fromEntries(through.map((t) => [t.txid, t]));
+    const confirmed = computeProvenance(
+      decideOwnWallet(workspace, { addresses: [addressOf(EXT + 20)], status: 'confirmed' }),
+    );
+    const styled = createProvenanceStyleProvider(confirmed, { version: 1 });
+    const graphOf = (n: number) =>
+      normalizeTransaction(through[n - 1], { network: 'mainnet' }) satisfies GraphTx;
+    const style = styled.edgeStyle!({
+      fromTxid: id(2),
+      toTxid: id(3),
+      outputIndices: [0],
+      fromTx: graphOf(2),
+      toTx: graphOf(3),
+    })!;
+    expect(classifyOutput(confirmed, id(2), 0)).toMatchObject({ unknownWallet: true });
+    expect(style.opacity).toBe(0.9);
+    expect(style.title).toMatch(/^Your unknown wallet, /);
+    expect(styled.nodeBadges!({ txid: id(3), tx: graphOf(3) }).map((b) => b.label)).toEqual(['UW']);
+    expect(styled.nodeBadges!({ txid: id(1), tx: graphOf(1) }).map((b) => b.label)).toEqual(['IN']);
+    expect(styled.legend?.map((entry) => entry.label)).toContain('UW: your unknown wallet');
   });
 });

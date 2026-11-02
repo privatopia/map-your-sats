@@ -9,6 +9,7 @@ import {
   provenanceSourceNames,
 } from '../../../../../../Core/Workspace/Provenance/provenanceLabels';
 import { outpointReference } from '../../../../../../Core/Workspace/entityReferences';
+import { isUnknownWalletId } from '../../../../../../Core/Workspace/Annotations/ownWallets';
 import {
   PROVENANCE_GROUP_NAMES,
   provenanceStatusColor,
@@ -35,6 +36,8 @@ export interface OutputClassification {
   status?: ProvenanceStatus;
   incomplete: boolean;
   sourceIds: readonly string[];
+  /** The output belongs only to confirmed unknown wallets of the user. */
+  unknownWallet?: boolean;
 }
 
 interface Flags {
@@ -46,10 +49,13 @@ interface Flags {
 
 const OUTSIDE_COLOR = TAG_COLOR.silver;
 const PARTIAL_DASH = '4 3';
+const UNKNOWN_WALLET_DASH = '1 3';
+const UNKNOWN_WALLET_COLOR = TAG_COLOR.slate;
 const BADGE = {
   in: { label: 'IN', color: TAG_COLOR.teal },
   out: { label: 'OUT', color: TAG_COLOR.orange },
   mix: { label: 'MIX', color: TAG_COLOR.red },
+  unknownWallet: { label: 'UW', color: UNKNOWN_WALLET_COLOR },
 } as const satisfies Record<string, GraphBadge>;
 
 export const PROVENANCE_EXPLORER_LEGEND: readonly GraphLegendEntry[] = Object.freeze([
@@ -59,6 +65,12 @@ export const PROVENANCE_EXPLORER_LEGEND: readonly GraphLegendEntry[] = Object.fr
   { label: PROVENANCE_GROUP_NAMES.partial, color: TAG_COLOR.slate, dash: PARTIAL_DASH },
   { label: 'Outside wallets', color: OUTSIDE_COLOR },
 ]);
+
+const UNKNOWN_WALLET_LEGEND: GraphLegendEntry = {
+  label: 'UW: your unknown wallet',
+  color: UNKNOWN_WALLET_COLOR,
+  dash: UNKNOWN_WALLET_DASH,
+};
 
 function edgeClassOf(status: ProvenanceStatus): ProvenanceEdgeClass {
   const group = provenanceStatusGroup(status);
@@ -128,6 +140,7 @@ export function classifyOutput(
       status: own.status,
       incomplete: own.incomplete,
       sourceIds: own.sourceIds,
+      ...(own.walletIds.every(isUnknownWalletId) ? { unknownWallet: true } : {}),
     };
   const transaction = result.transactions.get(txid.toLowerCase());
   if (
@@ -167,6 +180,7 @@ export function combineClassifications(
     status,
     incomplete: parts.some((part) => part.incomplete),
     sourceIds: [...new Set(parts.flatMap((part) => part.sourceIds))],
+    ...(parts.every((part) => part.unknownWallet) ? { unknownWallet: true } : {}),
   };
 }
 
@@ -174,7 +188,8 @@ function edgeTitle(result: ProvenanceResult, combined: OutputClassification) {
   if (!combined.status) return 'Outside wallets';
   const names = provenanceSourceNames(combined.sourceIds, result.sources);
   const status = PROVENANCE_STATUS_NAMES[combined.status];
-  return names.length ? `${status}: ${names.join(' | ')}` : status;
+  const title = names.length ? `${status}: ${names.join(' | ')}` : status;
+  return combined.unknownWallet ? `Your unknown wallet, ${title}` : title;
 }
 
 /** Modest width scaling: about 1 for dust, capped at 4 from 1 BTC. */
@@ -194,7 +209,12 @@ export function createProvenanceStyleProvider(
   const contaminated = new Set(result.contaminationEvents.map((event) => event.transactionId));
   return {
     version: opts.version,
-    legend: [...PROVENANCE_EXPLORER_LEGEND],
+    legend: [
+      ...PROVENANCE_EXPLORER_LEGEND,
+      ...([...result.outputs.values()].some((output) => output.walletIds.some(isUnknownWalletId))
+        ? [UNKNOWN_WALLET_LEGEND]
+        : []),
+    ],
     edgeStyle: ({ fromTxid, outputIndices, fromTx }): Partial<GraphEdgeStyle> | undefined => {
       const combined = combineClassifications(
         outputIndices.map((vout) => classifyOutput(result, fromTxid, vout)),
@@ -207,7 +227,12 @@ export function createProvenanceStyleProvider(
       return {
         color: combined.status ? provenanceStatusColor(combined.status) : OUTSIDE_COLOR,
         width: edgeWidth(value),
-        dash: combined.edgeClass === 'partial' || combined.incomplete ? PARTIAL_DASH : '',
+        dash:
+          combined.edgeClass === 'partial' || combined.incomplete
+            ? PARTIAL_DASH
+            : combined.unknownWallet
+              ? UNKNOWN_WALLET_DASH
+              : '',
         opacity: combined.edgeClass === 'outside' ? 0.35 : 0.9,
         title: edgeTitle(result, combined),
       };
@@ -227,6 +252,8 @@ export function createProvenanceStyleProvider(
       if (transaction.kind === 'inflow') badges.push(BADGE.in);
       if (transaction.kind === 'outflow') badges.push(BADGE.out);
       if (contaminated.has(id)) badges.push(BADGE.mix);
+      if ([...transaction.inputWalletIds, ...transaction.outputWalletIds].some(isUnknownWalletId))
+        badges.push(BADGE.unknownWallet);
       // CoinJoin badges come from the explorer's own analysis, which uses the same detector.
       return badges;
     },
