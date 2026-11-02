@@ -9,7 +9,11 @@ import {
   provenanceSourceNames,
 } from '../../../../../../Core/Workspace/Provenance/provenanceLabels';
 import { outpointReference } from '../../../../../../Core/Workspace/entityReferences';
-import { isUnknownWalletId } from '../../../../../../Core/Workspace/Annotations/ownWallets';
+import {
+  isUnknownWalletId,
+  unknownWalletId,
+  type OwnWalletDecision,
+} from '../../../../../../Core/Workspace/Annotations/ownWallets';
 import {
   PROVENANCE_GROUP_NAMES,
   PROVENANCE_STATUS_COLORS,
@@ -20,6 +24,7 @@ import { currentColorTheme, type ColorTheme } from '../../../../../colorTheme';
 import type {
   GraphBadge,
   GraphEdgeStyle,
+  GraphLane,
   GraphLegendEntry,
   GraphStyleProvider,
   ProvenanceEdgeClass,
@@ -32,6 +37,10 @@ export interface ProvenanceStyleOptions {
   theme?: ColorTheme;
   /** The user's label for a transaction, shown as its node headline. */
   transactionLabel?: (txid: string) => string | undefined;
+  /** Workspace wallets in their listed order: one timeline lane each. */
+  wallets?: readonly { id: string; name: string; color: string }[];
+  /** Own wallet decisions; each confirmed one gets a lane after the wallets. */
+  ownWallets?: readonly OwnWalletDecision[];
 }
 
 /** One spent output's derived classification. */
@@ -273,6 +282,65 @@ function namedSources(result: ProvenanceResult, sourceIds: readonly string[]) {
   });
 }
 
+const shortAddress = (address: string) =>
+  address.length > 16 ? `${address.slice(0, 8)}...${address.slice(-6)}` : address;
+
+/** Timeline lanes: the workspace wallets in order, then the confirmed unknown wallets. */
+export function provenanceLanes(
+  opts: Pick<ProvenanceStyleOptions, 'wallets' | 'ownWallets'>,
+  theme: ColorTheme,
+): GraphLane[] {
+  const lanes: GraphLane[] = (opts.wallets ?? []).map((wallet) => ({
+    id: wallet.id,
+    label: wallet.name,
+    color: wallet.color,
+  }));
+  for (const decision of opts.ownWallets ?? [])
+    if (decision.status === 'confirmed')
+      lanes.push({
+        id: unknownWalletId(decision),
+        label: `Unknown wallet: ${decision.name ?? shortAddress(decision.id)}`,
+        color: THEME_MARKS[theme].unknownWallet,
+      });
+  return lanes;
+}
+
+/**
+ * The lane of a transaction: the wallet whose coins it spends (the one with most inputs), or for
+ * a pure inflow the wallet that receives (most outputs). Ties go to the earlier lane. Undefined
+ * for a transaction that touches no lane.
+ */
+export function provenanceLaneOf(
+  result: ProvenanceResult,
+  laneIndex: ReadonlyMap<string, number>,
+  txid: string,
+): string | undefined {
+  const transaction = result.transactions.get(txid.toLowerCase());
+  if (!transaction) return undefined;
+  const pick = (outputIds: readonly string[], fallback: readonly string[]) => {
+    const counts = new Map<string, number>();
+    for (const id of outputIds)
+      for (const walletId of result.outputs.get(id)?.walletIds ?? [])
+        if (laneIndex.has(walletId)) counts.set(walletId, (counts.get(walletId) ?? 0) + 1);
+    if (!counts.size)
+      for (const walletId of fallback) if (laneIndex.has(walletId)) counts.set(walletId, 1);
+    let best: string | undefined;
+    for (const [walletId, count] of counts) {
+      const current = best === undefined ? -1 : counts.get(best)!;
+      if (
+        count > current ||
+        (count === current && laneIndex.get(walletId)! < laneIndex.get(best!)!)
+      )
+        best = walletId;
+    }
+    return best;
+  };
+  return (
+    pick(transaction.ownInputIds, transaction.inputWalletIds) ??
+    pick(transaction.ownOutputIds, transaction.outputWalletIds)
+  );
+}
+
 /** Pure styling from one provenance snapshot. */
 export function createProvenanceStyleProvider(
   result: ProvenanceResult,
@@ -283,8 +351,12 @@ export function createProvenanceStyleProvider(
   const marks = THEME_MARKS[theme];
   const BADGE = badges(theme);
   const statusColor = (status: ProvenanceStatus) => provenanceStatusColor(status, theme);
+  const lanes = provenanceLanes(opts, theme);
+  const laneIndex = new Map(lanes.map((lane, i) => [lane.id, i]));
   return {
     version: opts.version,
+    lanes,
+    laneOf: ({ txid }) => provenanceLaneOf(result, laneIndex, txid),
     legend: provenanceExplorerLegend(
       theme,
       [...result.outputs.values()].some((output) => output.walletIds.some(isUnknownWalletId)),

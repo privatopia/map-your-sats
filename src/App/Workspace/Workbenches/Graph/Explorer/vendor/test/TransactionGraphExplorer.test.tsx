@@ -348,3 +348,61 @@ it('shows a hover tooltip only after the pointer moves, not for a node that land
   fireEvent.mouseEnter(node);
   expect(await screen.findByRole('tooltip')).toBeTruthy();
 });
+
+it('starts on the timeline with host lanes and switches to the compact layout and back', async () => {
+  const onLayoutChange = vi.fn();
+  const laned: GraphStyleProvider = {
+    ...styleProvider,
+    lanes: [
+      { id: 'w1', label: 'Savings', color: '#336699' },
+      { id: 'w2', label: 'Spending', color: '#993366' },
+    ],
+    laneOf: ({ txid }) => (txid === ROOT ? 'w2' : undefined),
+  };
+  const { container } = render(
+    <TransactionGraphExplorer
+      fetcher={makeFetcher()}
+      styleProvider={laned}
+      network="mainnet"
+      rootTxids={[ROOT]}
+      onLayoutChange={onLayoutChange}
+    />,
+  );
+  await waitFor(() => expect(nodeGroup(container, ROOT)).not.toBeNull());
+  // Only the lane with a shown transaction is drawn, under a sticky time header
+  expect(container.querySelector('[data-testid="timeline-header"]')).not.toBeNull();
+  expect(container.querySelectorAll('[data-testid="timeline-background"] > g')).toHaveLength(1);
+
+  const layout = screen.getByRole('group', { name: 'Layout' });
+  const [timeline, compact] = within(layout).getAllByRole('button');
+  expect(timeline!.getAttribute('aria-pressed')).toBe('true');
+  await act(async () => {
+    fireEvent.click(compact!);
+  });
+  expect(onLayoutChange).toHaveBeenLastCalledWith('compact');
+  expect(compact!.getAttribute('aria-pressed')).toBe('true');
+  expect(container.querySelector('[data-testid="timeline-header"]')).toBeNull();
+  expect(nodeGroup(container, ROOT)).not.toBeNull();
+
+  await act(async () => {
+    fireEvent.click(timeline!);
+  });
+  expect(onLayoutChange).toHaveBeenLastCalledWith('timeline');
+  expect(container.querySelector('[data-testid="timeline-header"]')).not.toBeNull();
+});
+
+it('starts on the compact layout when the host asks', async () => {
+  const { container } = render(
+    <TransactionGraphExplorer
+      fetcher={makeFetcher()}
+      styleProvider={styleProvider}
+      network="mainnet"
+      rootTxids={[ROOT]}
+      layout="compact"
+    />,
+  );
+  await waitFor(() => expect(nodeGroup(container, ROOT)).not.toBeNull());
+  expect(container.querySelector('[data-testid="timeline-header"]')).toBeNull();
+  const layout = screen.getByRole('group', { name: 'Layout' });
+  expect(within(layout).getAllByRole('button')[1]!.getAttribute('aria-pressed')).toBe('true');
+});

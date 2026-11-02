@@ -3,3 +3,4 @@
 export { TransactionGraphExplorer } from './TransactionGraphExplorer';
 export type { TransactionGraphExplorerProps } from './TransactionGraphExplorer';
 export type { ExplorerNetwork } from './lib/network';
+export type { GraphLayoutChoice } from './components/viz/GraphExplorer';

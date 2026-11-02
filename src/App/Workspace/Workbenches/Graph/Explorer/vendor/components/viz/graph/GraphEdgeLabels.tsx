@@ -7,6 +7,7 @@ import { useTheme } from '../../../hooks/useTheme';
 import type { LayoutEdge } from './types';
 import type { EditingLabel } from './useLabelEditor';
 import { SvgCircleButton } from './SvgCircleButton';
+import { edgeMidpoint } from './edge-utils';
 
 interface GraphEdgeLabelsProps {
   edges: LayoutEdge[];
@@ -39,8 +40,7 @@ export function GraphEdgeLabels({
         const key = `${edge.fromTxid}->${edge.toTxid}`;
         const label = edgeLabels?.get(key);
         const isEditingThis = editingLabel?.type === 'edge' && editingLabel.key === key;
-        const midX = (edge.x1 + edge.x2) / 2;
-        const midY = (edge.y1 + edge.y2) / 2;
+        const { x: midX, y: midY } = edgeMidpoint(edge);
 
         if (annotateMode && !label && !isEditingThis) {
           return (

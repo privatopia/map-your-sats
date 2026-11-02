@@ -31,7 +31,6 @@ import type { AppState } from '../../../src/App/useAppState';
 import { GraphWorkbench } from '../../../src/App/Workspace/Workbenches/Graph/GraphWorkbench';
 import { ProvenanceWorkbench } from '../../../src/App/Workspace/Workbenches/Wallet/Provenance/ProvenanceWorkbench';
 import { MAX_FLOW_ROOTS } from '../../../src/App/Workspace/Workbenches/Graph/Explorer/flowRoots';
-import { SIDEBAR_WIDTH } from '../../../src/App/Workspace/Workbenches/Graph/Explorer/vendor/components/viz/graph/GraphSidebar';
 
 // The explorer lays out and renders asynchronously; under a loaded full test run that can take
 // longer than Testing Library's 1 s default.
@@ -420,11 +419,10 @@ it('centres Flow on a transaction selected outside it', async () => {
   await waitFor(() => expect(explorerNode(SPEND.txid)).not.toBeNull());
   const before = screenCenter(SPEND.txid);
   act(() => f.controller().selection.select(`tx:${SPEND.txid}`));
-  // The open sidebar takes its width from the right of the 1000 pixel wide viewport
+  // The node is centred in the canvas stage. In a browser the open sidebar sits beside the
+  // stage; jsdom does no layout and measures the stage at the full 1000 pixels.
   await waitFor(() => expect(sidebar()).not.toBeNull());
-  await waitFor(() =>
-    expect(screenCenter(SPEND.txid).x).toBeCloseTo((1000 - SIDEBAR_WIDTH) / 2, 0),
-  );
+  await waitFor(() => expect(screenCenter(SPEND.txid).x).toBeCloseTo(1000 / 2, 0));
   expect(screenCenter(SPEND.txid).x).not.toBeCloseTo(before.x, 0);
   const { y } = screenCenter(SPEND.txid);
   expect(y).toBeGreaterThan(0);

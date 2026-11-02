@@ -9,7 +9,7 @@ import {
   Plus,
 } from 'lucide-react';
 import type { WorkspaceController } from '../../../useWorkspace';
-import { TransactionGraphExplorer } from './vendor';
+import { TransactionGraphExplorer, type GraphLayoutChoice } from './vendor';
 import { useExplorerDataSources } from './adapter/useExplorerDataSources';
 import { explorerNetwork } from './explorerNetwork';
 import { flowRoots } from './flowRoots';
@@ -32,6 +32,25 @@ function saveLegendOpen(open: boolean) {
     globalThis.localStorage?.setItem(LEGEND_KEY, open ? '1' : '0');
   } catch {
     // The choice then lasts only while the legend stays mounted.
+  }
+}
+
+const LAYOUT_KEY = 'map-your-sats.flow-layout';
+
+/** Flow starts on the timeline until the user picks the compact layout in this browser. */
+function readLayout(): GraphLayoutChoice {
+  try {
+    return globalThis.localStorage?.getItem(LAYOUT_KEY) === 'compact' ? 'compact' : 'timeline';
+  } catch {
+    return 'timeline';
+  }
+}
+
+function saveLayout(layout: GraphLayoutChoice) {
+  try {
+    globalThis.localStorage?.setItem(LAYOUT_KEY, layout);
+  } catch {
+    // The choice then lasts only while Flow stays mounted.
   }
 }
 
@@ -85,6 +104,8 @@ export default function GraphExplorerView({ workspace }: { workspace: WorkspaceC
   // node inside Flow selects it without moving the view.
   const [browsedId, setBrowsedId] = useState<string>();
   const [legendOpen] = useState(readLegendOpen);
+  // Kept current so a remounted explorer starts on the latest choice
+  const [layout, setLayout] = useState(readLayout);
   const focusTxid = selectedId !== browsedId ? focusTxidOf(selectedId) : undefined;
   const focus = focusTxid
     ? {
@@ -126,6 +147,11 @@ export default function GraphExplorerView({ workspace }: { workspace: WorkspaceC
         focus={focus}
         legendOpen={legendOpen}
         onLegendOpenChange={saveLegendOpen}
+        layout={layout}
+        onLayoutChange={(next) => {
+          setLayout(next);
+          saveLayout(next);
+        }}
         onSelectTx={(txid) => {
           // Only a transaction the workspace holds can be inspected or picked as a scan target;
           // others stay explorer-only until added.

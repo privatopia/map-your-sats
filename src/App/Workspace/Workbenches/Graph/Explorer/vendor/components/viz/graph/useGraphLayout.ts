@@ -2,6 +2,7 @@
 import { useMemo } from 'react';
 import { layoutGraph } from './layout';
 import type { TimeColumn } from './layout';
+import type { TimelineLayout } from './timelineLayout';
 import type { GraphLayoutMode } from '../../../lib/graph/annotation-types';
 import { buildPortPositionMap } from './portLayout';
 import { computeFocusSpotlight } from './focusSpotlight';
@@ -41,6 +42,7 @@ interface UseGraphLayoutResult {
   hoveredEdges: Set<string> | null;
   focusSpotlight: FocusSpotlight | null;
   timeColumns?: TimeColumn[];
+  timeline?: TimelineLayout;
 }
 
 export function useGraphLayout({
@@ -58,7 +60,23 @@ export function useGraphLayout({
   layoutMode = 'hops',
   excludedTxids,
 }: UseGraphLayoutParams): UseGraphLayoutResult {
-  const { layoutNodes, edges, width, height, nodePositions, timeColumns } = useMemo(
+  // Lane of each transaction for the timeline, from the host. `styleVersion` is part of the
+  // result so a bump recomputes it even when the provider object is the same.
+  const laneInput = useMemo(() => {
+    const list = styleProvider?.lanes;
+    const laneOf = styleProvider?.laneOf;
+    if (layoutMode !== 'lanes' || !list?.length || !laneOf)
+      return { version: styleVersion, lanes: undefined };
+    const map = new Map<string, string>();
+    for (const node of nodes.values()) {
+      const id = laneOf.call(styleProvider, { txid: node.txid, tx: node.tx });
+      if (id !== undefined) map.set(node.txid, id);
+    }
+    return { version: styleVersion, lanes: { lanes: list, laneOf: map } };
+  }, [layoutMode, styleProvider, styleVersion, nodes]);
+  const timelineLanes = laneInput.lanes;
+
+  const { layoutNodes, edges, width, height, nodePositions, timeColumns, timeline } = useMemo(
     () =>
       layoutGraph(
         nodes,
@@ -70,6 +88,7 @@ export function useGraphLayout({
         nodePositionOverrides,
         layoutMode,
         excludedTxids,
+        timelineLanes,
       ),
     [
       nodes,
@@ -81,6 +100,7 @@ export function useGraphLayout({
       nodePositionOverrides,
       layoutMode,
       excludedTxids,
+      timelineLanes,
     ],
   );
 
@@ -162,5 +182,6 @@ export function useGraphLayout({
     hoveredEdges,
     focusSpotlight,
     timeColumns,
+    timeline,
   };
 }
