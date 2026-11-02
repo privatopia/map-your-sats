@@ -371,6 +371,8 @@ function AnalysisWorkbenchView({
     (finding) => !currentIds || currentIds.has(finding.id),
   );
   const filtered = filterAnalysisFindings(currentFindings, { types, priorities, kind });
+  // Counts mean something only once a scan has run (or saved findings remain from one).
+  const scanned = !!scan || workspace.analysis.findings.length > 0;
   const findings = [...filtered.findings].sort(
     (a, b) =>
       reviewPriorities.indexOf(findingReview(a).priority) -
@@ -608,10 +610,10 @@ function AnalysisWorkbenchView({
   }
   return (
     <section className="analysis-workbench" aria-label="Analysis workbench">
-      <header className="analysis-header">
-        <h1>Analysis</h1>
-      </header>
       <div className="analysis-body">
+        <header className="analysis-header">
+          <h1>Analysis</h1>
+        </header>
         <div className="scan-launch">
           <div className="scan-header" role="group" aria-label="Scan controls">
             <div className="scan-scope">
@@ -950,7 +952,9 @@ function AnalysisWorkbenchView({
               >
                 <PriorityIcon priority={priority} />
                 {priority[0].toUpperCase() + priority.slice(1)}{' '}
-                <span className="wallet-count">{filtered.priorities[priority]}</span>
+                <span className="wallet-count">
+                  {scanned ? filtered.priorities[priority] : '–'}
+                </span>
               </button>
             ))}
           </div>
@@ -967,7 +971,7 @@ function AnalysisWorkbenchView({
             <option value="hypothesis">Hypotheses</option>
             <option value="incomplete">Incomplete data</option>
           </select>
-          {(scan || workspace.analysis.findings.length > 0) && (
+          {scanned && (
             <span className="muted">
               {findings.length} result{findings.length === 1 ? '' : 's'}
             </span>
@@ -984,7 +988,7 @@ function AnalysisWorkbenchView({
               ? 'No findings match these filters. Reset filters to show available results.'
               : scan
                 ? 'No findings in this scan. Review Scan coverage for skipped records, missing data and tools with no matches.'
-                : 'Scan the current selection or loaded workspace to inspect its patterns and limits.'}
+                : 'Not scanned yet. A scan checks the transactions in scope for address reuse, inputs spent together, equal outputs, script types, transaction shapes, value flow and links between your wallets.'}
           </p>
         ) : (
           <div className="scan-results">

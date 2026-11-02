@@ -708,8 +708,8 @@ scanning. Analysis keeps its **Finding types** filter for algorithm categories;
 Wallet calls its broader queue facet **Review**, which also includes the
 current Analysis tools. **Older or unknown findings** appears there only when
 applicable. Analysis counts cover all findings in the current result scope and do not change with the priority,
-evidence or list pagination controls. Empty choices and groups are available
-through **Show all**.
+evidence or list pagination controls; before the first scan they show a dash.
+Empty choices and groups are available through **Show all**.
 
 | Tool                          | What it reports                                                                                    |
 | ----------------------------- | -------------------------------------------------------------------------------------------------- |
