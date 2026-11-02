@@ -264,8 +264,8 @@ selection** returns earlier.
 Edges and box borders are coloured by inherited provenance (KYC, noKYC, mixed
 or outside wallets), in the same colours as the Coins chips. A dashed edge has
 coins of partly unknown origin, and a thicker edge carries more bitcoin. The
-legend explains the colours, line styles and badges; it is open the first time
-and remembers in this browser whether you closed it. The toolbar switches edges
+legend beside Flow explains the colours, line styles and badges; it is open the
+first time and remembers in this browser whether you closed it. The toolbar switches edges
 back to script colours. Coins held by a confirmed unknown wallet keep their colour with a
 dotted line, and transactions that touch one carry a **UW** badge. Transactions
 shaped like a CoinJoin carry a badge naming the implementation (Whirlpool,

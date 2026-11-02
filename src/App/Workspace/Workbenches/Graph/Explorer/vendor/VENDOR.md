@@ -143,10 +143,13 @@ Differences from upstream:
   when that fits (`computeTimelineOpeningView`); Fit shows all of it, never below 0.5
   (`computeTimelineFitView`). In the compact layout a graph built from several roots starts in
   the time columns and is framed on its newest roots at no less than 0.8 zoom
-  (`computeNewestFitView`). Both leave room for an open legend. Node height is 72 for the extra
+  (`computeNewestFitView`). Node height is 72 for the extra
   text row.
 - The canvas takes the measured stage width; upstream subtracted the sidebar width again,
   although the sidebar already sits beside the stage.
+- The open legend docks in a column on the canvas's left (`GraphViewport`'s `dock`), so it never
+  covers transactions and framing needs no room for it; closed, its toggle sits above the
+  minimap. On narrow screens the open legend overlays the canvas.
 - Attention markers: `nodeAttention` returns `{ kind: 'question' | 'warning', label }` items; the
   node draws one round marker per kind inside its top-right corner (the question in the corner, a
   warning beside it), in the accent and the mixed provenance colour, with the joined labels as

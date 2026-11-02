@@ -81,9 +81,6 @@ export interface GraphExplorerProps {
 /** "timeline": time columns with one lane per wallet; "compact": columns without lanes. */
 export type GraphLayoutChoice = 'timeline' | 'compact';
 
-/** Room an open legend takes on the left of the opening view. */
-const LEGEND_INSET = 260;
-
 /** Block height for ordering, unconfirmed newest. */
 const heightOf = (node: { tx: { status?: { confirmed?: boolean; block_height?: number } } }) =>
   node.tx.status?.confirmed ? (node.tx.status.block_height ?? 0) : Number.POSITIVE_INFINITY;
@@ -140,12 +137,10 @@ export function GraphExplorer(props: GraphExplorerProps) {
     }),
     [chartTooltip, showTooltip],
   );
-  const legendOpenRef = useRef(legendOpen);
-  // Timeline lane names keep clear of an open legend
+  // An open legend docks beside the canvas, which then takes the remaining width
   const [legendShown, setLegendShown] = useState(legendOpen);
   const changeLegendOpen = useCallback(
     (open: boolean) => {
-      legendOpenRef.current = open;
       setLegendShown(open);
       onLegendOpenChange?.(open);
     },
@@ -642,14 +637,13 @@ export function GraphExplorer(props: GraphExplorerProps) {
           })
           .sort((a, b) => heightOf(b) - heightOf(a))
           .flatMap((node) => pos.get(node.txid) ?? []);
-        const legendInset = legendOpenRef.current ? LEGEND_INSET : 0;
         const fitted = belowHeader(
           fitAll
             ? computeFitView([...pos.values()], fitDims())
             : opening && bounds
-              ? computeTimelineOpeningView(bounds, [...pos.values()], fitDims(), legendInset)
+              ? computeTimelineOpeningView(bounds, [...pos.values()], fitDims())
               : opening
-                ? computeNewestFitView(newestRoots, [...pos.values()], fitDims(), legendInset)
+                ? computeNewestFitView(newestRoots, [...pos.values()], fitDims())
                 : computeAutoFitView([...pos.values()], focus, fitDims()),
         );
         // A pending or just applied centre request keeps the fitted zoom but centres its node
@@ -860,7 +854,6 @@ export function GraphExplorer(props: GraphExplorerProps) {
     removableRoots: graph.addedRoots,
     // Once the explorer has framed the graph, a remounted canvas keeps that view
     autoCenter: !state.framed,
-    timelineLabelInset: legendShown ? LEGEND_INSET : 0,
     // The explorer's key handler owns Escape while any of these is open
     escapeTaken: selection.size > 0 || selectMode || pickMode || !!connection,
     // In pick mode a click (with or without a modifier) sets the connection's To
@@ -1010,9 +1003,9 @@ export function GraphExplorer(props: GraphExplorerProps) {
         viewTransform={viewTransform}
         onViewTransformChange={setViewTransform}
         scrollRef={scrollRef}
+        dock={<div className={`cgx-legend-dock${legendShown ? ' is-open' : ''}`}>{legend}</div>}
         legend={
           <>
-            {legend}
             {connectionPanel}
             {batchBar}
           </>

@@ -449,6 +449,34 @@
   box-shadow: var(--shadow-ambient);
   font-size: 11px;
 }
+/* The open legend docks on the canvas's left so it never covers transactions; closed, its toggle
+ * sits above the minimap. */
+.cgx-legend-dock {
+  position: relative;
+  z-index: 20;
+  flex: none;
+  width: 0;
+}
+.cgx-legend-dock.is-open {
+  width: 248px;
+  overflow-y: auto;
+  border-right: var(--rule-hair) solid var(--color-rule);
+  background: var(--color-surface);
+}
+.cgx-legend-dock.is-open .cgx-legend {
+  position: static;
+  width: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.cgx-legend-dock:not(.is-open) .cgx-legend {
+  top: auto;
+  bottom: calc(var(--space-md) + 100px + var(--space-sm));
+  left: var(--space-md);
+  width: 160px;
+}
 .cgx-explorer .cgx-legend__toggle {
   width: 100%;
   min-height: 0;
@@ -890,6 +918,11 @@
     right: var(--space-sm);
     max-width: none;
     transform: none;
+  }
+  .cgx-legend-dock.is-open {
+    position: absolute;
+    inset: 0 auto 0 0;
+    box-shadow: var(--shadow-soft);
   }
   .cgx-sidebar {
     width: 100%;

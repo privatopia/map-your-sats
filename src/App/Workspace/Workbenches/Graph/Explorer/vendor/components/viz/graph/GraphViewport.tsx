@@ -15,8 +15,10 @@ interface GraphViewportProps {
   onViewTransformChange?: (vt: ViewTransform | undefined) => void;
   /** Ref for the scroll container. */
   scrollRef: React.RefObject<HTMLDivElement | null>;
-  /** Legend and panels to overlay on the graph. */
+  /** Panels to overlay on the graph. */
   legend: ReactNode;
+  /** Docked beside the stage on its left, such as the open legend; the canvas takes the rest. */
+  dock?: ReactNode;
   /** Tooltip element to overlay on the graph. */
   tooltipContent: ReactNode;
   /** Sidebar element. */
@@ -59,6 +61,7 @@ export function GraphViewport({
   onViewTransformChange,
   scrollRef,
   legend,
+  dock,
   tooltipContent,
   sidebar,
 }: GraphViewportProps) {
@@ -73,6 +76,7 @@ export function GraphViewport({
 
   return (
     <div className="cgx-viewport">
+      {dock}
       <div className="cgx-viewport__stage">
         {legend}
         <div ref={scrollRef} className="cgx-viewport__scroll">
