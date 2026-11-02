@@ -554,7 +554,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
       const keep = keepCenteredRef.current;
       if (keep) {
         const expanded = expandedTxidRef.current;
-        keep.opened ||= expanded === keep.txid;
+        if (expanded === keep.txid) keep.opened = true;
         const pos = info.nodePositions.get(keep.txid);
         if (!pos || (keep.opened && expanded !== keep.txid)) keepCenteredRef.current = null;
         else {

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { ArrowRight, Plus } from 'lucide-react';
 import {
   isInflowReason,
@@ -291,7 +291,7 @@ function QuickAnswers({
   question: AttentionItem | undefined;
   walletScripthashes: ReadonlySet<string>;
   headingId: string;
-  headingRef: React.RefObject<HTMLHeadingElement | null>;
+  headingRef: RefObject<HTMLHeadingElement | null>;
 }) {
   const { workspace, result } = editing;
   const [error, setError] = useState('');
