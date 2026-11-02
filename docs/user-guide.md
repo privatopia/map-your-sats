@@ -564,8 +564,9 @@ the saved disposition, or the unanswered question if none exists. Choose the
 **Address description** review reason to filter these tasks by receive/change
 branch. Review and ordinary browsing retain their filter choices separately.
 
-Factual lists remain available without analysis. **To review (N)** narrows them
-by outstanding linked work. The same inspector presents facts, annotations and
+Factual lists remain available without analysis. **Transactions to review (N)**
+(or coins, addresses) narrows the current list to records with outstanding linked
+work; the **Review** tab count covers every open review item in the wallet. The same inspector presents facts, annotations and
 review decisions in the factual tabs and Review. Explicit decisions remain visible
 with **Reopen** or **Return to review**, and making a decision keeps the record open. The list displays 40 matching rows at a time; **Show more** reveals the
 next group. Accounting and related evidence expand on demand. Filters, inspected
@@ -726,6 +727,15 @@ including change, inherits the senders and tags of the coins it spends, so
 those transactions never need labels. Inherited values come from your labels;
 they are not proof of ownership, and anything not labelled stays unknown.
 
+**Overview.** Provenance opens on **Overview**: one bar splits your current
+coins by class (**KYC**, **noKYC**, **Mixed**, **Partly unknown** and
+**Unknown**), with the BTC amount, share and number of coins for each, and a
+table breaks the same classes down per wallet. Each class has its own shape as
+well as its colour. Click a class or a wallet to open **Coins** filtered to it.
+**Next steps** counts what is left, such as **Label 5 incoming payments** or
+**Review 3 possible own wallets**, and opens the matching section. Every section
+has a one-line description under the tabs.
+
 **Label inflows.** Open **Provenance → Inflows to label**. Each row is an
 incoming transaction that still needs a sender or a KYC classification, across
 every wallet, with its date, amount and receiving wallet. Click **Add a
@@ -734,15 +744,17 @@ sender…** to pick or create a counterparty, and press **KYC** or **noKYC**
 editor and, for a transaction paying several wallet outputs, lets you tag one
 output. A row leaves the list once it has both a sender and a classification;
 the bar shows how many inflows are labelled. With a row focused, ↑ and ↓ move
-between rows, **S** opens the sender picker and **1** / **2** set KYC / noKYC.
-**Oldest first** switches the order.
+between rows, **S** opens the sender picker and **1** / **2** set KYC / noKYC;
+**Shortcuts** lists these keys. **Oldest first** switches the order.
 
 **Label outflows.** **Outflows to label** lists payments to addresses outside
 your wallets that have no recipient yet, with the destination output and the
 sources that funded it. **Add a recipient…** opens the same picker, with the
 output choice separating payments from change; **R** opens it from the
-keyboard. **Collaborative** marks transactions that also spent outside inputs,
-where an output may belong to a co-spender.
+keyboard. Paid addresses are listed one per line, with more than three behind
+**Show more**. **Shared transaction** marks transactions that also spent coins
+from people outside your wallets (**Shared transaction (CoinJoin)** when it is
+shaped like one), where an output may belong to one of them.
 
 **Possible own wallets.** Coins sometimes move between your wallets through an
 address that none of them holds, such as an old phone wallet or a wallet you
@@ -751,7 +763,9 @@ coins from one of your wallets and passed them on to another, through up to
 three such addresses, using only transactions already loaded. Addresses spent
 together or forwarded along the same path form one group; recipients that only
 pay the same later address stay apart. Each group shows its addresses, the
-transactions on the path, a score and the reasons behind it: everything moved
+transactions on the path and how likely it is to be yours: **Very likely**
+(a score of 85% or more), **Possible** (40 to 85%) or **Unlikely** (below 40%);
+hover for the score. **Why?** lists the reasons: everything moved
 on in full, coins that come only from your wallets, the same address type and a
 quick forward raise it; part of the value going to other addresses, a payjoin-like
 spend, an outside input, inputs that are not loaded or a round amount paid in
@@ -763,26 +777,32 @@ Press **This is mine** (optionally with a name) to treat the group as your own
 unknown wallet: transfers through it become moves between your wallets, leave
 the worklists and pass their senders and tags on. **Reject** hides the group,
 and it stays hidden when more history is loaded later. Both decisions appear
-under **Decided**, where **Undo** removes them and a confirmed wallet can be
-renamed; they are saved, encrypted, with the workspace. Inflow and outflow rows
-that a suggestion explains say "Possibly a transfer via an unknown own wallet"
-with its score and offer **This is mine** directly. A suggestion is a
+under **Decided**, where **Undo** removes them and the pencil beside a confirmed
+wallet's name renames it; they are saved, encrypted, with the workspace. Inflow
+and outflow rows that a suggestion explains ask "Transfer through an unknown
+wallet of yours?" with its likelihood and offer **This is mine** directly. A suggestion is a
 hypothesis, not proof of ownership.
 
-**Read coins, mixing and sources.** **Coins** lists current coins with their
-status: **KYC**, **noKYC**, **MIXED** (both), **+unknown** (one class plus
-unclassified value) or **UNKNOWN**. The totals at the top filter by status;
-the wallet menu narrows to one wallet and also lists confirmed unknown
-wallets. **Incomplete** means a funding transaction is not loaded, so more
-sources may apply. **Mixing** lists the transactions that first combined KYC
-and noKYC coins, including merges inside an own account or a link and coins
-made mixed by a KYC or noKYC tag you placed on them, and below them **noKYC
-coins disclosed to a KYC venue**: payments of noKYC coins to a counterparty
-tagged KYC or one that sent you an inflow you classified KYC. **Sources** shows each sender with its tags, the value it still holds in current coins and the
+**Read coins, combined coins and sources.** **Coins** lists current coins with
+their status: **KYC**, **noKYC**, **Mixed** (both), **KYC + outside coins** or
+**noKYC + outside coins** (one class plus unclassified coins from outside your
+wallets, grouped as **Partly unknown**) or **Unknown**. The totals at the top
+filter by status; the wallet menu narrows to one wallet and also lists confirmed
+unknown wallets. A coin shows **Unspent** with the date when a check found it
+unspent; otherwise a note above the list counts the coins whose spend status was
+not checked. **Incomplete** means a funding transaction is not loaded, so more
+sources may apply. **KYC + noKYC combined** lists the transactions that first
+combined KYC and noKYC coins, including merges inside an own account or a link
+and coins made mixed by a KYC or noKYC tag you placed on them, and below them
+**noKYC coins revealed to a KYC service**: payments of noKYC coins to a
+counterparty tagged KYC or one that sent you an inflow you classified KYC. **Sources** shows each sender with its tags, the value it still holds in current coins and the
 recipients its value reached. Payments into an own account are not recipients:
 they appear separately as **Deposited into own account**. The arrow on any row opens the record in the
 inspector, and the graph button opens it in Flow without adding anything else.
 Flow colours edges by this status.
+
+Sent and received transactions in Wallet show the class of the coins they
+spent or received as a chip in the list and in the record details.
 
 In Wallet review, moves between your wallets, including a confirmed own wallet,
 no longer ask who sent or received them; the record shows the inherited senders
@@ -810,15 +830,18 @@ less a 0.1 to 1% fee; tick the ones that belong to this swap, choose the
 service and press **Link**. Nothing is linked automatically. A linked inflow
 inherits exactly those outflows and leaves the list (unless a linked outflow
 is not loaded and it stays unclassified), and the linked payment
-no longer needs a recipient. **Bridged** lists every inflow explained by an
-own account or a link, with where it came from (such as **Via Kraken**), and
-**Unlink** removes a link. A payment into a wallet you confirmed under
+no longer needs a recipient. **Accounts and swaps** lists every inflow explained
+by an own account or a link, with where it came from (such as **From Kraken**)
+and what was paid in, or **No deposits before this withdrawal** or **Source
+unknown**, and **Unlink** removes a link. A payment into a wallet you confirmed under
 **Possible own wallets** is a move between your wallets, so it is never offered
 for linking.
 
-**Record what you paid or received.** Inflow rows have **EUR paid** and outflow
-rows **EUR received**, each with an optional **Premium %** (zero or negative is
-fine). Enter the euros that actually changed hands, premium included; amounts
+**Record what you paid or received.** **Add trade details** on an inflow row
+opens **EUR paid**, and on an outflow row **EUR received**, each with an optional
+**Premium %** (zero or negative is fine). Once something is recorded the row shows
+a summary such as "€3,000.00 paid · 6% premium · SEPA transfer" with a pencil
+to edit it. Enter the euros that actually changed hands, premium included; amounts
 take at most two decimals and a comma works as the decimal separator. The
 **€/BTC** beside them is worked out from that amount and the BTC your wallets
 received (purchase) or paid to outside addresses (sale); it is never saved. A
@@ -835,8 +858,8 @@ other annotations. **Sources** shows the sum of EUR recorded as paid on each
 sender's inflows and EUR received on the sales it funded. Fiat values are not exported to BIP329 and are dropped if the
 workspace is opened in upstream Chaingraph, which does not know these fields.
 
-**Export.** **Export inherited labels (BIP329)** downloads an unencrypted JSONL
-file with one `output` record per wallet output, such as
+**Export.** **Export inherited labels** opens a short dialog that warns the file
+is not encrypted; **Download file** saves a BIP329 JSONL file with one `output` record per wallet output, such as
 `[MIXED] Coinbase, Joe`, current coins first, up to 10,000 records. An
 incomplete output says so, such as `[KYC +unknown] Coinbase, missing data`. Import it
 into Sparrow or another BIP329 wallet for coin control. Your workspace labels
