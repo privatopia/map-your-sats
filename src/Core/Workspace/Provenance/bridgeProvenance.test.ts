@@ -263,6 +263,33 @@ describe('own-account pools', () => {
     expect(result.outputs.get(out(2))!.incomplete).toBe(false);
   });
 
+  it('does not let a withdrawal inherit its own re-deposit in the same block', () => {
+    let workspace = base([
+      tx(1, [outside(1, 1.1)], [output(0, 1, 1)], 100), // Parents -> Hot
+      tx(4, [spend(1)], [output(0, KRAKEN_DEPOSIT, 0.99)], 103), // noKYC deposit
+      tx(5, [outside(5, 0.5)], [output(0, 4, 0.4)], 105), // withdrawal
+      tx(6, [spend(5)], [output(0, KRAKEN_DEPOSIT, 0.39)], 105), // re-deposited, same block
+      tx(7, [outside(7, 0.2)], [output(0, 5, 0.1)], 106), // later withdrawal
+    ]);
+    workspace = sender(workspace, PARENTS, 'Parents', id(1));
+    workspace = classify(workspace, [`tx:${id(1)}`], 'noKyc');
+    workspace = recipient(workspace, KRAKEN, 'Kraken account', id(4));
+    workspace = recipient(workspace, KRAKEN, 'Kraken account', id(6));
+    workspace = setCounterpartyRamp(workspace, KRAKEN, { rampKind: 'own-account' }, COLORS);
+    for (const n of [5, 7]) workspace = sender(workspace, KRAKEN, 'Kraken account', id(n));
+    const result = computeProvenance(workspace);
+    for (const n of [5, 7]) {
+      expect(result.outputs.get(out(n))).toMatchObject({ status: 'nokyc', incomplete: false });
+      expect(result.outputs.get(out(n))!.sourceIds).not.toContain(MISSING_SOURCE_ID);
+    }
+    expect(result.bridges.get(id(5))).toMatchObject({
+      fundingTransactionIds: [id(4)],
+      incomplete: false,
+    });
+    expect(result.bridges.get(id(7))!.fundingTransactionIds).toEqual([id(4), id(6)]);
+    expect(result.incomplete).toBe(false);
+  });
+
   it('changes nothing for a counterparty that is not an own account', () => {
     const workspace = krakenScenario();
     workspace.counterparties = {
@@ -376,6 +403,58 @@ describe('confirmed links', () => {
     const result = computeProvenance(workspace);
     expect(names(result, result.outputs.get(out(7))!.sourceIds)).toEqual(['Parents']);
     expect(result.outputs.get(out(7))!.incomplete).toBe(false);
+  });
+
+  it('keeps a linked output that also pays an own account out of its pool', () => {
+    let workspace = base([
+      tx(1, [outside(1, 1.1)], [output(0, 1, 1)], 100),
+      tx(4, [spend(1)], [output(0, KRAKEN_DEPOSIT, 0.99)], 103), // to Kraken, and linked
+      tx(6, [outside(6, 1)], [output(0, 4, 0.98)], 105), // the linked inflow
+      tx(7, [outside(7, 1)], [output(0, 5, 0.5)], 106), // a Kraken withdrawal
+    ]);
+    workspace = sender(workspace, PARENTS, 'Parents', id(1));
+    workspace = classify(workspace, [`tx:${id(1)}`], 'noKyc');
+    workspace = recipient(workspace, KRAKEN, 'Kraken account', id(4));
+    workspace = setCounterpartyRamp(workspace, KRAKEN, { rampKind: 'own-account' }, COLORS);
+    workspace = linkInflowToOutflows(workspace, {
+      id: uuid(301),
+      inflowTransactionId: id(6),
+      outflowOutputIds: [out(4)],
+      provider: 'boltz',
+    });
+    workspace = sender(workspace, KRAKEN, 'Kraken account', id(7));
+    const result = computeProvenance(workspace);
+    expect(names(result, result.outputs.get(out(6))!.sourceIds)).toEqual(['Parents']);
+    // The value came back through the link; the account received nothing.
+    expect(result.bridges.get(id(7))).toMatchObject({
+      fundingTransactionIds: [],
+      emptyPoolIds: [KRAKEN],
+    });
+    expect(result.outputs.get(out(7))!.sourceIds).not.toContain(`party:${PARENTS}`);
+  });
+
+  it('keeps asking about a linked inflow whose link cannot be resolved', () => {
+    let workspace = swapScenario();
+    workspace = linkInflowToOutflows(workspace, {
+      id: uuid(301),
+      inflowTransactionId: id(5),
+      outflowOutputIds: [outpointReference(id(77), 0)],
+      provider: 'other',
+    });
+    const result = computeProvenance(workspace);
+    expect(result.worklists.inflows.find((item) => item.transactionId === id(5))).toMatchObject({
+      missingClassification: true,
+    });
+
+    // A resolvable link explains the inflow.
+    const resolved = linkInflowToOutflows(swapScenario(), {
+      id: uuid(301),
+      inflowTransactionId: id(5),
+      outflowOutputIds: [out(3)],
+      provider: 'boltz',
+    });
+    const explained = computeProvenance(resolved).worklists.inflows;
+    expect(explained.map((item) => item.transactionId)).not.toContain(id(5));
   });
 
   it('reports a link to an output that is not a loaded payment as missing data', () => {
@@ -493,6 +572,33 @@ describe('bridges with confirmed own wallets', () => {
     expect(names(result, result.outputs.get(out(4))!.sourceIds)).toEqual(['Parents']);
     expect(result.worklists.outflows).toEqual([]);
     expect(result.worklists.inflows.map((item) => item.transactionId)).toEqual([id(5)]);
+  });
+
+  it('keeps a link whose output was later confirmed as an own wallet output', () => {
+    let workspace = base([
+      tx(2, [outside(2, 2.1)], [output(0, 2, 2)], 101), // Coinbase -> Hot
+      tx(5, [spend(2)], [output(0, LOCKUP_A, 1.99)], 104), // to an address, linked
+      tx(6, [spend(5)], [output(0, LOCKUP_B, 1.98)], 105), // that address pays onwards
+      tx(7, [outside(7, 1)], [output(0, 4, 0.98)], 106), // the linked inflow
+    ]);
+    workspace = sender(workspace, COINBASE, 'Coinbase', id(2));
+    workspace = classify(workspace, [`party:${COINBASE}`], 'kyc');
+    workspace = linkInflowToOutflows(workspace, {
+      id: uuid(302),
+      inflowTransactionId: id(7),
+      outflowOutputIds: [out(5)],
+      provider: 'boltz',
+    });
+    expect(computeProvenance(workspace).outputs.get(out(7))!.status).toBe('kyc');
+    workspace = decideOwnWallet(workspace, {
+      addresses: [addressOf(LOCKUP_A)],
+      status: 'confirmed',
+    });
+    const result = computeProvenance(workspace);
+    expect(result.transactions.get(id(5))!.kind).toBe('internal');
+    expect(result.outputs.get(out(7))).toMatchObject({ status: 'kyc', incomplete: false });
+    expect(names(result, result.outputs.get(out(7))!.sourceIds)).toEqual(['Coinbase']);
+    expect(result.bridges.get(id(7))!.incomplete).toBe(false);
   });
 
   it('never offers a payment into a confirmed unknown wallet as a link candidate', () => {

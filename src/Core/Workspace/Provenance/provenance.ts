@@ -641,6 +641,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     });
   }
 
+  const outputProfiles = new Map<string, Profile>();
   // Own-account pools and confirmed links add ordering edges: a bridged inflow is derived
   // after the outflows it inherits from.
   const bridgePlan = planBridges({
@@ -664,6 +665,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
                 .filter((output) => output.payable)
                 .map((output) => ({ outputId: output.id, recipientIds: recipientsFor(output) }))
             : [],
+          parents: fact.ownInputs.map((input) => input.parent),
           senderIds: fact.ownInputs.length
             ? []
             : [
@@ -682,6 +684,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     kyc: (value) => value.kyc,
     noKyc: (value) => value.noKyc,
     sourceIds: (parts) => idsOfIndexes(sortedIndexes(parts.flatMap((part) => part.sources))),
+    output: (id) => outputProfiles.get(id),
   });
   // A bridged inflow's senders pass value through: they add their own tags and appear as
   // sources, but leave it unclassified only when nothing is inherited, or when an ordinary
@@ -779,7 +782,6 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     }
   }
 
-  const outputProfiles = new Map<string, Profile>();
   const outputScripts = new Map<string, string>();
   const outputs = new Map<string, OutputProvenance>();
   const transactions = new Map<string, TransactionProvenance>();
@@ -912,13 +914,12 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
         sortedIndexes(ownOutputs.flatMap((output) => outputProfiles.get(output.id)!.sources)),
       );
       if (bridged) bridges.set(txid, bridged);
-      // A linked inflow is explained by its link; a pooled one still needs a class when the
-      // pool and its sender leave it unclassified.
-      if (
-        !fact.coinbase &&
-        bridged?.kind !== 'link' &&
-        (missingSender.length || missingClassification)
-      )
+      // A linked inflow is explained by its link unless the link cannot be resolved and leaves
+      // it unclassified; a pooled one still needs a class when the pool and its sender leave it
+      // unclassified.
+      const linkExplains =
+        bridged?.kind === 'link' && !(bridged.incomplete && missingClassification);
+      if (!fact.coinbase && !linkExplains && (missingSender.length || missingClassification))
         inflows.push({
           transactionId: txid,
           height: where.height,
