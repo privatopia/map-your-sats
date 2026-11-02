@@ -2,9 +2,25 @@
 
 Map Your Sats is a single-user analysis workbench with a stateless proxy. It has no server-side workspace database or application login. Use it on a trusted machine/network, or behind your own authenticated HTTPS reverse proxy. Workspaces stay in browser storage and exported encrypted files; workspace names are public metadata. Keep encrypted exports as backups before clearing browser data or changing the site's origin.
 
+## Upgrading from a chaingraph deployment
+
+**Do this once before the first upgrade.** The Compose project and service are
+now named `map-your-sats`. Compose no longer sees the old `chaingraph` project,
+so its container keeps running and holds the port. Stop it from the same
+checkout before the first `up`:
+
+```sh
+docker compose --env-file /dev/null -p chaingraph down
+docker compose --env-file /dev/null up --build -d
+```
+
+Network files, `CHAINGRAPH_*` settings and a configuration mounted at
+`/run/chaingraph` keep working. Workspaces live in the browser and are not
+affected; keep an encrypted export before any upgrade anyway.
+
 ## Network configuration
 
-The backend discovers `.env.mainnet` and `.env.testnet4` in its working directory, or in the directory named by `MAPYOURSATS_NETWORK_CONFIG_DIR`. Configure one or both files using the public [.env.example](../.env.example) template. At least one valid network file is required at startup. Each file has its own Bitcoin RPC authentication, Fulcrum endpoint, connection/request timeouts and concurrency limits. The filename selects its network; an optional `BITCOIN_NETWORK` value must agree with it.
+The backend discovers `.env.mainnet` and `.env.testnet4` in the directory named by `MAPYOURSATS_NETWORK_CONFIG_DIR` (or the earlier `CHAINGRAPH_NETWORK_CONFIG_DIR`). Without either setting it uses `/run/map-your-sats` when that directory exists, then `/run/chaingraph`, then its working directory. An empty setting counts as unset. Configure one or both files using the public [.env.example](../.env.example) template. At least one valid network file is required at startup. Each file has its own Bitcoin RPC authentication, Fulcrum endpoint, connection/request timeouts and concurrency limits. The filename selects its network; an optional `BITCOIN_NETWORK` value must agree with it.
 
 These files use dotenv syntax: quote values containing `#`, and keep any intentional quotes inside the chosen quoting style. Dollar signs are not expanded. Files are parsed independently, never sourced by a shell, merged into `process.env`, or supplied to Compose `env_file`. A plain `.env` file is not a runtime fallback. Do not load two network files with Node's `--env-file` options; that would merge their identically named settings before the application starts.
 
@@ -74,7 +90,7 @@ services:
 
 Keep TLS verification enabled.
 
-Compose mounts only this dedicated directory at `/run/map-your-sats`, read-only. `MAPYOURSATS_CONFIG_DIR` chooses a different **host** directory; the container's `MAPYOURSATS_NETWORK_CONFIG_DIR` remains `/run/map-your-sats`. Do not point the mount at the entire source checkout or a general secrets directory. The host directory must already exist. Restart the service after changing a network file.
+Compose mounts only this dedicated directory at `/run/map-your-sats`, read-only, and the server finds it there without a directory setting. `MAPYOURSATS_CONFIG_DIR` chooses a different **host** directory; the container path stays `/run/map-your-sats`. A plain `docker run` that mounts the configuration at the earlier `/run/chaingraph` path, or sets `CHAINGRAPH_NETWORK_CONFIG_DIR`, keeps working. Do not point the mount at the entire source checkout or a general secrets directory. The host directory must already exist. Restart the service after changing a network file.
 
 The Linux permission example gives the container's UID/GID 1000 access without world-readable credentials. Keep the files owned by your editing user and readable by group 1000; parent directories need traversal permission. With rootless Docker or user-namespace remapping, grant access to the mapped container identity instead. Mount a configuration directory with one or both named files; do not combine network settings through `env_file`.
 
@@ -112,7 +128,7 @@ Shared server settings come from the process environment, separately from networ
 | `MAX_RESPONSE_BYTES` | `5242880` | Shared response bound; each network file also sets its upstream bound |
 | `RATE_LIMIT_MAX` | `0` | Inbound HTTP request maximum; zero disables rate limiting |
 | `RATE_LIMIT_WINDOW_MS` | `60000` | Inbound rate-limit interval |
-| `MAPYOURSATS_NETWORK_CONFIG_DIR` | Working directory | Native network file discovery directory |
+| `MAPYOURSATS_NETWORK_CONFIG_DIR` | `/run/map-your-sats` or `/run/chaingraph` if present, else working directory | Network file discovery directory |
 
 For example, `SERVER_PORT=4300 MAPYOURSATS_NETWORK_CONFIG_DIR=./config npm start` serves a built native application using that dedicated directory. The dev launcher adds its loopback frontend origin and keeps upstream settings out of Vite's environment.
 
@@ -124,9 +140,6 @@ overrides and network files keep working. When both are set, the
 `MAPYOURSATS_` value wins. This covers the server, Compose, build, development
 and test settings named in this guide and in `.env.example`.
 
-The Compose project and service are now named `map-your-sats`. Before the
-first upgrade from a chaingraph deployment, stop the old project once with
-`docker compose -p chaingraph down` so the new one can bind the same port.
 
 ## Use a verified public release
 

@@ -1,4 +1,7 @@
 # MAPYOURSATS_* settings fall back to the CHAINGRAPH_* names used by earlier deployments.
+# Upgrading from a chaingraph deployment: run `docker compose -p chaingraph down` once first,
+# because the project name changed and the old container would keep the port.
+# The server finds network files at the /run/map-your-sats mount below without further settings.
 name: map-your-sats
 services:
   map-your-sats:
@@ -12,7 +15,6 @@ services:
       NODE_ENV: production
       SERVER_HOST: 0.0.0.0
       SERVER_PORT: '3000'
-      MAPYOURSATS_NETWORK_CONFIG_DIR: /run/map-your-sats
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-}
       SERVER_HANDLER_TIMEOUT_MS: ${SERVER_HANDLER_TIMEOUT_MS:-120000}
       MAX_RESPONSE_BYTES: ${MAX_RESPONSE_BYTES:-5242880}

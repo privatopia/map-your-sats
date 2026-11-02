@@ -236,7 +236,9 @@ counterparty association references.
 ## Backend: networks and the read-only bridge
 
 `loadEnvironment` discovers `.env.mainnet` and `.env.testnet4` in
-`MAPYOURSATS_NETWORK_CONFIG_DIR` (default: working directory), parses each file
+`MAPYOURSATS_NETWORK_CONFIG_DIR` (or `CHAINGRAPH_NETWORK_CONFIG_DIR`; otherwise
+`/run/map-your-sats` or `/run/chaingraph` when one exists, else the working
+directory), parses each file
 into an immutable per-network configuration and requires at least one. Upstream
 credentials never enter `process.env`; `.env` and `.env.live` are not read. An
 optional `BITCOIN_NETWORK` in a file must match its name. Shared HTTP settings

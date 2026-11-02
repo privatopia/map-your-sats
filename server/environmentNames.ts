@@ -10,10 +10,13 @@ export function productEnvName(name: string): string {
   return `${PRODUCT_ENV_PREFIX}${name}`;
 }
 
-/** The MAPYOURSATS_ value of a setting, or its CHAINGRAPH_ value when only that one is set. */
+/**
+ * The MAPYOURSATS_ value of a setting, or its CHAINGRAPH_ value when only that one is set. An empty
+ * value counts as unset, so `MAPYOURSATS_X=` does not hide a configured `CHAINGRAPH_X`.
+ */
 export function productEnv(
   env: Record<string, string | undefined>,
   name: string,
 ): string | undefined {
-  return env[productEnvName(name)] ?? env[`${COMPATIBLE_ENV_PREFIX}${name}`];
+  return env[productEnvName(name)] || env[`${COMPATIBLE_ENV_PREFIX}${name}`] || undefined;
 }

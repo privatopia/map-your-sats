@@ -19,7 +19,9 @@ RUN MAPYOURSATS_SOURCE_URL="$MAPYOURSATS_SOURCE_URL" npm run build \
 
 FROM node:24.20.0-bookworm-slim@sha256:ba849c60be29959425b8734d57b8b4b7d56f98edd9504c9af091d5281095a71e AS runtime
 WORKDIR /app
-ENV NODE_ENV=production SERVER_HOST=0.0.0.0 SERVER_PORT=3000 MAPYOURSATS_NETWORK_CONFIG_DIR=/run/map-your-sats
+# No network file directory default here: an image ENV would hide CHAINGRAPH_NETWORK_CONFIG_DIR.
+# The server uses /run/map-your-sats, or /run/chaingraph from earlier images, when mounted.
+ENV NODE_ENV=production SERVER_HOST=0.0.0.0 SERVER_PORT=3000
 ARG MAPYOURSATS_SOURCE_URL="https://github.com/privatopia/map-your-sats"
 ARG VCS_REF=""
 LABEL org.opencontainers.image.title="Map Your Sats" \

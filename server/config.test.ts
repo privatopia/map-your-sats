@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadConfig, loadEnvironment, loadNetworkConfig } from './config';
+import { loadConfig, loadEnvironment, loadNetworkConfig, networkConfigDirectory } from './config';
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -158,7 +158,8 @@ describe('isolated runtime network configuration', () => {
     ).toThrow('authentication mode');
   });
   it('defaults spender lookup off and accepts only literal boolean configuration values', () => {
-    for (const setting of [undefined, 'false'])
+    // An empty value counts as unset, like every product setting.
+    for (const setting of [undefined, '', 'false'])
       expect(
         loadNetworkConfig('mainnet', {
           ...values('mainnet'),
@@ -171,12 +172,62 @@ describe('isolated runtime network configuration', () => {
         MAPYOURSATS_USE_TXOSPENDERINDEX: 'true',
       }).useTxoSpenderIndex,
     ).toBe(true);
-    for (const setting of ['', '1', 'TRUE', 'yes'])
+    for (const setting of ['1', 'TRUE', 'yes'])
       expect(() =>
         loadNetworkConfig('mainnet', {
           ...values('mainnet'),
           MAPYOURSATS_USE_TXOSPENDERINDEX: setting,
         }),
       ).toThrow('MAPYOURSATS_USE_TXOSPENDERINDEX');
+  });
+});
+
+describe('network configuration directory', () => {
+  const none = () => false;
+
+  it('prefers MAPYOURSATS_NETWORK_CONFIG_DIR, then CHAINGRAPH_NETWORK_CONFIG_DIR', () => {
+    const exists = () => true;
+    expect(
+      networkConfigDirectory(
+        { MAPYOURSATS_NETWORK_CONFIG_DIR: '/srv/new', CHAINGRAPH_NETWORK_CONFIG_DIR: '/srv/old' },
+        exists,
+      ),
+    ).toBe(path.resolve('/srv/new'));
+    expect(networkConfigDirectory({ CHAINGRAPH_NETWORK_CONFIG_DIR: '/srv/old' }, exists)).toBe(
+      path.resolve('/srv/old'),
+    );
+  });
+
+  it('ignores an empty setting', () => {
+    expect(
+      networkConfigDirectory(
+        { MAPYOURSATS_NETWORK_CONFIG_DIR: '', CHAINGRAPH_NETWORK_CONFIG_DIR: '/srv/old' },
+        none,
+      ),
+    ).toBe(path.resolve('/srv/old'));
+    expect(networkConfigDirectory({ MAPYOURSATS_NETWORK_CONFIG_DIR: '' }, none)).toBe(
+      process.cwd(),
+    );
+  });
+
+  it('uses the container mount point that exists, current name first', () => {
+    expect(networkConfigDirectory({}, () => true)).toBe('/run/map-your-sats');
+    expect(networkConfigDirectory({}, (directory) => directory === '/run/chaingraph')).toBe(
+      '/run/chaingraph',
+    );
+  });
+
+  it('falls back to the working directory for native runs', () => {
+    expect(networkConfigDirectory({}, none)).toBe(process.cwd());
+  });
+
+  it('loads files from the CHAINGRAPH_ directory when the MAPYOURSATS_ setting is empty', async () => {
+    const dir = await directory();
+    await writeFile(path.join(dir, '.env.testnet4'), text(values('testnet4')));
+    const config = loadEnvironment({
+      MAPYOURSATS_NETWORK_CONFIG_DIR: '',
+      CHAINGRAPH_NETWORK_CONFIG_DIR: dir,
+    });
+    expect(Object.keys(config.networks)).toEqual(['testnet4']);
   });
 });
