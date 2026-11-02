@@ -9,11 +9,7 @@ import {
 } from '../Counterparties/counterparties';
 import type { CounterpartyLink } from '../Counterparties/counterpartyRecords';
 import { verifiedWalletAddresses } from '../Wallets/walletRecords';
-import {
-  canonicalTransactionId,
-  loadedWalletTransactions,
-  validOutputIndex,
-} from '../Wallets/walletRelationships';
+import { canonicalTransactionId, validOutputIndex } from '../Wallets/walletRelationships';
 import { createWalletOutputEvidenceResolver } from '../Wallets/walletOutputEvidence';
 import { readWalletUtxoCheck } from '../Wallets/WalletUtxos/walletUtxoCheck';
 import { reconcileWalletUtxos } from '../Wallets/WalletUtxos/walletUtxoObservation';
@@ -22,6 +18,7 @@ import { isUnknownWalletId } from '../Annotations/ownWallets';
 import { addConfirmedOwnWallets } from './unknownWallets';
 import type { BridgeProvider } from '../Annotations/bridges';
 import { createBridgeResolver, planBridges, type BridgeInheritance } from './bridgeProvenance';
+import { activeTransactions, transactionRank } from './activeTransactions';
 
 /** The single place that decides which tag names express a KYC classification. */
 export const PROVENANCE_TAG_CLASSES = Object.freeze({
@@ -344,11 +341,9 @@ function mergeSorted<T extends string | number>(
 }
 
 function placement(transaction: Transaction): { height?: number; mempool: boolean; rank: number } {
-  const height = transaction.status?.blockHeight;
+  const rank = transactionRank(transaction);
   const mempool = transaction.status?.kind === 'mempool';
-  if (Number.isSafeInteger(height) && height! >= 0 && !mempool)
-    return { height, mempool, rank: height! };
-  return { mempool, rank: mempool ? Number.MAX_SAFE_INTEGER - 1 : Number.MAX_SAFE_INTEGER };
+  return rank < Number.MAX_SAFE_INTEGER - 1 ? { height: rank, mempool, rank } : { mempool, rank };
 }
 
 /**
@@ -360,7 +355,8 @@ function placement(transaction: Transaction): { height?: number; mempool: boolea
 export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceResult {
   const network = workspace.network;
   const inspect = createWalletOutputEvidenceResolver(network);
-  const loaded = loadedWalletTransactions(workspace);
+  // Replaced and conflicting transactions are left out: they never spend or pay anything.
+  const loaded = activeTransactions(workspace);
   const prevouts = indexPreviousOutputs({
     network,
     transactions: workspace.chainData.transactions,
@@ -376,6 +372,8 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       walletsByScript.set(address.scripthash, ids);
       walletAddressByScript.set(address.scripthash, address.address);
     }
+  // Wallet order in the document never changes the result.
+  for (const ids of walletsByScript.values()) ids.sort();
   addConfirmedOwnWallets(
     walletsByScript,
     walletAddressByScript,
@@ -1109,7 +1107,8 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       height: number;
     }
   >();
-  for (const wallet of workspace.wallets.definitions) {
+  const walletsById = [...workspace.wallets.definitions].sort((a, b) => a.id.localeCompare(b.id));
+  for (const wallet of walletsById) {
     const check = readWalletUtxoCheck(workspace, wallet);
     if (!check) continue;
     for (const record of reconcileWalletUtxos(check.records, loaded, network).current) {
