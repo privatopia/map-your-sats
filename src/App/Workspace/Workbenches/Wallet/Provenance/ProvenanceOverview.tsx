@@ -251,7 +251,6 @@ export function ProvenanceOverview({
               {onStartInFlow && (step.target === 'inflows' || step.target === 'outflows') && (
                 <button
                   className="provenance-next-flow"
-                  aria-label={`${step.text}: start in Flow`}
                   onClick={() => onStartInFlow(step.target as 'inflows' | 'outflows')}
                 >
                   <GitBranch size={14} aria-hidden="true" /> Start in Flow

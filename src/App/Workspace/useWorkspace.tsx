@@ -48,7 +48,7 @@ import { useGraphActions } from './Workbenches/Graph/useGraphActions';
 import { createWalletActions } from './Workbenches/Wallet/walletActions';
 import { createAnalysisActions } from './Workbenches/Analysis/analysisActions';
 import { createProvenanceActions } from './Workbenches/Wallet/Provenance/provenanceActions';
-import type { ProvenanceSection } from './Workbenches/Wallet/Provenance/ProvenanceWorkbench';
+import type { ProvenanceSection } from './Workbenches/Wallet/Provenance/provenanceView';
 
 function resolveWalletUtxoObservationFromEvidence(
   input: WalletUtxoObservationInput | undefined,

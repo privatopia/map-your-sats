@@ -5,10 +5,19 @@ import { applyBatchIcon } from '../../../../Core/Workspace/Annotations/batchMeta
 import type { WorkspaceController } from '../../useWorkspace';
 import { InspectorPanel } from './InspectorPanel';
 import { EntitiesPanel } from './EntitiesPanel';
+import type { FlowSidebarPanel } from './Explorer/GraphExplorerView';
+
 const GraphExplorerView = lazy(() => import('./Explorer/GraphExplorerView'));
 
 /** Flow in the centre, Entities, Tags and Wallets on the left, Inspector and Scan on the right. */
-export function GraphWorkbench({ workspace }: { workspace: WorkspaceController }) {
+export function GraphWorkbench({
+  workspace,
+  flowSidebarPanel,
+}: {
+  workspace: WorkspaceController;
+  /** Content for the transaction open in Flow's sidebar, supplied by another workbench. */
+  flowSidebarPanel?: FlowSidebarPanel;
+}) {
   const {
     activeWorkspace,
     edit,
@@ -158,7 +167,11 @@ export function GraphWorkbench({ workspace }: { workspace: WorkspaceController }
                     </div>
                   }
                 >
-                  <GraphExplorerView key={activeWorkspace.id} workspace={workspace} />
+                  <GraphExplorerView
+                    key={activeWorkspace.id}
+                    workspace={workspace}
+                    sidebarPanel={flowSidebarPanel}
+                  />
                 </Suspense>
               )
             )}

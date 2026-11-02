@@ -20,10 +20,7 @@ import {
   adjacentQuestion,
   provenanceAttention,
 } from '../../../../../Core/Workspace/Provenance/attention';
-import { allWalletScripthashes } from '../../../../../Core/Workspace/Provenance/inheritance';
 import { AttentionMark } from '../../../../Controls/Display/AttentionMark';
-import { ProvenanceQuickLabel } from '../../Wallet/Provenance/ProvenanceQuickLabel';
-import type { ProvenanceEditing } from '../../Wallet/Provenance/provenanceView';
 import './explorer-view.css';
 
 const OUTPUT = /^out:([0-9a-f]{64}):\d+$/;
@@ -52,6 +49,17 @@ function focusTxidOf(id: string | undefined): string | undefined {
   return id ? OUTPUT.exec(id)?.[1] : undefined;
 }
 
+/**
+ * Host content for the transaction open in Flow's sidebar, such as the quick labels Provenance
+ * supplies. It renders nothing when the transaction needs nothing.
+ */
+export type FlowSidebarPanel = (panel: {
+  txid: string;
+  /** A new value moves focus to the panel, after its marker or Next unknown opened it. */
+  focusKey?: number;
+  next: { count: number; onNext: () => void };
+}) => ReactNode;
+
 /** Typing in a field, or a shortcut with a modifier, is not a Flow shortcut. */
 function isShortcut(event: KeyboardEvent) {
   const target = event.target as HTMLElement;
@@ -70,24 +78,19 @@ function isShortcut(event: KeyboardEvent) {
  * workspace; opening a transaction the workspace holds selects it for the Inspector, and a
  * transaction read from the node can be added explicitly.
  */
-export default function GraphExplorerView({ workspace }: { workspace: WorkspaceController }) {
-  const {
-    activeWorkspace,
-    operation,
-    edit,
-    setNotice,
-    viewOwner,
-    workbench,
-    lockingWorkspace,
-    tour,
-    shownWorkbench,
-  } = workspace;
+export default function GraphExplorerView({
+  workspace,
+  sidebarPanel,
+}: {
+  workspace: WorkspaceController;
+  sidebarPanel?: FlowSidebarPanel;
+}) {
+  const { activeWorkspace, operation, shownWorkbench } = workspace;
   const { selected, walletMatches, visibleGraph } = workspace.graph.projection;
   const { focusRequest, roots: requestedRoots, showTransactions } = workspace.graph.flow;
   const { scanTargets } = workspace.graph;
   const { select, selectedId, navigation, batch: selection } = workspace.selection;
   const { navigateSelection, addFetchedTransaction, showInFlow } = workspace.graph.actions;
-  const { openSection: openProvenanceSection } = workspace.provenance.actions;
   const {
     left: { collapsed: leftCollapsed },
     right: { collapsed: rightCollapsed },
@@ -132,15 +135,6 @@ export default function GraphExplorerView({ workspace }: { workspace: WorkspaceC
     (shownWorkbench ?? 'graph') === 'graph' && !!activeWorkspace?.wallets.definitions.length,
   );
   const attention = provenance ? provenanceAttention(provenance) : undefined;
-  const definitions = activeWorkspace?.wallets.definitions;
-  const walletNetwork = activeWorkspace?.network;
-  const walletScripthashes = useMemo(
-    () =>
-      walletNetwork && definitions
-        ? allWalletScripthashes({ network: walletNetwork, wallets: { definitions } })
-        : new Set<string>(),
-    [walletNetwork, definitions],
-  );
   // The transaction whose quick labels were last opened; a new token focuses its panel.
   const [quick, setQuick] = useState<{ txid: string; token: number }>();
   const openQuick = (txid: string) =>
@@ -156,22 +150,6 @@ export default function GraphExplorerView({ workspace }: { workspace: WorkspaceC
     showInFlow(`tx:${txid}`);
     openQuick(txid);
   };
-  const editing: ProvenanceEditing | undefined =
-    activeWorkspace && provenance
-      ? {
-          workspace: activeWorkspace,
-          result: provenance,
-          active:
-            viewOwner === activeWorkspace.id &&
-            workbench === 'graph' &&
-            !lockingWorkspace &&
-            !tour.step,
-          busy: !!operation.status,
-          onChange: (update, group) => edit(update, true, group),
-          onNotice: setNotice,
-          onOpenRecord: (ids) => showInFlow(ids[0]),
-        }
-      : undefined;
   const capped = roots && roots.total > roots.txids.length;
   const panelsCollapsed = leftCollapsed && rightCollapsed;
   const addDisabledReason = operation.status
@@ -207,19 +185,14 @@ export default function GraphExplorerView({ workspace }: { workspace: WorkspaceC
         legendOpen={legendOpen}
         onLegendOpenChange={saveLegendOpen}
         onAttention={openQuick}
-        sidebarPanel={(txid) =>
-          // The panel shows what the transaction needs, and stays after it is labelled.
-          editing ? (
-            <ProvenanceQuickLabel
-              key={txid}
-              editing={editing}
-              txid={txid}
-              walletScripthashes={walletScripthashes}
-              focusKey={quick?.txid === txid ? quick.token : undefined}
-              next={{ count: unknownCount, onNext: () => goToUnknown(1) }}
-              onOpenProvenance={() => openProvenanceSection('combined')}
-            />
-          ) : null
+        sidebarPanel={
+          sidebarPanel &&
+          ((txid) =>
+            sidebarPanel({
+              txid,
+              focusKey: quick?.txid === txid ? quick.token : undefined,
+              next: { count: unknownCount, onNext: () => goToUnknown(1) },
+            }))
         }
         onSelectTx={(txid) => {
           // Only a transaction the workspace holds can be inspected or picked as a scan target;

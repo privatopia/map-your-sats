@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Plus } from 'lucide-react';
 import {
   isInflowReason,
@@ -30,6 +30,9 @@ import { CounterpartyPicker } from '../WalletCounterparties';
 import { ClassButtons } from './ProvenanceWorklists';
 import { LinkToOutflow } from './ProvenanceLinkPicker';
 import { counterpartyName, type ProvenanceEditing } from './provenanceView';
+import { allWalletScripthashes } from '../../../../../Core/Workspace/Provenance/inheritance';
+import type { WorkspaceController } from '../../../useWorkspace';
+import { useWorkspaceProvenance } from '../../../useWorkspaceProvenance';
 import './provenance-workbench.css';
 
 type Direction = 'inflow' | 'outflow';
@@ -209,7 +212,7 @@ export function ProvenanceQuickLabel({
   next,
   onOpenProvenance,
 }: ProvenanceQuickLabelProps) {
-  const { workspace, result } = editing;
+  const { result } = editing;
   const items = provenanceAttention(result).byTransaction.get(txid) ?? [];
   const direction = directionOf(result, txid, items);
   const question = items.find((item) => item.kind === 'question');
@@ -487,5 +490,70 @@ function NamedChoice({
         Add
       </button>
     </form>
+  );
+}
+
+/** What Flow passes for the transaction open in its sidebar. */
+export interface FlowQuickLabelProps {
+  txid: string;
+  /** A new value moves focus to the panel. */
+  focusKey?: number;
+  next?: { count: number; onNext: () => void };
+}
+
+/** Binds the quick labels to the workspace controller for Flow's sidebar. */
+export function FlowQuickLabel({
+  workspace,
+  txid,
+  focusKey,
+  next,
+}: FlowQuickLabelProps & { workspace: WorkspaceController }) {
+  const {
+    activeWorkspace,
+    edit,
+    setNotice,
+    viewOwner,
+    workbench,
+    lockingWorkspace,
+    tour,
+    operation,
+  } = workspace;
+  const { showInFlow } = workspace.graph.actions;
+  const { openSection } = workspace.provenance.actions;
+  const result = useWorkspaceProvenance(
+    activeWorkspace,
+    !!activeWorkspace?.wallets.definitions.length,
+  );
+  const network = activeWorkspace?.network;
+  const definitions = activeWorkspace?.wallets.definitions;
+  const walletScripthashes = useMemo(
+    () =>
+      network && definitions
+        ? allWalletScripthashes({ network, wallets: { definitions } })
+        : new Set<string>(),
+    [network, definitions],
+  );
+  if (!activeWorkspace || !result) return null;
+  return (
+    <ProvenanceQuickLabel
+      editing={{
+        workspace: activeWorkspace,
+        result,
+        active:
+          viewOwner === activeWorkspace.id &&
+          workbench === 'graph' &&
+          !lockingWorkspace &&
+          !tour.step,
+        busy: !!operation.status,
+        onChange: (update, group) => edit(update, true, group),
+        onNotice: setNotice,
+        onOpenRecord: (ids) => showInFlow(ids[0]),
+      }}
+      txid={txid}
+      walletScripthashes={walletScripthashes}
+      focusKey={focusKey}
+      next={next}
+      onOpenProvenance={() => openSection('combined')}
+    />
   );
 }

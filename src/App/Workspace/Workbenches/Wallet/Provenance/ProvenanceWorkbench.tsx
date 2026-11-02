@@ -22,11 +22,9 @@ import {
   OutflowWorklist,
   type ProvenanceEditing,
 } from './ProvenanceWorklists';
-import { worklistProgress } from './provenanceView';
+import { worklistProgress, type ProvenanceSection } from './provenanceView';
 import './provenance-workbench.css';
 
-export type ProvenanceSection =
-  'overview' | 'inflows' | 'outflows' | 'coins' | 'combined' | 'sources' | 'accounts' | 'possible';
 const SECTIONS: { id: ProvenanceSection; label: string; description: string }[] = [
   {
     id: 'overview',

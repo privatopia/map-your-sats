@@ -9,6 +9,7 @@ import { WorkspaceToolbar } from './WorkspaceToolbar';
 import { WalletWorkbench } from './Workbenches/Wallet/WalletWorkbench';
 import { AnalysisWorkbench } from './Workbenches/Analysis/AnalysisWorkbench';
 import { ProvenanceWorkbench } from './Workbenches/Wallet/Provenance/ProvenanceWorkbench';
+import { FlowQuickLabel } from './Workbenches/Wallet/Provenance/ProvenanceQuickLabel';
 import { WalletScanPanel, showsScanPanel } from './Workbenches/Wallet/WalletScanPanel';
 
 export function Workspace({
@@ -87,7 +88,10 @@ export function Workspace({
                   : 'Inspector'}
         </button>
       </div>
-      <GraphWorkbench workspace={workspace} />
+      <GraphWorkbench
+        workspace={workspace}
+        flowSidebarPanel={(panel) => <FlowQuickLabel workspace={workspace} {...panel} />}
+      />
       <WalletWorkbench workspace={workspace} />
       <AnalysisWorkbench workspace={workspace} />
       <ProvenanceWorkbench workspace={workspace} />
