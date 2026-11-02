@@ -22,7 +22,7 @@ platform being checked. The checked-in Bake target selects Buildx's local
 platform. Do not use QEMU or another emulated platform for this comparison.
 
 The commands below use `v0.1.0` as an example. Replace it with the release you
-are checking.
+are checking, and replace `OWNER` with the account that publishes the release.
 
 Before starting, obtain the Chaingraph release-signing public key and its full
 fingerprint through a channel you trust. A key downloaded from the same release
@@ -55,7 +55,7 @@ Clone or open the canonical repository, fetch the tag, and verify it with the
 same trusted key:
 
 ```sh
-git clone https://github.com/remcoros/chaingraph.git
+git clone https://github.com/OWNER/chaingraph.git
 cd chaingraph
 git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
 git verify-tag --raw "$TAG"
@@ -76,7 +76,7 @@ Open the already verified mapping. It has this deliberately small shape:
     "commit": "40 lowercase hexadecimal characters"
   },
   "image": {
-    "name": "ghcr.io/remcoros/chaingraph",
+    "name": "ghcr.io/OWNER/chaingraph",
     "indexDigest": "sha256:64 lowercase hexadecimal characters",
     "platforms": {
       "linux/amd64": "sha256:64 lowercase hexadecimal characters",
@@ -96,7 +96,7 @@ Copy `image.name` and `image.indexDigest` from the verified mapping, then inspec
 that immutable reference:
 
 ```sh
-IMAGE=ghcr.io/remcoros/chaingraph
+IMAGE=ghcr.io/OWNER/chaingraph
 INDEX_DIGEST=sha256:replace-with-the-signed-index-digest
 docker buildx imagetools inspect "$IMAGE@$INDEX_DIGEST"
 ```
@@ -137,9 +137,9 @@ Build from the clean signed checkout with the same public metadata used by the
 release workflow:
 
 ```sh
-export IMAGE=ghcr.io/remcoros/chaingraph
+export IMAGE=ghcr.io/OWNER/chaingraph
 export VERSION="${TAG#v}"
-export CHAINGRAPH_SOURCE_URL=https://github.com/remcoros/chaingraph
+export CHAINGRAPH_SOURCE_URL=https://github.com/OWNER/chaingraph
 export VCS_REF="$COMMIT"
 export SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$COMMIT")"
 docker buildx bake reproduce --no-cache --metadata-file local-build.json

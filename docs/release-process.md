@@ -43,8 +43,8 @@ build metadata and inferred version bumps are deliberately rejected.
 
 ## Prepare the release pull request
 
-Start from a clean local checkout whose `origin` fetch and push URLs target
-`github.com/remcoros/chaingraph`. The GitHub repository must have a protected
+Start from a clean local checkout whose `origin` fetch and push URLs target the
+release repository pinned in `scripts/release/release.lib.mjs`. The GitHub repository must have a protected
 default branch, and the local default branch must exactly match its remote. The
 command:
 

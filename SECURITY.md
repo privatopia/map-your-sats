@@ -5,8 +5,8 @@ details that could be used to exploit someone else.
 
 ## Report a vulnerability
 
-Use **Security → Report a vulnerability** in the
-[Chaingraph GitHub repository](https://github.com/remcoros/chaingraph).
+Use the private vulnerability reporting channel of the repository you obtained
+this copy from, or contact its maintainer directly.
 
 Please include:
 

@@ -218,16 +218,12 @@ describe('release library', () => {
     expect(() => validateIndex(raw.replace('linux', 'other'), mapping)).toThrow(/digest mismatch/);
   });
 
-  it('keeps the workflow, CLI and trust instructions pinned to the same key', async () => {
-    const [workflow, readme] = await Promise.all([
-      readFile('.github/workflows/release.yml', 'utf8'),
-      readFile('README.md', 'utf8'),
-    ]);
+  it('keeps the workflow and CLI pinned to the same key', async () => {
+    const workflow = await readFile('.github/workflows/release.yml', 'utf8');
     const match = workflow.match(/RELEASE_PRIMARY_FINGERPRINT: ([A-F0-9]{40})/);
 
     expect(match?.[1]).toBe(RELEASE_CONFIG.signingFingerprint);
     expect(workflow.match(/RELEASE_PRIMARY_FINGERPRINT:/g)).toHaveLength(1);
-    expect(readme.replaceAll(/\s/g, '')).toContain(RELEASE_CONFIG.signingFingerprint);
   });
 
   it('waits for the tag workflow, watches it, then returns the draft release', async () => {
