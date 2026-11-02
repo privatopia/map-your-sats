@@ -7,6 +7,10 @@ import { WorkspacePersistenceImplementation } from './workspacePersistence';
 import { encryptWorkspace, decryptWorkspace } from './Codec/encryptedEnvelope';
 import { legacyWorkspace } from '../../../../tests/fixtures/legacyWorkspace';
 import { setTransactionFiat } from '../Annotations/fiat';
+import { linkInflowToOutflows } from '../Annotations/bridges';
+import { saveCounterparty } from '../Counterparties/counterparties';
+import { setCounterpartyRamp } from '../Counterparties/rampProfiles';
+import { computeProvenance } from '../Provenance/provenance';
 
 const password = 'public persistence facade fixture';
 
@@ -133,6 +137,61 @@ describe('public workspace persistence facade', () => {
     const reopened = await persistence.readFile(new Blob([JSON.stringify(envelope)]), password);
     expect(reopened).toEqual(workspace);
     expect('fiat' in reopened.annotations).toBe(false);
+  });
+
+  it('opens version 8 counterparties and fiat records saved before ramp details unchanged', async () => {
+    const party = '50000000-0000-4000-8000-000000000001';
+    const workspace = setTransactionFiat(
+      saveCounterparty(createWorkspace('Public pre-ramp fixture', 'mainnet'), {
+        id: party,
+        name: 'Exchange',
+        category: 'Venue',
+      }),
+      'c'.repeat(64),
+      { amount: 10, premiumPercent: 1 },
+    );
+    expect(workspace.counterparties?.definitions).toEqual([{ id: party, category: 'Venue' }]);
+    expect('bridges' in workspace.annotations).toBe(false);
+    const envelope = await encryptWorkspace(workspace, password);
+    const reopened = await createWorkspacePersistence().readFile(
+      new Blob([JSON.stringify(envelope)]),
+      password,
+    );
+    expect(reopened).toEqual(workspace);
+    expect(computeProvenance(reopened).bridges.size).toBe(0);
+  });
+
+  it('keeps ramp kinds, fiat details and links through encryption and reopening', async () => {
+    const party = '50000000-0000-4000-8000-000000000002';
+    let workspace = saveCounterparty(createWorkspace('Public ramp fixture', 'mainnet'), {
+      id: party,
+      name: 'Bisq',
+    });
+    workspace = setCounterpartyRamp(
+      workspace,
+      party,
+      { rampKind: 'p2p-online', platform: 'Bisq' },
+      { kyc: '#5d83d4', noKyc: '#a4c977' },
+    );
+    workspace = setTransactionFiat(workspace, 'c'.repeat(64), {
+      amount: 500,
+      feeAmount: 0.0001,
+      feeCurrency: 'BTC',
+      method: 'cash',
+      tradeDate: '2025-01-31',
+      externalRef: 'trade 42',
+      evidence: [{ name: 'receipt.jpg', sha256: 'f'.repeat(64), note: 'Photo' }],
+    });
+    workspace = linkInflowToOutflows(workspace, {
+      id: '50000000-0000-4000-8000-000000000003',
+      inflowTransactionId: 'a'.repeat(64),
+      outflowOutputIds: [`out:${'b'.repeat(64)}:1`],
+      provider: 'sideswap',
+      note: 'Peg-out',
+    });
+    const persistence = createWorkspacePersistence();
+    const file = await persistence.exportFile(workspace, password);
+    expect(await persistence.readFile(new Blob([file.contents]), password)).toEqual(workspace);
   });
 
   it('rejects invalid fiat values in a saved document', () => {
