@@ -525,3 +525,61 @@ describe('browser-side wallet scanner', () => {
     expect(started).toEqual([0, 1]);
   });
 });
+
+describe('wallet scans with large or quiet histories', () => {
+  const first = deriveAddresses(zpub, 'mainnet', 'p2wpkh', 0, 0, 1)[0];
+  it('skips an address over the server history limit and reports it on the wallet', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        const request = JSON.parse(init.body as string) as Request;
+        if (
+          request.method === 'blockchain.scripthash.get_history' &&
+          request.params[0] === first.scripthash
+        )
+          return {
+            ok: false,
+            status: 413,
+            json: async () => ({
+              error: 'Address history exceeds configured transaction limit',
+              code: 'address_history_limit',
+            }),
+          };
+        return { ok: true, json: async () => ({ result: [] }) };
+      }),
+    );
+    const result = await scanWallet(wallet, 'mainnet', {}, { gap: 3, maxIndex: 20 });
+    expect(result.wallet.historyLimitAddresses).toEqual([first.address]);
+    const skipped = result.wallet.addresses.find((address) => address.address === first.address);
+    expect(skipped?.history).toBeUndefined();
+    // The skipped address counts as used, so the gap is counted after it.
+    expect(result.wallet.addresses.filter((address) => address.branch === 0)).toHaveLength(10);
+    expect(result.wallet.scanComplete).toBe(true);
+  });
+  it('rechecks only addresses with history and the gap after them when asked', async () => {
+    const history = [{ tx_hash: txid(1), height: 100 }];
+    const requested: string[] = [];
+    mockRpc((request) => {
+      if (request.method !== 'blockchain.scripthash.get_history')
+        return transaction(request.params[0] as string);
+      requested.push(request.params[0] as string);
+      return request.params[0] === deriveAddresses(zpub, 'mainnet', 'p2wpkh', 0, 5, 1)[0].scripthash
+        ? history
+        : [];
+    });
+    const full = await scanWallet(wallet, 'mainnet', {}, { gap: 3, maxIndex: 20 });
+    // Addresses are checked in batches of ten per branch.
+    expect(requested).toHaveLength(20);
+    requested.length = 0;
+    const active = await scanWallet(
+      full.wallet,
+      'mainnet',
+      { [txid(1)]: { ...transaction(txid(1)), status: { kind: 'confirmed', blockHeight: 100 } } },
+      { gap: 3, maxIndex: 20, activeOnly: true },
+    );
+    // The unused receive addresses below index 5 keep their saved empty history.
+    expect(requested).toHaveLength(15);
+    expect(active.wallet.addresses).toHaveLength(full.wallet.addresses.length);
+    expect(active.wallet.scanComplete).toBe(true);
+  });
+});
