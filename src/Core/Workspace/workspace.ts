@@ -26,6 +26,7 @@ import {
   type WorkspaceTag,
 } from './Annotations/annotations';
 import type { FiatRecords } from './Annotations/fiat';
+import { validateBridges, type BridgeLink } from './Annotations/bridges';
 
 import { addressToScriptHash, type Network } from '../Bitcoin/index';
 import { inspectExtendedPublicKey, verifyDerivedAddresses } from './Wallets/walletDerivation';
@@ -65,6 +66,8 @@ export interface WorkspaceDocument {
     tags?: WorkspaceTag[];
     /** Recorded fiat values of purchases and sales, keyed by `tx:<txid>`. */
     fiat?: FiatRecords;
+    /** Confirmed links from outflows to the inflows their value returned through. */
+    bridges?: BridgeLink[];
   };
   analysis: { findings: AnalysisFinding[] };
   /** Explicit human identities and scoped relationships, independent of wallet lifetime. */
@@ -130,6 +133,8 @@ export function validateWorkspace(data: unknown, verifyDerivation = true): Works
     parsed.view.hiddenNodeIds = parseHiddenNodeIds(parsed.view.hiddenNodeIds, parsed.network);
   if (parsed.annotations.tags !== undefined)
     parsed.annotations.tags = parseWorkspaceTags(parsed.annotations.tags, parsed.network);
+  if (parsed.annotations.bridges !== undefined)
+    parsed.annotations.bridges = validateBridges(parsed.network, parsed.annotations.bridges);
   if (parsed.counterparties) parsed.counterparties = validateCounterparties(parsed);
   else validateCounterparties(parsed);
   for (const finding of parsed.analysis.findings) {
