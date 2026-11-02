@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import {
   Tag,
   Bookmark,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Plus,
@@ -240,57 +241,65 @@ export function EntitiesPanelDetail({
                 </button>
               </div>
             )}
-            <div className="section-title">
-              <h3>Discovery</h3>
-            </div>
-            <label>
-              Gap limit
-              <input
-                aria-label="Gap limit"
-                title="Stop a branch after this many consecutive addresses with no transaction history."
-                type="number"
-                min={10}
-                max={100}
-                value={gapLimit}
-                onChange={(e) =>
-                  setGapLimit(Math.max(10, Math.min(100, Number(e.target.value) || 20)))
-                }
-              />
-            </label>
-            <label>
-              Addresses / branch
-              <select
-                title="Maximum addresses checked on each receive/change branch per scan. Increase this if the scan is partial."
-                value={addressesPerBranch}
-                onChange={(e) => setAddressesPerBranch(Number(e.target.value))}
-              >
-                <option value={200}>200</option>
-                <option value={500}>500</option>
-                <option value={1000}>1,000</option>
-              </select>
-            </label>
-            <label className="switch-label">
-              <input
-                type="checkbox"
-                checked={monitorActivity}
-                disabled={!canLoadChainData}
-                onChange={(e) => setMonitorActivity(e.target.checked)}
-              />
-              <span>
-                Automatic refresh every{' '}
-                {formatRefreshInterval(
-                  activeWorkspace.view.walletRefreshIntervalSeconds ?? DEFAULT_INTERVAL_SECONDS,
-                )}
-              </span>
-            </label>
-            <p className="small muted">
-              {monitorActivity
-                ? 'Monitoring while unlocked. '
-                : 'Refresh to check for new activity. '}
-              Each refresh checks one wallet at a time: addresses with history and the gap, up to
-              500 new transactions per wallet. Monitoring starts off for workspaces with more than{' '}
-              {MONITOR_DEFAULT_WALLET_LIMIT} wallets.
-            </p>
+            <details className="selection-evidence discovery-settings">
+              <summary>
+                <span>Discovery settings</span>
+                <small className="discovery-settings-summary">
+                  Gap {gapLimit} · {addressesPerBranch.toLocaleString()} per branch
+                  {monitorActivity ? ' · auto' : ''}
+                </small>
+                <ChevronDown size={15} aria-hidden="true" />
+              </summary>
+              <label>
+                Gap limit
+                <input
+                  aria-label="Gap limit"
+                  title="Stop a branch after this many consecutive addresses with no transaction history."
+                  type="number"
+                  min={10}
+                  max={100}
+                  value={gapLimit}
+                  onChange={(e) =>
+                    setGapLimit(Math.max(10, Math.min(100, Number(e.target.value) || 20)))
+                  }
+                />
+              </label>
+              <label>
+                Addresses / branch
+                <select
+                  title="Maximum addresses checked on each receive/change branch per scan. Increase this if the scan is partial."
+                  value={addressesPerBranch}
+                  onChange={(e) => setAddressesPerBranch(Number(e.target.value))}
+                >
+                  <option value={200}>200</option>
+                  <option value={500}>500</option>
+                  <option value={1000}>1,000</option>
+                </select>
+              </label>
+              <label className="switch-label">
+                <input
+                  type="checkbox"
+                  checked={monitorActivity}
+                  disabled={!canLoadChainData}
+                  onChange={(e) => setMonitorActivity(e.target.checked)}
+                />
+                <span>
+                  Automatic refresh every{' '}
+                  {formatRefreshInterval(
+                    activeWorkspace.view.walletRefreshIntervalSeconds ?? DEFAULT_INTERVAL_SECONDS,
+                  )}
+                </span>
+              </label>
+              <p className="small muted">
+                These limits apply from the next refresh.{' '}
+                {monitorActivity
+                  ? 'Monitoring while unlocked. '
+                  : 'Refresh to check for new activity. '}
+                Each refresh checks one wallet at a time: addresses with history and the gap, up to
+                500 new transactions per wallet. Monitoring starts off for workspaces with more than{' '}
+                {MONITOR_DEFAULT_WALLET_LIMIT} wallets.
+              </p>
+            </details>
           </div>
         </>
       ) : leftTab === 'entities' ? (

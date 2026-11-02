@@ -952,11 +952,26 @@ small,
   gap: 8px;
   font-size: var(--text-xs);
 }
-.scan-settings > p {
+.scan-settings > p,
+.discovery-settings > p {
   font-size: 10px;
   margin-top: 12px;
   line-height: 1.8;
   color: var(--color-faint);
+}
+.discovery-settings > summary {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  padding-block: 4px;
+}
+.discovery-settings > summary .discovery-settings-summary {
+  order: 3;
+  flex-basis: 100%;
+  color: var(--color-faint);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
 }
 .panel-bottom {
   display: flex;

@@ -219,7 +219,7 @@ export default function GraphExplorerView({ workspace }: { workspace: WorkspaceC
           <span className="graph-explorer-note" role="status">
             Showing the {roots.txids.length} newest of {roots.total}{' '}
             {roots.source === 'entities'
-              ? 'listed transactions'
+              ? 'transactions listed in Entities'
               : roots.source === 'request'
                 ? 'requested transactions'
                 : 'transactions of this selection'}

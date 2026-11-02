@@ -4,12 +4,10 @@ import { addScanPathAddition, addScanNodeAddition } from '../ConnectionScan/conn
 import { WalletRecordsPanel } from './WalletRecordsPanel';
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import {
-  ArrowLeftRight,
   ArrowRightFromLine,
   Box,
   ChevronLeft,
   ChevronRight,
-  Coins,
   Layers,
   PanelRight,
   ScanLine,
@@ -124,21 +122,21 @@ export function InspectorPanel({
               aria-pressed={shownRightTab === 'addresses'}
               onClick={() => setRightTab('addresses')}
             >
-              <Layers size={15} aria-hidden="true" /> Addresses
+              Addresses
             </button>
             <button
               className={`wallet-panel-tab ${shownRightTab === 'transactions' ? 'active' : ''}`}
               aria-pressed={shownRightTab === 'transactions'}
               onClick={() => setRightTab('transactions')}
             >
-              <ArrowLeftRight size={15} aria-hidden="true" /> Transactions
+              Transactions
             </button>
             <button
               className={`wallet-panel-tab ${shownRightTab === 'utxos' ? 'active' : ''}`}
               aria-pressed={shownRightTab === 'utxos'}
               onClick={() => setRightTab('utxos')}
             >
-              <Coins size={15} aria-hidden="true" /> UTXOs
+              UTXOs
             </button>
           </>
         )}

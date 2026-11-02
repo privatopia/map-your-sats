@@ -201,6 +201,13 @@ The **Graph** workbench puts **Flow**, a 2D transaction explorer, in the centre.
 **Scan** on the right. **Hide panels** in the Flow toolbar gives Flow the whole
 width.
 
+**Wallets** lists the workspace wallets with **Refresh all wallets**. The
+collapsed **Discovery settings** below hold the gap limit, addresses per branch
+and automatic refresh that the next refresh uses; a selected wallet's
+**Last check** in the Inspector shows the limits its last refresh used, and
+**Transactions in this wallet** counts that wallet only, while Flow's note
+counts the transactions listed in **Entities**.
+
 ### Workspace entities
 
 The workspace keeps the transactions, outputs and addresses you added: what you
