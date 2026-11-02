@@ -1,0 +1,82 @@
+.modal.trade-import-dialog {
+  width: min(980px, 96vw);
+}
+.trade-import-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-md);
+}
+.trade-import-file {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-bottom: 6px;
+}
+.trade-import-mapping {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: var(--space-sm) var(--space-md);
+  margin: 0;
+  padding: var(--space-sm) var(--space-md) var(--space-md);
+  border: 1px solid var(--color-rule);
+}
+.trade-import-mapping legend {
+  font-weight: 600;
+  padding: 0 4px;
+}
+.trade-import-table-wrap {
+  max-height: min(45dvh, 440px);
+  overflow: auto;
+}
+.trade-import-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.trade-import-table th,
+.trade-import-table td {
+  padding: 4px 7px;
+  text-align: left;
+  border-bottom: 1px solid var(--color-rule);
+  white-space: nowrap;
+}
+.trade-import-table th {
+  position: sticky;
+  top: 0;
+  background: var(--color-tint);
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.trade-import-table .numeric {
+  text-align: right;
+}
+.trade-import-table tr.is-excluded td {
+  color: var(--color-muted);
+}
+.trade-import-ref {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.trade-import-table .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.trade-import-skipped ul {
+  max-height: 160px;
+  overflow: auto;
+  margin: var(--space-sm) 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+.trade-import-summary {
+  margin: 0;
+}
