@@ -439,21 +439,30 @@ describe('exports', () => {
   it('writes the Kassiber generic columns', () => {
     const { rows, names } = exported();
     const lines = exportKassiberCsv(rows, names).trim().split('\r\n');
-    expect(lines[0]).toBe(KASSIBER_COLUMNS.join(','));
+    // Kassiber docs/reference/imports.md, "Generic transaction imports".
     expect(lines[0]).toBe(
-      'occurred_at,txid,direction,asset,amount,fee,fiat_rate,fiat_value,kind,description,counterparty',
+      'occurred_at,txid,id,direction,asset,amount,fee,fiat_rate,fiat_value,kind,description,counterparty',
     );
+    expect(lines[0]).toBe(KASSIBER_COLUMNS.join(','));
     expect(lines[1]).toBe(
-      '2025-01-10T10:00:00Z,,in,BTC,0.01000000,,90000.00,900.00,buy,,Kraken account',
+      `2025-01-10T10:00:00Z,,${id(101)},in,BTC,0.01000000,,90000.00,900.00,buy,,Kraken account`,
     );
+    // A venue withdrawal leaves the account: outbound, with its BTC fee.
+    expect(lines[2]).toContain(`,${id(301)},out,BTC,0.00999000,0.00001000,,,withdrawal,`);
     expect(lines[3]).toContain(',out,BTC,0.00500000,,104000.00,520.00,sell,');
   });
 
   it('writes dali-rp2 manual in, out and intra files', () => {
     const { rows, names } = exported();
     const files = exportDaliRp2(rows, names);
+    // dali-rp2 src/dali/plugin/input/csv/manual.py column indexes (the header is ignored).
     const [inHeader, buy] = files.in.trim().split('\r\n');
-    expect(inHeader.split(',')[0]).toBe('Unique ID');
+    expect(inHeader).toBe(
+      'Unique ID,Timestamp,Asset,Exchange,Holder,Transaction Type,Spot Price,Crypto In,Crypto Fee,Fiat In No Fee,Fiat In With Fee,Fiat Fee,Notes',
+    );
+    expect(files.out.split('\r\n')[0]).toBe(
+      'Unique ID,Timestamp,Asset,Exchange,Holder,Transaction Type,Spot Price,Crypto Out No Fee,Crypto Fee,Crypto Out With Fee,Fiat Out No Fee,Fiat Fee,Notes',
+    );
     expect(buy.split(',')).toEqual([
       id(101),
       '2025-01-10T10:00:00Z',
@@ -463,7 +472,7 @@ describe('exports', () => {
       'BUY',
       '90000.00',
       '0.01000000',
-      '0.00000000',
+      '',
       '900.00',
       '902.50',
       '2.50',
@@ -471,6 +480,9 @@ describe('exports', () => {
     ]);
     expect(files.out).toContain(',SELL,');
     const [intraHeader, move] = files.intra.trim().split('\r\n');
+    expect(intraHeader).toBe(
+      'Unique ID,Timestamp,Asset,From Exchange,From Holder,To Exchange,To Holder,Spot Price,Crypto Sent,Crypto Received,Notes',
+    );
     expect(intraHeader).toBe(DALI_INTRA_COLUMNS.join(','));
     expect(move.split(',').slice(3, 10)).toEqual([
       'Kraken account',

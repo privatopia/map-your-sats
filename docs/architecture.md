@@ -1000,7 +1000,9 @@ the workbench builds it from the cached EUR series in `view.prices`
 data. The Import CSV dialog hands reviewed drafts to `addTradeDrafts`, one
 undo step; `findDuplicates` (`import/registry.ts`) is the only duplicate rule,
 used by the preview against `ledgerTradeIdentities` and by `addTradeDrafts`,
-which keeps duplicates the user chose in the review and reports rejected rows. Charts are
+which keeps duplicates the user chose in the review and reports rejected rows.
+Export columns follow Kassiber's generic import reference and dali-rp2's
+manual reader indexes; both are pinned by tests. Charts are
 plain SVG with `@visx/text`; no dependency was added.
 
 **Consequences.** The workbench state other than the cost basis method is

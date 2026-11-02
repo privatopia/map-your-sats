@@ -129,9 +129,17 @@ export function exportLedgerCsv(rows: readonly LedgerRow[], names: TradeNames): 
   ]);
 }
 
+/**
+ * Kassiber's generic transaction import (docs/reference/imports.md, "Generic transaction
+ * imports"): `txid` or `id` identifies a row, so `id` carries the trade ID for rows without a
+ * transaction. `amount` and `fee` are BTC; `direction` and `kind` describe the wallet or
+ * account the row is booked on (Kassiber imports per wallet), so a venue withdrawal is
+ * outbound `withdrawal` and a deposit inbound `deposit`, as Kassiber's kinds require.
+ */
 export const KASSIBER_COLUMNS = [
   'occurred_at',
   'txid',
+  'id',
   'direction',
   'asset',
   'amount',
@@ -150,21 +158,21 @@ const exportable = (row: LedgerRow) =>
 export function exportKassiberCsv(rows: readonly LedgerRow[], names: TradeNames): string {
   return csv([
     KASSIBER_COLUMNS,
-    ...rows
-      .filter(exportable)
-      .map((row) => [
-        isoTime(row),
-        row.trade.txid ?? '',
-        row.kind === 'buy' || row.kind === 'withdrawal' ? 'in' : 'out',
-        'BTC',
-        satsToBtc(row.kind === 'fee' ? (row.feeSats ?? 0) : row.sats!),
-        row.feeSats !== undefined && row.kind !== 'fee' ? satsToBtc(row.feeSats) : '',
-        row.fiatCurrency === 'EUR' ? money(row.price ?? row.marketPrice) : '',
-        row.fiatCurrency === 'EUR' ? money(row.fiatAmount) : '',
-        row.kind,
-        [row.trade.method, row.trade.externalRef, row.trade.note].filter(Boolean).join(' · '),
-        names.counterparty(row.counterpartyId),
-      ]),
+    ...rows.filter(exportable).map((row) => [
+      isoTime(row),
+      row.trade.txid ?? '',
+      row.id,
+      row.kind === 'buy' || row.kind === 'deposit' ? 'in' : 'out',
+      'BTC',
+      satsToBtc(row.kind === 'fee' ? 0 : row.sats!),
+      row.feeSats !== undefined ? satsToBtc(row.feeSats) : '',
+      row.fiatCurrency === 'EUR' ? money(row.price ?? row.marketPrice) : '',
+      row.fiatCurrency === 'EUR' ? money(row.fiatAmount) : '',
+      // A fee row has no Kassiber kind; its BTC fee is in the fee column.
+      row.kind === 'fee' ? '' : row.kind,
+      [row.trade.method, row.trade.externalRef, row.trade.note].filter(Boolean).join(' · '),
+      names.counterparty(row.counterpartyId),
+    ]),
   ]);
 }
 
@@ -216,6 +224,11 @@ const UNKNOWN_PRICE = '__unknown';
 const DALI_HOLDER = 'me';
 
 /**
+ * Column order of dali-rp2's manual CSV plugin as its reader indexes them
+ * (src/dali/plugin/input/csv/manual.py: notes at index 12, 12 and 10). The header line is
+ * ignored by dali-rp2. Its configuration guide also lists a `fiat_ticker` column before the
+ * notes, which the reader does not take, so it is left out to keep the notes in place.
+ *
  * The three manual-plugin files of dali-rp2: purchases in, sales and fees out, and movements
  * between a venue account and the wallets intra. Prices default to dali-rp2's unknown marker.
  */
@@ -246,10 +259,11 @@ export function exportDaliRp2(
         'BUY',
         spot,
         satsToBtc(row.sats!),
-        satsToBtc(fee),
+        // dali-rp2 takes a crypto fee or a fiat fee on an acquisition, never both.
+        fee ? satsToBtc(fee) : '',
         eur ? money(row.fiatAmount) : '',
         eur && row.fiatAmount !== undefined ? money(row.fiatAmount + (row.feeFiat ?? 0)) : '',
-        eur ? money(row.feeFiat ?? 0) : '',
+        eur && !fee && row.feeFiat !== undefined ? money(row.feeFiat) : '',
         note,
       ]);
     else if (row.kind === 'sell' || row.kind === 'fee')

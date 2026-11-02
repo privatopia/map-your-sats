@@ -1017,7 +1017,7 @@ working aid, not tax advice.
 
 **Export.** **Export** warns that the files are not encrypted and saves the
 trades the filters show as a ledger CSV with every column, a Kassiber generic
-CSV, the three dali-rp2 manual CSV files (in, out, intra), or BIP-329 records
+CSV (Kassiber imports per wallet, so filter to one wallet or account first), the three dali-rp2 manual CSV files (in, out, intra), or BIP-329 records
 with the exchange `rate` and fair market value `fmv` of linked purchases and
 sales and of the outputs a purchase received.
 
