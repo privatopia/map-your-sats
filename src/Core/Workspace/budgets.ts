@@ -6,6 +6,9 @@ import { assertGraphNodeBudget, assertHiddenNodeBudget } from './view';
 import { assertWalletHistoryBudget, assertWalletReviewBudget } from './Wallets/wallets';
 
 const MAX_GRAPH_RECORDS = 50_000;
+/** Per-map limit for address balance and UTXO observations. Wallet refresh stores only
+ * addresses with history, so it stays well below this even at the wallet address limit. */
+export const MAX_ADDRESS_OBSERVATIONS = 10_000;
 
 export class WorkspaceValidationError extends Error {
   constructor(
@@ -109,7 +112,7 @@ export function assertWorkspaceBudget(data: unknown, validateScanBytes = false) 
   ] as const) {
     if (!observations || typeof observations !== 'object' || Array.isArray(observations)) continue;
     const records = Object.values(observations);
-    if (records.length > 10000)
+    if (records.length > MAX_ADDRESS_OBSERVATIONS)
       throw new WorkspaceValidationError(
         'wallet-address-limit',
         `Workspace exceeds the 10,000 ${kind} limit.`,

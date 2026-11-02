@@ -140,9 +140,8 @@ describe('complete wallet refresh', () => {
     });
     const rejected = expect(refresh).rejects.toMatchObject({ name: 'AbortError' });
     await vi.waitFor(() => expect(reads).toBeGreaterThan(100));
-    expect(
-      Object.keys(f.store.getUnlocked(f.session.data.id)!.data.chainData.addressUtxos!),
-    ).toHaveLength(100);
+    // Completed batches are accepted with discovery in one edit when the refresh ends.
+    expect(f.store.getUnlocked(f.session.data.id)!.data.chainData.addressUtxos).toBeUndefined();
     controller.abort();
     await rejected;
     expect(f.session.data.wallets.definitions[0].refreshedAt).toBeUndefined();

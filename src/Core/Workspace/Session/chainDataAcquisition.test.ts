@@ -4,6 +4,7 @@ import { createWorkspacePersistence, parseWorkspace } from '../Persistence';
 import { WorkspaceStore } from './WorkspaceStore';
 import { createChainDataAcquisition } from './chainDataAcquisition';
 import { RECEIVE_ADDRESS, SECOND_ADDRESS, PUBLIC_ZPUB } from '../../../../tests/fixtures/bitcoin';
+import { deriveAddresses } from '../Wallets/walletDerivation';
 
 const txid = 'a'.repeat(64);
 function fixture() {
@@ -66,13 +67,21 @@ function fixture() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('fresh transaction observation acceptance', () => {
+  // Both checked addresses already list the saved transaction, so discovery needs no
+  // transaction download and both addresses need a coin check.
+  const history = [{ tx_hash: txid, height: 100 }];
   const wallet = {
     id: '30000000-0000-4000-8000-000000000001',
     name: 'Public wallet',
     key: PUBLIC_ZPUB,
     scriptType: 'p2wpkh' as const,
     color: '#27c4a7',
-    addresses: [],
+    addresses: ([0, 1] as const).flatMap((branch) =>
+      deriveAddresses(PUBLIC_ZPUB, 'mainnet', 'p2wpkh', branch, 0, 1).map((address) => ({
+        ...address,
+        history,
+      })),
+    ),
   };
   function addWallet(f: ReturnType<typeof fixture>) {
     f.session.edit(
@@ -85,11 +94,12 @@ describe('fresh transaction observation acceptance', () => {
   }
   async function finishDiscovery(f: ReturnType<typeof fixture>) {
     await vi.waitFor(() => expect(f.pending).toHaveLength(2));
-    for (const reply of f.pending.slice()) reply(new Response(JSON.stringify({ result: [] })));
+    for (const reply of f.pending.slice()) reply(new Response(JSON.stringify({ result: history })));
     await vi.waitFor(() => expect(f.pending).toHaveLength(4));
-    expect(f.current().wallets.definitions[0].scannedAt).toBeDefined();
+    // Discovery is accepted together with the coin results, in one edit.
+    expect(f.current().wallets.definitions[0].scannedAt).toBeUndefined();
   }
-  it('publishes completed discovery before checking coins and retains it when the coin stage is cancelled', async () => {
+  it('retains completed discovery in its single edit when the coin stage is cancelled', async () => {
     const f = fixture();
     addWallet(f);
     const controller = new AbortController();
@@ -102,6 +112,7 @@ describe('fresh transaction observation acceptance', () => {
     await finishDiscovery(f);
     controller.abort();
     await cancelled;
+    expect(f.current().wallets.definitions[0].scannedAt).toBeDefined();
     expect(f.current().wallets.definitions[0].addresses).toHaveLength(2);
     expect(f.current().chainData.addressUtxos).toBeUndefined();
     expect(f.session.history).toHaveLength(0);
@@ -137,7 +148,7 @@ describe('fresh transaction observation acceptance', () => {
     );
   });
   it.each(['close', 'replace-addresses'] as const)(
-    'rejects a late completed coin batch after %s while preserving its discovery checkpoint',
+    'rejects a late completed coin batch after %s',
     async (change) => {
       const f = fixture();
       addWallet(f);
@@ -162,7 +173,9 @@ describe('fresh transaction observation acceptance', () => {
         for (const reply of f.pending.slice(2)) reply(new Response(JSON.stringify({ result: [] })));
       }
       await cancelled;
-      expect(f.current().wallets.definitions[0].scannedAt).toBeDefined();
+      // A closed session accepts nothing; a replaced address list keeps discovery only.
+      if (change === 'close') expect(f.current().wallets.definitions[0].scannedAt).toBeUndefined();
+      else expect(f.current().wallets.definitions[0].scannedAt).toBeDefined();
       expect(f.current().chainData.addressUtxos).toBeUndefined();
     },
   );
