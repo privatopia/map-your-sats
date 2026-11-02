@@ -1,9 +1,10 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
+import { productEnv } from './server/environmentNames.ts';
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
-const defaultSource = 'https://github.com/remcoros/chaingraph';
-const source = process.env.CHAINGRAPH_SOURCE_URL ?? defaultSource;
+const defaultSource = 'https://github.com/privatopia/map-your-sats';
+const source = productEnv(process.env, 'SOURCE_URL') ?? defaultSource;
 if (source && !/^https:\/\/github\.com\/[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+\/?$/.test(source))
   throw new Error('CHAINGRAPH_SOURCE_URL must be an HTTPS GitHub repository URL.');
 export default defineConfig({
@@ -42,7 +43,7 @@ export default defineConfig({
     },
     proxy: {
       '/api': {
-        target: process.env.CHAINGRAPH_PROXY_TARGET ?? 'http://127.0.0.1:3000',
+        target: productEnv(process.env, 'PROXY_TARGET') ?? 'http://127.0.0.1:3000',
         // Preserve the browser-facing Host so the backend can validate the
         // same-origin request on a separate local preview port.
         changeOrigin: false,
@@ -84,7 +85,7 @@ export default defineConfig({
   preview: {
     proxy: {
       '/api': {
-        target: process.env.CHAINGRAPH_PROXY_TARGET ?? 'http://127.0.0.1:3000',
+        target: productEnv(process.env, 'PROXY_TARGET') ?? 'http://127.0.0.1:3000',
         changeOrigin: false,
       },
     },

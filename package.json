@@ -32,7 +32,6 @@
     "test:production": "npm run test:production:http && node --use-system-ca --import tsx scripts/smoke-production.ts"
   },
   "dependencies": {
-    "@fontsource-variable/manrope": "5.3.0",
     "@fontsource/ibm-plex-mono": "5.3.0",
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",

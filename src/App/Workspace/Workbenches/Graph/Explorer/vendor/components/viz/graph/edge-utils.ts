@@ -1,6 +1,6 @@
 // Adapted from am-i-exposed (https://github.com/Copexit/am-i-exposed) @ 39c7992. MIT License, Copyright (c) 2026 Copexit.
 import { SVG_COLORS } from '../shared/svgConstants';
-import { CHANGE_MARKED_COLOR } from '../../../lib/palette';
+import { changeMarkedColor } from '../../../lib/palette';
 import { DUST_THRESHOLD } from '../../../lib/constants';
 import { getScriptTypeColor, getScriptTypeDash, getEdgeThickness } from './scriptStyles';
 import type { LayoutEdge, PortPositionMap } from './types';
@@ -179,7 +179,7 @@ export function computeEdgeStroke(ctx: StrokeContext): EdgeStrokeStyle {
   const strokeColor =
     provenance?.color ??
     (isChangeMarked
-      ? CHANGE_MARKED_COLOR
+      ? changeMarkedColor()
       : isConsolidation
         ? SVG_COLORS.critical
         : (scriptColor ?? SVG_COLORS.muted));

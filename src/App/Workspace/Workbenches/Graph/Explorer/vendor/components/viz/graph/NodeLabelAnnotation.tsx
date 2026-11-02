@@ -2,7 +2,7 @@
 import { Text } from '@visx/text';
 import { useTranslation } from '../../../lib/i18n';
 import { SVG_COLORS } from '../shared/svgConstants';
-import { ANNOTATION_COLOR, hexToRgba } from '../../../lib/palette';
+import { annotationColor, hexToRgba } from '../../../lib/palette';
 import type { LayoutNode } from './types';
 import type { EditingLabel } from './useLabelEditor';
 import { SvgCircleButton } from './SvgCircleButton';
@@ -42,7 +42,7 @@ export function NodeLabelAnnotation({
   const isDefault = !userLabel && !!defaultLabel;
   const isEditingThis = editingLabel?.type === 'node' && editingLabel.txid === node.txid;
   if (!label && !isEditingThis) return null;
-  const labelColor = isDefault ? SVG_COLORS.muted : ANNOTATION_COLOR;
+  const labelColor = isDefault ? SVG_COLORS.muted : annotationColor();
 
   const labelY = node.y + node.height + 4;
 
@@ -64,7 +64,7 @@ export function NodeLabelAnnotation({
         width={node.width}
         height={20}
         rx={4}
-        fill={isDefault ? SVG_COLORS.surfaceElevated : hexToRgba(ANNOTATION_COLOR, 0.12)}
+        fill={isDefault ? SVG_COLORS.surfaceElevated : hexToRgba(annotationColor(), 0.12)}
         stroke={labelColor}
         strokeWidth={0.5}
         strokeOpacity={0.4}
@@ -87,7 +87,7 @@ export function NodeLabelAnnotation({
               width: '100%',
               height: '100%',
               background: 'transparent',
-              color: ANNOTATION_COLOR,
+              color: annotationColor(),
               border: 'none',
               outline: 'none',
               fontSize: '10px',

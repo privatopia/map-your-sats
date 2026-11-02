@@ -36,7 +36,7 @@ Paths mirror upstream `src/` so files can be compared one to one:
 | `analysisStubs.ts`              | The one interface every remaining analysis call goes through: CoinJoins, conservative stubs |
 | `explorer.css`                  | `cgx-` prefixed chrome styles on chaingraph tokens, replacing Tailwind                      |
 | `lib/i18n.ts`                   | `useTranslation` shim: renders `defaultValue` (or `defaultValue_other`), interpolates       |
-| `hooks/useTheme.ts`             | Single dark palette; re-renders on `data-accent-theme`, accent read from `--color-accent`   |
+| `hooks/useTheme.ts`             | Light and dark palettes from `data-theme`; accent read from `--color-accent`                |
 | `lib/network.ts`                | Network type and a prefix/charset address check (replaces descriptor-based validation)      |
 | `lib/api/types.ts`              | `Mempool*` names aliased to the contract's `Graph*` types                                   |
 | `lib/graph/outspends.ts`        | Outspend tri-state helpers: unknown spender, known unspent, one entry per output            |

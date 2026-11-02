@@ -6,8 +6,9 @@ private key. Amounts are shown in BTC with eight decimals grouped for reading,
 for example `0.00 025 000 BTC`; hover an amount for its exact satoshi value.
 Amount inputs take whole satoshis and fee rates use sat/vB.
 
-Choose an accent color using the swatches in **Help**. Bitcoin orange
-is the default; your choice is remembered in this browser while the app stays dark.
+Choose a light or dark theme and an accent color in **Help**. The light
+Privatopia theme with Privatopia blue is the default; both choices are
+remembered in this browser.
 
 ## Workspaces
 

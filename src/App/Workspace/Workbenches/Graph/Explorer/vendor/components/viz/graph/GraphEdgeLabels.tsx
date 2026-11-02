@@ -2,7 +2,7 @@
 import { Text } from '@visx/text';
 import { useTranslation } from '../../../lib/i18n';
 import { SVG_COLORS } from '../shared/svgConstants';
-import { ANNOTATION_COLOR, hexToRgba } from '../../../lib/palette';
+import { annotationColor, hexToRgba } from '../../../lib/palette';
 import { useTheme } from '../../../hooks/useTheme';
 import type { LayoutEdge } from './types';
 import type { EditingLabel } from './useLabelEditor';
@@ -56,8 +56,8 @@ export function GraphEdgeLabels({
                 cx={midX}
                 cy={midY}
                 r={12}
-                fill={hexToRgba(ANNOTATION_COLOR, 0.15)}
-                stroke={ANNOTATION_COLOR}
+                fill={hexToRgba(annotationColor(), 0.15)}
+                stroke={annotationColor()}
                 strokeWidth={1}
                 strokeDasharray="3 2"
               />
@@ -67,7 +67,7 @@ export function GraphEdgeLabels({
                 fontSize={12}
                 fontWeight={700}
                 textAnchor="middle"
-                fill={ANNOTATION_COLOR}
+                fill={annotationColor()}
                 fillOpacity={0.6}
               >
                 +
@@ -98,7 +98,7 @@ export function GraphEdgeLabels({
               height={22}
               rx={4}
               fill={hexToRgba(SVG_COLORS.surfaceElevated, 0.9)}
-              stroke={ANNOTATION_COLOR}
+              stroke={annotationColor()}
               strokeWidth={0.5}
               strokeOpacity={0.4}
             />
@@ -119,7 +119,7 @@ export function GraphEdgeLabels({
                     width: '100%',
                     height: '100%',
                     background: 'transparent',
-                    color: ANNOTATION_COLOR,
+                    color: annotationColor(),
                     border: 'none',
                     outline: 'none',
                     fontSize: '10px',
@@ -134,7 +134,7 @@ export function GraphEdgeLabels({
                 x={midX}
                 y={midY + 4}
                 fontSize={10}
-                fill={ANNOTATION_COLOR}
+                fill={annotationColor()}
                 textAnchor="middle"
                 fontWeight={500}
                 style={{ pointerEvents: 'none' }}

@@ -7,12 +7,12 @@
  */
 
 import { getSurfaceColors } from '../shared/svgConstants';
-import { HUES } from '../../../lib/palette';
+import { HUES, paletteTheme } from '../../../lib/palette';
 
 // ─── Script type colors ─────────────────────────────────────────
 
-/** Edge color by scriptpubkey_type (OXT conventions). */
-export const SCRIPT_TYPE_COLORS = {
+/** Edge color by scriptpubkey_type (OXT conventions), as drawn on dark surfaces. */
+const DARK_SCRIPT_TYPE_COLORS = {
   // Legacy
   p2pk: HUES.brandGreen, // green
   p2pkh: HUES.brandGreen, // green
@@ -37,6 +37,39 @@ export const SCRIPT_TYPE_COLORS = {
   nonstandard: HUES.pink500, // pink
   unknown: HUES.gray500, // gray
 } satisfies Record<string, string>;
+
+type ScriptTypeKey = keyof typeof DARK_SCRIPT_TYPE_COLORS;
+
+/** The same hues, darkened to at least 3:1 on the light theme's white node surface. */
+const LIGHT_SCRIPT_TYPE_COLORS: Record<ScriptTypeKey, string> = {
+  p2pk: HUES.green600,
+  p2pkh: HUES.green600,
+  v0_p2wpkh: HUES.blue600,
+  v0_p2wsh: '#0e7490',
+  v1_p2tr: '#6d28d9',
+  p2sh: HUES.orange600,
+  'p2sh-p2wpkh': HUES.orange600,
+  'p2sh-p2wsh': HUES.orange600,
+  multisig: HUES.orange600,
+  op_return: HUES.stone500,
+  nonstandard: '#be185d',
+  unknown: HUES.gray500,
+};
+
+/** Script type colors for the applied theme, resolved when read. */
+export const SCRIPT_TYPE_COLORS = Object.defineProperties(
+  {} as Readonly<Record<ScriptTypeKey, string>>,
+  Object.fromEntries(
+    (Object.keys(DARK_SCRIPT_TYPE_COLORS) as ScriptTypeKey[]).map((key) => [
+      key,
+      {
+        enumerable: true,
+        get: () =>
+          (paletteTheme() === 'dark' ? DARK_SCRIPT_TYPE_COLORS : LIGHT_SCRIPT_TYPE_COLORS)[key],
+      },
+    ]),
+  ),
+);
 
 export function getScriptTypeColor(scriptType: string): string {
   const byType: Partial<Record<string, string>> = SCRIPT_TYPE_COLORS;
@@ -85,16 +118,24 @@ export function getVersionFill(locktime: number): string {
 
 // ─── Script type legend data ────────────────────────────────────
 
-export const SCRIPT_TYPE_LEGEND: Array<{
+const LEGEND_TYPES: Array<{ type: ScriptTypeKey; label: string; dash?: string }> = [
+  { type: 'p2pkh', label: 'P2PKH' },
+  { type: 'v0_p2wpkh', label: 'P2WPKH' },
+  { type: 'v1_p2tr', label: 'P2TR' },
+  { type: 'p2sh', label: 'P2SH', dash: '8 4' },
+  { type: 'v0_p2wsh', label: 'P2WSH', dash: '8 4 4 4' },
+  { type: 'op_return', label: 'OP_RETURN' },
+];
+
+/** Legend rows; each color resolves for the applied theme when read. */
+export const SCRIPT_TYPE_LEGEND: ReadonlyArray<{
   type: string;
   label: string;
-  color: string;
+  readonly color: string;
   dash?: string;
-}> = [
-  { type: 'p2pkh', label: 'P2PKH', color: SCRIPT_TYPE_COLORS.p2pkh },
-  { type: 'v0_p2wpkh', label: 'P2WPKH', color: SCRIPT_TYPE_COLORS.v0_p2wpkh },
-  { type: 'v1_p2tr', label: 'P2TR', color: SCRIPT_TYPE_COLORS.v1_p2tr },
-  { type: 'p2sh', label: 'P2SH', color: SCRIPT_TYPE_COLORS.p2sh, dash: '8 4' },
-  { type: 'v0_p2wsh', label: 'P2WSH', color: SCRIPT_TYPE_COLORS.v0_p2wsh, dash: '8 4 4 4' },
-  { type: 'op_return', label: 'OP_RETURN', color: SCRIPT_TYPE_COLORS.op_return },
-];
+}> = LEGEND_TYPES.map((entry) => ({
+  ...entry,
+  get color() {
+    return SCRIPT_TYPE_COLORS[entry.type];
+  },
+}));

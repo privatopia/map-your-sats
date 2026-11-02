@@ -1,7 +1,8 @@
-export const ACCENT_THEMES = ['orange', 'red', 'green', 'blue', 'purple'] as const;
+export const ACCENT_THEMES = ['blue', 'orange', 'red', 'green', 'purple'] as const;
 
 export type AccentTheme = (typeof ACCENT_THEMES)[number];
 
+// Kept for compatibility with choices saved by earlier versions.
 const STORAGE_KEY = 'chaingraph.accent-theme';
 
 function isAccentTheme(value: string | null): value is AccentTheme {
@@ -11,9 +12,9 @@ function isAccentTheme(value: string | null): value is AccentTheme {
 export function readAccentTheme(): AccentTheme {
   try {
     const stored = globalThis.localStorage?.getItem(STORAGE_KEY) ?? null;
-    return isAccentTheme(stored) ? stored : 'orange';
+    return isAccentTheme(stored) ? stored : 'blue';
   } catch {
-    return 'orange';
+    return 'blue';
   }
 }
 

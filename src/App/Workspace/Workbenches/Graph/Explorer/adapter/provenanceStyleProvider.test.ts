@@ -23,6 +23,7 @@ import {
   classifyOutput,
   combineClassifications,
   createProvenanceStyleProvider,
+  provenanceExplorerLegend,
   provenanceVersion,
 } from './provenanceStyleProvider';
 
@@ -127,7 +128,7 @@ const graph = (n: number): GraphTx =>
   normalizeTransaction(transactions.find((t) => t.txid === id(n)) ?? tx(n, [], [], 0), {
     network: 'mainnet',
   });
-const provider = createProvenanceStyleProvider(result, { version: 7 });
+const provider = createProvenanceStyleProvider(result, { version: 7, theme: 'light' });
 const edge = (from: number, to: number, outputIndices: number[]) =>
   provider.edgeStyle!({
     fromTxid: id(from),
@@ -194,7 +195,7 @@ describe('provenance edge classes', () => {
 
   it('dims outputs outside the wallets', () => {
     expect(classifyOutput(result, id(901), 0).edgeClass).toBe('outside');
-    expect(edge(901, 1, [0])).toMatchObject({ opacity: 0.35, title: 'Outside wallets', dash: '' });
+    expect(edge(901, 1, [0])).toMatchObject({ opacity: 0.6, title: 'Outside wallets', dash: '' });
     const outside = edge(901, 1, [0]);
     expect(outside.color).not.toBe(provenanceStatusColor('kyc'));
   });
@@ -262,9 +263,25 @@ describe('provenance node styling', () => {
     expect(provider.version).toBe(7);
     expect(provider.legend!.map((entry) => entry.label)).toHaveLength(5);
     expect(provider.legend!.filter((entry) => entry.dash)).toHaveLength(1);
+    expect(provider.legend!.map((entry) => entry.label)).not.toContain('UW: your unknown wallet');
     const again = computeProvenance(scenario());
     expect(provenanceVersion(result)).toBe(provenanceVersion(result));
     expect(provenanceVersion(again)).not.toBe(provenanceVersion(result));
+  });
+
+  it('draws with the requested theme and keeps the legend in step', () => {
+    const dark = createProvenanceStyleProvider(result, { version: 7, theme: 'dark' });
+    expect(dark.legend![0].color).toBe(provenanceStatusColor('kyc', 'dark'));
+    expect(dark.legend![0].color).not.toBe(provider.legend![0].color);
+    expect(
+      dark.edgeStyle!({
+        fromTxid: id(1),
+        toTxid: id(3),
+        outputIndices: [0],
+        fromTx: graph(1),
+        toTx: graph(3),
+      })?.color,
+    ).toBe(provenanceStatusColor('kyc', 'dark'));
   });
 });
 
@@ -289,33 +306,85 @@ describe('30-wallet fixture', () => {
 });
 
 describe('confirmed unknown wallets', () => {
-  it('styles their outputs as own and badges the transactions that touch them', () => {
-    const through = [
-      tx(1, [attached(id(901), EXT + 1, 1.1)], [output(0, 1, 1)], 100),
-      tx(2, [spend(id(1), 0)], [output(0, EXT + 20, 0.7), output(1, 2, 0.29)], 101),
-      tx(3, [spend(id(2), 0)], [output(0, 3, 0.69)], 102),
-    ];
-    const workspace = createWorkspace('Unknown wallet styling', 'mainnet');
-    workspace.wallets.definitions = [W1, W2];
-    workspace.chainData.transactions = Object.fromEntries(through.map((t) => [t.txid, t]));
-    const confirmed = computeProvenance(
-      decideOwnWallet(workspace, { addresses: [addressOf(EXT + 20)], status: 'confirmed' }),
-    );
-    const styled = createProvenanceStyleProvider(confirmed, { version: 1 });
-    const graphOf = (n: number) =>
-      normalizeTransaction(through[n - 1], { network: 'mainnet' }) satisfies GraphTx;
-    const style = styled.edgeStyle!({
+  const through = [
+    tx(1, [attached(id(901), EXT + 1, 1.1)], [output(0, 1, 1)], 100),
+    tx(2, [spend(id(1), 0)], [output(0, EXT + 20, 0.7), output(1, 2, 0.29)], 101),
+    tx(3, [spend(id(2), 0)], [output(0, 3, 0.69)], 102),
+  ];
+  const workspace = createWorkspace('Unknown wallet styling', 'mainnet');
+  workspace.wallets.definitions = [W1, W2];
+  workspace.chainData.transactions = Object.fromEntries(through.map((t) => [t.txid, t]));
+  const confirmed = computeProvenance(
+    decideOwnWallet(workspace, { addresses: [addressOf(EXT + 20)], status: 'confirmed' }),
+  );
+  const graphOf = (n: number) =>
+    normalizeTransaction(through[n - 1], { network: 'mainnet' }) satisfies GraphTx;
+  const styledEdge = (styled: ReturnType<typeof createProvenanceStyleProvider>) =>
+    styled.edgeStyle!({
       fromTxid: id(2),
       toTxid: id(3),
       outputIndices: [0],
       fromTx: graphOf(2),
       toTx: graphOf(3),
     })!;
+
+  it('styles their outputs as own and badges the transactions that touch them', () => {
+    const styled = createProvenanceStyleProvider(confirmed, { version: 1, theme: 'light' });
+    const style = styledEdge(styled);
     expect(classifyOutput(confirmed, id(2), 0)).toMatchObject({ unknownWallet: true });
     expect(style.opacity).toBe(0.9);
+    expect(style.dash).toBe('1 3');
     expect(style.title).toMatch(/^Your unknown wallet, /);
     expect(styled.nodeBadges!({ txid: id(3), tx: graphOf(3) }).map((b) => b.label)).toEqual(['UW']);
     expect(styled.nodeBadges!({ txid: id(1), tx: graphOf(1) }).map((b) => b.label)).toEqual(['IN']);
     expect(styled.legend?.map((entry) => entry.label)).toContain('UW: your unknown wallet');
+  });
+
+  it.each(['light', 'dark'] as const)(
+    'draws the badge and legend entry in the same %s colour, apart from the other marks',
+    (theme) => {
+      const styled = createProvenanceStyleProvider(confirmed, { version: 1, theme });
+      const badge = styled.nodeBadges!({ txid: id(3), tx: graphOf(3) })[0];
+      const entry = styled.legend!.at(-1)!;
+      expect(entry).toMatchObject({ label: 'UW: your unknown wallet', dash: '1 3' });
+      expect(badge.color).toBe(entry.color);
+      const others = provenanceExplorerLegend(theme).map((legend) => legend.color);
+      expect(others).not.toContain(badge.color);
+      expect(styled.legend!.slice(0, -1)).toEqual(provenanceExplorerLegend(theme));
+      expect(styledEdge(styled).color).toBe(provenanceStatusColor('unknown', theme));
+    },
+  );
+
+  it('changes the unknown wallet colour with the theme', () => {
+    const [light, dark] = (['light', 'dark'] as const).map(
+      (theme) => provenanceExplorerLegend(theme, true).at(-1)!.color,
+    );
+    expect(light).not.toBe(dark);
+  });
+
+  it('keeps the CoinJoin badge out of the style provider in both themes', () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const styled = createProvenanceStyleProvider(result, { version: 1, theme });
+      const labels = transactions.flatMap((t) =>
+        styled.nodeBadges!({ txid: t.txid, tx: graph(Number.parseInt(t.txid, 16)) }).map(
+          (badge) => badge.label,
+        ),
+      );
+      expect(labels).not.toContain('CJ');
+      expect(labels).not.toContain('UW');
+    }
+  });
+
+  it('keeps partial edges outside unknown wallets on the partial dash', () => {
+    const partial = createProvenanceStyleProvider(result, { version: 1, theme: 'dark' });
+    expect(
+      partial.edgeStyle!({
+        fromTxid: id(6),
+        toTxid: id(7),
+        outputIndices: [0, 1],
+        fromTx: graph(6),
+        toTx: graph(7),
+      })?.dash,
+    ).toBe('4 3');
   });
 });

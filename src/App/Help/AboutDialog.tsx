@@ -34,7 +34,7 @@ export function AboutDialog({
 }) {
   const [tab, setTab] = useState<'guide' | 'about' | 'connection'>(initialTab);
   return (
-    <Modal title="About Chaingraph" onClose={onClose}>
+    <Modal title="About Map Your Sats" onClose={onClose}>
       <nav className="help-tabs" aria-label="Help sections">
         <button aria-pressed={tab === 'guide'} onClick={() => setTab('guide')}>
           <BookOpen size={15} />
@@ -188,17 +188,24 @@ export function AboutDialog({
             reconnecting does not automatically refresh every saved confirmation count.
           </p>
           <p className="small muted">
-            Chaingraph is designed for a trusted, single-user, self-hosted setup. The backend has no
-            user login. Use localhost or HTTPS, and keep it on a trusted network.
+            Map Your Sats is designed for a trusted, single-user, self-hosted setup. The backend has
+            no user login. Use localhost or HTTPS, and keep it on a trusted network.
           </p>
         </div>
       ) : (
         <div className="help-content">
-          <span className="eyebrow">CHAINGRAPH {__APP_VERSION__}</span>
-          <h3>About this workbench</h3>
+          <div className="about-brand">
+            <img src={`${import.meta.env.BASE_URL}brand/privatopia-mark.png`} alt="" />
+            <span>
+              <strong>Map Your Sats</strong>
+              <small>by Privatopia</small>
+            </span>
+            <span className="eyebrow">VERSION {__APP_VERSION__}</span>
+          </div>
           <p>
-            A watch-only Bitcoin analysis workbench for personal wallets and independent
-            investigations. Built for mainnet and testnet4, with client-owned encrypted workspaces.
+            A watch-only Bitcoin workbench for your own wallets: see where your coins came from,
+            which ones carry KYC history, and how they moved. Built for mainnet and testnet4, with
+            client-owned encrypted workspaces.
           </p>
           <div className="about-links">
             {__SOURCE_URL__ ? (
@@ -222,11 +229,22 @@ export function AboutDialog({
                 GitHub source and release links are not configured for this build yet.
               </p>
             )}
+            <a href="https://privatopia.de" target="_blank" rel="noreferrer">
+              privatopia.de
+              <ExternalLink size={13} />
+            </a>
             <a href="https://opensource.org/license/mit" target="_blank" rel="noreferrer">
               MIT license
               <ExternalLink size={13} />
             </a>
           </div>
+          <p className="small">
+            Based on{' '}
+            <a href="https://github.com/remcoros/chaingraph" target="_blank" rel="noreferrer">
+              chaingraph
+            </a>{' '}
+            by Remco Ros (MIT).
+          </p>
           <h3>Research and acknowledgements</h3>
           <p className="small">
             Flow is adapted from the am-i-exposed transaction graph explorer. Bitcoin primitives use

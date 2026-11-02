@@ -1,32 +1,44 @@
-/* Hallmark · pre-emit critique: P4 H4 E4 S5 R4 V4
- * Workbench · Terminal palette · N3 side-rail · Ft2 inline status
- * Audience: personal-wallet owners and hobbyists; use: follow and annotate coin paths;
- * tone: technical, calm. UI is the product, not a marketing simulation.
+/* Map Your Sats by Privatopia design tokens.
+ * Light is the default Privatopia theme: navy ink, white surfaces and soft blue tints with
+ * brand-500 #1668A6 as the accent. data-theme="dark" swaps in a navy theme derived from
+ * brand-800 #002655 with lighter Privatopia blues as accents. Text tokens keep at least
+ * WCAG AA (4.5:1) on paper, surface, raised and hover in both themes.
+ * Provenance colours stay distinguishable for protanopia, deuteranopia and tritanopia;
+ * badges and legends also name each status, so colour is never the only cue.
  */
 :root {
-  --color-paper: #14191b;
-  --color-surface: #1c2225;
-  --color-raised: #242c2f;
-  --color-hover: #2c3539;
-  --color-ink: #edf0e9;
-  --color-muted: #a1adb0;
-  --color-faint: #859298;
-  --color-rule: #303a3e;
-  --color-accent: #f7931a;
-  --color-accent-hover: #ffa33a;
-  --color-accent-pressed: #dc7c0c;
-  --color-accent-ink: #17120c;
-  --color-tx: #e3b477;
-  --color-output: #79b5bd;
-  --color-flow-input: #83baff;
-  --color-flow-output: #82cfaa;
-  --color-address: #b0a0e0;
-  --color-error: #f09a91;
-  --color-warning: #e3b477;
-  --color-backdrop: #090e12b8;
-  --color-shadow: #00000055;
-  --font-display: 'Manrope Variable', system-ui, sans-serif;
-  --font-body: 'Manrope Variable', system-ui, sans-serif;
+  color-scheme: light;
+  --color-paper: #f4f8fc;
+  --color-surface: #ffffff;
+  --color-raised: #edf4fa;
+  --color-hover: #e3f2fc;
+  --color-heading: #002655;
+  --color-ink: #1d3349;
+  --color-muted: #3a4f66;
+  --color-faint: #56697e;
+  --color-rule: #c9d6e3;
+  --color-accent: #1668a6;
+  --color-accent-hover: #0f5689;
+  --color-accent-pressed: #003c67;
+  --color-accent-ink: #ffffff;
+  --color-tx: #8a5300;
+  --color-output: #0b6e7a;
+  --color-flow-input: #1d5fb4;
+  --color-flow-output: #1c7a4a;
+  --color-address: #6a4bb5;
+  --color-error: #b42318;
+  --color-warning: #875900;
+  --color-success: #1e7a3e;
+  --color-provenance-kyc: #1a56a8;
+  --color-provenance-nokyc: #875900;
+  --color-provenance-mixed: #9f1239;
+  --color-provenance-unknown: #56697e;
+  --color-backdrop: #00265566;
+  --color-shadow: #29333d24;
+  --color-shadow-strong: #00265538;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%233a4f66' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --font-display: 'Work Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-body: 'Work Sans', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
   --space-xs: 4px;
   --space-sm: 8px;
@@ -52,30 +64,93 @@
   --dur-ui: 140ms;
 }
 
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-paper: #001a3a;
+  --color-surface: #002655;
+  --color-raised: #0b3366;
+  --color-hover: #144078;
+  --color-heading: #f4fafe;
+  --color-ink: #e8f1fa;
+  --color-muted: #b4c6da;
+  --color-faint: #97aeca;
+  --color-rule: #2a5288;
+  --color-accent: #5cbdff;
+  --color-accent-hover: #80cbff;
+  --color-accent-pressed: #36a8f0;
+  --color-accent-ink: #001a3a;
+  --color-tx: #f0c07a;
+  --color-output: #6fd0d8;
+  --color-flow-input: #8ec5ff;
+  --color-flow-output: #7fdca8;
+  --color-address: #c9b8f7;
+  --color-error: #ff9f96;
+  --color-warning: #f2c46b;
+  --color-success: #86dca0;
+  --color-provenance-kyc: #5cb8ff;
+  --color-provenance-nokyc: #f5c542;
+  --color-provenance-mixed: #ff8a94;
+  --color-provenance-unknown: #a9bbd0;
+  --color-backdrop: #000c1fb8;
+  --color-shadow: #00000066;
+  --color-shadow-strong: #00000080;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23b4c6da' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+/* Accent choices. Blue is the Privatopia default and needs no attribute. Light accents carry
+ * white text and meet 4.5:1 on white; dark accents carry dark text on the navy surfaces. */
+:root[data-accent-theme='orange'] {
+  --color-accent: #a84b07;
+  --color-accent-hover: #8f3f06;
+  --color-accent-pressed: #733305;
+  --color-accent-ink: #ffffff;
+}
+
 :root[data-accent-theme='red'] {
-  --color-accent: #e05245;
-  --color-accent-hover: #ea675b;
-  --color-accent-pressed: #d95045;
-  --color-accent-ink: #170d0b;
+  --color-accent: #b42318;
+  --color-accent-hover: #912018;
+  --color-accent-pressed: #7a1a13;
+  --color-accent-ink: #ffffff;
 }
 
 :root[data-accent-theme='green'] {
+  --color-accent: #2a7230;
+  --color-accent-hover: #225e27;
+  --color-accent-pressed: #1b4b1f;
+  --color-accent-ink: #ffffff;
+}
+
+:root[data-accent-theme='purple'] {
+  --color-accent: #6d3fc0;
+  --color-accent-hover: #5a32a3;
+  --color-accent-pressed: #4a2988;
+  --color-accent-ink: #ffffff;
+}
+
+:root[data-theme='dark'][data-accent-theme='orange'] {
+  --color-accent: #f7931a;
+  --color-accent-hover: #ffa33a;
+  --color-accent-pressed: #dc7c0c;
+  --color-accent-ink: #17120c;
+}
+
+:root[data-theme='dark'][data-accent-theme='red'] {
+  --color-accent: #f47e73;
+  --color-accent-hover: #f79389;
+  --color-accent-pressed: #e0665b;
+  --color-accent-ink: #170d0b;
+}
+
+:root[data-theme='dark'][data-accent-theme='green'] {
   --color-accent: #b5e879;
   --color-accent-hover: #c2ee8d;
   --color-accent-pressed: #9fd162;
   --color-accent-ink: #17230c;
 }
 
-:root[data-accent-theme='blue'] {
-  --color-accent: #4da3ff;
-  --color-accent-hover: #69b2ff;
-  --color-accent-pressed: #3188e6;
-  --color-accent-ink: #091827;
-}
-
-:root[data-accent-theme='purple'] {
-  --color-accent: #9b7bff;
-  --color-accent-hover: #ae93ff;
-  --color-accent-pressed: #8261e6;
+:root[data-theme='dark'][data-accent-theme='purple'] {
+  --color-accent: #b39bff;
+  --color-accent-hover: #c2aeff;
+  --color-accent-pressed: #9b80f0;
   --color-accent-ink: #160f29;
 }

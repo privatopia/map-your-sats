@@ -1,4 +1,4 @@
-@import '@fontsource-variable/manrope';
+@import './Brand/fonts.css';
 @import '@fontsource/ibm-plex-mono/400.css';
 @import '../../tokens.css';
 * {
@@ -15,7 +15,6 @@ body {
   overflow-x: clip;
   background: var(--color-paper);
   color: var(--color-ink);
-  color-scheme: dark;
 }
 body {
   font: var(--text-base)/1.6 var(--font-body);
@@ -111,7 +110,7 @@ select {
   -webkit-appearance: none;
   padding-right: 30px;
   cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23a1adb0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: var(--select-chevron);
   background-repeat: no-repeat;
   background-position: right 9px center;
   background-size: 13px;
@@ -303,18 +302,29 @@ small,
   display: flex;
   align-items: center;
   gap: 9px;
-  font-size: 20px;
-  font-weight: 750;
-  letter-spacing: -0.8px;
+  color: var(--color-heading);
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0;
   text-decoration: none;
 }
-.wordmark-dot {
-  color: var(--color-accent);
+.wordmark-text {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+.wordmark-byline {
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
 }
 .wordmark-icon {
-  width: 23px;
-  height: 23px;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
+  object-fit: contain;
 }
 .connection {
   display: flex;
@@ -397,15 +407,43 @@ small,
   padding: 44px 24px;
   overflow-y: auto;
 }
+.welcome-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 28px;
+}
+.welcome-brand img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+}
+.welcome-brand span {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+.welcome-brand strong {
+  color: var(--color-heading);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+}
+.welcome-brand small {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
 .welcome-copy .eyebrow {
   color: var(--color-accent);
   margin-bottom: 24px;
 }
 .welcome h1 {
+  color: var(--color-heading);
   font-size: clamp(33px, 4.3vw, 62px);
-  letter-spacing: -0.06em;
+  letter-spacing: -0.02em;
   line-height: 1.15;
-  font-weight: 550;
+  font-weight: 600;
 }
 .welcome h1 span {
   color: var(--color-muted);
@@ -1432,7 +1470,7 @@ small,
     padding-inline: 10px;
   }
   .wordmark {
-    font-size: 18px;
+    font-size: 16px;
     gap: 6px;
   }
   .wordmark-icon {
@@ -1687,6 +1725,23 @@ small,
 .help-menu-items > button svg {
   flex-shrink: 0;
 }
+.help-mode-picker {
+  display: flex;
+  gap: 4px;
+  padding: 8px 9px 0;
+}
+.dropdown .help-mode-choice {
+  flex: 1;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 8px;
+  justify-content: center;
+}
+.dropdown .help-mode-choice[aria-checked='true'] {
+  color: var(--color-accent-ink);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
 .help-theme-picker {
   display: flex;
   align-items: center;
@@ -1716,19 +1771,19 @@ small,
     0 0 0 4px var(--color-paper);
 }
 .help-theme-orange {
-  --theme-swatch: #f7931a;
+  --theme-swatch: #e07b10;
 }
 .help-theme-red {
-  --theme-swatch: #e05245;
+  --theme-swatch: #d33a2c;
 }
 .help-theme-green {
-  --theme-swatch: #b5e879;
+  --theme-swatch: #4c9a2a;
 }
 .help-theme-blue {
-  --theme-swatch: #4da3ff;
+  --theme-swatch: #1668a6;
 }
 .help-theme-purple {
-  --theme-swatch: #9b7bff;
+  --theme-swatch: #7d55d6;
 }
 .lookup-prefetch {
   display: flex;

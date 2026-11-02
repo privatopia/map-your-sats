@@ -12,10 +12,11 @@ import { outpointReference } from '../../../../../../Core/Workspace/entityRefere
 import { isUnknownWalletId } from '../../../../../../Core/Workspace/Annotations/ownWallets';
 import {
   PROVENANCE_GROUP_NAMES,
+  PROVENANCE_STATUS_COLORS,
   provenanceStatusColor,
   provenanceStatusGroup,
 } from '../../../../../Controls/Display/provenanceStatus';
-import { TAG_COLOR } from '../../../../../Controls/Metadata/tagColors';
+import { currentColorTheme, type ColorTheme } from '../../../../../colorTheme';
 import type {
   GraphBadge,
   GraphEdgeStyle,
@@ -27,6 +28,8 @@ import type {
 export interface ProvenanceStyleOptions {
   /** Bump when provenance recomputes so the explorer re-renders. */
   version: number;
+  /** Light or dark drawing colours; defaults to the theme applied to the document. */
+  theme?: ColorTheme;
 }
 
 /** One spent output's derived classification. */
@@ -47,30 +50,62 @@ interface Flags {
   incomplete: boolean;
 }
 
-const OUTSIDE_COLOR = TAG_COLOR.silver;
 const PARTIAL_DASH = '4 3';
 const UNKNOWN_WALLET_DASH = '1 3';
-const UNKNOWN_WALLET_COLOR = TAG_COLOR.slate;
-const BADGE = {
-  in: { label: 'IN', color: TAG_COLOR.teal },
-  out: { label: 'OUT', color: TAG_COLOR.orange },
-  mix: { label: 'MIX', color: TAG_COLOR.red },
-  unknownWallet: { label: 'UW', color: UNKNOWN_WALLET_COLOR },
-} as const satisfies Record<string, GraphBadge>;
 
-export const PROVENANCE_EXPLORER_LEGEND: readonly GraphLegendEntry[] = Object.freeze([
-  { label: PROVENANCE_GROUP_NAMES.kyc, color: provenanceStatusColor('kyc') },
-  { label: PROVENANCE_GROUP_NAMES.nokyc, color: provenanceStatusColor('nokyc') },
-  { label: PROVENANCE_GROUP_NAMES.mixed, color: provenanceStatusColor('mixed') },
-  { label: PROVENANCE_GROUP_NAMES.partial, color: TAG_COLOR.slate, dash: PARTIAL_DASH },
-  { label: 'Outside wallets', color: OUTSIDE_COLOR },
-]);
+/** Edge and badge colours that are not provenance statuses, per theme. Badges carry their label,
+ * so their colours only need to read as marks on the theme's node surface. The unknown wallet
+ * mark keeps at least 4.5:1 on the node surfaces and stays apart from the partial and outside
+ * greys. */
+const THEME_MARKS = {
+  light: {
+    outside: '#8c9bab',
+    outsideOpacity: 0.6,
+    unknownWallet: '#4f5b93',
+    badge: { in: '#0b6e7a', out: '#a84b07', mix: '#9f1239' },
+  },
+  dark: {
+    outside: '#8aa1bf',
+    outsideOpacity: 0.45,
+    unknownWallet: '#b7c0f0',
+    badge: { in: '#65cbbb', out: '#e9944c', mix: '#ff8a94' },
+  },
+} as const;
 
-const UNKNOWN_WALLET_LEGEND: GraphLegendEntry = {
-  label: 'UW: your unknown wallet',
-  color: UNKNOWN_WALLET_COLOR,
-  dash: UNKNOWN_WALLET_DASH,
-};
+function badges(theme: ColorTheme) {
+  const marks = THEME_MARKS[theme];
+  return {
+    in: { label: 'IN', color: marks.badge.in },
+    out: { label: 'OUT', color: marks.badge.out },
+    mix: { label: 'MIX', color: marks.badge.mix },
+    unknownWallet: { label: 'UW', color: marks.unknownWallet },
+  } as const satisfies Record<string, GraphBadge>;
+}
+
+/** Legend entries for the given theme; the unknown wallet entry only when one is in use. */
+export function provenanceExplorerLegend(
+  theme: ColorTheme = currentColorTheme(),
+  unknownWallets = false,
+): GraphLegendEntry[] {
+  const legend: GraphLegendEntry[] = [
+    { label: PROVENANCE_GROUP_NAMES.kyc, color: provenanceStatusColor('kyc', theme) },
+    { label: PROVENANCE_GROUP_NAMES.nokyc, color: provenanceStatusColor('nokyc', theme) },
+    { label: PROVENANCE_GROUP_NAMES.mixed, color: provenanceStatusColor('mixed', theme) },
+    {
+      label: PROVENANCE_GROUP_NAMES.partial,
+      color: PROVENANCE_STATUS_COLORS[theme].unknown,
+      dash: PARTIAL_DASH,
+    },
+    { label: 'Outside wallets', color: THEME_MARKS[theme].outside },
+  ];
+  if (unknownWallets)
+    legend.push({
+      label: 'UW: your unknown wallet',
+      color: THEME_MARKS[theme].unknownWallet,
+      dash: UNKNOWN_WALLET_DASH,
+    });
+  return legend;
+}
 
 function edgeClassOf(status: ProvenanceStatus): ProvenanceEdgeClass {
   const group = provenanceStatusGroup(status);
@@ -207,14 +242,16 @@ export function createProvenanceStyleProvider(
   opts: ProvenanceStyleOptions,
 ): GraphStyleProvider {
   const contaminated = new Set(result.contaminationEvents.map((event) => event.transactionId));
+  const theme = opts.theme ?? currentColorTheme();
+  const marks = THEME_MARKS[theme];
+  const BADGE = badges(theme);
+  const statusColor = (status: ProvenanceStatus) => provenanceStatusColor(status, theme);
   return {
     version: opts.version,
-    legend: [
-      ...PROVENANCE_EXPLORER_LEGEND,
-      ...([...result.outputs.values()].some((output) => output.walletIds.some(isUnknownWalletId))
-        ? [UNKNOWN_WALLET_LEGEND]
-        : []),
-    ],
+    legend: provenanceExplorerLegend(
+      theme,
+      [...result.outputs.values()].some((output) => output.walletIds.some(isUnknownWalletId)),
+    ),
     edgeStyle: ({ fromTxid, outputIndices, fromTx }): Partial<GraphEdgeStyle> | undefined => {
       const combined = combineClassifications(
         outputIndices.map((vout) => classifyOutput(result, fromTxid, vout)),
@@ -225,7 +262,7 @@ export function createProvenanceStyleProvider(
         0,
       );
       return {
-        color: combined.status ? provenanceStatusColor(combined.status) : OUTSIDE_COLOR,
+        color: combined.status ? statusColor(combined.status) : marks.outside,
         width: edgeWidth(value),
         dash:
           combined.edgeClass === 'partial' || combined.incomplete
@@ -233,15 +270,14 @@ export function createProvenanceStyleProvider(
             : combined.unknownWallet
               ? UNKNOWN_WALLET_DASH
               : '',
-        opacity: combined.edgeClass === 'outside' ? 0.35 : 0.9,
+        opacity: combined.edgeClass === 'outside' ? marks.outsideOpacity : 0.9,
         title: edgeTitle(result, combined),
       };
     },
     nodeStyle: ({ txid }) => {
       const id = txid.toLowerCase();
-      if (contaminated.has(id))
-        return { aura: provenanceStatusColor('mixed'), stroke: provenanceStatusColor('mixed') };
-      if (!result.transactions.has(id)) return { stroke: OUTSIDE_COLOR, aura: '' };
+      if (contaminated.has(id)) return { aura: statusColor('mixed'), stroke: statusColor('mixed') };
+      if (!result.transactions.has(id)) return { stroke: marks.outside, aura: '' };
       return undefined;
     },
     nodeBadges: ({ txid }) => {

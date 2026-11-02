@@ -1,12 +1,13 @@
+# MAPYOURSATS_* settings fall back to the CHAINGRAPH_* names used by earlier deployments.
 name: chaingraph
 services:
   chaingraph:
-    image: ${CHAINGRAPH_IMAGE:-chaingraph:local}
+    image: ${MAPYOURSATS_IMAGE:-${CHAINGRAPH_IMAGE:-chaingraph:local}}
     build:
       context: .
       args:
-        CHAINGRAPH_SOURCE_URL: ${CHAINGRAPH_SOURCE_URL:-}
-        VCS_REF: ${CHAINGRAPH_REVISION:-}
+        CHAINGRAPH_SOURCE_URL: ${MAPYOURSATS_SOURCE_URL:-${CHAINGRAPH_SOURCE_URL:-}}
+        VCS_REF: ${MAPYOURSATS_REVISION:-${CHAINGRAPH_REVISION:-}}
     environment:
       NODE_ENV: production
       SERVER_HOST: 0.0.0.0
@@ -19,13 +20,13 @@ services:
       RATE_LIMIT_WINDOW_MS: ${RATE_LIMIT_WINDOW_MS:-60000}
     volumes:
       - type: bind
-        source: ${CHAINGRAPH_CONFIG_DIR:-./config}
+        source: ${MAPYOURSATS_CONFIG_DIR:-${CHAINGRAPH_CONFIG_DIR:-./config}}
         target: /run/chaingraph
         read_only: true
         bind:
           create_host_path: false
     ports:
-      - '${CHAINGRAPH_BIND:-127.0.0.1}:${CHAINGRAPH_PORT:-3000}:3000'
+      - '${MAPYOURSATS_BIND:-${CHAINGRAPH_BIND:-127.0.0.1}}:${MAPYOURSATS_PORT:-${CHAINGRAPH_PORT:-3000}}:3000'
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m,mode=1777

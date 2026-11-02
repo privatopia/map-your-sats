@@ -116,6 +116,18 @@ Shared server settings come from the process environment, separately from networ
 
 For example, `SERVER_PORT=4300 CHAINGRAPH_NETWORK_CONFIG_DIR=./config npm start` serves a built native application using that dedicated directory. The dev launcher adds its loopback frontend origin and keeps upstream settings out of Vite's environment.
 
+### Settings from earlier chaingraph deployments
+
+Product settings use the `MAPYOURSATS_` prefix. Each one also accepts the
+earlier `CHAINGRAPH_` prefix as a fallback, so existing shells, Compose
+overrides and network files keep working. When both are set, the
+`MAPYOURSATS_` value wins. This covers the server, Compose, build, development
+and test settings named in this guide and in `.env.example`.
+
+The Compose project and service are now named `map-your-sats`. Before the
+first upgrade from a chaingraph deployment, stop the old project once with
+`docker compose -p chaingraph down` so the new one can bind the same port.
+
 ## Use a verified public release
 
 A public Chaingraph release has a PGP-signed `vX.Y.Z` source tag and two GitHub

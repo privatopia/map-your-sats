@@ -46,6 +46,13 @@ export function WorkspaceHome({
   return (
     <main id="main-workspace" tabIndex={-1} className="welcome">
       <div className="welcome-copy">
+        <div className="welcome-brand">
+          <img src={`${import.meta.env.BASE_URL}brand/privatopia-mark.png`} alt="" />
+          <span>
+            <strong>Map Your Sats</strong>
+            <small>by Privatopia</small>
+          </span>
+        </div>
         <span className="eyebrow">YOUR WALLET. YOUR PERSPECTIVE.</span>
         <h1>
           Follow the coins.

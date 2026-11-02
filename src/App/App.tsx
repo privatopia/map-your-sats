@@ -49,11 +49,16 @@ export default function App() {
             e.preventDefault();
             if (activeWorkspace) app.activateWorkspace(undefined);
           }}
-          aria-label="Chaingraph home"
+          aria-label="Map Your Sats home"
         >
-          <img className="wordmark-icon" src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" />
-          <span>
-            chaingraph<span className="wordmark-dot">.</span>
+          <img
+            className="wordmark-icon"
+            src={`${import.meta.env.BASE_URL}brand/privatopia-mark.png`}
+            alt=""
+          />
+          <span className="wordmark-text">
+            Map Your Sats
+            <small className="wordmark-byline">by Privatopia</small>
           </span>
         </a>
         <nav
@@ -120,7 +125,7 @@ export default function App() {
                 activeWorkspace ? workspace.tour.start() : app.setAboutOpen('guide'),
             },
             {
-              label: 'About Chaingraph',
+              label: 'About Map Your Sats',
               icon: <Info size={15} aria-hidden="true" />,
               onSelect: () => app.setAboutOpen('about'),
             },
