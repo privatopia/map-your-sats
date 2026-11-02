@@ -444,7 +444,7 @@ describe('computeProvenance', () => {
 });
 
 describe('computeProvenance performance', () => {
-  it('derives ~5k transactions across 30 wallets well within an interactive budget', () => {
+  it('derives ~5k transactions across 30 wallets, with confirmed own wallets, pools and links, well within an interactive budget', () => {
     let seed = 42;
     const random = () => {
       seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31;
@@ -459,9 +459,17 @@ describe('computeProvenance performance', () => {
     );
     const ownAddress = () => 1000 + Math.floor(random() * 600);
     const transactions: Transaction[] = [];
-    const unspent: { txid: string; vout: number; value: number }[] = [];
+    const unspent: { txid: string; vout: number; value: number; address: number }[] = [];
     const links: NonNullable<Workspace['counterparties']>['links'] = [];
-    const definitions = Array.from({ length: 50 }, (_, i) => ({ id: uuid(5000 + i) }));
+    // The first five counterparties are own accounts: deposits pool, withdrawals inherit.
+    const definitions = Array.from({ length: 50 }, (_, i) => ({
+      id: uuid(5000 + i),
+      ...(i < 5 ? { rampKind: 'own-account' as const } : {}),
+    }));
+    const walletOf = (address: number) => wallets[Math.floor((address - 1000) / 20)];
+    const ownWallets: NonNullable<Workspace['annotations']['ownWallets']> = [];
+    const swapOutputs: string[] = [];
+    const bridges: NonNullable<Workspace['annotations']['bridges']> = [];
     const tags: { name: string; ids: string[] }[] = [
       { name: 'KYC', ids: [] },
       { name: 'noKYC', ids: [] },
@@ -469,7 +477,8 @@ describe('computeProvenance performance', () => {
     for (let n = 1; n <= 5000; n++) {
       const txid = id(n);
       const height = 100_000 + n;
-      if (n <= 1000 || unspent.length < 3) {
+      // The last 100 are inflows again: 50 withdrawals from own accounts, 50 linked swap-ins.
+      if (n <= 1000 || n > 4900 || unspent.length < 3) {
         const value = 0.01 + random();
         const address = ownAddress();
         transactions.push(
@@ -480,26 +489,58 @@ describe('computeProvenance performance', () => {
             height,
           ),
         );
-        unspent.push({ txid, vout: 0, value });
-        if (n % 2 === 0) {
-          const walletIndex = Math.floor((address - 1000) / 20);
+        unspent.push({ txid, vout: 0, value, address });
+        const swapIn = n > 4950 ? swapOutputs.pop() : undefined;
+        if (swapIn)
+          bridges.push({
+            id: uuid(20_000 + n),
+            kind: 'link',
+            outflowOutputIds: [swapIn],
+            inflowTransactionIds: [txid],
+            provider: 'boltz',
+          });
+        else if (n % 2 === 0 || n > 4900)
           links.push({
             kind: 'wallet-transaction',
-            walletId: wallets[walletIndex].id,
+            walletId: walletOf(address).id,
             transactionId: txid,
             direction: 'received',
             walletOutputIds: [outpointReference(txid, 0)],
-            counterpartyId: definitions[n % definitions.length].id,
+            counterpartyId: definitions[n > 4900 ? n % 5 : n % definitions.length].id,
           });
-        }
         if (n % 3 === 0) tags[n % 2].ids.push(`tx:${txid}`);
         continue;
       }
       const count = 1 + Math.floor(random() * 3);
       const inputs = unspent.splice(Math.floor(random() * (unspent.length - count)), count);
       const total = inputs.reduce((sum, input) => sum + input.value, 0);
-      const outputs = [output(0, ownAddress(), total * 0.6)];
-      if (random() < 0.5) outputs.push(output(1, 90_000 + n, total * 0.39));
+      const change = ownAddress();
+      const outputs = [output(0, change, total * 0.6)];
+      if (random() < 0.5) {
+        outputs.push(output(1, 90_000 + n, total * 0.39));
+        const paid = outpointReference(txid, 1);
+        // Every 11th payment goes to a confirmed unknown own wallet, every 7th to an own
+        // account, and some others out to a swap.
+        if (n % 11 === 0)
+          ownWallets.push({
+            id: addressOf(90_000 + n),
+            status: 'confirmed',
+            addresses: [addressOf(90_000 + n)],
+          });
+        else if (n % 7 === 0) {
+          const from = walletOf(inputs[0].address);
+          links.push({
+            kind: 'wallet-transaction',
+            walletId: from.id,
+            transactionId: txid,
+            direction: 'sent',
+            walletOutputIds: inputs
+              .filter((input) => walletOf(input.address) === from)
+              .map((input) => outpointReference(input.txid, input.vout)),
+            counterpartyId: definitions[n % 5].id,
+          });
+        } else if (n > 4000 && n % 3 === 0) swapOutputs.push(paid);
+      }
       transactions.push(
         tx(
           n,
@@ -508,7 +549,7 @@ describe('computeProvenance performance', () => {
           height,
         ),
       );
-      unspent.push({ txid, vout: 0, value: total * 0.6 });
+      unspent.push({ txid, vout: 0, value: total * 0.6, address: change });
     }
     const workspace = workspaceWith(transactions, wallets);
     workspace.counterparties = { definitions, links };
@@ -525,6 +566,8 @@ describe('computeProvenance performance', () => {
       color: '#22aa66',
       nodeIds: entry.ids,
     }));
+    workspace.annotations.ownWallets = ownWallets;
+    workspace.annotations.bridges = bridges;
 
     computeProvenance(workspace); // warm up the JIT
     const started = performance.now();
@@ -535,6 +578,16 @@ describe('computeProvenance performance', () => {
     );
     expect(result.transactions.size).toBe(5000);
     expect(result.contaminationEvents.length).toBeGreaterThan(0);
+    // Both features took part: payments into unknown wallets became internal, and both
+    // kinds of bridge explained inflows.
+    expect(ownWallets.length).toBeGreaterThan(50);
+    const internal = [...result.transactions.values()].filter((entry) =>
+      entry.outputWalletIds.some((walletId) => walletId.startsWith('unknown:')),
+    );
+    expect(internal.length).toBe(ownWallets.length);
+    const kinds = new Set([...result.bridges.values()].map((bridge) => bridge.kind));
+    expect(kinds).toEqual(new Set(['own-account', 'link']));
+    expect(bridges.length).toBe(50);
     expect(elapsed).toBeLessThan(1000);
   });
 });

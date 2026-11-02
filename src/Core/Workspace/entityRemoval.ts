@@ -49,6 +49,11 @@ function protectedContext(workspace: Workspace): Set<string> {
     for (const id of bridgeReferences(bridge)) retainReference(id);
   for (const link of workspace.counterparties?.links ?? [])
     for (const id of counterpartyLinkReferences(link)) retainReference(id);
+  // Confirmed unknown wallets are own addresses, like a wallet's: their context stays. The
+  // decisions name addresses, not transactions, so removing a transaction keeps them.
+  for (const decision of workspace.annotations.ownWallets ?? [])
+    if (decision.status === 'confirmed')
+      for (const address of decision.addresses) addresses.add(canonicalAddress(address));
   for (const wallet of workspace.wallets.definitions) {
     for (const address of wallet.addresses) {
       addresses.add(canonicalAddress(address.address));

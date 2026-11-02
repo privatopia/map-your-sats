@@ -148,6 +148,9 @@ enter `computeProvenance` through `addConfirmedOwnWallets`
 A script a workspace wallet derives stays with that wallet, and unknown wallets
 are never counterparty subjects, so an inflow paying only an unknown wallet has
 no sender picker.
+Decisions name addresses, not transactions: removing a transaction keeps them
+(while it drops every link that names the transaction), and parent context that
+paid a confirmed address is retained like context paying a wallet address.
 
 ## API
 

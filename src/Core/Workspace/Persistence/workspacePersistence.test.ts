@@ -249,6 +249,36 @@ describe('public workspace persistence facade', () => {
     ]);
   });
 
+  it('keeps own wallet decisions and links together through browser save and reopening', async () => {
+    const mine = ['bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4'];
+    let workspace = createWorkspace('Public own wallet and link fixture', 'mainnet');
+    workspace = decideOwnWallet(workspace, { addresses: mine, status: 'confirmed' });
+    workspace = linkInflowToOutflows(workspace, {
+      id: '50000000-0000-4000-8000-000000000004',
+      inflowTransactionId: 'a'.repeat(64),
+      outflowOutputIds: [`out:${'b'.repeat(64)}:1`],
+      provider: 'boltz',
+    });
+    let raw: string | null = null;
+    const persistence = new WorkspacePersistenceImplementation({
+      storage: { getItem: () => raw, setItem: (_key, value) => void (raw = value) },
+    });
+    await persistence.save(workspace, password);
+    const reopened = await persistence.load(persistence.list()[0], password);
+    expect(reopened.annotations.ownWallets).toEqual(workspace.annotations.ownWallets);
+    expect(reopened.annotations.bridges).toEqual(workspace.annotations.bridges);
+    expect(reopened).toEqual(workspace);
+    const file = await persistence.exportFile(reopened, password);
+    expect(await persistence.readFile(new Blob([file.contents]), password)).toEqual(workspace);
+    // Either annotation alone, or neither, still opens.
+    for (const annotations of [
+      { entities: {}, ownWallets: workspace.annotations.ownWallets },
+      { entities: {}, bridges: workspace.annotations.bridges },
+      { entities: {} },
+    ])
+      expect(validateWorkspace({ ...workspace, annotations }).annotations).toEqual(annotations);
+  });
+
   it('rejects own wallet decisions that overlap or belong to another network', () => {
     const workspace = createWorkspace('Public invalid own wallet fixture', 'mainnet');
     const address = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';

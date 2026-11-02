@@ -6,11 +6,15 @@ import type { Transaction } from '../../ChainData';
 import { createWorkspace } from '../createWorkspace';
 import { outpointReference } from '../entityReferences';
 import { linkInflowToOutflows } from '../Annotations/bridges';
+import { decideOwnWallet } from '../Annotations/ownWallets';
 import { saveCounterparty, setCounterpartySelection } from '../Counterparties/counterparties';
 import { setCounterpartyRamp } from '../Counterparties/rampProfiles';
 import { walletTransactionCounterpartySubject } from '../Counterparties/walletCounterpartySubjects';
 import type { Wallet } from '../Wallets/wallets';
-import type { Workspace } from '../workspace';
+import { removeWorkspaceEntity } from '../entityRemoval';
+import { validateWorkspace, type Workspace } from '../workspace';
+import { rankLinkCandidates } from './bridgeCandidates';
+import { findPossibleOwnWallets } from './possibleOwnWallets';
 import { computeProvenance, MISSING_SOURCE_ID } from './provenance';
 import { exportInheritedLabels } from './provenanceLabels';
 import { setProvenanceClass } from './provenanceTags';
@@ -398,5 +402,98 @@ describe('confirmed links', () => {
     expect(result.worklists.outflows).toEqual([]);
     expect(result.transactions.get(id(3))!.externalOutputs[0].bridged).toBe('link');
     expect(result.transactions.get(id(4))!.externalOutputs[0].bridged).toBeUndefined();
+  });
+});
+
+/** Outside address of an old phone wallet the user never added. */
+const OLD_PHONE = 70;
+
+/** Parents (noKYC) fund Hot. One spend pays 0.5 BTC to the old phone and 0.49 BTC into a
+ * swap; the old phone forwards to Hot, and two inflows come back afterwards: one about
+ * 0.5% under the swap-out, one about 0.5% under the payment to the old phone. */
+function phoneAndSwapScenario() {
+  let workspace = base([
+    tx(1, [outside(1, 1.1)], [output(0, 1, 1)], 100),
+    tx(2, [spend(1)], [output(0, OLD_PHONE, 0.5), output(1, LOCKUP_A, 0.49)], 101),
+    tx(3, [spend(2, 0)], [output(0, 2, 0.499)], 102),
+    tx(4, [outside(4, 0.6)], [output(0, 3, 0.4877)], 103),
+    tx(5, [outside(5, 0.6)], [output(0, 4, 0.4975)], 104),
+  ]);
+  workspace = sender(workspace, PARENTS, 'Parents', id(1));
+  workspace = classify(workspace, [`tx:${id(1)}`], 'noKyc');
+  return linkInflowToOutflows(workspace, {
+    id: uuid(311),
+    inflowTransactionId: id(4),
+    outflowOutputIds: [out(2, 1)],
+    provider: 'boltz',
+  });
+}
+
+function confirmOldPhone(workspace: Workspace) {
+  const [cluster] = findPossibleOwnWallets(workspace).clusters;
+  expect(cluster.addresses).toEqual([addressOf(OLD_PHONE)]);
+  return decideOwnWallet(workspace, {
+    addresses: cluster.addresses,
+    status: 'confirmed',
+    name: 'Old phone',
+  });
+}
+
+/** Document validation without the synthetic wallets, which have no extended key. */
+const validated = (workspace: Workspace) =>
+  validateWorkspace(
+    structuredClone({ ...workspace, wallets: { ...workspace.wallets, definitions: [] } }),
+  );
+
+describe('bridges with confirmed own wallets', () => {
+  it('carries labels through a confirmed unknown wallet and a link in the same workspace', () => {
+    const before = computeProvenance(phoneAndSwapScenario());
+    expect(before.worklists.outflows.map((item) => item.transactionId)).toEqual([id(2)]);
+    expect(before.worklists.inflows.map((item) => item.transactionId)).toContain(id(3));
+
+    const result = computeProvenance(confirmOldPhone(phoneAndSwapScenario()));
+    // The payment to the old phone is internal: not external, no recipient asked.
+    const spend = result.transactions.get(id(2))!;
+    expect(spend.externalOutputs.map((output) => output.outputId)).toEqual([out(2, 1)]);
+    expect(spend.externalOutputs[0].bridged).toBe('link');
+    expect(spend.outputWalletIds).toEqual([`unknown:${addressOf(OLD_PHONE)}`]);
+    // Hot -> old phone -> Hot keeps the Parents label.
+    expect(result.transactions.get(id(3))!.kind).toBe('internal');
+    expect(names(result, result.outputs.get(out(3))!.sourceIds)).toEqual(['Parents']);
+    expect(result.outputs.get(out(3))!.status).toBe('nokyc');
+    // The swap-in inherits the same funding through its link.
+    expect(result.bridges.get(id(4))).toMatchObject({
+      kind: 'link',
+      fundingOutputIds: [out(2, 1)],
+    });
+    expect(names(result, result.outputs.get(out(4))!.sourceIds)).toEqual(['Parents']);
+    expect(result.worklists.outflows).toEqual([]);
+    expect(result.worklists.inflows.map((item) => item.transactionId)).toEqual([id(5)]);
+  });
+
+  it('never offers a payment into a confirmed unknown wallet as a link candidate', () => {
+    const offered = (workspace: Workspace) =>
+      rankLinkCandidates(computeProvenance(workspace), workspace.chainData.transactions, id(5)).map(
+        (candidate) => candidate.outputId,
+      );
+    expect(offered(phoneAndSwapScenario())).toEqual([out(2, 0)]);
+    expect(offered(confirmOldPhone(phoneAndSwapScenario()))).toEqual([]);
+  });
+
+  it('validates both annotations together and cleans up the link when its outflow is removed', () => {
+    const workspace = confirmOldPhone(phoneAndSwapScenario());
+    expect(validated(workspace).annotations).toMatchObject({
+      ownWallets: workspace.annotations.ownWallets,
+      bridges: workspace.annotations.bridges,
+    });
+    const next = removeWorkspaceEntity(workspace, `tx:${id(2)}`);
+    expect(next.chainData.transactions[id(2)]).toBeUndefined();
+    expect(next.annotations.bridges).toBeUndefined();
+    // The decision names addresses, not the removed transaction.
+    expect(next.annotations.ownWallets).toEqual(workspace.annotations.ownWallets);
+    expect(validated(next).annotations.ownWallets).toEqual(workspace.annotations.ownWallets);
+    const result = computeProvenance(next);
+    expect(result.bridges.size).toBe(0);
+    expect(result.worklists.inflows.map((item) => item.transactionId)).toContain(id(4));
   });
 });

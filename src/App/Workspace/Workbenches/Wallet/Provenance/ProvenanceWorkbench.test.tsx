@@ -130,6 +130,22 @@ const section = (name: string) =>
 const rows = () => screen.queryAllByRole('listitem').map((item) => item.getAttribute('aria-label'));
 
 describe('Provenance inflows', () => {
+  it('orders the worklists first, then coins, mixing, sources, bridged and own wallets', () => {
+    render(createElement(Harness));
+    const tabs = within(screen.getByRole('navigation', { name: 'Provenance sections' }))
+      .getAllByRole('button')
+      .map((tab) => tab.textContent?.replace(/\s*\d[\d,]*$/, ''));
+    expect(tabs).toEqual([
+      'Inflows to label',
+      'Outflows to label',
+      'Coins',
+      'Mixing',
+      'Sources',
+      'Bridged',
+      'Possible own wallets',
+    ]);
+  });
+
   it('lists every unlabelled inflow across wallets and removes it once labelled', () => {
     render(createElement(Harness));
     expect(rows()).toEqual([
@@ -405,6 +421,40 @@ describe('Possible own wallets', () => {
     const row = rowOf(8)!;
     fireEvent.click(within(row).getByRole('button', { name: /^This is mine/ }));
     expect(rowOf(8)).toBeUndefined();
+  });
+
+  it('stops offering a payment for linking once its address is confirmed as own', () => {
+    const workspace = viaUnknownWallet();
+    // An inflow an hour after the payment to the outside address, 0.5% smaller.
+    const swapIn = tx(11, [external(11, 0.5)], [out(0, 2, 0.41028394)]);
+    workspace.chainData.transactions[swapIn.txid] = {
+      ...swapIn,
+      status: {
+        kind: 'confirmed',
+        blockHeight: 800_013,
+        blocktime: 1_700_000_000 + 7 * 86_400 + 3600,
+      },
+    };
+    render(createElement(Harness, { initial: workspace }));
+    const openPicker = () =>
+      fireEvent.click(within(rowOf(11)!).getByRole('button', { name: /to an outflow$/ }));
+    openPicker();
+    const dialog = screen.getByRole('dialog', { name: 'Link to outflow' });
+    const candidates = within(dialog).getAllByRole('checkbox');
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0].getAttribute('aria-label')).toContain(id(7).slice(-8));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    section('Possible own wallets');
+    fireEvent.click(
+      within(screen.getAllByRole('listitem')[0]).getByRole('button', { name: 'This is mine' }),
+    );
+    section('Inflows to label');
+    openPicker();
+    expect(
+      within(screen.getByRole('dialog', { name: 'Link to outflow' })).queryAllByRole('checkbox'),
+    ).toEqual([]);
+    expect(screen.getByText(/^No outflow in the 48 hours/)).toBeDefined();
   });
 
   it('keeps a rejected suggestion hidden until the decision is undone', () => {
