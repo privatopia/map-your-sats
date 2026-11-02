@@ -194,3 +194,30 @@
     width: max(36px, var(--control-height-compact));
   }
 }
+.fiat-fields {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: var(--text-sm);
+}
+.fiat-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.fiat-field span {
+  color: var(--color-faint);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.fiat-field input {
+  width: 96px;
+  padding: 3px 6px;
+  font-variant-numeric: tabular-nums;
+}
+.fiat-price {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

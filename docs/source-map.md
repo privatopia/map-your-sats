@@ -148,6 +148,7 @@ src/
       Annotations/                  annotation/tag mutation, label inspection/plans/scope
         annotations.ts              types, schemas and tag normalization
         tagMembership.ts            entity/address tag membership semantics
+        fiat.ts                     recorded EUR paid/received and premium per transaction
       Analysis/                     algorithms, findings, recovery and invalidation
         finding.ts                  retained finding types and schema
         toolRegistry.ts             registered tools and functional scan order

@@ -15,6 +15,7 @@ import { listCounterpartiesForRelationship } from '../../../../../Core/Workspace
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { Amount } from '../../../../Controls/Display/Amount';
 import { BatchTagEditor, MetadataPopover } from '../../../../Controls/Metadata/MetadataEditors';
+import { FiatFields } from '../../../../Controls/Metadata/FiatFields';
 import { CounterpartyPicker } from '../WalletCounterparties';
 import { PROVENANCE_CLASS_COLORS } from '../../../../Controls/Display/provenanceStatus';
 import { counterpartyName, sourceNames, transactionDate, walletNames } from './provenanceView';
@@ -368,6 +369,16 @@ function InflowRow({
         <ClassButtons editing={editing} ids={ids} label={label} />
         <TagList tags={tags} />
       </div>
+      <div className="provenance-row-fields">
+        <FiatFields
+          workspace={workspace}
+          txid={row.transactionId}
+          direction="paid"
+          referenceSats={row.valueSats}
+          disabled={!editing.active || editing.busy}
+          onChange={editing.onChange}
+        />
+      </div>
     </li>
   );
 }
@@ -517,6 +528,18 @@ function OutflowRow({
             {funded.length ? <Names names={funded} /> : <span className="muted">Unknown</span>}
           </span>
         </span>
+      </div>
+      <div className="provenance-row-fields">
+        <FiatFields
+          workspace={workspace}
+          txid={row.transactionId}
+          direction="received"
+          referenceSats={(transaction?.externalOutputs ?? [])
+            .filter((output) => output.payable)
+            .reduce((sum, output) => sum + output.valueSats, 0)}
+          disabled={!editing.active || editing.busy}
+          onChange={editing.onChange}
+        />
       </div>
     </li>
   );

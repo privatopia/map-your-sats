@@ -12,6 +12,8 @@ import { saveCounterparty } from '../../../../../Core/Workspace/Counterparties/c
 import type { Wallet } from '../../../../../Core/Workspace/Wallets/wallets';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { ProvenanceWorkbenchView } from './ProvenanceWorkbench';
+import { TransactionFiatFields } from '../../../../Controls/Metadata/FiatFields';
+import { setTransactionFiat } from '../../../../../Core/Workspace/Annotations/fiat';
 
 const downloads = vi.hoisted(() => ({ calls: [] as [string, string, string?][] }));
 vi.mock('../../../../../Core/Browser/download', () => ({
@@ -292,5 +294,73 @@ describe('Provenance multi-wallet inflows', () => {
         .getAllByRole('button', { name: /^Edit senders/ })
         .map((button) => button.getAttribute('aria-label')),
     ).toEqual([expect.stringMatching(/in Savings$/), expect.stringMatching(/in Cold$/)]);
+  });
+});
+
+describe('Provenance fiat values', () => {
+  it('records EUR paid and premium on an inflow row with the derived price', () => {
+    render(createElement(Harness));
+    const [row] = screen.getAllByRole('listitem');
+    const paid = within(row).getByRole('textbox', { name: 'EUR paid' });
+    fireEvent.focus(paid);
+    fireEvent.change(paid, { target: { value: '45000,5' } });
+    fireEvent.keyDown(paid, { key: 'Enter' });
+    expect((paid as HTMLInputElement).value).toBe('45000.5');
+    // 1 BTC received, so the price equals the amount.
+    expect(within(row).getByText(/45,001|45.001/)).toBeDefined();
+    const premium = within(row).getByRole('textbox', { name: 'Premium %' });
+    fireEvent.focus(premium);
+    fireEvent.change(premium, { target: { value: 'lots' } });
+    fireEvent.blur(premium);
+    expect(within(row).getByRole('alert').textContent).toMatch(/percentage/);
+    fireEvent.focus(premium);
+    fireEvent.change(premium, { target: { value: '6' } });
+    fireEvent.blur(premium);
+    expect(within(row).queryByRole('alert')).toBeNull();
+    expect((premium as HTMLInputElement).value).toBe('6');
+  });
+
+  it('records EUR received on an outflow row against the external output value', () => {
+    render(createElement(Harness, { initial: classified() }));
+    section('Outflows to label');
+    const [row] = screen.getAllByRole('listitem');
+    const received = within(row).getByRole('textbox', { name: 'EUR received' });
+    fireEvent.focus(received);
+    fireEvent.change(received, { target: { value: '590' } });
+    fireEvent.blur(received);
+    // 0.59 BTC paid out for 590 EUR is 1,000 EUR per BTC.
+    expect(within(row).getByText(/1,000|1\.000/)).toBeDefined();
+  });
+
+  it('sums recorded EUR paid per source', () => {
+    let workspace = classified();
+    workspace = setTransactionFiat(workspace, id(1), { amount: 100.25 });
+    render(createElement(Harness, { initial: workspace }));
+    section('Sources');
+    expect(screen.getAllByText(/in 1 recorded inflow/)).toHaveLength(1);
+    expect(screen.getByText(/100[.,]25/)).toBeDefined();
+  });
+});
+
+describe('Transaction fiat fields in record details', () => {
+  it('appear for a purchase, not for a move between wallets', () => {
+    const workspace = fixture();
+    workspace.chainData.transactions[id(5)] = tx(5, [{ txid: id(3), vout: 0 }], [out(0, 3, 0.89)]);
+    const onChange = vi.fn();
+    const { rerender } = render(
+      createElement(TransactionFiatFields, { workspace, txid: id(1), onChange }),
+    );
+    const paid = screen.getByRole('textbox', { name: 'EUR paid' });
+    fireEvent.focus(paid);
+    fireEvent.change(paid, { target: { value: '12.5' } });
+    fireEvent.blur(paid);
+    const [update] = onChange.mock.calls[0];
+    expect(update(workspace).annotations.fiat).toEqual({
+      [`tx:${id(1)}`]: { currency: 'EUR', amount: 12.5 },
+    });
+    rerender(createElement(TransactionFiatFields, { workspace, txid: id(3), onChange }));
+    expect(screen.getByRole('textbox', { name: 'EUR received' })).toBeDefined();
+    rerender(createElement(TransactionFiatFields, { workspace, txid: id(5), onChange }));
+    expect(screen.queryByRole('group', { name: 'Fiat value' })).toBeNull();
   });
 });

@@ -25,6 +25,7 @@ import {
   type Annotation,
   type WorkspaceTag,
 } from './Annotations/annotations';
+import type { FiatRecords } from './Annotations/fiat';
 
 import { addressToScriptHash, type Network } from '../Bitcoin/index';
 import { inspectExtendedPublicKey, verifyDerivedAddresses } from './Wallets/walletDerivation';
@@ -62,6 +63,8 @@ export interface WorkspaceDocument {
   annotations: {
     entities: Record<string, Annotation>;
     tags?: WorkspaceTag[];
+    /** Recorded fiat values of purchases and sales, keyed by `tx:<txid>`. */
+    fiat?: FiatRecords;
   };
   analysis: { findings: AnalysisFinding[] };
   /** Explicit human identities and scoped relationships, independent of wallet lifetime. */

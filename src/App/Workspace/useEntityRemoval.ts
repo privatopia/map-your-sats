@@ -62,6 +62,7 @@ export function useEntityRemoval({
   const contextTransactionIds = activeWorkspace?.chainData.contextTransactionIds;
   const annotations = activeWorkspace?.annotations.entities;
   const tags = activeWorkspace?.annotations.tags;
+  const fiat = activeWorkspace?.annotations.fiat;
   const counterparties = activeWorkspace?.counterparties;
   const wallets = activeWorkspace?.wallets.definitions;
   const watchedAddresses = activeWorkspace?.chainData.watchedAddresses;
@@ -75,7 +76,7 @@ export function useEntityRemoval({
         contextTransactionIds: contextTransactionIds,
         watchedAddresses: watchedAddresses,
       },
-      annotations: { entities: annotations, tags: tags },
+      annotations: { entities: annotations, tags: tags, fiat },
       counterparties,
       wallets: { definitions: wallets },
       view: { inputContext: inputContext },
@@ -87,6 +88,7 @@ export function useEntityRemoval({
     contextTransactionIds,
     annotations,
     tags,
+    fiat,
     counterparties,
     wallets,
     watchedAddresses,

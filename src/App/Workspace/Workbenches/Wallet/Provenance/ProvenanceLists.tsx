@@ -14,6 +14,7 @@ import { Names, type ProvenanceEditing } from './ProvenanceWorklists';
 import {
   coinTotals,
   counterpartyName,
+  fiatPaidBySource,
   heldBySource,
   sourceNames,
   transactionDate,
@@ -22,6 +23,8 @@ import {
 import { ArrowUpRight, Network } from 'lucide-react';
 
 const PAGE = 50;
+const euro = (amount: number) =>
+  new Intl.NumberFormat(undefined, { style: 'currency', currency: 'EUR' }).format(amount);
 
 type Viewing = Pick<ProvenanceEditing, 'workspace' | 'result' | 'active' | 'onOpenRecord'>;
 
@@ -249,6 +252,11 @@ export function SourceList({ viewing }: { viewing: Viewing }) {
   const { workspace, result } = viewing;
   const [limit, setLimit] = useState(PAGE);
   const held = useMemo(() => heldBySource(result.coins), [result.coins]);
+  const fiatRecords = workspace.annotations.fiat;
+  const paid = useMemo(
+    () => fiatPaidBySource(result, { annotations: { fiat: fiatRecords } }),
+    [result, fiatRecords],
+  );
   // Named sources first, then by value currently held.
   const sources = useMemo(
     () =>
@@ -290,6 +298,18 @@ export function SourceList({ viewing }: { viewing: Viewing }) {
                     </span>
                   </div>
                   <div className="provenance-row-fields">
+                    {paid.get(source.id) && (
+                      <span className="provenance-field">
+                        <span className="provenance-field-label">EUR paid</span>
+                        <span>
+                          {euro(paid.get(source.id)!.amount)}{' '}
+                          <span className="small muted">
+                            in {paid.get(source.id)!.count.toLocaleString()} recorded inflow
+                            {paid.get(source.id)!.count === 1 ? '' : 's'}
+                          </span>
+                        </span>
+                      </span>
+                    )}
                     <span className="provenance-field">
                       <span className="provenance-field-label">Reached</span>
                       {reached.length ? (

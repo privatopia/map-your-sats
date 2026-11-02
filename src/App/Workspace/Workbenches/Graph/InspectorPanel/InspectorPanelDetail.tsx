@@ -1,3 +1,4 @@
+import { TransactionFiatFields } from '../../../../Controls/Metadata/FiatFields';
 import { SelectedTags } from '../TagsPanel';
 import { ChevronRight, Eye } from 'lucide-react';
 import { NodeInspector, WalletInspector } from './Inspector';
@@ -97,21 +98,32 @@ export function InspectorPanelDetail({ workspace }: { workspace: WorkspaceContro
         }));
       }}
       tagsPanel={
-        <SelectedTags
-          key={selected.id}
-          workspace={activeWorkspace}
-          selected={selected}
-          openToken={annotations.edit.target === 'tags' ? annotations.edit.token : 0}
-          onOpenHandled={annotations.edit.acknowledge}
-          onChange={annotations.changeTags}
-          onManage={() => {
-            setPanels((current) => ({
-              ...current,
-              left: { ...current.left, tab: 'tags' },
-              mobile: 'left',
-            }));
-          }}
-        />
+        <>
+          <SelectedTags
+            key={selected.id}
+            workspace={activeWorkspace}
+            selected={selected}
+            openToken={annotations.edit.target === 'tags' ? annotations.edit.token : 0}
+            onOpenHandled={annotations.edit.acknowledge}
+            onChange={annotations.changeTags}
+            onManage={() => {
+              setPanels((current) => ({
+                ...current,
+                left: { ...current.left, tab: 'tags' },
+                mobile: 'left',
+              }));
+            }}
+          />
+          {selected.id.startsWith('tx:') && selected.txid && (
+            <TransactionFiatFields
+              key={`fiat:${selected.id}`}
+              workspace={activeWorkspace}
+              txid={selected.txid}
+              disabled={!!operation}
+              onChange={(update, group) => edit(update, true, group)}
+            />
+          )}
+        </>
       }
       activeWorkspace={activeWorkspace}
       selected={selected}

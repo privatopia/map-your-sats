@@ -36,6 +36,7 @@ import { matchesWalletStatus, walletRowRelationship, type WalletRow } from '../w
 import { useTransactionFetch } from '../../../TransactionFetchProvider';
 import { useWalletFlowInputs } from './useWalletFlowInputs';
 import { WalletCounterpartyContext } from '../WalletCounterparties';
+import { TransactionFiatFields } from '../../../../Controls/Metadata/FiatFields';
 import { WalletMetadataFields, WalletIconEdit } from '../WalletMetadataFields';
 import { WalletReference } from '../WalletReference';
 import { CopyButton } from '../../../../Controls/CopyButton';
@@ -572,6 +573,21 @@ function WalletDetailFrame({
           scripthashes: walletAddresses.scripthashes,
         }}
       />
+      {row.kind === 'transaction' && row.txid && (
+        <TransactionFiatFields
+          workspace={workspace}
+          txid={row.txid}
+          prevouts={selectionIndex.prevouts}
+          disabled={!active || busy}
+          onChange={onChange}
+          frame={(fields) => (
+            <div className="wallet-inline-field wallet-inline-fiat">
+              <dt>Fiat</dt>
+              <dd>{fields}</dd>
+            </div>
+          )}
+        />
+      )}
     </WalletMetadataFields>
   );
 

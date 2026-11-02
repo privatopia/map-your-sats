@@ -11,6 +11,10 @@ export interface WalletTransactionShape {
   foreignInputs: number;
   /** Positive-value, non-OP_RETURN outputs paying a script outside every wallet. */
   payableExternalOutputs: number;
+  /** Value paid to any wallet's outputs. */
+  ownOutputSats: number;
+  /** Value of the payable external outputs, counted only when wallet inputs fund them. */
+  payableExternalSats: number;
 }
 
 /** Verified script hashes of every wallet in the workspace (provenance's "own" scripts). */
@@ -49,13 +53,18 @@ export function walletTransactionShape(
     else foreignInputs++;
   }
   let payableExternalOutputs = 0;
-  if (ownInputs)
-    for (const output of transaction.vout) {
-      if (!validOutputIndex(output.n) || own(output)) continue;
-      const valueSats = Number.isFinite(output.value) ? sats(output.value) : 0;
-      if (valueSats > 0 && !isOpReturn(output.scriptPubKey.hex)) payableExternalOutputs++;
+  let ownOutputSats = 0;
+  let payableExternalSats = 0;
+  for (const output of transaction.vout) {
+    if (!validOutputIndex(output.n)) continue;
+    const valueSats = Number.isFinite(output.value) ? sats(output.value) : 0;
+    if (own(output)) ownOutputSats += valueSats;
+    else if (ownInputs && valueSats > 0 && !isOpReturn(output.scriptPubKey.hex)) {
+      payableExternalOutputs++;
+      payableExternalSats += valueSats;
     }
-  return { ownInputs, foreignInputs, payableExternalOutputs };
+  }
+  return { ownInputs, foreignInputs, payableExternalOutputs, ownOutputSats, payableExternalSats };
 }
 
 /**
@@ -71,4 +80,14 @@ export function counterpartyInherited(
 ): boolean {
   if (!shape.ownInputs || shape.foreignInputs) return false;
   return direction === 'received' || !shape.payableExternalOutputs;
+}
+
+/**
+ * The BTC amount a recorded fiat value refers to: what the wallets received for a purchase
+ * (no wallet inputs), or what they paid to outside outputs for a sale. Undefined when neither
+ * applies, such as a move between wallets.
+ */
+export function fiatReferenceSats(shape: WalletTransactionShape): number | undefined {
+  const value = shape.ownInputs ? shape.payableExternalSats : shape.ownOutputSats;
+  return value > 0 ? value : undefined;
 }

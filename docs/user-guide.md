@@ -706,6 +706,19 @@ In Wallet review, moves between your wallets no longer ask who sent or
 received them; the record shows the inherited senders instead. Transactions
 that also spend outside inputs still ask.
 
+**Record what you paid or received.** Inflow rows have **EUR paid** and outflow
+rows **EUR received**, each with an optional **Premium %** (zero or negative is
+fine). Enter the euros that actually changed hands, premium included; amounts
+take at most two decimals and a comma works as the decimal separator. The
+**€/BTC** beside them is worked out from that amount and the BTC your wallets
+received (purchase) or paid to outside addresses (sale); it is never saved. A
+blank field means not recorded, not zero, so exchange withdrawals can stay
+empty. The same fields appear in a transaction's inspector and in Wallet
+record details for purchases and sales, and they undo, redo and autosave like
+other annotations. **Sources** shows the sum of EUR recorded as paid on each
+sender's inflows. Fiat values are not exported to BIP329 and are dropped if the
+workspace is opened in upstream Chaingraph, which does not know these fields.
+
 **Export.** **Export inherited labels (BIP329)** downloads an unencrypted JSONL
 file with one `output` record per wallet output, such as
 `[MIXED] Coinbase, Joe`, current coins first, up to 10,000 records. Import it

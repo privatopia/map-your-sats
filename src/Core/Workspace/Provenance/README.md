@@ -140,3 +140,25 @@ result is recomputed from the new snapshot.
   `setProvenanceClass` (`provenanceTags.ts`).
 - Graph's **KYC provenance** highlight is session-only and colors wallet
   outputs by `OutputProvenance.status`.
+
+## Fiat values
+
+Purchases and sales can carry a human-recorded fiat value in
+`workspace.annotations.fiat` (`Core/Workspace/Annotations/fiat.ts`), keyed by
+`tx:<txid>`: `{ currency: 'EUR', amount?, premiumPercent? }`. The amount is
+what changed hands including any premium (non-negative, at most two decimals);
+the premium is between -100 and 1000 percent. A missing record or field means
+not recorded, never zero. The currency is stored with each record so other
+currencies need no migration.
+
+This is an optional field of the version 8 document, so older workspaces open
+unchanged and no version bump or migration is needed. Upstream Chaingraph's
+schema does not know the field and drops it when it saves such a workspace.
+Removing a transaction removes its fiat record and counts it as an annotation
+in the confirmation.
+
+The price per BTC is derived, never stored: `fiatReferenceSats`
+(`inheritance.ts`) picks the BTC the wallets received for a purchase (no wallet
+inputs) or paid to payable outside outputs for a sale, and `fiatPricePerBtc`
+divides. The Provenance Sources view sums recorded EUR paid per source over the
+inflows it sent; there is no tax, FIFO or BIP329 handling yet.

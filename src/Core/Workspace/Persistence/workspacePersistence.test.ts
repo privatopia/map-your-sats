@@ -6,6 +6,7 @@ import { createWorkspacePersistence, parseWorkspace } from '../Persistence';
 import { WorkspacePersistenceImplementation } from './workspacePersistence';
 import { encryptWorkspace, decryptWorkspace } from './Codec/encryptedEnvelope';
 import { legacyWorkspace } from '../../../../tests/fixtures/legacyWorkspace';
+import { setTransactionFiat } from '../Annotations/fiat';
 
 const password = 'public persistence facade fixture';
 
@@ -99,6 +100,62 @@ describe('public workspace persistence facade', () => {
         .status,
     ).toBe('interrupted');
     expect(workspace.connectionScans?.runs[0].status).toBe('running');
+  });
+
+  it('keeps recorded fiat values through encryption, browser save and reopening', async () => {
+    const workspace = setTransactionFiat(
+      createWorkspace('Public fiat fixture', 'mainnet'),
+      'c'.repeat(64),
+      {
+        amount: 1234.5,
+        premiumPercent: -2.5,
+      },
+    );
+    let raw: string | null = null;
+    const persistence = new WorkspacePersistenceImplementation({
+      storage: { getItem: () => raw, setItem: (_key, value) => void (raw = value) },
+    });
+    await persistence.save(workspace, password);
+    const reopened = await persistence.load(persistence.list()[0], password);
+    expect(reopened.annotations.fiat).toEqual({
+      [`tx:${'c'.repeat(64)}`]: { currency: 'EUR', amount: 1234.5, premiumPercent: -2.5 },
+    });
+    const file = await persistence.exportFile(workspace, password);
+    expect(await persistence.readFile(new Blob([file.contents]), password)).toEqual(workspace);
+  });
+
+  it('opens a saved workspace without fiat values unchanged', async () => {
+    const workspace = createWorkspace('Public pre-fiat fixture', 'mainnet');
+    // A document saved before fiat records existed has no `fiat` key at all.
+    expect('fiat' in workspace.annotations).toBe(false);
+    const envelope = await encryptWorkspace(workspace, password);
+    const persistence = createWorkspacePersistence();
+    const reopened = await persistence.readFile(new Blob([JSON.stringify(envelope)]), password);
+    expect(reopened).toEqual(workspace);
+    expect('fiat' in reopened.annotations).toBe(false);
+  });
+
+  it('rejects invalid fiat values in a saved document', () => {
+    const workspace = createWorkspace('Public invalid fiat fixture', 'mainnet');
+    const key = `tx:${'d'.repeat(64)}`;
+    for (const record of [
+      { currency: 'EUR', amount: -1 },
+      { currency: 'EUR', amount: 1.234 },
+      { currency: 'EUR', amount: Number.POSITIVE_INFINITY },
+      { currency: 'EUR', premiumPercent: 1001 },
+      { currency: 'EUR', premiumPercent: -101 },
+      { currency: 'USD', amount: 1 },
+      { currency: 'EUR' },
+    ])
+      expect(() =>
+        validateWorkspace({ ...workspace, annotations: { entities: {}, fiat: { [key]: record } } }),
+      ).toThrow();
+    expect(() =>
+      validateWorkspace({
+        ...workspace,
+        annotations: { entities: {}, fiat: { 'out:x': { currency: 'EUR', amount: 1 } } },
+      }),
+    ).toThrow();
   });
 
   it('rejects an aborted file read without making browser storage part of cancellation', async () => {

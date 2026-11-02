@@ -43,6 +43,7 @@ function protectedContext(workspace: Workspace): Set<string> {
       retainReference(id);
   for (const tag of workspace.annotations.tags ?? [])
     for (const id of tag.nodeIds) retainReference(id);
+  for (const id of Object.keys(workspace.annotations.fiat ?? {})) retainReference(id);
   for (const link of workspace.counterparties?.links ?? [])
     for (const id of counterpartyLinkReferences(link)) retainReference(id);
   for (const wallet of workspace.wallets.definitions) {
@@ -148,6 +149,13 @@ export function planEntityRemoval(
     if (annotation.label || annotation.note || annotation.icon || annotation.bookmarked)
       annotationCount++;
   }
+  // Recorded fiat values are human annotations of the transaction too.
+  for (const id of Object.keys(workspace.annotations.fiat ?? {}))
+    if (belongs(id)) {
+      affected.add(id);
+      const entity = workspace.annotations.entities[id];
+      if (!(entity?.label || entity?.note || entity?.icon || entity?.bookmarked)) annotationCount++;
+    }
   let tagMembershipCount = 0;
   for (const tag of workspace.annotations.tags ?? [])
     for (const id of tag.nodeIds)
@@ -184,6 +192,17 @@ export function removeWorkspaceEntity(workspace: Workspace, reference: string): 
     ...tag,
     nodeIds: tag.nodeIds.filter((id) => !affected.has(id)),
   }));
+  const fiat = workspace.annotations.fiat
+    ? Object.fromEntries(
+        Object.entries(workspace.annotations.fiat).filter(([id]) => !affected.has(id)),
+      )
+    : undefined;
+  const nextAnnotations = {
+    ...workspace.annotations,
+    entities: annotations,
+    tags: tags,
+    ...(fiat ? { fiat } : {}),
+  };
   const counterparties = workspace.counterparties
     ? {
         ...workspace.counterparties,
@@ -201,7 +220,7 @@ export function removeWorkspaceEntity(workspace: Workspace, reference: string): 
           (address) => canonicalAddress(address) !== plan.nodeId.slice(5),
         ),
       },
-      annotations: { ...workspace.annotations, entities: annotations, tags: tags },
+      annotations: nextAnnotations,
       ...(counterparties ? { counterparties } : {}),
     };
   const removed = new Set(plan.removedTransactionIds);
@@ -248,7 +267,7 @@ export function removeWorkspaceEntity(workspace: Workspace, reference: string): 
       ),
       transactions: transactions,
     },
-    annotations: { ...workspace.annotations, entities: annotations, tags: tags },
+    annotations: nextAnnotations,
     ...(counterparties ? { counterparties } : {}),
     analysis: {
       ...workspace.analysis,
