@@ -61,34 +61,37 @@ export function TradePrices({
     onPrices((current) => withPriceSeries(current, next));
     setProblem(undefined);
   };
-  const refresh = async () => {
+  const refresh = () => {
     setBusy(true);
-    try {
-      store(await fetchPriceHistory(workspace.network, 'EUR'));
-    } catch (error) {
-      setProblem(
-        error instanceof PriceHistoryError && error.code === 'not-configured'
-          ? { kind: 'not-configured', message: '' }
-          : {
-              kind: 'error',
-              message: error instanceof Error ? error.message : 'Could not load price history.',
-            },
-      );
-    } finally {
-      setBusy(false);
-    }
+    fetchPriceHistory(workspace.network, 'EUR')
+      .then(store, (error: unknown) =>
+        setProblem(
+          error instanceof PriceHistoryError && error.code === 'not-configured'
+            ? { kind: 'not-configured', message: '' }
+            : {
+                kind: 'error',
+                message: error instanceof Error ? error.message : 'Could not load price history.',
+              },
+        ),
+      )
+      .finally(() => setBusy(false));
   };
-  const importFile = async (file: File) => {
-    try {
-      if (file.size > MAX_PRICE_FILE_BYTES) throw new Error('The price file exceeds 20 MB.');
-      const parsed = parsePriceFile(await file.text(), 'EUR');
-      store({ currency: 'EUR', fetchedAt: new Date().toISOString(), ...parsed });
-    } catch (error) {
-      setProblem({
-        kind: 'error',
-        message: `Could not import prices: ${error instanceof Error ? error.message : 'unreadable file'}`,
-      });
+  const importFailed = (reason: string) =>
+    setProblem({ kind: 'error', message: `Could not import prices: ${reason}` });
+  const importFile = (file: File) => {
+    if (file.size > MAX_PRICE_FILE_BYTES) {
+      importFailed('the file exceeds 20 MB.');
+      return;
     }
+    file
+      .text()
+      .then((text) => {
+        const parsed = parsePriceFile(text, 'EUR');
+        store({ currency: 'EUR', fetchedAt: new Date().toISOString(), ...parsed });
+      })
+      .catch((error: unknown) =>
+        importFailed(error instanceof Error ? error.message : 'unreadable file'),
+      );
   };
   const used = series ? resolutions(series, rows) : [];
   const resolution =
@@ -109,7 +112,7 @@ export function TradePrices({
           'No market prices yet. Premiums and market prices appear once prices are loaded.'
         )}
       </span>
-      <button type="button" disabled={!active || busy} onClick={() => void refresh()}>
+      <button type="button" disabled={!active || busy} onClick={refresh}>
         <RefreshCw size={13} aria-hidden="true" className={busy ? 'is-spinning' : undefined} />
         {busy ? 'Refreshing prices' : 'Refresh prices'}
       </button>
@@ -124,7 +127,7 @@ export function TradePrices({
           onChange={(event) => {
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = '';
-            if (file) void importFile(file);
+            if (file) importFile(file);
           }}
         />
       </label>

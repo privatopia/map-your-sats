@@ -126,18 +126,17 @@ export function ImportTradesDialog({
     setOverrides((current) => new Map(current).set(index, value));
   }
 
-  async function confirm() {
+  function confirm() {
     if (!target || !chosen.length) return;
     setBusy(true);
     setError('');
-    try {
-      await onConfirm(chosen, target);
-      onClose();
-    } catch (cause) {
-      setError(cause instanceof Error ? `Import failed: ${cause.message}` : 'Import failed.');
-    } finally {
-      setBusy(false);
-    }
+    // A promise chain rather than try/finally, which React Compiler cannot optimize yet.
+    Promise.resolve()
+      .then(() => onConfirm(chosen, target))
+      .then(onClose, (cause: unknown) =>
+        setError(cause instanceof Error ? `Import failed: ${cause.message}` : 'Import failed.'),
+      )
+      .finally(() => setBusy(false));
   }
 
   const fileControl = (

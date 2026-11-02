@@ -49,13 +49,13 @@ export function TradeImportAction({
     // Fixed IDs, so the preview below and the applied edit create the same trades.
     const ids = drafts.map(() => crypto.randomUUID());
     const run = (current: Workspace) => {
-      let next = 0;
+      const queue = ids.values();
       return addTradeDrafts(
         current,
         drafts,
         target.kind === 'venue' ? { accountId: target.id } : { walletId: target.id },
         // The dialog flagged duplicates; rows still chosen were kept on purpose.
-        { keepDuplicates: true, createId: () => ids[next++] },
+        { keepDuplicates: true, createId: () => queue.next().value ?? crypto.randomUUID() },
       );
     };
     const result = run(workspace);
