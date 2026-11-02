@@ -99,6 +99,20 @@ describe('counterparty ramp kinds', () => {
     ]);
   });
 
+  it('creates merchants from their templates without a class', () => {
+    for (const name of ['Proton', 'Bitrefill']) {
+      const template = RAMP_TEMPLATES.find((entry) => entry.name === name)!;
+      const workspace = createCounterpartyFromTemplate(
+        createWorkspace('Templates', 'mainnet'),
+        template,
+        PARTY,
+        COLORS,
+      );
+      expect(definition(workspace)).toEqual({ id: PARTY, rampKind: 'merchant' });
+      expect(counterpartyClass(workspace, PARTY)).toBeUndefined();
+    }
+  });
+
   it('creates swap services from their templates without a class', () => {
     for (const name of ['Boltz', 'SideSwap']) {
       const template = RAMP_TEMPLATES.find((entry) => entry.name === name)!;

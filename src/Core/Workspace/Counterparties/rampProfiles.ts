@@ -100,6 +100,18 @@ export const RAMP_TEMPLATES: readonly RampTemplate[] = [
     class: 'noKyc',
   },
   { name: 'SideSwap', summary: 'Swap service', rampKind: 'swap-service' },
+  { name: 'Bitpanda', summary: 'Exchange, KYC', rampKind: 'exchange', class: 'kyc' },
+  {
+    name: 'Kraken account',
+    summary: 'Own exchange account, KYC',
+    rampKind: 'own-account',
+    class: 'kyc',
+  },
+  { name: 'Wallet of Satoshi', summary: 'Own Lightning wallet', rampKind: 'own-account' },
+  { name: 'Mining', summary: 'Mining', rampKind: 'mining' },
+  // Merchants have no usual class: paying one says nothing about where the coins came from.
+  { name: 'Proton', summary: 'Merchant', rampKind: 'merchant' },
+  { name: 'Bitrefill', summary: 'Merchant', rampKind: 'merchant' },
 ];
 
 export function counterpartyClass(

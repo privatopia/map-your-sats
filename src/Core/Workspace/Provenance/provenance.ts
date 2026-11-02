@@ -355,6 +355,33 @@ function placement(transaction: Transaction): { height?: number; mempool: boolea
  * Derived provenance is inherited context, never proof of ownership. Missing evidence is
  * reported as unknown/incomplete, never as an empty set.
  */
+/**
+ * One counterparty subject per workspace wallet among `anchors` (wallet outputs received, or
+ * wallet inputs spent), as the worklist rows carry them. Confirmed unknown wallets have none.
+ */
+export function provenanceSubjects(
+  txid: string,
+  direction: 'received' | 'sent',
+  anchors: readonly { id: string; walletIds: readonly string[] }[],
+): ProvenanceSubject[] {
+  const byWallet = new Map<string, string[]>();
+  for (const anchor of anchors)
+    for (const walletId of anchor.walletIds) {
+      // Counterparty relationships belong to workspace wallets, not confirmed unknown ones.
+      if (isUnknownWalletId(walletId)) continue;
+      const ids = byWallet.get(walletId) ?? [];
+      ids.push(anchor.id);
+      byWallet.set(walletId, ids);
+    }
+  return [...byWallet].map(([walletId, ids]) => ({
+    kind: 'wallet-transaction',
+    walletId,
+    transactionId: txid,
+    direction,
+    walletOutputIds: [...new Set(ids)].sort(),
+  }));
+}
+
 export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceResult {
   const network = workspace.network;
   const inspect = createWalletOutputEvidenceResolver(network);
@@ -796,29 +823,6 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     { recipients: Set<string>; deposits: Set<string>; unassigned: number }
   >();
 
-  const subjectsFor = (
-    txid: string,
-    direction: 'received' | 'sent',
-    anchors: readonly { id: string; walletIds: readonly string[] }[],
-  ): ProvenanceSubject[] => {
-    const byWallet = new Map<string, string[]>();
-    for (const anchor of anchors)
-      for (const walletId of anchor.walletIds) {
-        // Counterparty relationships belong to workspace wallets, not confirmed unknown ones.
-        if (isUnknownWalletId(walletId)) continue;
-        const ids = byWallet.get(walletId) ?? [];
-        ids.push(anchor.id);
-        byWallet.set(walletId, ids);
-      }
-    return [...byWallet].map(([walletId, ids]) => ({
-      kind: 'wallet-transaction',
-      walletId,
-      transactionId: txid,
-      direction,
-      walletOutputIds: [...new Set(ids)].sort(),
-    }));
-  };
-
   const fundingFor = (value: Profile) => {
     let entry = funding.get(value);
     if (!entry)
@@ -929,7 +933,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
           missingSender: missingSender.length > 0,
           outputsMissingSender: missingSender,
           missingClassification,
-          subjects: subjectsFor(txid, 'received', ownOutputs),
+          subjects: provenanceSubjects(txid, 'received', ownOutputs),
         });
     } else {
       kind = fact.foreignInputs.length
@@ -1074,7 +1078,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
             .filter((output) => missing.includes(output.outputId))
             .reduce((sum, output) => sum + output.valueSats, 0),
           collaborative: kind === 'mixed',
-          subjects: subjectsFor(txid, 'sent', ownInputs),
+          subjects: provenanceSubjects(txid, 'sent', ownInputs),
         });
       if (inputUnion.noKyc) {
         const disclosed = externalOutputs.filter(
