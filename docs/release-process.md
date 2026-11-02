@@ -84,6 +84,15 @@ environment reviewers remain the final check.
   the current maintainers.
 - The default branch is `main` and protected; the workflow's ancestry check
   names it.
+- Confirm the attest step produces SLSA build provenance
+  (`gh attestation verify` shows predicate type
+  `https://slsa.dev/provenance/v1`); otherwise switch to
+  `actions/attest-build-provenance` pinned by SHA. Check it on the previous
+  release, or a prerelease, with
+  `gh attestation verify <file> --repo privatopia/map-your-sats --format json`
+  and look for that `predicateType`. `gh attestation verify` only accepts that
+  predicate type by default, so the release command's own verification also
+  fails if it is missing.
 
 ## Guided release command
 

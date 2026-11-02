@@ -265,7 +265,9 @@ jobs:
           digest="sha256:$(sha256sum "$index_file" | cut -d ' ' -f 1)"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       # actions/attest generates the same Sigstore-backed SLSA build provenance as
-      # actions/attest-build-provenance, which is a thin wrapper around it.
+      # actions/attest-build-provenance, which is a thin wrapper around it. Without predicate
+      # inputs it attests build provenance (https://slsa.dev/provenance/v1); the release
+      # checklist in docs/release-process.md confirms that before each release.
       - name: Attest the container image
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
