@@ -185,3 +185,99 @@ docker compose --env-file /dev/null up -d --no-build --wait
 ```
 
 Pulling matters when a tag already exists in the local image cache. Preserve browser exports before upgrades. Rollback selects and pulls a previous verified digest; future workspace format changes may require restoring a compatible encrypted export. No backend database migration or Docker volume backup is needed. The Compose default runtime configuration directory is `./config`; select another directory explicitly with `MAPYOURSATS_CONFIG_DIR`.
+
+## Hosted browser-only version
+
+`https://map.privatopia.de` serves a static build of Map Your Sats with no
+backend at all. Visitors can open the made-up testnet4 demo workspace or create
+their own workspaces, import watch-only wallets (addresses are derived in the
+browser), and record labels, trades, counterparties and CSV imports. Everything
+is encrypted and saved in the visitor's browser only. No chain data, network
+status or prices can be loaded, so lookups, wallet scans, refreshes and price
+refresh are disabled with a pointer to self-hosting. Price files still import.
+
+### What the build contains
+
+`MAPYOURSATS_HOSTED=1` switches the build mode at compile time
+(`src/buildMode.ts`). In that mode the app never requests `/api/networks`,
+`/api/status`, `/api/rpc` or `/api/prices`; the bundle contains no `/api` path.
+`npm run build:hosted` writes `dist-hosted/` with:
+
+- `index.html` with a `Content-Security-Policy` meta tag and
+  `<meta name="referrer" content="no-referrer">`;
+- `_headers` with the response headers below, read by Cloudflare;
+- `demo/test-workspace.chaingraph`, generated from
+  `tests/fixtures/test-workspace.ts` on every build. It is encrypted with the
+  documented password `test-workspace`, which the start page uses to open it
+  without asking. Nothing generated is committed.
+
+The policy lives in `scripts/hostedSite.ts`:
+
+| Header | Value |
+| --- | --- |
+| `Content-Security-Policy` | `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` |
+| `X-Content-Type-Options` | `nosniff` |
+| `Referrer-Policy` | `no-referrer` |
+| `Permissions-Policy` | camera, microphone, geolocation, payment, USB, serial and similar features disabled |
+| `X-Frame-Options` | `DENY` |
+| `Cross-Origin-Opener-Policy` / `Cross-Origin-Resource-Policy` | `same-origin` |
+
+`connect-src 'self'` is needed only to load the demo file from the same site.
+`frame-ancestors` works only as a header, so the meta tag omits it. Content-hashed
+files under `/assets/` are cached for a year; everything else revalidates.
+
+### Build, check and deploy
+
+The owner runs these steps from a clean checkout; Wrangler is not a project
+dependency and runs through `npx`.
+
+```sh
+npm ci
+npm run build:hosted        # dist-hosted/
+npm run check:hosted        # CSP, headers, assets, demo, no /api or outside hosts
+npm run test:e2e:hosted     # optional: browser test against vite preview on port 4398
+cd deploy/cloudflare
+npx wrangler login          # once, with the Cloudflare account that holds privatopia.de
+npx wrangler deploy
+```
+
+`deploy/cloudflare/wrangler.toml` deploys a Worker named `map-your-sats-hosted`
+that only serves static assets from `../../dist-hosted`; there is no Worker
+script. Its route `map.privatopia.de` uses `custom_domain = true`, so the first
+deploy creates the proxied DNS record and certificate in the `privatopia.de`
+zone on Cloudflare. If a record for `map` already exists, remove it first or
+point it at the Worker under **Workers & Pages > map-your-sats-hosted >
+Settings > Domains & Routes**. `workers_dev` and preview URLs are off, so the
+site has one origin. Browser storage is per origin: changing the hostname
+later leaves visitors' saved workspaces behind.
+
+After deploying, check the live headers with
+`curl -sI https://map.privatopia.de/ | grep -iE 'content-security|referrer|permissions|frame'`
+and open the site with the browser's network panel: only same-origin files
+should load.
+
+### Stage 2: optional chain data through a public Electrum proxy
+
+Not built yet. The build mode already separates "hosted" from "chain access"
+(`ChainAccess` in `src/buildMode.ts`), so a later build can add a
+`public-electrum` source without changing the places that only ask whether
+chain data is available. The planned design:
+
+- **Consent first.** Chain access stays off until the visitor reads a consent
+  screen and turns it on per workspace. It explains that the proxy and the
+  Fulcrum server see the script hashes and transaction IDs looked up, together
+  with the visitor's IP address, and that a VPN or self-hosting avoids that.
+  Turning it off again stops all requests.
+- **A hardened proxy.** A small Worker (or the existing Node server with a
+  public profile) forwards only the read-only Electrum methods the app uses
+  (`blockchain.scripthash.get_history`, `blockchain.transaction.get`,
+  headers and fee estimates) to the owner's public Fulcrum. No Core RPC, no
+  `/api/prices` unless explicitly added, request and response size limits,
+  strict JSON validation and a fixed upstream.
+- **Rate limits.** Per-IP and global limits with small bursts, batch caps and
+  timeouts, enforced at the edge so one visitor cannot exhaust Fulcrum.
+- **No logs.** No request logging, analytics or Logpush for the proxy route;
+  error responses carry no upstream detail. The CSP gains exactly one
+  `connect-src` entry for the proxy origin.
+- **Same browser boundaries.** Derivation, scanning, analysis and encryption
+  stay in the browser; the proxy keeps no state.
