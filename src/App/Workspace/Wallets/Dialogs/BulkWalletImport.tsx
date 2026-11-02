@@ -4,7 +4,6 @@ import { short } from '../../../../Core/Formatting';
 import {
   BulkImportPrivateKeyError,
   bulkWalletStatuses,
-  containsPrivateMaterial,
   createWalletKeyIndex,
   decideScriptType,
   detectWalletScriptTypes,
@@ -20,6 +19,7 @@ import {
   type BulkWalletStatus,
   type HistoryLookup,
 } from '../../../../Core/Workspace/Wallets/walletBulkImport';
+import { containsPrivateMaterial } from '../../../../Core/Workspace/Wallets/privateMaterial';
 import { MAX_WALLET_NAME_LENGTH, type Wallet } from '../../../../Core/Workspace/Wallets/wallets';
 import {
   LND_HYBRID_NESTED,

@@ -4,13 +4,13 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import {
   BulkImportPrivateKeyError,
   bulkWalletStatuses,
-  containsPrivateMaterial,
   decideScriptType,
   detectWalletScriptTypes,
   inspectBulkWalletEntry,
   parseBip329Wallets,
   parseWalletLines,
 } from './walletBulkImport';
+import { containsPrivateMaterial } from './privateMaterial';
 import { deriveAddresses } from './walletDerivation';
 import type { Wallet } from './wallets';
 

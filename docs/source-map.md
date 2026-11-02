@@ -143,6 +143,7 @@ src/
         walletDerivation.ts         account-wallet constraints and import validation
         walletBulkImport.ts         wallet list/BIP329 parsing, duplicates and type detection
         lndAccounts.ts              lncli account-list parsing into LND wallet plans
+        privateMaterial.ts          private key and seed phrase detection for imports
         walletMatches.ts            script-verified entity relationships
         walletPreparation.ts        session-scoped prepared review data
         WalletUtxos/

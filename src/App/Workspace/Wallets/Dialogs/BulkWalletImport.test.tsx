@@ -261,6 +261,40 @@ it('rejects a BIP329 file with a private descriptor and keeps nothing from it', 
   expect(screen.queryByDisplayValue('From Sparrow')).toBeNull();
 });
 
+it('keeps a BIP329 file whose notes are long lowercase prose', async () => {
+  renderBulk();
+  const content = [
+    JSON.stringify({ type: 'xpub', ref: ypub, label: 'From Sparrow' }),
+    JSON.stringify({
+      type: 'tx',
+      ref: 'b'.repeat(64),
+      label: 'paid the plumber for the kitchen sink repair after the leak last winter',
+    }),
+  ].join('\n');
+  fireEvent.change(screen.getByTestId('bulk-wallet-file'), {
+    target: { files: [new File([content], 'labels.jsonl')] },
+  });
+  await waitFor(() => expect(screen.getByDisplayValue('From Sparrow')).toBeDefined());
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('rejects a BIP329 file with a seed phrase inside a note', async () => {
+  renderBulk();
+  const content = [
+    JSON.stringify({ type: 'xpub', ref: ypub, label: 'From Sparrow' }),
+    JSON.stringify({ type: 'tx', ref: 'b'.repeat(64), label: `Backup words: ${seed}` }),
+  ].join('\n');
+  fireEvent.change(screen.getByTestId('bulk-wallet-file'), {
+    target: { files: [new File([content], 'labels.jsonl')] },
+  });
+  await waitFor(() =>
+    expect(screen.getByRole('alert').textContent).toBe(
+      'This file contains a private key or seed phrase. Nothing was imported or kept.',
+    ),
+  );
+  expect(screen.queryByDisplayValue('From Sparrow')).toBeNull();
+});
+
 it('refuses to add a wallet whose edited name is a seed phrase', () => {
   const onAdd = renderBulk();
   fireEvent.change(screen.getByRole('textbox', { name: 'Wallets' }), {
