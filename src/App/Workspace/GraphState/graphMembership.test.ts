@@ -8,7 +8,6 @@ import {
   projectGraphAddresses,
   projectGraphMembership,
   removeGraphNodes,
-  showAllGraphOutputs,
 } from './graphMembership';
 import {
   MAX_GRAPH_ACTION_NODES,
@@ -16,7 +15,6 @@ import {
   parseGraphNodeIds,
 } from '../../../Core/Workspace/view';
 import { outpointReference, transactionReference } from '../../../Core/Workspace/entityReferences';
-import { graphUnconnectedOutputIds } from './graphBranch';
 
 import type { Transaction } from '../../../Core/ChainData';
 import { buildGraph } from './graphEvidence';
@@ -111,66 +109,6 @@ describe('explicit canvas membership', () => {
     ]);
   }
 
-  it('protects connecting I/O from terminal hide/remove even when temporary filters conceal neighbors', () => {
-    const w = connectedWorkspace();
-    w.view.graphNodeIds!.push(`addr:${address}`);
-    w.view.inputContext = { [a]: [0] };
-    w.view.smallAmountThreshold = 200_000_000;
-    w.view.filters = { includeIds: [transactionReference(a)] };
-    const evidence = fullGraphMembershipEvidence(w);
-    const terminal = graphUnconnectedOutputIds(evidence, new Set(w.view.graphNodeIds));
-    expect(terminal).toEqual(new Set([outpointReference(b, 0)]));
-    expect(hideGraphNodes(w, terminal).view.hiddenNodeIds).toEqual([outpointReference(b, 0)]);
-    expect(removeGraphNodes(w, terminal).view.graphNodeIds).toContain(outpointReference(a, 0));
-    expect(removeGraphNodes(w, terminal).view.graphNodeIds).toContain(outpointReference(a, 1));
-
-    w.view.hiddenNodeIds = [transactionReference(b), `addr:${address}`];
-    const visible = new Set(
-      w.view.graphNodeIds!.filter((id) => !w.view.hiddenNodeIds!.includes(id)),
-    );
-    const hideable = graphUnconnectedOutputIds(evidence, visible);
-    expect(hideable).toEqual(
-      new Set([outpointReference(a, 0), outpointReference(a, 1), outpointReference(b, 0)]),
-    );
-    // Removing still protects bridges to hidden members; hiding uses manual visibility.
-    expect(graphUnconnectedOutputIds(evidence, new Set(w.view.graphNodeIds))).toEqual(terminal);
-    expect(new Set(hideGraphNodes(w, hideable).view.hiddenNodeIds)).toEqual(
-      new Set([transactionReference(b), `addr:${address}`, ...hideable]),
-    );
-  });
-
-  it('shows all loaded direct I/O of canvas transactions and restores hidden or removed I/O without fetching', () => {
-    const w = connectedWorkspace();
-    const hidden = hideGraphNodes(w, [outpointReference(a, 0), outpointReference(b, 0)]);
-    const removed = removeGraphNodes(hidden, [outpointReference(a, 1)]);
-    removed.view.inputContext = { [a]: [0] };
-    removed.view.smallAmountThreshold = 200_000_000;
-    removed.view.filters = { includeIds: [transactionReference(a)] };
-    const shown = showAllGraphOutputs(removed);
-    expect(new Set(shown.view.graphNodeIds)).toEqual(new Set(w.view.graphNodeIds));
-    expect(shown.view.hiddenNodeIds).toBeUndefined();
-    expect(shown.chainData.transactions).toBe(w.chainData.transactions);
-    expect(shown.view.filters).toBe(removed.view.filters);
-    expect(shown.view.inputContext).toBe(removed.view.inputContext);
-    expect(showAllGraphOutputs(shown)).toBe(shown);
-  });
-
-  it('does not reveal hidden transactions or expand other loaded transactions and addresses', () => {
-    const w = connectedWorkspace();
-    const hidden = hideGraphNodes(w, [transactionReference(a)]);
-    const shown = showAllGraphOutputs(hidden);
-    expect(shown.view.hiddenNodeIds).toEqual([transactionReference(a), outpointReference(a, 1)]);
-    expect(shown.view.graphNodeIds).not.toContain(`addr:${address}`);
-    const sparse = { ...w, view: { ...w.view, graphNodeIds: [transactionReference(b)] } };
-    expect(new Set(showAllGraphOutputs(sparse).view.graphNodeIds)).toEqual(
-      new Set([transactionReference(b), outpointReference(a, 0), outpointReference(b, 0)]),
-    );
-    expect(
-      showAllGraphOutputs({ ...w, view: { ...w.view, graphNodeIds: [outpointReference(a, 0)] } })
-        .view.graphNodeIds,
-    ).toEqual([outpointReference(a, 0)]);
-  });
-
   it('removes orphaned I/O but retains shared connections and unrelated existing orphans', () => {
     const w = connectedWorkspace();
     const unrelated = outpointReference('c'.repeat(64), 0);
@@ -214,7 +152,6 @@ describe('explicit canvas membership', () => {
     const w = connectedWorkspace();
     w.view.graphNodeIds!.push(`addr:${address}`);
     w.view.inputContext = { [a]: [0] };
-    w.view.smallAmountThreshold = 200_000_000;
     w.view.filters = { includeIds: [transactionReference(a)] };
     expect(w.view.showAddresses).toBe(false);
     const removed = removeGraphNodes(w, [transactionReference(a), transactionReference(b)]);
@@ -272,7 +209,7 @@ describe('explicit canvas membership', () => {
     ]);
   });
 
-  it('preserves all evidence, metadata, selection and geometry when removing exact nodes', () => {
+  it('preserves all evidence, metadata and selection when removing exact nodes', () => {
     const w = addGraphNodes(workspace(), [
       transactionReference(a),
       outpointReference(a, 0),
@@ -280,16 +217,6 @@ describe('explicit canvas membership', () => {
     ]);
     w.view.selectionId = outpointReference(a, 0);
     w.view.hiddenNodeIds = [outpointReference(a, 0), outpointReference(a, 1)];
-    w.view.graphSnapshot = {
-      version: 1,
-      dimensions: 3,
-      camera: {
-        position: { x: 0, y: 0, z: 100 },
-        target: { x: 0, y: 0, z: 0 },
-        up: { x: 0, y: 1, z: 0 },
-      },
-      nodes: [{ id: outpointReference(a, 0), x: 10, y: 20, z: 30 }],
-    };
     w.annotations.entities[outpointReference(a, 0)] = {
       label: 'Keep note',
       note: 'Evidence remains loaded',
@@ -300,13 +227,11 @@ describe('explicit canvas membership', () => {
     expect(removed.chainData.transactions).toBe(w.chainData.transactions);
     expect(removed.annotations.entities).toBe(w.annotations.entities);
     expect(removed.analysis.findings).toBe(w.analysis.findings);
-    expect(removed.view.graphSnapshot).toBe(w.view.graphSnapshot);
     expect(removed.view.selectionId).toBe(w.view.selectionId);
     expect(removed.view.hiddenNodeIds).toBe(w.view.hiddenNodeIds);
     expect(ids(removed)).toEqual([transactionReference(a), outpointReference(a, 1)]);
     const restored = addGraphNodes(removed, [outpointReference(a, 0)]);
     expect(restored.view.hiddenNodeIds).toEqual([outpointReference(a, 1)]);
-    expect(restored.view.graphSnapshot).toBe(w.view.graphSnapshot);
     expect(ids(restored)).toEqual(ids(w));
   });
 

@@ -36,9 +36,8 @@ export function Workspace({
     right: { tab: shownRightTab },
   } = workspace.graph.panels;
   const { scanTargets: connectionScanTargets } = workspace.graph;
-  const { pendingWorkspaceId: pendingGraphWorkspace } = workspace.graph.canvas;
   const { batch: selection } = workspace.selection;
-  const { selectionOnCanvas, matchingScope, graphFiltering, visibleGraph } =
+  const { visibleSelectionCount, matchingScope, graphFiltering, visibleGraph } =
     workspace.graph.projection;
   const { backgroundHistoryLoad: backgroundAddressHistoryLoad } = workspace.graph.address;
   const { setEntityHidden, prepareIsolation, updateFilters } = workspace.graph.actions;
@@ -91,8 +90,8 @@ export function Workspace({
         active={workbench === 'graph' && !tour.step && !connectionScanTargets.picking}
         workspace={activeWorkspace}
         selection={selection}
-        visibleSelectedCount={selectionOnCanvas}
-        hiddenSelectedCount={selection.count - selectionOnCanvas}
+        visibleSelectedCount={visibleSelectionCount}
+        hiddenSelectedCount={selection.count - visibleSelectionCount}
         matching={matchingScope}
         matchingPending={graphFiltering}
         onApply={annotations.applyBatch}
@@ -104,7 +103,7 @@ export function Workspace({
           updateFilters({ includeIds: ids, preserveContext: true });
           setMobilePanel('graph');
           setNotice(
-            `Isolated ${ids.length.toLocaleString()} selected entities. The isolation chip restores the full canvas.`,
+            `Isolated ${ids.length.toLocaleString()} selected entities. Clear the isolation filter in Entities to list them all again.`,
           );
         }}
         onUndo={() => history.undo()}
@@ -138,12 +137,10 @@ export function Workspace({
           ) : (
             <>
               <span className="status-dot" />
-              <span data-testid="graph-node-count">
+              <span data-testid="entity-count">
                 {visibleGraph.nodes.length.toLocaleString()}{' '}
-                {visibleGraph.nodes.length === 1 ? 'node' : 'nodes'}
+                {visibleGraph.nodes.length === 1 ? 'entity' : 'entities'}
               </span>
-              <span className="status-separator">/</span>
-              {visibleGraph.links.length.toLocaleString()} connections
               <span className="status-separator">/</span>
               {Object.keys(activeWorkspace.chainData.transactions).length.toLocaleString()}{' '}
               {Object.keys(activeWorkspace.chainData.transactions).length === 1
@@ -157,13 +154,11 @@ export function Workspace({
           <LockKeyhole size={12} />
           {workspaces.storageError
             ? 'Save failed'
-            : pendingGraphWorkspace === activeWorkspace.id
-              ? 'View pending'
-              : workspaces.saving
-                ? 'Encrypting…'
-                : workspaces.active?.revision === workspaces.active?.savedRevision
-                  ? 'Encrypted · saved'
-                  : 'Unsaved changes'}
+            : workspaces.saving
+              ? 'Encrypting…'
+              : workspaces.active?.revision === workspaces.active?.savedRevision
+                ? 'Encrypted · saved'
+                : 'Unsaved changes'}
         </span>
       </footer>
     </>

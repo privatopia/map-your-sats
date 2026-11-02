@@ -71,13 +71,13 @@ describe('quiet context transitions across workspace Undo', () => {
   it('restores removed transaction ancestry after a later camera save', () => {
     const { store, id } = fixture();
     store.update(id, (w) => removeWorkspaceEntity(w, `tx:${child}`));
-    store.update(id, (w) => ({ ...w, view: { ...w.view, glow: false } }), false);
+    store.update(id, (w) => ({ ...w, view: { ...w.view, showAddresses: true } }), false);
     store.undo(id);
     const restored = store.getUnlocked(id)!.data;
     expect(Object.keys(restored.chainData.transactions).sort()).toEqual([parent, child]);
     expect(restored.view.inputContext).toEqual({ [parent]: [0] });
     expect(restored.chainData.contextTransactionIds).toEqual([parent]);
-    expect(restored.view.glow).toBe(false);
+    expect(restored.view.showAddresses).toBe(true);
     expect(() => parseWorkspace(restored)).not.toThrow();
   });
   it('keeps quiet wallet discovery independent while Undo retains scan metadata', () => {

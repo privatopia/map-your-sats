@@ -13,7 +13,7 @@ export interface ConnectionScanTargets {
   /** Confirmed targets for the next scan. */
   targets: string[];
   draft: ConnectionScanTargetDraft | undefined;
-  /** True while the draft belongs to this workspace and the canvas can accept picks. */
+  /** True while the draft belongs to this workspace and Entities and Flow accept picks. */
   picking: boolean;
   /** Prepared target count, or the reason the draft cannot be prepared. */
   preview: { targetCount?: number; error?: string };

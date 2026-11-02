@@ -129,7 +129,7 @@ export function addScanPath(
     );
   const merged = {
     ...workspace,
-    view: { ...workspace.view, filters: undefined, smallAmountThreshold: 0 },
+    view: { ...workspace.view, filters: undefined },
     chainData: {
       ...workspace.chainData,
       transactions: { ...workspace.chainData.transactions, ...prepared.transactions },

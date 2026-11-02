@@ -304,7 +304,6 @@ describe('real annotated workspace templates', () => {
       [59_849_955_894, 340_000_000_000],
     );
     expect(workspace.view.selectionId).toBe(outpointReference(seed, 1));
-    expect(workspace.view.sizeBy).toBe('value');
     expect(buildGraph(workspace).nodes.length).toBeLessThan(50);
   });
 
@@ -381,7 +380,6 @@ describe('real annotated workspace templates', () => {
     );
     expect(walletOutputs.length).toBeGreaterThanOrEqual(2);
     expect(workspace.view.panels?.left?.tab).toBe('wallets');
-    expect(workspace.view.highlightMode).toBe('wallets');
     expect(workspace.description).toContain('never send funds');
     expect(() =>
       parseWorkspace({

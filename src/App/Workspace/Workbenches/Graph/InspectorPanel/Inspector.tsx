@@ -377,8 +377,8 @@ interface NodeInspectorProps extends VisibilityProps {
   onEditHandled?: () => void;
   onExpand: (direction: 'funding' | 'spending') => void;
   onSelectNode?: (id: string) => void;
-  onCenter?: () => void;
-  onShowAndCenter?: () => void;
+  /** Opens the entity in Flow, adding it back to the workspace if it was hidden or removed. */
+  onShowInFlow?: () => void;
   canRemove?: boolean;
   onRefresh: () => void;
   onRefreshAddressBalance?: () => void;
@@ -405,8 +405,7 @@ export function NodeInspector({
   onEditHandled,
   onExpand,
   onSelectNode,
-  onCenter,
-  onShowAndCenter,
+  onShowInFlow,
   canRemove,
   graphNodeIds,
   hiddenNodeIds = [],
@@ -593,14 +592,13 @@ export function NodeInspector({
               hiddenNodeIds={hiddenNodeIds}
               onSetHidden={onSetHidden}
             />
-            {onCenter && (
+            {onShowInFlow && !selectedHidden && !selectedNotOnGraph && (
               <button
                 type="button"
                 className="icon-button"
-                title="Center this node in graph"
-                aria-label="Center this node in graph"
-                onClick={onCenter}
-                disabled={selectedHidden || selectedNotOnGraph}
+                title="Show in Flow"
+                aria-label="Show in Flow"
+                onClick={onShowInFlow}
               >
                 <Crosshair size={15} />
               </button>
@@ -610,11 +608,11 @@ export function NodeInspector({
         {(selectedHidden || selectedNotOnGraph) && (
           <div className="selection-hidden-state">
             <span className="entity-hidden-badge">
-              <EyeOff size={12} /> {selectedNotOnGraph ? 'Not on graph' : 'Hidden from graph'}
+              <EyeOff size={12} /> {selectedNotOnGraph ? 'Not in workspace' : 'Hidden'}
             </span>
-            {onShowAndCenter && (
-              <button type="button" className="text-button" onClick={onShowAndCenter}>
-                {selectedNotOnGraph ? 'Add and center' : 'Show and center'}
+            {onShowInFlow && (
+              <button type="button" className="text-button" onClick={onShowInFlow}>
+                {selectedNotOnGraph ? 'Add and show in Flow' : 'Unhide and show in Flow'}
               </button>
             )}
           </div>

@@ -4,15 +4,13 @@ import {
   viewSchema,
   parseGraphNodeIds,
   parseHiddenNodeIds,
-  validateGraphCamera,
-  validateGraphSnapshot,
   type GraphFilters,
   type GraphPanelsState,
 } from './view';
 
 describe('saved presentation contract', () => {
   it('round-trips independent Wallet tab positions while excluding transient selection and navigation', () => {
-    const base = { dimensions: 3, sizeBy: 'uniform', glow: false, showAddresses: false };
+    const base = { showAddresses: false };
     const wallet = {
       one: {
         activeTab: 'addresses',
@@ -55,7 +53,7 @@ describe('saved presentation contract', () => {
     ).toBe(false);
   });
   it('stores wallet and Review branch selections independently and accepts older documents', () => {
-    const base = { dimensions: 3, sizeBy: 'uniform', glow: false, showAddresses: false };
+    const base = { showAddresses: false };
     const wallet = {
       first: {
         browsing: { tab: 'addresses', addressBranch: 'change' },
@@ -75,7 +73,7 @@ describe('saved presentation contract', () => {
     ).toBe(false);
   });
   it('keeps ordinary browsing separate from a resumable review position for each wallet', () => {
-    const base = { dimensions: 3, sizeBy: 'uniform', glow: false, showAddresses: false };
+    const base = { showAddresses: false };
     const wallet = {
       first: {
         activeTab: 'review',
@@ -97,7 +95,7 @@ describe('saved presentation contract', () => {
     ).toBe(false);
   });
   it('keeps automatic refresh optional for existing documents and validates persisted choices', () => {
-    const base = { dimensions: 3, sizeBy: 'uniform', glow: false, showAddresses: false };
+    const base = { showAddresses: false };
     expect(viewSchema.parse(base).automaticWalletRefresh).toBeUndefined();
     expect(
       viewSchema.parse({ ...base, automaticWalletRefresh: false }).automaticWalletRefresh,
@@ -112,9 +110,6 @@ describe('saved presentation contract', () => {
       NonNullable<z.output<typeof viewSchema>['panels']>
     >().toEqualTypeOf<GraphPanelsState>();
     const parsed = viewSchema.parse({
-      dimensions: 3,
-      sizeBy: 'uniform',
-      glow: false,
       showAddresses: false,
       filters: { excludeIds: ['tx:transient'], walletIds: ['wallet', 'wallet'] },
     });
@@ -130,20 +125,24 @@ describe('saved presentation contract', () => {
     expect(() => parseHiddenNodeIds(['addr:not-an-address'], 'mainnet')).toThrow();
   });
 
-  it('shares camera validity between full snapshots and the camera-only fast path', () => {
-    const position = { x: 0, y: 0, z: 10 };
-    const camera = { position, target: { x: 0, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } };
-    const snapshot = { version: 1, dimensions: 3, camera, nodes: [] };
-    expect(validateGraphCamera(camera).success).toBe(true);
-    expect(validateGraphSnapshot(snapshot).success).toBe(true);
-    const invalid = { ...camera, target: position };
-    expect(validateGraphCamera(invalid).success).toBe(false);
-    expect(validateGraphSnapshot({ ...snapshot, camera: invalid }).success).toBe(false);
+  it('opens older documents that still carry the former 3D graph settings and drops them', () => {
+    const legacy = {
+      dimensions: 3,
+      sizeBy: 'value',
+      glow: true,
+      showAddresses: true,
+      showLabels: false,
+      lockToSelection: true,
+      highlightMode: 'wallets',
+      smallAmountThreshold: 546,
+      graphSnapshot: { version: 1, dimensions: 3, camera: {}, nodes: [] },
+    };
+    expect(viewSchema.parse(legacy)).toEqual({ showAddresses: true });
   });
 });
 
 it('validates the saved refresh interval without requiring it in older workspaces', () => {
-  const base = { dimensions: 3, sizeBy: 'uniform', glow: false, showAddresses: false };
+  const base = { showAddresses: false };
   expect(viewSchema.parse(base).walletRefreshIntervalSeconds).toBeUndefined();
   expect(
     viewSchema.parse({ ...base, walletRefreshIntervalSeconds: 120 }).walletRefreshIntervalSeconds,

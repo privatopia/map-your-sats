@@ -5,12 +5,10 @@ export function SmallAmountControl({
   threshold = 0,
   onChange,
   hiddenCount,
-  context,
 }: {
   threshold?: number;
   onChange: (threshold: number) => void;
   hiddenCount?: number;
-  context: 'graph' | 'flow';
 }) {
   const presets: readonly number[] = SMALL_AMOUNT_PRESETS.some((value) => value === threshold)
     ? SMALL_AMOUNT_PRESETS
@@ -18,8 +16,8 @@ export function SmallAmountControl({
   return (
     <span className={`small-amount-control ${threshold ? 'is-active' : ''}`}>
       <select
-        aria-label={`Hide small amounts in ${context}`}
-        title={`Show input and output amounts strictly above this threshold in the ${context === 'flow' ? 'transaction flow' : '3D/flat graph'} only. Selected outputs remain visible. This is not a dust policy.`}
+        aria-label="Hide small amounts in flow"
+        title="Show input and output amounts strictly above this threshold in the transaction flow panel only. Selected outputs remain visible. This is not a dust policy."
         value={threshold}
         onChange={(event) => onChange(Number(event.target.value))}
       >
@@ -33,7 +31,7 @@ export function SmallAmountControl({
         <button
           type="button"
           className="text-button small-amount-restore"
-          title="Show all amounts. Other graph filters and manually hidden entities remain unchanged."
+          title="Show all amounts. Entity filters and manually hidden entities remain unchanged."
           aria-label={`Show ${hiddenCount} amount-filtered outputs`}
           onClick={() => onChange(0)}
         >

@@ -34,10 +34,10 @@ test('app loads and shows the workspace entry point', async ({ page }) => {
   await expect(page.getByTestId('new-workspace-button')).toBeVisible();
 });
 
-test('opening a workspace renders the graph and entity list', async ({ page }) => {
+test('opening a workspace renders Flow and the entity list', async ({ page }) => {
   await openFixtureWorkspace(page, smokeWorkspace(), 'smoke-test-password');
-  await expect(page.getByTestId('graph-view')).toBeVisible();
-  await expect(page.getByTestId('graph-node-count')).not.toContainText('0 nodes');
+  await expect(page.getByTestId('flow-view')).toBeVisible();
+  await expect(page.getByTestId('entity-count')).not.toContainText('0 entities');
   await page.getByTestId('panel-tab-entities').click();
   await expect(page.getByTestId('entity-row').first()).toBeVisible();
 });

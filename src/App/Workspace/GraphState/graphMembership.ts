@@ -6,7 +6,7 @@ import {
 import type { Workspace } from '../../../Core/Workspace/workspace';
 import { canonicalEntityReference } from '../../../Core/Workspace/entityReferences';
 
-import { graphRemovalClosure, graphTransactionOutputIds } from './graphBranch';
+import { graphRemovalClosure } from './graphBranch';
 import type { GraphData } from './types';
 
 import { type GraphEvidenceWorkspace, buildGraph } from './graphEvidence';
@@ -88,19 +88,6 @@ export function fullGraphMembershipEvidence(workspace: GraphEvidenceWorkspace): 
       inputContext: undefined,
     },
   });
-}
-
-/** Reveal loaded I/O of manually visible canvas transactions without loading or
- * expanding their neighbors. Temporary filters and display preferences do not
- * change the action's scope; manually hidden transactions remain hidden. */
-export function showAllGraphOutputs(workspace: Workspace): Workspace {
-  const initialized = ensureGraphMembership(workspace);
-  const hidden = new Set(initialized.view.hiddenNodeIds);
-  const participating = new Set(initialized.view.graphNodeIds!.filter((id) => !hidden.has(id)));
-  return addGraphNodes(
-    initialized,
-    graphTransactionOutputIds(fullGraphMembershipEvidence(initialized), participating),
-  );
 }
 
 /** Hide requested members and I/O orphaned by hiding their transactions. */

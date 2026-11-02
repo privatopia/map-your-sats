@@ -136,17 +136,21 @@ describe('workspace redo', () => {
     store.update(id, (w) => ({ ...w, view: { ...w.view, graphNodeIds: [node(1)] } }));
     store.update(id, (w) => ({ ...w, name: 'Renamed' }));
     store.undo(id);
-    store.update(id, (w) => ({ ...w, view: { ...w.view, dimensions: 2, glow: false } }), false);
+    store.update(
+      id,
+      (w) => ({ ...w, view: { ...w.view, showAddresses: true, prefetchDepth: 2 } }),
+      false,
+    );
     store.redo(id);
     expect(session().data.view).toMatchObject({
-      dimensions: 2,
-      glow: false,
+      showAddresses: true,
+      prefetchDepth: 2,
       graphNodeIds: [node(1)],
     });
     store.undo(id);
     store.undo(id);
     expect(session().data.view.graphNodeIds).toEqual([]);
-    expect(session().data.view).toMatchObject({ dimensions: 2, glow: false });
+    expect(session().data.view).toMatchObject({ showAddresses: true, prefetchDepth: 2 });
     store.redo(id);
     expect(session().data.view.graphNodeIds).toEqual([node(1)]);
   });

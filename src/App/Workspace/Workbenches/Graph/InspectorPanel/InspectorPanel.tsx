@@ -1,4 +1,5 @@
 import { ConnectionScanPanel } from '../ConnectionScan/ConnectionScanPanel';
+import { graphNavigationTransactionIds } from '../../graphHandoffNavigation';
 import { addScanPathAddition, addScanNodeAddition } from '../ConnectionScan/connectionScanAddition';
 import { WalletRecordsPanel } from './WalletRecordsPanel';
 import { useLayoutEffect, useRef, type RefObject } from 'react';
@@ -61,10 +62,10 @@ export function InspectorPanel({
   } = workspace.graph.panels;
   const { scanTargets: connectionScanTargets } = workspace.graph;
   const { selected: wallet, utxos: walletUtxos } = workspace.wallet;
-  const { setFocusRequest } = workspace.graph.canvas;
+  const { setFocusRequest, showTransactions } = workspace.graph.flow;
   const { setGraph: setGraphFilters } = workspace.graph.filters;
   const { selectedId, selectedWallet, select } = workspace.selection;
-  const { selected, visibleGraph, connectionMembers, flowIndex, connectionScanNeighbours } =
+  const { selected, visibleGraph, connectionMembers, loadedSpenders, connectionScanNeighbours } =
     workspace.graph.projection;
   const { selectWalletRecord } = workspace.wallet.actions;
   const inspectorTab = selected
@@ -159,7 +160,7 @@ export function InspectorPanel({
             onRemoveTarget={connectionScanTargets.removeTarget}
             visibleNodeIds={visibleGraph.nodes.map((node) => node.id)}
             addedNodeIds={[...connectionMembers]}
-            loadedSpenders={flowIndex.spenders}
+            loadedSpenders={loadedSpenders}
             neighbours={connectionScanNeighbours}
             active={shownRightTab === 'scan' && shownWorkbench === 'graph' && !lockingWorkspace}
             canLoadChainData={canLoadChainData}
@@ -187,7 +188,8 @@ export function InspectorPanel({
                 );
                 setGraphFilters({});
               }
-              select(id, { preserveCamera: true });
+              select(id);
+              setFocusRequest((previous) => ({ id, token: (previous?.token ?? 0) + 1 }));
               setRightTab('scan');
             }}
             onAdd={(result, prefixLength, evidence) => {
@@ -203,7 +205,11 @@ export function InspectorPanel({
                 'Add path',
               );
               setGraphFilters({});
-              setFocusRequest(undefined);
+              // Flow follows the added path until another entity is selected.
+              showTransactions(
+                graphNavigationTransactionIds(result.path.slice(0, prefixLength)),
+                selectedId,
+              );
             }}
           />
         )}

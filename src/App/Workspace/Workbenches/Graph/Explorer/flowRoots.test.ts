@@ -34,7 +34,7 @@ const inputs = (overrides: Partial<FlowRootInputs>): FlowRootInputs => ({
   network: 'mainnet',
   selected: undefined,
   transactions,
-  graphNodeIds: undefined,
+  entityIds: [],
   walletMatches: new Map(),
   ...overrides,
 });
@@ -48,13 +48,26 @@ it('roots an address on the transactions paying and spending it, newest first', 
   });
 });
 
-it('falls back to wallet transactions on the graph and is empty without them', () => {
+it('falls back to listed entity transactions, wallet transactions first, and is empty without them', () => {
   const walletMatches = new Map([
     [`tx:${id(1)}`, { walletIds: ['w'], kind: 'transaction' as const }],
   ]);
-  const graphNodeIds = [`tx:${id(1)}`, `tx:${id(2)}`];
-  expect(flowRoots(inputs({ graphNodeIds, walletMatches })).txids).toEqual([id(1)]);
-  expect(flowRoots(inputs({ graphNodeIds })).txids).toEqual([]);
+  const entityIds = [`tx:${id(1)}`, `out:${id(2)}:0`, `tx:${id(3)}`];
+  expect(flowRoots(inputs({ entityIds, walletMatches }))).toEqual({
+    txids: [id(1), id(3)],
+    total: 2,
+    source: 'entities',
+  });
+  expect(flowRoots(inputs({})).txids).toEqual([]);
+});
+
+it('prefers explicitly requested roots over the selection, newest first', () => {
+  const selected = { id: `tx:${id(1)}`, kind: 'transaction' as const };
+  expect(flowRoots(inputs({ selected, requested: [id(2), id(4), id(2)] }))).toEqual({
+    txids: [id(4), id(2)],
+    total: 2,
+    source: 'request',
+  });
 });
 
 it('maps only supported networks', () => {

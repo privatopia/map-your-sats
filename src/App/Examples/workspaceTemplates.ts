@@ -884,11 +884,6 @@ export async function createTemplateWorkspace(
   }
   workspace.view = {
     ...workspace.view,
-    sizeBy: sourceId === 'mainnet-large-value-path' ? 'value' : workspace.view.sizeBy,
-    highlightMode: sourceId === 'mainnet-public-wallet' ? 'wallets' : workspace.view.highlightMode,
-    showLabels: true,
-    showTags: true,
-    showIcons: true,
     selectionId: selected,
     graphNodeIds:
       captured && id === 'demo-branching-path'

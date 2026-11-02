@@ -3,23 +3,14 @@ import {
   prepareGraphNavigation,
   type GraphNavigationOptions,
 } from '../graphHandoffNavigation';
-import { graphUnconnectedOutputIds } from '../../GraphState/graphBranch';
-import {
-  addGraphNodes,
-  ensureGraphMembership,
-  hideGraphNodes,
-  removeGraphNodes,
-  fullGraphMembershipEvidence,
-  showAllGraphOutputs,
-} from '../../GraphState/graphMembership';
-import { useEffect } from 'react';
-import { filterGraph } from './Filters/graphFilters';
+import { addGraphNodes, hideGraphNodes } from '../../GraphState/graphMembership';
 import type { GraphFilters } from '../../../../Core/Workspace/view';
-import { setNodesHidden, showAllNodes } from '../../GraphState/visibility';
+import { showAllNodes } from '../../GraphState/visibility';
 import { promoteInputContext } from '../../../../Core/Workspace/transactionContext';
 import { mapLimit, MAX_SCAN_TRANSACTIONS } from '../../../../Core/ChainData/api';
 
-import { entityPanelFiltersFromGraph } from './Filters/entityPanelFilters';
+import { transactionReference } from '../../../../Core/Workspace/entityReferences';
+import type { Transaction } from '../../../../Core/ChainData';
 import { ADDRESS_DISPLAY_NOTICE } from '../../workspaceNotices';
 
 import type { GraphProjection } from './useGraphProjection';
@@ -31,19 +22,18 @@ import type { ConnectionScanTargets } from '../../Selection/useConnectionScanTar
 import type { WorkspaceAnnotations } from '../../Annotations/useAnnotations';
 import type { WorkspaceFilters } from './Filters/useWorkspaceFilters';
 import type { GraphPanels } from './useGraphPanels';
-import type { GraphCanvas } from './useGraphCanvas';
+import type { FlowFocus } from './useFlowFocus';
 interface Inputs {
   core: WorkspaceCore;
   selection: WorkspaceSelection;
   projection: GraphProjection;
   filters: WorkspaceFilters;
   panels: GraphPanels;
-  canvas: GraphCanvas;
+  flow: FlowFocus;
   scanTargets: ConnectionScanTargets;
   annotations: WorkspaceAnnotations;
   transactions: ChainDataAcquisition;
   operation: WorkspaceOperation;
-  viewOwner: string | undefined;
 }
 export function useGraphActions({
   core,
@@ -51,17 +41,15 @@ export function useGraphActions({
   projection,
   filters,
   panels,
-  canvas,
+  flow,
   scanTargets,
   annotations,
   transactions,
   operation,
-  viewOwner,
 }: Inputs) {
   const {
     activeWorkspace,
     activeWorkspaceRef,
-    workspaceId,
     workspaces,
     edit,
     setNotice,
@@ -69,27 +57,17 @@ export function useGraphActions({
     setOperation,
   } = core;
   const {
-    generation: selectionGeneration,
     invalidate: invalidateSelection,
-    preserveCamera: preserveSelectionCamera,
-    cameraPreserved: cameraPreservedSelection,
     select,
     selectedId,
     setSelectedId,
     navigation,
     setNavigation,
   } = selection;
-  const { hiddenIds, selectedNodeIsVisible, admittedIds, visibleGraph, graph, effectiveFilters } =
-    projection;
-  const {
-    graph: graphFilters,
-    setGraph: setGraphFilters,
-    setEntityPanel: setEntityPanelFilters,
-    entityLinked: entityFiltersLinked,
-    setEntityLinked: setEntityFiltersLinked,
-  } = filters;
+  const { admittedIds } = projection;
+  const { setGraph: setGraphFilters } = filters;
   const { setPanels, setRightTab, setMobilePanel } = panels;
-  const { setFocusRequest, fitAll } = canvas;
+  const { setFocusRequest } = flow;
   const { cancelPicking: cancelScanTargetPicking } = scanTargets;
   const { edit: metadataEdit } = annotations;
   const requestMetadataEdit = metadataEdit.request;
@@ -119,18 +97,12 @@ export function useGraphActions({
         ...revealed,
         view: {
           ...revealed.view,
-          smallAmountThreshold: undefined,
           showAddresses: revealed.view.showAddresses || ids.some((id) => id.startsWith('addr:')),
         },
       };
     });
-    // Explicit Add makes its result visible without moving the camera or existing nodes.
+    // Explicit Add makes its result visible in the Entities list.
     setGraphFilters({});
-  };
-  const removeFromGraph = (ids: string[]) => {
-    invalidateSelection();
-    setFocusRequest(undefined);
-    edit((current) => removeGraphNodes(current, ids));
   };
   const showAllHidden = () => edit(showAllNodes);
   const editNode = (id: string, target: 'label' | 'tags' | 'icon' = 'label') => {
@@ -144,73 +116,14 @@ export function useGraphActions({
     }));
     requestMetadataEdit(target);
   };
-  const lockToSelection = activeWorkspace?.view.lockToSelection ?? false;
-  const showAddresses = activeWorkspace?.view.showAddresses ?? false;
-  useEffect(() => {
-    if (
-      !workspaceId ||
-      viewOwner !== workspaceId ||
-      !lockToSelection ||
-      !selectedId ||
-      cameraPreservedSelection.current === selectedId ||
-      hiddenIds.has(selectedId)
-    )
-      return;
-    if (!selectedNodeIsVisible) {
-      setGraphFilters({});
-      if (selectedId.startsWith('addr:') && !showAddresses)
-        edit((current) => ({ ...current, view: { ...current.view, showAddresses: true } }), false);
-    }
-    setFocusRequest((previous) =>
-      previous?.id === selectedId && previous.preserveZoom
-        ? previous
-        : { id: selectedId, token: Date.now(), preserveZoom: true },
-    );
-  }, [
-    workspaceId,
-    viewOwner,
-    edit,
-    lockToSelection,
-    selectedId,
-    hiddenIds,
-    selectedNodeIsVisible,
-    showAddresses,
-    setFocusRequest,
-    cameraPreservedSelection,
-    setGraphFilters,
-  ]);
-  function centerNode(id = selectedId, filters?: GraphFilters, showHidden = false) {
+  /** Opens an entity in Flow and centres the explorer on it, adding it back if it was hidden or removed. */
+  function showInFlow(id = selectedId) {
     if (!id) return;
-    if (hiddenIds.has(id) && !showHidden) {
-      setNotice('This entity is hidden from the graph. Show it in the inspector to center it.');
-      return;
-    }
-    if (showHidden || !admittedIds.has(id)) edit((current) => addGraphNodes(current, [id]));
-    const rendered =
-      filters || showHidden
-        ? filterGraph(
-            graph,
-            {
-              ...(filters ?? effectiveFilters),
-              showAddresses: activeWorkspace?.view.showAddresses,
-            },
-            activeWorkspace?.annotations.entities,
-            {
-              hiddenNodeIds: showHidden
-                ? activeWorkspace?.view.hiddenNodeIds?.filter((hidden) => hidden !== id)
-                : activeWorkspace?.view.hiddenNodeIds,
-              mode: 'visible',
-            },
-          )
-        : visibleGraph;
-    if (!rendered.nodes.some((node) => node.id === id)) {
-      setGraphFilters({});
-      if (id.startsWith('addr:'))
-        edit((current) => ({ ...current, view: { ...current.view, showAddresses: true } }));
-    }
+    if (!admittedIds.has(id) || activeWorkspace?.view.hiddenNodeIds?.includes(id))
+      edit((current) => addGraphNodes(current, [id]));
+    if (id !== selectedId) select(id, { pickTarget: false });
     setMobilePanel('graph');
-    preserveSelectionCamera(undefined);
-    setFocusRequest({ id, token: Date.now() });
+    setFocusRequest((previous) => ({ id, token: (previous?.token ?? 0) + 1 }));
   }
   function navigateSelection(delta: number) {
     const index = navigation.index + delta;
@@ -218,19 +131,11 @@ export function useGraphActions({
     if (!id) return;
     invalidateSelection();
     setNavigation({ ...navigation, index });
-    preserveSelectionCamera(id);
-    setFocusRequest(undefined);
     setSelectedId(id);
     setRightTab('inspect');
   }
   function updateFilters(filters: GraphFilters) {
-    setFocusRequest(undefined);
     setGraphFilters(filters);
-    fitAll();
-  }
-  function setEntityFilterLink(linked: boolean) {
-    setEntityPanelFilters(entityPanelFiltersFromGraph(graphFilters));
-    setEntityFiltersLinked(linked);
   }
   function showOnGraph(ids: readonly string[], options: GraphNavigationOptions = {}) {
     const current = workspaces.getUnlocked(activeWorkspaceRef.current?.id ?? '')?.data;
@@ -240,9 +145,11 @@ export function useGraphActions({
     workspaces
       .getUnlocked(current.id)
       ?.edit((latest) => prepareGraphNavigation(latest, ids, options)!.workspace, false);
-    // Explicit centering owns this camera move, not Lock or a deferred fit-all.
-    select(navigation.selectedId, { preserveCamera: true, pickTarget: false });
+    select(navigation.selectedId, { pickTarget: false });
     setGraphFilters(navigation.filters);
+    // Several transactions root Flow on all of them; one is opened and centred.
+    const txids = graphNavigationTransactionIds(navigation.ids);
+    if (txids.length > 1) flow.showTransactions(txids, navigation.selectedId);
     setFocusRequest((previous) => ({
       id: navigation.selectedId,
       token: (previous?.token ?? 0) + 1,
@@ -261,9 +168,7 @@ export function useGraphActions({
     if (missing.length) setOperation('Loading graph selection…');
     return mapLimit(missing, 4, (id) => getTransaction(id, signal));
   }
-  function prepareIsolation(ids: string[], preserveFilters = false) {
-    preserveSelectionCamera(ids[0]);
-    setFocusRequest(undefined);
+  function prepareIsolation(ids: string[]) {
     const transactionIds = [
       ...new Set(
         ids.flatMap((nodeId) => {
@@ -278,7 +183,6 @@ export function useGraphActions({
         ...admitted,
         view: {
           ...admitted.view,
-          smallAmountThreshold: preserveFilters ? current.view.smallAmountThreshold : undefined,
           showAddresses:
             ids.some((nodeId) => nodeId.startsWith('addr:')) || current.view.showAddresses,
         },
@@ -287,49 +191,19 @@ export function useGraphActions({
   }
   function resetGraphFilters() {
     updateFilters({});
-    edit(
-      (current) => ({ ...current, view: { ...current.view, smallAmountThreshold: undefined } }),
-      false,
-    );
   }
-  function resetEntityFilters() {
-    if (entityFiltersLinked) resetGraphFilters();
-    else setEntityPanelFilters({});
-  }
-  async function updateAllGraphOutputs(action: 'hide' | 'show') {
-    if (!activeWorkspace) return;
-    const ownerId = activeWorkspace.id;
-    const generation = selectionGeneration.current;
-    await run(async (signal) => {
-      setOperation(
-        action === 'hide' ? 'Hiding unconnected inputs/outputs…' : 'Showing all inputs/outputs…',
-      );
-      // Give the busy state a paint before a potentially large membership update.
-      await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
-      signal.throwIfAborted();
-      if (activeWorkspaceRef.current?.id !== ownerId || selectionGeneration.current !== generation)
-        return;
-      cameraPreservedSelection.current = selectedId;
-      setFocusRequest(undefined);
-      workspaces.getUnlocked(ownerId)?.edit((current) => {
-        if (action === 'hide') {
-          const evidence = fullGraphMembershipEvidence(current);
-          const initialized = ensureGraphMembership(current);
-          const hidden = new Set(initialized.view.hiddenNodeIds);
-          const participating = new Set(
-            initialized.view.graphNodeIds!.filter((id) => !hidden.has(id)),
-          );
-          return setNodesHidden(
-            initialized,
-            graphUnconnectedOutputIds(evidence, participating),
-            true,
-          );
-        }
-        const expanded = showAllGraphOutputs(current);
-        return { ...expanded, view: { ...expanded.view, smallAmountThreshold: undefined } };
-      });
-      if (action === 'show') setGraphFilters({});
-    });
+  /**
+   * Adds a transaction Flow fetched from the node: it is recorded as an observation (kept on
+   * Undo, like other loaded evidence) and admitted to the workspace entities as one Undo step.
+   */
+  function addFetchedTransaction(transaction: Transaction) {
+    const owner = activeWorkspaceRef.current?.id;
+    if (!owner) return false;
+    const id = transactionReference(transaction.txid);
+    if (!transactions.observe.transactions(owner, [transaction])) return false;
+    edit((current) => addGraphNodes(current, [id]), true, undefined, 'Add transaction');
+    select(id, { pickTarget: false });
+    return true;
   }
   function refreshTransaction(transactionId: string | undefined) {
     if (!activeWorkspace || !transactionId) return;
@@ -340,22 +214,19 @@ export function useGraphActions({
   return {
     setEntityHidden,
     revealGraphNodes,
-    removeFromGraph,
     showAllHidden,
     editNode,
-    centerNode,
+    showInFlow,
     navigateSelection,
     updateFilters,
-    setEntityFilterLink,
     showOnGraph,
+    addFetchedTransaction,
     loadGraphTransactions,
     prepareIsolation,
     resetGraphFilters,
-    resetEntityFilters,
-    updateAllGraphOutputs,
     refreshTransaction,
   };
 }
 
-/** Graph navigation, visibility and filter behaviour. */
+/** Workspace entity membership, visibility, filters and Flow navigation. */
 export type GraphActions = ReturnType<typeof useGraphActions>;

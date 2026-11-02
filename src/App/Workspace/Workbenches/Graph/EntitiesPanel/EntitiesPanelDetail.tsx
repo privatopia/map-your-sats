@@ -58,8 +58,6 @@ interface Props {
   graphFilters?: GraphFilters;
   onGraphFiltersChange?: (filters: GraphFilters) => void;
   onResetGraphFilters?: () => void;
-  entityFiltersLinked?: boolean;
-  onEntityFiltersLinkedChange?: (linked: boolean) => void;
   entityTotalCount?: number;
   contextCount?: number;
   contextNodeCount?: number;
@@ -107,8 +105,6 @@ export function EntitiesPanelDetail({
   graphFilters,
   onGraphFiltersChange,
   onResetGraphFilters,
-  entityFiltersLinked = true,
-  onEntityFiltersLinkedChange,
   entityTotalCount,
   contextCount,
   contextNodeCount,
@@ -298,9 +294,6 @@ export function EntitiesPanelDetail({
             graphFilters ?? { query: entityFilter, kind: entityKind as GraphFilters['kind'] }
           }
           onResetFilters={onResetGraphFilters}
-          extraFiltersActive={entityFiltersLinked && !!activeWorkspace.view.smallAmountThreshold}
-          filtersLinked={entityFiltersLinked}
-          onFiltersLinkedChange={onEntityFiltersLinkedChange}
           onFiltersChange={
             onGraphFiltersChange ??
             ((filters) => {

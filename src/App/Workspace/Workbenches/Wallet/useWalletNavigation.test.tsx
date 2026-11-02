@@ -207,9 +207,6 @@ it('loads older browsing/Review positions and reopens saved tab positions with n
   navigation.openRecord('source:one', 'scope', a);
   const saved = navigation.presentation();
   const parsed = viewSchema.parse({
-    dimensions: 3,
-    sizeBy: 'uniform',
-    glow: false,
     showAddresses: false,
     wallet: { one: saved },
   });

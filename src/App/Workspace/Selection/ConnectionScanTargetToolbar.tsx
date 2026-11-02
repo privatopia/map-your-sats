@@ -12,7 +12,7 @@ export interface ConnectionScanTargetToolbarProps {
   error?: string;
 }
 
-/** Temporary graph-picking controls. The caller restores focus when picking ends. */
+/** Temporary target-picking controls. The caller restores focus when picking ends. */
 export function ConnectionScanTargetToolbar({
   ids,
   onRemove,
@@ -106,7 +106,7 @@ export function ConnectionScanTargetToolbar({
         </ul>
       ) : (
         <span className="connection-scan-target-toolbar-empty">
-          Click transactions or outputs in the graph.
+          Choose transactions or outputs in Entities or Flow.
         </span>
       )}
       {error && (

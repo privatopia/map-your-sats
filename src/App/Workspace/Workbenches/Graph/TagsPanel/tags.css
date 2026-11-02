@@ -259,9 +259,6 @@
   box-shadow: 0 0 7px var(--color-output);
   margin-right: 5px;
 }
-.highlight-control select {
-  max-width: 145px;
-}
 .group-filter {
   display: inline-flex;
   align-items: center;

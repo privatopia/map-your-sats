@@ -48,3 +48,11 @@
 .graph-explorer-message svg {
   color: var(--color-accent);
 }
+.graph-explorer-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.graph-explorer-note .text-button {
+  margin-left: var(--space-sm);
+}

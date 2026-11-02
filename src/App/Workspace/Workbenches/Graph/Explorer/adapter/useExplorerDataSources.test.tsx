@@ -17,7 +17,12 @@ it('changes the style version when provenance recomputes, and only then', () => 
   expect(initial).toBeTypeOf('number');
 
   // A view-only change keeps the provenance inputs, so the styles stay as they are
-  rerender({ activeWorkspace: { ...first, view: { ...first.view, glow: !first.view.glow } } });
+  rerender({
+    activeWorkspace: {
+      ...first,
+      view: { ...first.view, showAddresses: !first.view.showAddresses },
+    },
+  });
   expect(result.current.styleProvider?.version).toBe(initial);
 
   // A label change recomputes provenance

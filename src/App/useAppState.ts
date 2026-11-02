@@ -100,7 +100,6 @@ export function useAppState() {
     return () => clearTimeout(timer);
   }, [notice, noticeSequence, setNotice]);
   const [error, setError] = useState('');
-  const [pendingGraphWorkspace, setPendingGraphWorkspace] = useState<string>();
   const fileInput = useRef<HTMLInputElement>(null);
   const workspaceTabs = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -129,21 +128,8 @@ export function useAppState() {
   useLayoutEffect(() => {
     activeWorkspaceRef.current = activeWorkspace;
   });
-  const graphFlush = useRef<{ workspaceId: string; flush: () => void } | undefined>(undefined);
-  const registerGraphSnapshotFlush = useCallback(
-    (workspaceId: string, flush: (() => void) | undefined) => {
-      if (flush) graphFlush.current = { workspaceId, flush };
-      else if (graphFlush.current?.workspaceId === workspaceId) graphFlush.current = undefined;
-    },
-    [],
-  );
-  const flushActiveGraph = useCallback(() => {
-    const id = activeWorkspaceRef.current?.id;
-    if (id && graphFlush.current?.workspaceId === id) graphFlush.current.flush();
-    return id;
-  }, []);
   const saveBeforeLeaving = () => {
-    const id = flushActiveGraph();
+    const id = activeWorkspaceRef.current?.id;
     return id ? (workspaces.getUnlocked(id)?.persist() ?? Promise.resolve()) : Promise.resolve();
   };
   const activateWorkspace = (id?: string) => {
@@ -156,7 +142,7 @@ export function useAppState() {
   };
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      const id = flushActiveGraph();
+      const id = activeWorkspaceRef.current?.id;
       const session = id ? getUnlockedWorkspace(id) : undefined;
       if (session && session.revision !== session.savedRevision) {
         event.preventDefault();
@@ -165,7 +151,7 @@ export function useAppState() {
     };
     window.addEventListener('beforeunload', beforeUnload);
     return () => window.removeEventListener('beforeunload', beforeUnload);
-  }, [flushActiveGraph, getUnlockedWorkspace]);
+  }, [getUnlockedWorkspace]);
   return {
     chainDataAcquisition,
     workspaces,
@@ -207,13 +193,9 @@ export function useAppState() {
     setNoticeSequence,
     error,
     setError,
-    pendingGraphWorkspace,
-    setPendingGraphWorkspace,
     fileInput,
     workspaceTabs,
     activeWorkspaceRef,
-    registerGraphSnapshotFlush,
-    flushActiveGraph,
     saveBeforeLeaving,
     activateWorkspace,
     openWorkspace,

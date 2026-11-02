@@ -33,7 +33,6 @@ vi.mock('../../../src/buildMode', () => ({
     return buildPolicy.demo;
   },
 }));
-vi.mock('../../../src/App/Workspace/Workbenches/Graph/GraphView', () => ({ default: () => null }));
 vi.mock('../../../src/App/Examples/templateWorkspace', () => ({
   loadTemplateWorkspace: (id: string, name: string, description: string) =>
     createTemplateWorkspace(id, name, description),

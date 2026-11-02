@@ -188,7 +188,6 @@ function fixture(initial = { ready: true, busy: false, walletId: firstId }) {
         transactions: acquisition,
         operation,
         canLoadChainData: ready,
-        fitAll: vi.fn(),
         automatic: { ready, busy: busy || !!status, walletId },
       });
     },

@@ -13,7 +13,6 @@ import {
   viewSchema,
   type GraphFilters,
   type GraphPanelsState,
-  type GraphSnapshot,
   type WalletPresentation,
 } from './view';
 
@@ -75,21 +74,11 @@ export interface WorkspaceDocument {
   view: {
     /** Automatically fetched input parents show only these outputs until explicitly opened. */
     inputContext?: Record<string, number[]>;
-    dimensions: 2 | 3;
-    sizeBy: 'uniform' | 'value' | 'degree';
-    glow: boolean;
     showAddresses: boolean;
     graphNodeIds?: string[];
     hiddenNodeIds?: string[];
     entityVisibility?: 'visible' | 'hidden' | 'all' | 'graph';
-    smallAmountThreshold?: number;
     flowAmountThreshold?: number;
-    showLabels?: boolean;
-    showTags?: boolean;
-    showIcons?: boolean;
-    lockToSelection?: boolean;
-    highlightMode?: 'all' | 'wallets' | 'tags' | 'none';
-    graphSnapshot?: GraphSnapshot;
     selectionId?: string;
     filters?: GraphFilters;
     workbench?: 'graph' | 'analysis' | 'trace' | 'wallet';

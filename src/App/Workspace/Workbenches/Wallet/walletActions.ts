@@ -99,7 +99,6 @@ export function createWalletActions({
           ...admitted.view,
           hiddenNodeIds: current.view.hiddenNodeIds?.filter((id) => !idSet.has(id)),
           showAddresses: addresses.length > 0 || current.view.showAddresses,
-          smallAmountThreshold: center ? undefined : current.view.smallAmountThreshold,
         },
         chainData: {
           ...admitted.chainData,

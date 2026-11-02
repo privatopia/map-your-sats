@@ -63,18 +63,10 @@ export interface FilterFieldProps {
   onChange: (filters: GraphFilters) => void;
   wallets?: readonly { id: string; name: string; color?: string }[];
   tags?: readonly { id: string; name: string }[];
-  /** Optional canvas amount threshold; the transaction flow keeps its own control. */
-  amountControl?: ReactNode;
 }
 
 /** One implementation of the filter fields, shared by the popover and entity list. */
-export function FilterFields({
-  filters,
-  onChange,
-  wallets = [],
-  tags = [],
-  amountControl,
-}: FilterFieldProps) {
+export function FilterFields({ filters, onChange, wallets = [], tags = [] }: FilterFieldProps) {
   const patch = (change: Partial<GraphFilters>) => onChange({ ...filters, ...change });
   const selectedWallets = selectedWalletFilterIds(filters);
   const tagValue = filters.tagId ? `id:${filters.tagId}` : (filters.tagState ?? 'all');
@@ -210,12 +202,6 @@ export function FilterFields({
         Value limits exclude unknown amounts. Wallet membership comes from derived addresses and is
         not proof of ownership.
       </p>
-      {amountControl && (
-        <label className="filter-amount-field">
-          Canvas amount threshold
-          {amountControl}
-        </label>
-      )}
       <label className="checkbox-label">
         <input
           type="checkbox"
@@ -250,7 +236,7 @@ export function GraphConnectionsAction({
       title={
         enabled
           ? 'Return to filter matches and cancel any unfinished connection layout.'
-          : 'Add loaded nodes one connection from these filter matches to the canvas. Does not fetch more data.'
+          : 'Also list loaded entities one connection from these filter matches. Does not fetch more data.'
       }
       onClick={(event) => {
         // Turning context off can remove this action after the result count settles.
@@ -275,7 +261,6 @@ export function FilterChips({
   hiddenCount = 0,
   onShowAllHidden,
   onReset,
-  extraFiltersActive = false,
   children,
 }: {
   filters: GraphFilters;
@@ -284,13 +269,12 @@ export function FilterChips({
   hiddenCount?: number;
   onShowAllHidden?: () => void;
   onReset?: () => void;
-  extraFiltersActive?: boolean;
   children?: ReactNode;
 }) {
   const chips = activeFilterChips(filters, names);
   if (!chips.length && !hiddenCount && !children) return null;
   return (
-    <div className="filter-chips" aria-label="Active graph filters" tabIndex={-1}>
+    <div className="filter-chips" aria-label="Active entity filters" tabIndex={-1}>
       {chips.map((chip) => (
         <span key={chip.key} className={`filter-chip filter-chip-${chip.kind}`}>
           <span title={chip.key === 'value' ? chip.label : undefined}>
@@ -321,11 +305,11 @@ export function FilterChips({
         </span>
       ))}
       {children}
-      {(chips.length > 0 || extraFiltersActive) && (
+      {chips.length > 0 && (
         <button
           type="button"
           className="text-button filter-reset"
-          title="Clear every graph filter. Manually hidden entities stay hidden."
+          title="Clear every entity filter. Manually hidden entities stay hidden."
           onClick={() => (onReset ? onReset() : onChange({}))}
         >
           <RotateCcw size={11} /> Reset filters
@@ -348,27 +332,23 @@ export function FilterChips({
   );
 }
 
-/** Popover trigger consolidating the canvas filter controls. */
+/** Popover trigger consolidating the entity filter controls. */
 export function GraphFilterButton({
   triggerLabel = 'Filters',
   className,
   onReset,
-  extraFiltersActive = false,
-  title = 'Filter the graph and entity list',
+  title = 'Filter the entity list',
   ...props
 }: FilterFieldProps & {
   className?: string;
   triggerLabel?: string;
   onReset?: () => void;
-  extraFiltersActive?: boolean;
   title?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const id = useId();
-  const count =
-    activeFilterKeys(props.filters).filter((key) => key !== 'preserveContext').length +
-    Number(extraFiltersActive);
+  const count = activeFilterKeys(props.filters).filter((key) => key !== 'preserveContext').length;
   return (
     <>
       <button
@@ -390,7 +370,7 @@ export function GraphFilterButton({
         <AnchoredPopover
           id={id}
           anchor={trigger}
-          title={triggerLabel === 'Filters' ? 'Graph filters' : triggerLabel}
+          title={triggerLabel === 'Filters' ? 'Entity filters' : triggerLabel}
           width={318}
           className="graph-filter-popover"
           onClose={() => setOpen(false)}
@@ -400,7 +380,7 @@ export function GraphFilterButton({
             <button
               type="button"
               disabled={!count}
-              title="Clear every graph filter. Manually hidden entities stay hidden."
+              title="Clear every entity filter. Manually hidden entities stay hidden."
               onClick={() => (onReset ? onReset() : props.onChange({}))}
             >
               <RotateCcw size={12} /> Reset filters

@@ -58,8 +58,6 @@ export function largeWalletFixture(addressCount = 600, transactionsPerAddress = 
     ...workspace.view,
     workbench: 'wallet',
     selectedWallet: wallet.id,
-    lockToSelection: false,
-    dimensions: 2,
   };
   return workspace;
 }

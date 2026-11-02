@@ -84,7 +84,7 @@ export default function App() {
             >
               <span className="tab-network">{s.data.network === 'mainnet' ? 'M' : 'T'}</span>
               <span>{s.data.name}</span>
-              {(s.revision !== s.savedRevision || app.pendingGraphWorkspace === s.data.id) && (
+              {s.revision !== s.savedRevision && (
                 <span aria-label="Unsaved changes" className="dirty-dot">
                   ●
                 </span>

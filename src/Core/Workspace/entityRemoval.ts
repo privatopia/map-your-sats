@@ -280,12 +280,6 @@ export function removeWorkspaceEntity(workspace: Workspace, reference: string): 
     view: {
       ...workspace.view,
       hiddenNodeIds: workspace.view.hiddenNodeIds?.filter((id) => !affected.has(id)),
-      graphSnapshot: workspace.view.graphSnapshot
-        ? {
-            ...workspace.view.graphSnapshot,
-            nodes: workspace.view.graphSnapshot.nodes.filter((node) => !affected.has(node.id)),
-          }
-        : undefined,
       filters: filters
         ? {
             ...filters,

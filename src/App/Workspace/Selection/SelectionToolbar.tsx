@@ -16,7 +16,7 @@ export interface SelectionToolbarProps {
   active?: boolean;
   workspace: Workspace;
   selection: EntitySelection;
-  /** Selected entities currently drawn on the canvas, for an honest scope note. */
+  /** Selected entities currently listed in Entities, for an honest scope note. */
   visibleSelectedCount: number;
   hiddenSelectedCount: number;
   /** Explicit match scope offered for one-step selection, without context nodes. */
@@ -103,12 +103,12 @@ export function SelectionToolbar({
         <CheckSquare size={13} aria-hidden="true" />
         <strong>{count.toLocaleString('en-US')} selected</strong>
         {count > 0 && hiddenSelectedCount > 0 && (
-          <small title="Filters or manual hiding keep these selected entities off the canvas. Batch actions still apply to the full selection shown here.">
-            {hiddenSelectedCount.toLocaleString('en-US')} not on canvas
+          <small title="Filters or manual hiding keep these selected entities out of the Entities list. Batch actions still apply to the full selection shown here.">
+            {hiddenSelectedCount.toLocaleString('en-US')} not listed
           </small>
         )}
         {count > 0 && hiddenSelectedCount === 0 && visibleSelectedCount === count && (
-          <small>all on canvas</small>
+          <small>all listed</small>
         )}
       </span>
       {matching && matching.ids.length > 0 && (
@@ -175,7 +175,7 @@ export function SelectionToolbar({
           </label>
           <button
             type="button"
-            title="Hide the selected entities from the canvas. Their data and annotations remain."
+            title="Hide the selected entities from the Entities list. Their data and annotations remain."
             onClick={() => onSetHidden(ids, true)}
           >
             <EyeOff size={13} /> Hide
@@ -191,7 +191,7 @@ export function SelectionToolbar({
           )}
           <button
             type="button"
-            title="Show only the selected entities on the canvas. The isolation chip clears it again."
+            title="List only the selected entities and start Flow from their transactions. Clearing the filter lists everything again."
             onClick={() => onIsolate(ids)}
           >
             <Focus size={13} /> Isolate

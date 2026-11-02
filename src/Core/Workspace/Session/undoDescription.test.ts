@@ -114,7 +114,7 @@ describe('undo action descriptions', () => {
     expect(
       describeWorkspaceChange(before, {
         ...before,
-        view: { ...before.view, glow: !before.view.glow, sizeBy: 'degree' },
+        view: { ...before.view, showAddresses: !before.view.showAddresses, prefetchDepth: 1 },
       }),
     ).toBe('Change view');
   });

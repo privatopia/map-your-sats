@@ -25,7 +25,7 @@ describe('quiet observation context deltas', () => {
     };
     const before = workspace();
     delete before.chainData.transactions[a];
-    const after = { ...before, view: { ...before.view, glow: false } };
+    const after = { ...before, view: { ...before.view, showAddresses: true } };
     expect(carryObservationContext(history, before, after)).toBe(history);
   });
   it('applies only changed transaction scopes and provenance, retaining unrelated historical context', () => {

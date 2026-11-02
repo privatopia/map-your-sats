@@ -38,15 +38,6 @@
 .workbench-toolbar:not(.mode-graph) .lookup-controls {
   display: none;
 }
-.graph-filter-status {
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-}
-.graph-filter-status button {
-  padding: 3px 7px;
-  font-size: var(--text-xs);
-}
 @media (max-width: 600px) {
   .workbench-nav {
     flex-wrap: wrap;

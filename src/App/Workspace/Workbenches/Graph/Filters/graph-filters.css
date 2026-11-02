@@ -39,9 +39,6 @@
 .filter-field-error {
   color: var(--color-warn, #e4af67);
 }
-.filter-amount-field .small-amount-control select {
-  width: 100%;
-}
 .filter-popover-actions {
   display: flex;
   justify-content: flex-end;
