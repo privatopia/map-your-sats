@@ -107,10 +107,40 @@ export function createApp(
   // Discovery is independent of health: an unavailable pair cannot hide another.
   app.get('/api/networks', (_req, res) => {
     const spenderIndexNetworks = networks.spenderIndexNetworks();
+    const priceNetworks = networks.priceNetworks();
     res.json({
       networks: networks.configured(),
       ...(spenderIndexNetworks.length ? { spenderIndexNetworks } : {}),
+      ...(priceNetworks.length ? { priceNetworks } : {}),
     });
+  });
+  // Read-only: the whole historical price series of the user's own mempool instance.
+  app.get('/api/prices', async (req, res) => {
+    let selectedNetwork: Network | undefined;
+    try {
+      const pair = networks.get(req.query.network);
+      selectedNetwork = pair.config.network;
+      if (!pair.prices)
+        throw new SafeError(
+          `Historical prices are not configured for ${pair.config.network}`,
+          404,
+          'prices_not_configured',
+        );
+      const body = await pair.prices.historical(req.query.currency, requestSignal(res));
+      if (!res.headersSent) res.type('json').send(body);
+    } catch (error) {
+      logFailure({
+        component: 'mempool',
+        operation: 'historical-price',
+        ...(selectedNetwork ? { network: selectedNetwork } : {}),
+        error,
+      });
+      if (!res.headersSent)
+        res.status(error instanceof SafeError ? error.status : 502).json({
+          error: errorMessage(error),
+          ...(error instanceof SafeError && error.code ? { code: error.code } : {}),
+        });
+    }
   });
   app.get('/api/status', async (req, res) => {
     let failure: { component: 'bitcoin-rpc' | 'electrum' | 'http-api'; operation: string } = {

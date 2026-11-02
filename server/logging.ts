@@ -1,7 +1,7 @@
 import type { Network } from './config';
 import { SafeError } from './errors';
 
-type Component = 'bitcoin-rpc' | 'electrum' | 'http-api';
+type Component = 'bitcoin-rpc' | 'electrum' | 'http-api' | 'mempool';
 
 interface Failure {
   readonly component: Component;
