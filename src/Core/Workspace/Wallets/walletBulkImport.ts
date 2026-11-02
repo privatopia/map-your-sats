@@ -1,3 +1,5 @@
+import { base58check } from '@scure/base';
+import { sha256 } from '@noble/hashes/sha2.js';
 import { parseExtendedPublicKey, type Network, type ScriptType } from '../../Bitcoin';
 import { fetchHistory } from '../../ChainData/api';
 import {
@@ -9,8 +11,8 @@ import {
 } from './walletDerivation';
 import { MAX_WALLET_NAME_LENGTH, type Wallet } from './wallets';
 
-/** One wallet line or BIP329 `xpub` record before validation. Private material never
- * survives parsing: the key is dropped and `privateKey` is set instead. */
+/** One wallet line or BIP329 `xpub` record before validation. Text holding private material
+ * is rejected whole before parsing; `privateKey` marks a key that validation found private. */
 export interface BulkWalletEntry {
   line: number;
   name: string;
@@ -29,7 +31,7 @@ export interface BulkWalletCandidate extends BulkWalletEntry {
 }
 
 export const MAX_BULK_WALLET_ENTRIES = 100;
-const MAX_BULK_TEXT_BYTES = 5_000_000;
+export const MAX_BULK_TEXT_BYTES = 5_000_000;
 export const WALLET_SCRIPT_TYPES: readonly ScriptType[] = [
   'p2wpkh',
   'p2tr',
@@ -50,16 +52,52 @@ const typeAliases: Record<string, WalletScriptPolicy> = {
   'lnd-hybrid': LND_HYBRID_NESTED,
 };
 
-/** Extended private keys (any SLIP132 prefix) and WIF private keys. */
-function looksPrivate(value: string): boolean {
-  return (
-    /^[xyztuvYZUV]prv[1-9A-HJ-NP-Za-km-z]{100,}$/.test(value) ||
-    /^[5KLc9][1-9A-HJ-NP-Za-km-z]{50,51}$/.test(value)
-  );
+/** Text holding private material. Nothing from it is imported or kept. */
+export class BulkImportPrivateKeyError extends Error {
+  constructor(source: 'text' | 'file') {
+    super(`This ${source} contains a private key or seed phrase. Nothing was imported or kept.`);
+    this.name = 'BulkImportPrivateKeyError';
+  }
 }
 
-function privateEntry(line: number): BulkWalletEntry {
-  return { line, name: '', key: '', privateKey: true, error: 'Private key rejected' };
+const BASE58 = '1-9A-HJ-NP-Za-km-z';
+/** Extended private keys under any SLIP132 or similar prefix, also inside descriptors. */
+const EXTENDED_PRIVATE_KEY = new RegExp(`(?<![${BASE58}])[a-zA-Z]prv[${BASE58}]{100,}`);
+const WIF_CANDIDATE = new RegExp(`(?<![${BASE58}])[5KLc9][${BASE58}]{50,51}(?![${BASE58}])`, 'g');
+/** A raw 32-byte private key in hex. */
+const RAW_HEX_KEY = /(?<![0-9a-fA-F])[0-9a-fA-F]{64}(?![0-9a-fA-F])/;
+/**
+ * A seed phrase: at least 12 consecutive lowercase words of 3 to 8 letters, the shape of every
+ * BIP39 English word. No wordlist is bundled, so this is a conservative heuristic that may also
+ * match ordinary lowercase prose of that length.
+ */
+const SEED_PHRASE = /(?<![a-zA-Z])(?:[a-z]{3,8}\s+){11,}[a-z]{3,8}(?![a-zA-Z])/;
+const wifCodec = base58check(sha256);
+
+/** A WIF key: version 0x80 (mainnet) or 0xef (test networks), 32 bytes, optional 0x01. */
+function isWif(candidate: string): boolean {
+  try {
+    const payload = wifCodec.decode(candidate);
+    return (
+      (payload[0] === 0x80 || payload[0] === 0xef) &&
+      (payload.length === 33 || (payload.length === 34 && payload[33] === 0x01))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when `text` holds an extended private key, a WIF key, a seed phrase or, unless
+ * `rawHex` is false, a 64-character hex key. Searches anywhere, not only whole fields.
+ */
+export function containsPrivateMaterial(text: string, options: { rawHex?: boolean } = {}): boolean {
+  return (
+    EXTENDED_PRIVATE_KEY.test(text) ||
+    [...text.matchAll(WIF_CANDIDATE)].some((match) => isWif(match[0])) ||
+    SEED_PHRASE.test(text) ||
+    (options.rawHex !== false && RAW_HEX_KEY.test(text))
+  );
 }
 
 function checkSize(text: string) {
@@ -71,6 +109,7 @@ function checkSize(text: string) {
  * the script type. Blank lines and lines starting with # are ignored. */
 export function parseWalletLines(text: string): BulkWalletEntry[] {
   checkSize(text);
+  if (containsPrivateMaterial(text)) throw new BulkImportPrivateKeyError('text');
   const entries: BulkWalletEntry[] = [];
   for (const [index, raw] of text.replace(/^﻿/, '').split(/\r?\n/).entries()) {
     const content = raw.trim();
@@ -78,10 +117,6 @@ export function parseWalletLines(text: string): BulkWalletEntry[] {
     const line = index + 1;
     const separator = content.includes('\t') ? '\t' : content.includes('|') ? '|' : ';';
     const fields = content.split(separator).map((field) => field.trim());
-    if (fields.some(looksPrivate)) {
-      entries.push(privateEntry(line));
-      continue;
-    }
     if (fields.length === 1) fields.unshift('');
     const [name, key, type, ...extra] = fields;
     const entry: BulkWalletEntry = { line, name: name.slice(0, MAX_WALLET_NAME_LENGTH), key };
@@ -107,6 +142,29 @@ function originScriptType(origin: unknown): ScriptType | undefined {
   ];
 }
 
+/** BIP329 types whose `ref` is a public transaction, output, address or public key reference. */
+const PUBLIC_REFERENCE_TYPES = new Set(['tx', 'input', 'output', 'addr', 'pubkey']);
+
+/** A 64-character hex key in any string of a BIP329 row, except public `ref` identifiers. */
+function hasRawHexKey(row: unknown): boolean {
+  const record =
+    row && typeof row === 'object' && !Array.isArray(row) ? (row as Record<string, unknown>) : {};
+  const publicRef = typeof record.type === 'string' && PUBLIC_REFERENCE_TYPES.has(record.type);
+  const strings = (value: unknown): string[] =>
+    typeof value === 'string'
+      ? [value]
+      : value && typeof value === 'object'
+        ? Object.values(value).flatMap(strings)
+        : [];
+  const values =
+    record === row
+      ? Object.entries(record).flatMap(([field, value]) =>
+          field === 'ref' && publicRef ? [] : strings(value),
+        )
+      : strings(row);
+  return values.some((value) => RAW_HEX_KEY.test(value));
+}
+
 /** Take the `xpub` records of a BIP329 JSONL file; the label becomes the wallet name and
  * a descriptor `origin` such as `wpkh(...)` supplies the script type. */
 export function parseBip329Wallets(content: string): {
@@ -114,6 +172,10 @@ export function parseBip329Wallets(content: string): {
   ignored: number;
 } {
   checkSize(content);
+  // Transaction and output references are 64-character hex, so raw hex keys are searched
+  // in every other field below.
+  if (containsPrivateMaterial(content, { rawHex: false }))
+    throw new BulkImportPrivateKeyError('file');
   const entries: BulkWalletEntry[] = [];
   let ignored = 0;
   for (const [index, text] of content.replace(/^﻿/, '').split(/\r?\n/).entries()) {
@@ -122,9 +184,11 @@ export function parseBip329Wallets(content: string): {
     try {
       row = JSON.parse(text);
     } catch {
+      if (RAW_HEX_KEY.test(text)) throw new BulkImportPrivateKeyError('file');
       ignored++;
       continue;
     }
+    if (hasRawHexKey(row)) throw new BulkImportPrivateKeyError('file');
     if (!row || typeof row !== 'object' || Array.isArray(row)) {
       ignored++;
       continue;
@@ -135,10 +199,6 @@ export function parseBip329Wallets(content: string): {
       continue;
     }
     const key = record.ref.trim();
-    if (looksPrivate(key)) {
-      entries.push(privateEntry(index + 1));
-      continue;
-    }
     entries.push({
       line: index + 1,
       name:

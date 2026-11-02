@@ -71,15 +71,12 @@ it('previews pasted wallets, detects types, skips duplicates and adds the select
         `Nested\t${ypub}`,
         `Vault;${xpub}`,
         `Empty | ${quietXpub}`,
-        `Hot | ${xprv}`,
       ].join('\n'),
     },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Review wallets' }));
 
   expect(within(rowFor('Savings copy')).getByText('Already in workspace as Savings')).toBeDefined();
-  expect(screen.getByText('Private key rejected · not kept')).toBeDefined();
-  expect(screen.queryByText(new RegExp(xprv.slice(0, 20)))).toBeNull();
   await waitFor(() =>
     expect(
       within(rowFor('Vault')).getByText('Several types have activity · choose one'),
@@ -112,11 +109,6 @@ it('previews pasted wallets, detects types, skips duplicates and adds the select
     ['Vault', xpub, 'p2tr'],
     ['Cold', quietXpub, 'p2wpkh'],
   ]);
-
-  fireEvent.click(screen.getByRole('button', { name: 'Edit list' }));
-  expect(
-    (screen.getByRole('textbox', { name: 'Wallets' }) as HTMLTextAreaElement).value,
-  ).not.toContain(xprv);
 });
 
 it('lets the user pick a type when activity cannot be checked', () => {
@@ -210,4 +202,87 @@ it('adds a hybrid LND row with native change when the user picks that type', () 
     scriptType: 'p2sh-p2wpkh',
     changeScriptType: 'p2wpkh',
   });
+});
+
+// The BIP39 test vector for an all-zero seed, and the Bitcoin wiki's WIF and raw key examples.
+const seed =
+  'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+const wif = '5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ';
+const rawKey = '0c28fca386c7a227600b2fe50b7cae11ec86d3bf1fbe471be89827e19d72aa1d';
+const PRIVATE_TEXT =
+  'This text contains a private key or seed phrase. Nothing was imported or kept.';
+
+function renderBulk(onAdd = vi.fn()) {
+  render(
+    createElement(BulkWalletImport, {
+      network: 'mainnet',
+      existingWallets: [],
+      canDetect: false,
+      onAdd,
+    }),
+  );
+  return onAdd;
+}
+
+it.each([
+  ['an extended private key', `Savings | ${ypub}\nHot | ${xprv}`],
+  ['a descriptor with an extended private key', `Hot | wpkh([d34db33f/84h/0h/0h]${xprv}/0/*)`],
+  ['a seed phrase as the wallet name', `Savings | ${ypub}\n${seed} | ${xpub}`],
+  ['a WIF key', `Savings | ${ypub}\nPaper;${wif}`],
+  ['a raw hex key', `Raw | ${rawKey}`],
+])('rejects the whole list and clears it when it holds %s', (_kind, value) => {
+  const onAdd = renderBulk();
+  const list = screen.getByRole('textbox', { name: 'Wallets' }) as HTMLTextAreaElement;
+  fireEvent.change(list, { target: { value } });
+  fireEvent.click(screen.getByRole('button', { name: 'Review wallets' }));
+  expect(screen.getByRole('alert').textContent).toBe(PRIVATE_TEXT);
+  expect(list.value).toBe('');
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(onAdd).not.toHaveBeenCalled();
+});
+
+it('rejects a BIP329 file with a private descriptor and keeps nothing from it', async () => {
+  renderBulk();
+  const list = screen.getByRole('textbox', { name: 'Wallets' }) as HTMLTextAreaElement;
+  fireEvent.change(list, { target: { value: `Savings | ${ypub}` } });
+  const content = [
+    JSON.stringify({ type: 'xpub', ref: ypub, label: 'From Sparrow' }),
+    JSON.stringify({ type: 'xpub', ref: `wpkh(${xprv}/0/*)`, label: 'Hot' }),
+  ].join('\n');
+  fireEvent.change(screen.getByTestId('bulk-wallet-file'), {
+    target: { files: [new File([content], 'labels.jsonl')] },
+  });
+  await waitFor(() =>
+    expect(screen.getByRole('alert').textContent).toBe(
+      'This file contains a private key or seed phrase. Nothing was imported or kept.',
+    ),
+  );
+  expect(list.value).toBe('');
+  expect(screen.queryByDisplayValue('From Sparrow')).toBeNull();
+});
+
+it('refuses to add a wallet whose edited name is a seed phrase', () => {
+  const onAdd = renderBulk();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Wallets' }), {
+    target: { value: `Nested | ${ypub}` },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Review wallets' }));
+  fireEvent.change(screen.getByDisplayValue('Nested'), { target: { value: seed } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add 1 wallet' }));
+  expect(onAdd).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert').textContent).toMatch(/wallet name contains a private key/);
+  expect(screen.queryByDisplayValue(seed)).toBeNull();
+  expect((screen.getByRole('textbox', { name: 'Wallets' }) as HTMLTextAreaElement).value).toBe('');
+});
+
+it('refuses an oversized label file without reading it', async () => {
+  renderBulk();
+  const file = new File(['{}'], 'labels.jsonl');
+  Object.defineProperty(file, 'size', { value: 6_000_000 });
+  const text = vi.spyOn(file, 'text');
+  fireEvent.change(screen.getByTestId('bulk-wallet-file'), { target: { files: [file] } });
+  await waitFor(() =>
+    expect(screen.getByRole('alert').textContent).toBe('The label file exceeds 5 MB.'),
+  );
+  expect(text).not.toHaveBeenCalled();
 });

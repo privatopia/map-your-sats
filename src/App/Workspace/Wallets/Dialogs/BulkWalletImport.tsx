@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { Network, ScriptType } from '../../../../Core/Bitcoin';
 import { short } from '../../../../Core/Formatting';
 import {
+  BulkImportPrivateKeyError,
   bulkWalletStatuses,
+  containsPrivateMaterial,
   createWalletKeyIndex,
   decideScriptType,
   detectWalletScriptTypes,
@@ -11,6 +13,7 @@ import {
   parseBip329Wallets,
   parseWalletLines,
   WALLET_SCRIPT_TYPES,
+  MAX_BULK_TEXT_BYTES,
   MAX_BULK_WALLET_ENTRIES,
   type BulkWalletCandidate,
   type BulkWalletEntry,
@@ -25,6 +28,8 @@ import {
 } from '../../../../Core/Workspace/Wallets/walletDerivation';
 
 const MAX_WALLETS = 100;
+const PRIVATE_NAME_MESSAGE =
+  'A wallet name contains a private key or seed phrase. Nothing was added or kept.';
 const typeNames: Record<ScriptType, string> = {
   p2wpkh: 'Native SegWit',
   p2tr: 'Taproot',
@@ -139,17 +144,30 @@ export function BulkWalletImport({
     );
   }
 
-  function addEntries(entries: BulkWalletEntry[], skipped: number) {
+  /** Private material is not kept anywhere: the list, the reviewed rows and the names. */
+  function rejectPrivate(message: string) {
+    detection.current?.abort();
+    setText('');
+    setRows(undefined);
+    setNotice('');
+    setError(message);
+  }
+
+  function addEntries(entries: BulkWalletEntry[], skipped: number, source: 'text' | 'file') {
     const keys = createWalletKeyIndex(existingWallets, network);
-    const added: Row[] = entries.map((entry) => {
-      const candidate = inspectBulkWalletEntry(entry, network);
+    const candidates = entries.map((entry) => inspectBulkWalletEntry(entry, network));
+    if (candidates.some((candidate) => candidate.privateKey)) {
+      rejectPrivate(new BulkImportPrivateKeyError(source).message);
+      return;
+    }
+    const added: Row[] = candidates.map((candidate) => {
       // A key already in the workspace keeps its existing type; no lookups needed.
       const existing =
         candidate.bip32Key && !candidate.scriptType ? keys.find(candidate.bip32Key) : undefined;
       const needsDetection = !!candidate.bip32Key && !candidate.scriptType && !existing;
       return {
         ...candidate,
-        name: candidate.name || (candidate.privateKey ? '' : `Wallet ${nextId.current + 1}`),
+        name: candidate.name || `Wallet ${nextId.current + 1}`,
         scriptType: candidate.scriptType ?? existing?.scriptType,
         changeScriptType: candidate.scriptType
           ? candidate.changeScriptType
@@ -177,31 +195,28 @@ export function BulkWalletImport({
         setError('Enter at least one wallet.');
         return;
       }
-      const privateLines = new Set(entries.filter((e) => e.privateKey).map((e) => e.line));
-      // Private keys are not kept anywhere, including the editable list.
-      if (privateLines.size)
-        setText(
-          text
-            .split(/\r?\n/)
-            .filter((_, index) => !privateLines.has(index + 1))
-            .join('\n'),
-        );
-      addEntries(entries, 0);
+      addEntries(entries, 0, 'text');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not read the wallet list.');
+      if (cause instanceof BulkImportPrivateKeyError) rejectPrivate(cause.message);
+      else setError(cause instanceof Error ? cause.message : 'Could not read the wallet list.');
     }
   }
 
   async function loadFile(file: File) {
+    if (file.size > MAX_BULK_TEXT_BYTES) {
+      setError('The label file exceeds 5 MB.');
+      return;
+    }
     try {
       const { entries, ignored } = parseBip329Wallets(await file.text());
       if (!entries.length) {
         setError('No public key records found in this file.');
         return;
       }
-      addEntries(entries, ignored);
+      addEntries(entries, ignored, 'file');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not read the label file.');
+      if (cause instanceof BulkImportPrivateKeyError) rejectPrivate(cause.message);
+      else setError(cause instanceof Error ? cause.message : 'Could not read the label file.');
     }
   }
 
@@ -417,6 +432,10 @@ export function BulkWalletImport({
           className="primary"
           disabled={!chosen.length || chosen.length > capacity}
           onClick={() => {
+            if (chosen.some((row) => containsPrivateMaterial(row.name))) {
+              rejectPrivate(PRIVATE_NAME_MESSAGE);
+              return;
+            }
             detection.current?.abort();
             onAdd(
               chosen.map((row) => ({
