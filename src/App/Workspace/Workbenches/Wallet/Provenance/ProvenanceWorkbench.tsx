@@ -6,15 +6,19 @@ import { exportInheritedLabels } from '../../../../../Core/Workspace/Provenance/
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import type { WorkspaceController } from '../../../useWorkspace';
 import { useWorkspaceProvenance } from '../../../useWorkspaceProvenance';
+import { usePossibleOwnWallets } from '../../../usePossibleOwnWallets';
+import { PossibleOwnWalletList } from './PossibleOwnWallets';
 import { CoinList, MixingList, SourceList } from './ProvenanceLists';
 import { InflowWorklist, OutflowWorklist, type ProvenanceEditing } from './ProvenanceWorklists';
 import { worklistProgress } from './provenanceView';
 import './provenance-workbench.css';
 
-export type ProvenanceSection = 'inflows' | 'outflows' | 'coins' | 'mixing' | 'sources';
+export type ProvenanceSection =
+  'inflows' | 'outflows' | 'possible' | 'coins' | 'mixing' | 'sources';
 const SECTIONS: { id: ProvenanceSection; label: string }[] = [
   { id: 'inflows', label: 'Inflows to label' },
   { id: 'outflows', label: 'Outflows to label' },
+  { id: 'possible', label: 'Possible own wallets' },
   { id: 'coins', label: 'Coins' },
   { id: 'mixing', label: 'Mixing' },
   { id: 'sources', label: 'Sources' },
@@ -47,6 +51,7 @@ export function ProvenanceWorkbenchView({
   const [newestFirst, setNewestFirst] = useState(false);
   const hasWallets = workspace.wallets.definitions.length > 0;
   const result = useWorkspaceProvenance(workspace, shown && hasWallets);
+  const possible = usePossibleOwnWallets(workspace, shown && hasWallets);
   const definitions = workspace.wallets.definitions;
   const network = workspace.network;
   const walletScripthashes = useMemo(
@@ -65,7 +70,7 @@ export function ProvenanceWorkbenchView({
         </button>
       </div>
     );
-  if (!result || !progress) return null;
+  if (!result || !progress || !possible) return null;
   const editing: ProvenanceEditing = {
     workspace,
     result,
@@ -74,10 +79,12 @@ export function ProvenanceWorkbenchView({
     onChange,
     onNotice,
     onOpenRecord,
+    possible,
   };
   const counts: Record<ProvenanceSection, number> = {
     inflows: result.worklists.inflows.length,
     outflows: result.worklists.outflows.length,
+    possible: possible.clusters.length,
     coins: result.coins.length,
     mixing: result.contaminationEvents.length,
     sources: result.sources.size,
@@ -149,6 +156,8 @@ export function ProvenanceWorkbenchView({
           walletScripthashes={walletScripthashes}
           toolbar={order}
         />
+      ) : section === 'possible' ? (
+        <PossibleOwnWalletList editing={editing} possible={possible} />
       ) : section === 'coins' ? (
         <CoinList viewing={editing} />
       ) : section === 'mixing' ? (

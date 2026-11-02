@@ -4,7 +4,8 @@ Derived, read-only provenance for every wallet output in the workspace. The user
 labels only the edges (who sent money in, who received money going out) and the
 engine carries those labels through every internal move between their wallets.
 
-Nothing here is persisted and there is no schema change. `computeProvenance` is a
+Provenance itself persists nothing. The only stored input it adds is human
+decisions about possible own wallets (see below). `computeProvenance` is a
 pure function of the workspace snapshot: memoize it on the immutable workspace
 reference (or on `chainData.transactions`, `wallets.definitions`,
 `annotations` and `counterparties`). Derived provenance is inherited context from
@@ -39,10 +40,12 @@ script match used by `buildWalletMatches` / `verifiedWalletAddresses`.
   carries the union of all its wallet inputs' sources and tags. Extra
   pseudo-sources: `Outside inputs <txid>` when non-wallet inputs are co-spent
   (replaced by any sender assigned to that transaction's wallet outputs;
-  `likelyCoinJoin` when there are >= 3 equal-value outputs and >= 2 foreign
-  inputs), and `Unknown (missing data)` (`missing`) when a wallet input's funding
-  output was not derived or an input's previous output is unavailable. Missing
-  data marks the output `incomplete`.
+  `likelyCoinJoin` when the transaction's structure matches a CoinJoin in the
+  shared detector `Core/ChainData/coinJoin.ts`: Whirlpool, Wasabi 1.x, WabiSabi,
+  JoinMarket or generic equal outputs, named by `coinJoinKind`), and
+  `Unknown (missing data)` (`missing`) when a wallet input's funding output was
+  not derived or an input's previous output is unavailable. Missing data marks
+  the output `incomplete`.
 - **Status.** `PROVENANCE_TAG_CLASSES` is the only tag matcher: `/^kyc$/i` and
   `/^(no[-_ ]?kyc|non[-_ ]?kyc)$/i`. Status is `mixed` with both, otherwise
   `kyc` / `nokyc`, with `+unknown` when any upstream contribution had no
@@ -65,6 +68,36 @@ script match used by `buildWalletMatches` / `verifiedWalletAddresses`.
 - **Order.** Block height (mempool, then unplaced, last), then txid, always
   parents before children. Spend cycles are broken defensively and resolve as
   missing data.
+
+## Possible own wallets
+
+`findPossibleOwnWallets(workspace)` (`possibleOwnWallets.ts`) finds paths A -> X
+-> B between known wallets (workspace wallets and confirmed unknown wallets)
+through outside addresses, using only loaded transactions: from each outside
+output a wallet paid, through loaded spenders, up to
+`POSSIBLE_OWN_WALLET_LIMITS.maxHops` (3) addresses, until a transaction spends
+into or out of a wallet. Transactions with more than 20 inputs or 10 outputs
+or a CoinJoin shape end a path. Union-find over forwarding and co-spending
+groups addresses into clusters. Each `PossibleOwnWallet` has `addresses`,
+`paths` (transactions, hops, source and destination wallets, `mixed`),
+`factors`, `logOdds` (prior `OWN_WALLET_SCORE.prior` plus the factor weights)
+and `score` (logistic). `byTransaction` maps the first and last transaction of
+each path to its best cluster, for worklist hints. Decided clusters are left
+out. It is a pure function of `network`, `chainData.transactions`,
+`wallets.definitions` and `annotations.ownWallets`; memoise on those
+(`App/Workspace/usePossibleOwnWallets.ts`).
+
+Decisions live in `annotations.ownWallets` (`Annotations/ownWallets.ts`):
+`{ id, status: 'confirmed' | 'rejected', name?, addresses }`, keyed by the
+smallest canonical address, never overlapping. `decideOwnWallet`,
+`renameOwnWallet` and `removeOwnWalletDecision` edit them. A suggestion that
+shares an address with a rejected decision stays hidden. Confirmed addresses
+enter `computeProvenance` through `addConfirmedOwnWallets`
+(`unknownWallets.ts`) as the pseudo-wallet `unknown:<id>` (`isUnknownWalletId`,
+`unknownWalletName`): transfers through them are internal and labels propagate.
+A script a workspace wallet derives stays with that wallet, and unknown wallets
+are never counterparty subjects, so an inflow paying only an unknown wallet has
+no sender picker.
 
 ## API
 
@@ -90,7 +123,7 @@ const result = computeProvenance(workspace); // ProvenanceResult
   own input/output IDs, `inputWalletIds` / `outputWalletIds` (the wallet side of
   senders/receivers), `senderSourceIds` (derived senders), `assignedSenderIds`,
   `externalOutputs` with `recipientIds`, `recipientIds`, `likelyCoinJoin`,
-  `incomplete`.
+  `coinJoinKind`, `incomplete`.
 - `recipients: Map<counterpartyId, { name, sourceIds }>`: the reverse closure.
 - `contaminationEvents`, `coins`, `incomplete`.
 - `worklists.inflows` (missing sender and/or KYC classification) and

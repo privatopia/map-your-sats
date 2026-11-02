@@ -10,13 +10,15 @@ import {
 } from '../../../../../../Core/Workspace/Counterparties/counterparties';
 import { walletTransactionCounterpartySubject } from '../../../../../../Core/Workspace/Counterparties/walletCounterpartySubjects';
 import { createWorkspace } from '../../../../../../Core/Workspace/createWorkspace';
+import { decideOwnWallet } from '../../../../../../Core/Workspace/Annotations/ownWallets';
 import { computeProvenance } from '../../../../../../Core/Workspace/Provenance/provenance';
 import type { Wallet } from '../../../../../../Core/Workspace/Wallets/wallets';
 import type { Workspace } from '../../../../../../Core/Workspace/workspace';
 import { provenanceStatusColor } from '../../../../../Controls/Display/provenanceStatus';
 import { provenancePerformanceWorkspace } from '../../../../../../../tests/fixtures/provenance-performance';
 import type { GraphTx } from '../explorerContract';
-import { normalizeTransaction } from './normalizeTransaction';
+import { analysis } from '../vendor/analysisStubs';
+import { createPrevoutResolver, normalizeTransaction } from './normalizeTransaction';
 import {
   classifyOutput,
   combineClassifications,
@@ -209,16 +211,36 @@ describe('provenance edge classes', () => {
 describe('provenance node styling', () => {
   const node = (n: number) => ({ txid: id(n), tx: graph(n) });
 
-  it('badges inflows, outflows, the first mixing and likely CoinJoins', () => {
+  it('badges inflows, outflows and the first mixing', () => {
     const labels = (n: number) => provider.nodeBadges!(node(n)).map((badge) => badge.label);
     expect(labels(1)).toEqual(['IN']);
     expect(labels(3)).toEqual(['OUT']);
     expect(labels(4)).toEqual(['MIX']);
     expect(labels(5)).toEqual([]);
-    expect(labels(8)).toEqual(['CJ']);
+    expect(labels(8)).toEqual([]);
     expect(labels(901)).toEqual([]);
-    const all = [1, 3, 4, 8].flatMap((n) => provider.nodeBadges!(node(n)));
+    const all = [1, 3, 4].flatMap((n) => provider.nodeBadges!(node(n)));
     expect(all.every((badge) => /^[A-Z]{2,3}$/.test(badge.label))).toBe(true);
+  });
+
+  it('leaves the CoinJoin badge to the explorer, which agrees with the engine', () => {
+    expect(result.transactions.get(id(8))?.coinJoinKind).toBe('joinmarket');
+    // The fetcher resolves previous outputs from loaded transactions, as here.
+    const resolved = normalizeTransaction(
+      transactions.find((t) => t.txid === id(8))!,
+      {
+        network: 'mainnet',
+        resolvePrevout: createPrevoutResolver({
+          network: 'mainnet',
+          transactions: Object.fromEntries(transactions.map((t) => [t.txid, t])),
+        }),
+      },
+    );
+    expect(analysis.classifyTx(resolved)).toMatchObject({
+      isCoinJoin: true,
+      coinJoinType: 'JoinMarket',
+    });
+    expect(analysis.classifyTx(graph(3)).isCoinJoin).toBe(false);
   });
 
   it('labels inflows by sender and outflows by recipient', () => {
@@ -263,5 +285,37 @@ describe('30-wallet fixture', () => {
     }
     expect(payments).toBeGreaterThan(0);
     expect(styled.legend).toHaveLength(5);
+  });
+});
+
+describe('confirmed unknown wallets', () => {
+  it('styles their outputs as own and badges the transactions that touch them', () => {
+    const through = [
+      tx(1, [attached(id(901), EXT + 1, 1.1)], [output(0, 1, 1)], 100),
+      tx(2, [spend(id(1), 0)], [output(0, EXT + 20, 0.7), output(1, 2, 0.29)], 101),
+      tx(3, [spend(id(2), 0)], [output(0, 3, 0.69)], 102),
+    ];
+    const workspace = createWorkspace('Unknown wallet styling', 'mainnet');
+    workspace.wallets.definitions = [W1, W2];
+    workspace.chainData.transactions = Object.fromEntries(through.map((t) => [t.txid, t]));
+    const confirmed = computeProvenance(
+      decideOwnWallet(workspace, { addresses: [addressOf(EXT + 20)], status: 'confirmed' }),
+    );
+    const styled = createProvenanceStyleProvider(confirmed, { version: 1 });
+    const graphOf = (n: number) =>
+      normalizeTransaction(through[n - 1], { network: 'mainnet' }) satisfies GraphTx;
+    const style = styled.edgeStyle!({
+      fromTxid: id(2),
+      toTxid: id(3),
+      outputIndices: [0],
+      fromTx: graphOf(2),
+      toTx: graphOf(3),
+    })!;
+    expect(classifyOutput(confirmed, id(2), 0)).toMatchObject({ unknownWallet: true });
+    expect(style.opacity).toBe(0.9);
+    expect(style.title).toMatch(/^Your unknown wallet, /);
+    expect(styled.nodeBadges!({ txid: id(3), tx: graphOf(3) }).map((b) => b.label)).toEqual(['UW']);
+    expect(styled.nodeBadges!({ txid: id(1), tx: graphOf(1) }).map((b) => b.label)).toEqual(['IN']);
+    expect(styled.legend?.map((entry) => entry.label)).toContain('UW: your unknown wallet');
   });
 });

@@ -21,6 +21,7 @@ import {
   walletNames,
 } from './provenanceView';
 import { ArrowUpRight, Network } from 'lucide-react';
+import { unknownWalletId } from '../../../../../Core/Workspace/Annotations/ownWallets';
 
 const PAGE = 50;
 const euro = (amount: number) =>
@@ -132,6 +133,13 @@ export function CoinList({ viewing }: { viewing: Viewing }) {
               {wallet.name}
             </option>
           ))}
+          {(workspace.annotations.ownWallets ?? [])
+            .filter((decision) => decision.status === 'confirmed')
+            .map((decision) => (
+              <option key={decision.id} value={unknownWalletId(decision)}>
+                {walletNames(workspace, [unknownWalletId(decision)])}
+              </option>
+            ))}
         </select>
       </div>
       <p className="provenance-keys small muted">Inherited from your labels</p>

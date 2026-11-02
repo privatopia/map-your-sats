@@ -7,6 +7,7 @@ import { WorkspacePersistenceImplementation } from './workspacePersistence';
 import { encryptWorkspace, decryptWorkspace } from './Codec/encryptedEnvelope';
 import { legacyWorkspace } from '../../../../tests/fixtures/legacyWorkspace';
 import { setTransactionFiat } from '../Annotations/fiat';
+import { decideOwnWallet } from '../Annotations/ownWallets';
 
 const password = 'public persistence facade fixture';
 
@@ -156,6 +157,56 @@ describe('public workspace persistence facade', () => {
         annotations: { entities: {}, fiat: { 'out:x': { currency: 'EUR', amount: 1 } } },
       }),
     ).toThrow();
+  });
+
+  it('keeps own wallet decisions through encryption, browser save and reopening', async () => {
+    const mine = [
+      'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+      'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
+    ];
+    const rejected = ['bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3'];
+    let workspace = createWorkspace('Public own wallet fixture', 'mainnet');
+    workspace = decideOwnWallet(workspace, {
+      addresses: mine,
+      status: 'confirmed',
+      name: 'Old phone',
+    });
+    workspace = decideOwnWallet(workspace, { addresses: rejected, status: 'rejected' });
+    let raw: string | null = null;
+    const persistence = new WorkspacePersistenceImplementation({
+      storage: { getItem: () => raw, setItem: (_key, value) => void (raw = value) },
+    });
+    await persistence.save(workspace, password);
+    expect(raw).not.toContain(mine[0]);
+    const reopened = await persistence.load(persistence.list()[0], password);
+    expect(reopened.annotations.ownWallets).toEqual([
+      {
+        id: [...mine].sort()[0],
+        status: 'confirmed',
+        name: 'Old phone',
+        addresses: [...mine].sort(),
+      },
+      { id: rejected[0], status: 'rejected', addresses: rejected },
+    ]);
+  });
+
+  it('rejects own wallet decisions that overlap or belong to another network', () => {
+    const workspace = createWorkspace('Public invalid own wallet fixture', 'mainnet');
+    const address = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+    const decision = (addresses: string[], status = 'confirmed') => ({
+      id: [...addresses].sort()[0],
+      status,
+      addresses,
+    });
+    for (const ownWallets of [
+      [decision([address]), decision([address], 'rejected')],
+      [decision(['tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx'])],
+      [{ ...decision([address]), id: 'other' }],
+      [decision([address], 'maybe')],
+    ])
+      expect(() =>
+        validateWorkspace({ ...workspace, annotations: { entities: {}, ownWallets } }),
+      ).toThrow();
   });
 
   it('rejects an aborted file read without making browser storage part of cancellation', async () => {

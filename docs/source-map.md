@@ -38,6 +38,7 @@ src/
       useWorkspaceOperation.ts      cancellable operation UI and feedback
       useWorkspaceHistory.ts        undo/redo UI actions
       useWorkspaceProvenance.ts     snapshot-cached provenance shared by Wallet, Provenance and Graph
+      usePossibleOwnWallets.ts      snapshot-cached possible own wallet suggestions
       Workbenches/
         workbenchHandoff.ts          deliberate cross-workbench handoff contract
         graphHandoffNavigation.ts   navigation and contextual return behavior
@@ -99,7 +100,7 @@ src/
       entityReferences.ts           factual workspace references, independent of Graph rendering
       annotationReferences.ts       human metadata subjects including counterparty identities
       Counterparties/               reusable identities and exact activity associations
-      Provenance/                   derived sender/tag propagation across all wallets
+      Provenance/                   derived sender/tag propagation, possible own wallets
         provenance.ts               the derivation, worklists, coins and contamination events
         inheritance.ts              which wallet review questions inheritance answers
         provenanceTags.ts           KYC/noKYC classification edits

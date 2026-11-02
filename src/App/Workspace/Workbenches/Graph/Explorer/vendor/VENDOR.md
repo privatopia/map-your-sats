@@ -30,24 +30,24 @@ Paths mirror upstream `src/` so files can be compared one to one:
 `components/viz/GraphExplorer.tsx`, `components/viz/graph/*`, `components/viz/shared/*`,
 `components/ui/CopyButton.tsx`, `hooks/*`, `lib/*`. Files added here:
 
-| File                            | Purpose                                                                                   |
-| ------------------------------- | ----------------------------------------------------------------------------------------- |
-| `TransactionGraphExplorer.tsx`  | Public component: owns `useGraphExpansion(fetcher)`, seeds roots                          |
-| `analysisStubs.ts`              | The one interface every remaining analysis call goes through, with conservative stubs     |
-| `explorer.css`                  | `cgx-` prefixed chrome styles on chaingraph tokens, replacing Tailwind                    |
-| `lib/i18n.ts`                   | `useTranslation` shim: renders `defaultValue` (or `defaultValue_other`), interpolates     |
-| `hooks/useTheme.ts`             | Single dark palette; re-renders on `data-accent-theme`, accent read from `--color-accent` |
-| `lib/network.ts`                | Network type and a prefix/charset address check (replaces descriptor-based validation)    |
-| `lib/api/types.ts`              | `Mempool*` names aliased to the contract's `Graph*` types                                 |
-| `lib/graph/outspends.ts`        | Outspend tri-state helpers: unknown spender, known unspent, one entry per output          |
-| `lib/graph/annotation-types.ts` | In-memory annotation and layout-mode types from `saved-graph-types.ts`                    |
-| `lib/labels/bip329.ts`          | Record type, `cut`, `userPart`, serializer (from `lib/wallet/bip329.ts`)                  |
-| `test/`                         | Fixture factory, render smoke test, network/storage scan                                  |
+| File                            | Purpose                                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------------------------- |
+| `TransactionGraphExplorer.tsx`  | Public component: owns `useGraphExpansion(fetcher)`, seeds roots                            |
+| `analysisStubs.ts`              | The one interface every remaining analysis call goes through: CoinJoins, conservative stubs |
+| `explorer.css`                  | `cgx-` prefixed chrome styles on chaingraph tokens, replacing Tailwind                      |
+| `lib/i18n.ts`                   | `useTranslation` shim: renders `defaultValue` (or `defaultValue_other`), interpolates       |
+| `hooks/useTheme.ts`             | Single dark palette; re-renders on `data-accent-theme`, accent read from `--color-accent`   |
+| `lib/network.ts`                | Network type and a prefix/charset address check (replaces descriptor-based validation)      |
+| `lib/api/types.ts`              | `Mempool*` names aliased to the contract's `Graph*` types                                   |
+| `lib/graph/outspends.ts`        | Outspend tri-state helpers: unknown spender, known unspent, one entry per output            |
+| `lib/graph/annotation-types.ts` | In-memory annotation and layout-mode types from `saved-graph-types.ts`                      |
+| `lib/labels/bip329.ts`          | Record type, `cut`, `userPart`, serializer (from `lib/wallet/bip329.ts`)                    |
+| `test/`                         | Fixture factory, render smoke test, network/storage scan                                    |
 
 ## Removed
 
 - Analysis pipeline (`analyzeTransactionSync`, all heuristics except the pure helpers in
-  `tx-utils.ts`), Boltzmann (worker, WASM, linkability and entropy edge modes, deterministic
+  `tx-utils.ts` and the CoinJoin detectors, which now live in Core, see below), Boltzmann (worker, WASM, linkability and entropy edge modes, deterministic
   chains, privacy gradient, link trace), heat map and sparkline, entity matching with the bundled
   entity and OFAC data, automatic change detection and suggestions, toxic change, ricochet labels,
   node relevance scoring and the trace-layer seeding that used it (`SET_ROOT_WITH_LAYERS`,
@@ -60,13 +60,32 @@ Paths mirror upstream `src/` so files can be compared one to one:
   hook in `GraphViewport.tsx`). Inline and modal render paths: the explorer renders one tree and
   the fullscreen button pins it over the page.
 
-## Stubbed (`analysisStubs.ts`)
+## CoinJoin detection (re-vendored into Core)
 
-- `classifyTx`: never a CoinJoin, never an entity. No CoinJoin or OFAC badges, no entity colours;
-  the CoinJoin and entity legend entries and filters are gone.
-- `isCoinJoinTx`: false, so connection search has nothing to stop at (the option is hidden).
-- `identifyChangeOutput`: follows a transaction with exactly one spendable output, otherwise stops
-  as ambiguous. Auto-trace still follows a manually marked change output for its first hop.
+Upstream's structural CoinJoin check (`isCoinJoinTx` in `lib/analysis/heuristics/coinjoin.ts`) and
+the detectors it calls (`coinjoin-detectors.ts`: Whirlpool, Wasabi 1.x, equal outputs, JoinMarket
+with its participant arithmetic; `wabisabi.ts`; `detectTx0` from `coinjoin-premix.ts`) plus their
+`tx-utils.ts` helpers live in `src/Core/ChainData/coinJoin.ts`, with the attribution header. Core
+holds them so Provenance and this explorer use one detector; Core never imports this folder.
+Differences from upstream:
+
+- Stonewall and simplified Stonewall are left out: a Stonewall is usually built by one wallet and
+  its two-equal-outputs shape is too common to stop a trace at.
+- Findings, scores, temporal pool checks, the single-entity hints (RBF, linked inputs, isolated
+  rounds) and `isLikelyCoinJoinTx` are left out. No data files, network or workers.
+- The detectors read a neutral shape with satoshi values (`CoinJoinCandidate`); `analysisStubs.ts`
+  converts explorer transactions to it and caches the answer per transaction object.
+
+## Analysis interface (`analysisStubs.ts`)
+
+- `classifyTx`: a CoinJoin by the detector above, labelled with its implementation (Whirlpool,
+  Wasabi 1.x, WabiSabi, JoinMarket or CoinJoin) on the node badge; never an entity. No OFAC badges,
+  no entity colours; the CoinJoin and entity legend entries and filters are gone.
+- `isCoinJoinTx`: the same detector. Find connection's "Stop at CoinJoins" budget option is back
+  and on by default; path scores treat a co-spending CoinJoin as ambiguous.
+- `identifyChangeOutput`: stops at a CoinJoin (`coinjoin`), follows a transaction with exactly one
+  spendable output, otherwise stops as ambiguous. Auto-trace still follows a manually marked change
+  output for its first hop.
 - `changeHint`: none; path scores fall back to `1 / max(inputs, outputs)` estimates.
 - `EMPTY_HEAT_MAP`: the heat map props stay wired but are always empty.
 
@@ -126,8 +145,9 @@ only), `connection-search`, `path-to-graph`, `path-scoring` (answers injected th
 interface), `auto-trace-logic` (peel chain only), `graph-labels-bip329`, `layout-*`,
 `edge-bundling`, `tx-type` (synthetic transactions only), `useGraphExplorerState`,
 `useKeyboardNavigation` (plus modifier keys), `usePanZoom`. Added: unknown-spender cases (including spent without a
-spender and short outspend arrays), provenance edge mode, root reuse, the render smoke test and
-the network/storage scan.
+spender and short outspend arrays), provenance edge mode, root reuse, the render smoke test,
+the network/storage scan and CoinJoin analysis (`test/coinJoinAnalysis.test.ts`); the detector's
+own cases are in `src/Core/ChainData/coinJoin.test.ts`.
 
 ## Licence
 

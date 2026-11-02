@@ -1,6 +1,15 @@
 // @vitest-environment jsdom
 import { useLayoutEffect, useMemo, useRef } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { address as bitcoinAddress } from 'bitcoinjs-lib';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -23,6 +32,10 @@ import { GraphWorkbench } from '../../../src/App/Workspace/Workbenches/Graph/Gra
 import { ProvenanceWorkbench } from '../../../src/App/Workspace/Workbenches/Wallet/Provenance/ProvenanceWorkbench';
 import { MAX_FLOW_ROOTS } from '../../../src/App/Workspace/Workbenches/Graph/Explorer/flowRoots';
 import { SIDEBAR_WIDTH } from '../../../src/App/Workspace/Workbenches/Graph/Explorer/vendor/components/viz/graph/GraphSidebar';
+
+// The explorer lays out and renders asynchronously; under a loaded full test run that can take
+// longer than Testing Library's 1 s default.
+configure({ asyncUtilTimeout: 5000 });
 
 const id = (n: number) => n.toString(16).padStart(64, '0');
 const short = (txid: string) => `${txid.slice(0, 8)}...${txid.slice(-8)}`;

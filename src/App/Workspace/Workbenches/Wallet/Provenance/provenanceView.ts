@@ -3,6 +3,7 @@ import type {
   ProvenanceResult,
 } from '../../../../../Core/Workspace/Provenance/provenance';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
+import { unknownWalletName } from '../../../../../Core/Workspace/Annotations/ownWallets';
 import {
   PROVENANCE_STATUS_GROUPS,
   provenanceStatusGroup,
@@ -18,9 +19,19 @@ export function transactionDate(workspace: Pick<Workspace, 'chainData'>, txid: s
   return transactionStatus(transaction).kind === 'mempool' ? 'Unconfirmed' : 'Unknown date';
 }
 
-export function walletNames(workspace: Pick<Workspace, 'wallets'>, ids: readonly string[]) {
+export function walletNames(
+  workspace: Pick<Workspace, 'wallets'> & {
+    annotations: Pick<Workspace['annotations'], 'ownWallets'>;
+  },
+  ids: readonly string[],
+) {
   return ids
-    .map((id) => workspace.wallets.definitions.find((wallet) => wallet.id === id)?.name ?? id)
+    .map(
+      (id) =>
+        workspace.wallets.definitions.find((wallet) => wallet.id === id)?.name ??
+        unknownWalletName(workspace.annotations.ownWallets, id) ??
+        id,
+    )
     .join(', ');
 }
 

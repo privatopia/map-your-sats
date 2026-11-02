@@ -811,6 +811,64 @@ result between the workbench, Graph and Wallet records; a worker was rejected
 because cloning the result costs more than deriving it. Wallet review treats
 moves between workspace wallets as answered by inheritance.
 
+### CoinJoin detection
+
+`src/Core/ChainData/coinJoin.ts` is upstream am-i-exposed's structural CoinJoin
+check (MIT, re-vendored with attribution): Whirlpool, Wasabi 1.x, WabiSabi,
+JoinMarket with its participant arithmetic and generic equal outputs, with the
+Whirlpool tx0 excluded. It lives in Core rather than the vendored explorer so
+Provenance and the Flow explorer share one detector without Core importing App;
+the explorer's `analysisStubs.ts` converts its transactions and delegates.
+Stonewall shapes are left out because a Stonewall is usually built by one
+wallet and two equal outputs are too common to stop a trace at. Provenance's
+`likelyCoinJoin` used to mean three equal outputs and two outside inputs; it now
+means the detector matched (with at least one outside input), which drops
+batches whose change returns to an input address and names the kind.
+
+### Possible own wallets (decision record)
+
+**Context.** Users move coins between their wallets through addresses no
+workspace wallet derives (old devices, wallets never added, Lightning
+nodes). Provenance then shows a payment and an unlabelled inflow instead of an
+internal move, and labels stop propagating.
+
+**Decision.** `Provenance/possibleOwnWallets.ts` (Tier 0) walks forward from
+every outside output a workspace wallet paid, through loaded spenders only, to
+a transaction that spends into or out of a wallet, over at most three
+intermediate addresses. It never fetches: forward search is free locally
+because the spender index is built from loaded inputs. Transactions with more
+than 20 inputs, more than 10 outputs or a CoinJoin shape end a path.
+Intermediate addresses are grouped with union-find over forwarding (consecutive
+hops) and co-spending (spent by one transaction). Each cluster gets a log-odds
+score from a prior of -1 plus visible factors: all inputs traced to known
+wallets with nothing else received (+3), an outside input joining (-3, the path
+stays as a mixed edge), forwarded in full within fees (+1.5), the source
+wallet's script type (+0.5), forwarded within 6 blocks (+0.5) and a round
+amount paid in (-1). A hypothesis, never proof.
+
+Only decisions are stored, in the optional `annotations.ownWallets` (version 8,
+no migration, encrypted with the workspace), each with its addresses and keyed
+by the smallest one. Suggestions are recomputed and memoised on the snapshot
+like provenance (`usePossibleOwnWallets`). A suggestion sharing an address with
+a rejected decision is hidden, so a rejection survives re-detection after more
+history loads; confirming merges overlapping decisions. A confirmed decision
+enters Provenance through one call (`Provenance/unknownWallets.ts`) that adds
+its scripts to the own-script set as the pseudo-wallet `unknown:<key>`; a script
+a workspace wallet already derives stays with that wallet, and pseudo-wallets
+never become counterparty subjects. Unconfirmed suggestions do not change the
+computation. The hook is isolated so other own-script sources can sit beside
+it.
+
+**Rejected alternatives.** Storing suggestions would go stale whenever chain
+data changes; keying decisions by a hash of all members would lose a decision
+whenever the cluster grows. Running detection inside `computeProvenance` would
+couple two independent results and slow every recomputation.
+
+**Later tiers.** Tier 1 fetches parents of the outside inputs of inflows
+backward from the node (input txids and verbosity-2 prevouts are free); Tier 2
+adds one forward hop with batched spender lookups. Both need a resumable job
+and an encrypted transaction cache, which Tier 0 avoids.
+
 ## Analysis
 
 `analysisTools` in `src/Core/Workspace/Analysis/analysis.ts` is the public registry view.

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { canonicalAnnotationReference } from '../annotationReferences';
 import type { Network } from '../../Bitcoin/index';
 import { fiatRecordsSchema } from './fiat';
+import { ownWalletDecisionsSchema } from './ownWallets';
 export const MAX_ANNOTATION_NOTE_LENGTH = 10_000;
 export const MAX_TAG_NAME_LENGTH = 100;
 const text = z.string().max(MAX_ANNOTATION_NOTE_LENGTH);
@@ -90,4 +91,6 @@ export const annotationsSchema = z.object({
   tags: workspaceTagsSchema.optional(),
   /** Optional since workspace version 8; older documents simply have none. */
   fiat: fiatRecordsSchema.optional(),
+  /** Decisions about possible own wallets; optional since workspace version 8. */
+  ownWallets: ownWalletDecisionsSchema.optional(),
 });

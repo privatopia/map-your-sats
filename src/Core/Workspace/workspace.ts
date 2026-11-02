@@ -25,6 +25,7 @@ import {
   type WorkspaceTag,
 } from './Annotations/annotations';
 import type { FiatRecords } from './Annotations/fiat';
+import { parseOwnWalletDecisions, type OwnWalletDecision } from './Annotations/ownWallets';
 
 import { addressToScriptHash, type Network } from '../Bitcoin/index';
 import { inspectExtendedPublicKey, verifyDerivedAddresses } from './Wallets/walletDerivation';
@@ -64,6 +65,8 @@ export interface WorkspaceDocument {
     tags?: WorkspaceTag[];
     /** Recorded fiat values of purchases and sales, keyed by `tx:<txid>`. */
     fiat?: FiatRecords;
+    /** Confirmed or rejected possible own wallets, keyed by their smallest address. */
+    ownWallets?: OwnWalletDecision[];
   };
   analysis: { findings: AnalysisFinding[] };
   /** Explicit human identities and scoped relationships, independent of wallet lifetime. */
@@ -119,6 +122,11 @@ export function validateWorkspace(data: unknown, verifyDerivation = true): Works
     parsed.view.hiddenNodeIds = parseHiddenNodeIds(parsed.view.hiddenNodeIds, parsed.network);
   if (parsed.annotations.tags !== undefined)
     parsed.annotations.tags = parseWorkspaceTags(parsed.annotations.tags, parsed.network);
+  if (parsed.annotations.ownWallets !== undefined)
+    parsed.annotations.ownWallets = parseOwnWalletDecisions(
+      parsed.annotations.ownWallets,
+      parsed.network,
+    );
   if (parsed.counterparties) parsed.counterparties = validateCounterparties(parsed);
   else validateCounterparties(parsed);
   for (const finding of parsed.analysis.findings) {

@@ -279,6 +279,20 @@ describe('computeProvenance', () => {
     expect(result.worklists.inflows).toEqual([]);
   });
 
+  it('does not call equal outputs a CoinJoin when the change returns to an input address', () => {
+    // Three equal outputs and two outside inputs, but the only other output pays back to the
+    // wallet input's address: no participant arithmetic fits, so this is a collaborative spend.
+    const batch = tx(
+      32,
+      [spend(id(1), 0), attached(id(933), EXT + 3, 1), attached(id(934), EXT + 4, 1)],
+      [output(0, 2, 0.9), output(1, EXT + 5, 0.9), output(2, EXT + 6, 0.9), output(3, 1, 0.05)],
+      200,
+    );
+    const result = computeProvenance(workspaceWith([T1, batch]));
+    expect(result.transactions.get(id(32))).toMatchObject({ kind: 'mixed', likelyCoinJoin: false });
+    expect(result.sources.get(`outside:${id(32)}`)?.likelyCoinJoin).toBe(false);
+  });
+
   it('falls back to label text, then to an unlabeled inflow source', () => {
     const labelled = tx(21, [attached(id(921), EXT + 1, 1)], [output(0, 1, 0.5)], 10);
     const unlabeled = tx(22, [attached(id(922), EXT + 1, 1)], [output(0, 3, 0.5)], 11);
@@ -303,7 +317,7 @@ describe('computeProvenance', () => {
     const coinjoin = tx(
       31,
       [spend(id(1), 0), attached(id(931), EXT + 3, 1), attached(id(932), EXT + 4, 1)],
-      [output(0, 2, 0.9), output(1, EXT + 5, 0.9), output(2, EXT + 6, 0.9), output(3, 1, 0.05)],
+      [output(0, 2, 0.9), output(1, EXT + 5, 0.9), output(2, EXT + 6, 0.9), output(3, 2, 0.05)],
       200,
     );
     let workspace = workspaceWith([T1, coinjoin]);
@@ -313,6 +327,7 @@ describe('computeProvenance', () => {
     const record = result.transactions.get(id(31))!;
     expect(record.kind).toBe('mixed');
     expect(record.likelyCoinJoin).toBe(true);
+    expect(record.coinJoinKind).toBe('joinmarket');
     const outsideId = `outside:${id(31)}`;
     expect(result.sources.get(outsideId)).toMatchObject({
       kind: 'outside-inputs',

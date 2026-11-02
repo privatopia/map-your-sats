@@ -1,5 +1,6 @@
 import { isOpReturn, outputScriptHash, sats, type TxOutput } from '../../Bitcoin';
 import { indexPreviousOutputs, type Transaction } from '../../ChainData';
+import { detectTransactionCoinJoin, type CoinJoinKind } from '../../ChainData/coinJoin';
 import { short } from '../../Formatting';
 import { canonicalAddress, outpointReference } from '../entityReferences';
 import {
@@ -17,6 +18,8 @@ import { createWalletOutputEvidenceResolver } from '../Wallets/walletOutputEvide
 import { readWalletUtxoCheck } from '../Wallets/WalletUtxos/walletUtxoCheck';
 import { reconcileWalletUtxos } from '../Wallets/WalletUtxos/walletUtxoObservation';
 import type { Workspace } from '../workspace';
+import { isUnknownWalletId } from '../Annotations/ownWallets';
+import { addConfirmedOwnWallets } from './unknownWallets';
 
 /** The single place that decides which tag names express a KYC classification. */
 export const PROVENANCE_TAG_CLASSES = Object.freeze({
@@ -56,7 +59,7 @@ export interface ProvenanceSource {
   /** Originating transaction for unlabeled-inflow and outside-inputs sources. */
   transactionId?: string;
   outputId?: string;
-  /** Outside inputs that look like a CoinJoin (>=3 equal outputs and >=2 foreign inputs). */
+  /** Outside inputs co-spent in a transaction whose structure matches a CoinJoin. */
   likelyCoinJoin?: boolean;
   /** Tags on the counterparty identity itself; they are inherited with this source. */
   tags: readonly string[];
@@ -130,7 +133,10 @@ export interface TransactionProvenance {
   assignedSenderIds: readonly string[];
   /** Union of recipients assigned to external outputs. */
   recipientIds: readonly string[];
+  /** Wallet inputs spent with outside inputs in a transaction shaped like a CoinJoin. */
   likelyCoinJoin: boolean;
+  /** The CoinJoin implementation the structure matches, when `likelyCoinJoin`. */
+  coinJoinKind?: CoinJoinKind;
   incomplete: boolean;
 }
 
@@ -207,7 +213,7 @@ export interface ProvenanceResult {
 export type ProvenanceWorkspace = Pick<Workspace, 'network' | 'counterparties'> & {
   chainData: Pick<Workspace['chainData'], 'transactions' | 'addressUtxos'>;
   wallets: Pick<Workspace['wallets'], 'definitions'>;
-  annotations: Pick<Workspace['annotations'], 'entities' | 'tags'>;
+  annotations: Pick<Workspace['annotations'], 'entities' | 'tags' | 'ownWallets'>;
 };
 
 export const MISSING_SOURCE_ID = 'missing';
@@ -324,6 +330,12 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       walletsByScript.set(address.scripthash, ids);
       walletAddressByScript.set(address.scripthash, address.address);
     }
+  addConfirmedOwnWallets(
+    walletsByScript,
+    walletAddressByScript,
+    workspace.annotations.ownWallets,
+    network,
+  );
   // Script hashes decide wallet membership; addresses are decoded only where they are used.
   const hashes = new Map<string, string | undefined>();
   const hashOf = (output: TxOutput): string | undefined => {
@@ -333,6 +345,13 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     return hashes.get(hex);
   };
   const addressOf = (output: TxOutput | undefined) => inspect(output).address;
+  const previousOutputOf = (input: { txid?: string; vout?: number }) => {
+    const parent = canonicalTransactionId(input.txid);
+    const resolution = parent ? prevouts.get(`${parent}:${input.vout}`) : undefined;
+    return resolution?.status === 'loaded' || resolution?.status === 'attached'
+      ? resolution.output
+      : undefined;
+  };
 
   // Tag membership index mirroring Annotations/tagMembership.listTagsForNode:
   // address membership extends to its outputs, never to transactions.
@@ -581,6 +600,8 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     const byWallet = new Map<string, string[]>();
     for (const anchor of anchors)
       for (const walletId of anchor.walletIds) {
+        // Counterparty relationships belong to workspace wallets, not confirmed unknown ones.
+        if (isUnknownWalletId(walletId)) continue;
         const ids = byWallet.get(walletId) ?? [];
         ids.push(anchor.id);
         byWallet.set(walletId, ids);
@@ -607,18 +628,11 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     const inputWalletIds = sortedUnique(ownInputs.flatMap((input) => input.walletIds));
     const outputWalletIds = sortedUnique(ownOutputs.flatMap((output) => output.walletIds));
     const ownInputIds = new Set(ownInputs.map((input) => input.id));
-    const equalValueCount = Math.max(
-      0,
-      ...Object.values(
-        transaction.vout.reduce<Record<string, number>>((counts, output) => {
-          const key = String(output.value);
-          counts[key] = (counts[key] ?? 0) + 1;
-          return counts;
-        }, {}),
-      ),
-    );
-    const likelyCoinJoin =
-      ownInputs.length > 0 && fact.foreignInputs.length >= 2 && equalValueCount >= 3;
+    const coinJoinKind =
+      ownInputs.length > 0 && fact.foreignInputs.length > 0
+        ? detectTransactionCoinJoin(transaction, network, previousOutputOf)
+        : undefined;
+    const likelyCoinJoin = coinJoinKind !== undefined;
     // Senders named by entity links on non-wallet input outputs/addresses (Review's "related" sources).
     const inputParties = entityParties(
       fact.foreignInputs.flatMap((input) => {
@@ -857,6 +871,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       assignedSenderIds,
       recipientIds: sortedUnique(externalOutputs.flatMap((output) => output.recipientIds)),
       likelyCoinJoin,
+      ...(coinJoinKind ? { coinJoinKind } : {}),
       incomplete: txIncomplete,
     });
   }
