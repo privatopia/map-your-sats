@@ -213,6 +213,11 @@ describe('reading lncli wallet accounts list', () => {
     expect(() =>
       readLndAccounts(JSON.stringify({ ...mainnetExport(), note: `backup ${xprv}` }), 'mainnet'),
     ).toThrow(expect.objectContaining({ code: 'private-key' }));
+    // The BIP39 test vector for an all-zero seed.
+    const seed = `${'abandon '.repeat(11)}about`;
+    expect(() =>
+      readLndAccounts(JSON.stringify({ ...mainnetExport(), note: seed }), 'mainnet'),
+    ).toThrow(expect.objectContaining({ code: 'private-key' }));
     expect(() => readLndAccounts('{"accounts": [', 'mainnet')).toThrow(
       expect.objectContaining({ code: 'format' }),
     );

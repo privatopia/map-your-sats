@@ -5,6 +5,7 @@ import {
   LND_HYBRID_NESTED,
   type WalletScriptPolicy,
 } from './walletDerivation';
+import { containsPrivateMaterial } from './privateMaterial';
 import {
   MAX_SCAN_FLOOR,
   MAX_WALLET_NAME_LENGTH,
@@ -54,9 +55,6 @@ export class LndImportError extends Error {
     this.name = 'LndImportError';
   }
 }
-
-/** Extended private keys under any SLIP132 prefix, anywhere in the text. */
-const PRIVATE_KEY = /[xyztuvYZUV]prv[1-9A-HJ-NP-Za-km-z]{100,}/;
 
 /** lnrpc.walletrpc.AddressType, by name and by enum number. */
 const ADDRESS_TYPES: Record<string, string> = {
@@ -120,10 +118,11 @@ function networkName(coin: number): string {
 }
 
 function rejectPrivateKeys(content: string) {
-  if (PRIVATE_KEY.test(content))
+  // Bare 64-character hex is ambiguous; only unambiguous key and seed formats are rejected.
+  if (containsPrivateMaterial(content, { rawHex: false }))
     throw new LndImportError(
       'private-key',
-      'This text contains a private key. Nothing was imported or kept.',
+      'This text contains a private key or seed phrase. Nothing was imported or kept.',
     );
 }
 
