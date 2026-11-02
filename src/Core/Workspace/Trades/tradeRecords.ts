@@ -12,6 +12,13 @@ import {
   type FiatEvidence,
   type FiatMethod,
 } from '../Annotations/fiat';
+import {
+  IMPORT_PAYMENT_TYPES,
+  importTemplatesSchema,
+  MAX_IMPORT_TEMPLATES,
+  validateImportTemplates,
+  type TradeImportTemplate,
+} from './import/templateRecords';
 
 /**
  * Persisted buys, sells and venue account movements (version 9). This is the one source of
@@ -25,7 +32,7 @@ import {
 export const TRADE_KINDS = ['buy', 'sell', 'withdrawal', 'deposit', 'fee'] as const;
 export type TradeKind = (typeof TRADE_KINDS)[number];
 
-export const PAYMENT_ACCOUNT_TYPES = ['cash', 'bank', 'card', 'other'] as const;
+export const PAYMENT_ACCOUNT_TYPES = IMPORT_PAYMENT_TYPES;
 export type PaymentAccountType = (typeof PAYMENT_ACCOUNT_TYPES)[number];
 
 export const COST_BASIS_METHODS = ['fifo', 'moving-average'] as const;
@@ -97,6 +104,8 @@ export interface TradeRecords {
   venueAccounts?: VenueAccount[];
   paymentAccounts?: PaymentAccount[];
   settings?: TradeSettings;
+  /** Saved CSV import mappings, found again by the header row of the next file. */
+  importTemplates?: TradeImportTemplate[];
 }
 
 export const MAX_TRADES = 50_000;
@@ -197,18 +206,26 @@ export const tradeRecordsSchema: z.ZodType<TradeRecords> = z.object({
     .max(MAX_PAYMENT_ACCOUNTS)
     .optional(),
   settings: z.object({ costBasis: z.enum(COST_BASIS_METHODS).optional() }).optional(),
+  importTemplates: importTemplatesSchema.optional(),
 });
 
 /** Count raw trade records before schema allocation, like the other workspace budgets. */
 export function assertTradeBudget(data: unknown): void {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return;
-  const raw = data as { entries?: unknown; venueAccounts?: unknown; paymentAccounts?: unknown };
+  const raw = data as {
+    entries?: unknown;
+    venueAccounts?: unknown;
+    paymentAccounts?: unknown;
+    importTemplates?: unknown;
+  };
   if (Array.isArray(raw.entries) && raw.entries.length > MAX_TRADES)
     throw new Error(`Workspace supports at most ${MAX_TRADES.toLocaleString('en-US')} trades.`);
   if (Array.isArray(raw.venueAccounts) && raw.venueAccounts.length > MAX_VENUE_ACCOUNTS)
     throw new Error(`Workspace supports at most ${MAX_VENUE_ACCOUNTS} venue accounts.`);
   if (Array.isArray(raw.paymentAccounts) && raw.paymentAccounts.length > MAX_PAYMENT_ACCOUNTS)
     throw new Error(`Workspace supports at most ${MAX_PAYMENT_ACCOUNTS} payment accounts.`);
+  if (Array.isArray(raw.importTemplates) && raw.importTemplates.length > MAX_IMPORT_TEMPLATES)
+    throw new Error(`Workspace supports at most ${MAX_IMPORT_TEMPLATES} import templates.`);
 }
 
 /** Whether two trades hold the same values, whatever their key order. */
@@ -253,6 +270,7 @@ export function validateTradeRecords(records: TradeRecords): TradeRecords {
     unique(account.id, 'payment account');
     payments.add(account.id);
   }
+  validateImportTemplates(records.importTemplates ?? []);
   const transactionTrades = new Set<string>();
   const movements = new Set<string>();
   for (const trade of records.entries) {
@@ -291,7 +309,8 @@ export function withTradeRecords<T extends { trades?: TradeRecords }>(
     !records.entries.length &&
     !records.venueAccounts?.length &&
     !records.paymentAccounts?.length &&
-    !records.settings?.costBasis
+    !records.settings?.costBasis &&
+    !records.importTemplates?.length
   ) {
     delete next.trades;
     return next;
@@ -300,5 +319,6 @@ export function withTradeRecords<T extends { trades?: TradeRecords }>(
   if (records.venueAccounts?.length) clean.venueAccounts = records.venueAccounts;
   if (records.paymentAccounts?.length) clean.paymentAccounts = records.paymentAccounts;
   if (records.settings?.costBasis) clean.settings = { costBasis: records.settings.costBasis };
+  if (records.importTemplates?.length) clean.importTemplates = records.importTemplates;
   return { ...next, trades: parseTradeRecords(clean) };
 }

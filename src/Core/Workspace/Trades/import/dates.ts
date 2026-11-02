@@ -16,20 +16,65 @@ const ZONES: Record<string, number> = {
   est: -5, edt: -4, cst: -6, cdt: -5, mst: -7, mdt: -6, pst: -8, pdt: -7,
 }; // prettier-ignore
 
+/** Minutes `timeZone` is ahead of UTC at the instant `utcMs`, from the runtime's zone data. */
+export function timeZoneOffset(timeZone: string, utcMs: number): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+  }).formatToParts(new Date(utcMs));
+  const part = (type: string) => Number(parts.find((entry) => entry.type === type)?.value ?? 0);
+  const local = Date.UTC(
+    part('year'),
+    part('month') - 1,
+    part('day'),
+    part('hour') % 24,
+    part('minute'),
+    part('second'),
+  );
+  return Math.round((local - Math.floor(utcMs / 1000) * 1000) / 60_000);
+}
+
+/** True when the runtime knows `timeZone` (an IANA name such as Europe/Berlin). */
+export function isTimeZone(timeZone: string): boolean {
+  if (timeZone === 'UTC') return true;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A local wall-clock time in `timeZone` as UTC milliseconds. Two passes settle DST changes. */
+function zonedToUtc(local: number, timeZone: string): number {
+  const first = local - timeZoneOffset(timeZone, local) * 60_000;
+  return local - timeZoneOffset(timeZone, first) * 60_000;
+}
+
+/** `offsetMinutes` undefined: the time has no zone of its own and is local to `timeZone`. */
 function iso(
   year: number,
   month: number,
   day: number,
-  hour = 0,
-  minute = 0,
-  second = 0,
-  offsetMinutes = 0,
+  hour: number,
+  minute: number,
+  second: number,
+  offsetMinutes: number | undefined,
+  timeZone: string,
 ): string | undefined {
   if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 60)
     return undefined;
   const local = Date.UTC(year, month - 1, day, hour, minute, Math.min(second, 59));
   const check = new Date(local);
   if (check.getUTCDate() !== day || check.getUTCMonth() !== month - 1) return undefined;
+  if (offsetMinutes === undefined)
+    return new Date(timeZone === 'UTC' ? local : zonedToUtc(local, timeZone)).toISOString();
   return new Date(local - offsetMinutes * 60_000).toISOString();
 }
 
@@ -67,6 +112,38 @@ const monthNumber = (name: string) =>
       .slice(0, 3)
   ];
 
+/** How the numeric dates of a file are ordered: year first, day first or month first. */
+export type DateOrder = 'ymd' | 'dmy' | 'mdy';
+
+/**
+ * The order of the numeric dates among `values`, or undefined when they fit more than one (every
+ * day of the month 12 or lower). ISO dates are year first; a first part above 12 is a day.
+ */
+export function detectDateOrder(values: readonly string[]): DateOrder | undefined {
+  let dayFirst = false;
+  let monthFirst = false;
+  let yearFirst = false;
+  for (const value of values) {
+    const text = value.trim();
+    if (/^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}/.test(text)) yearFirst = true;
+    const match = /^(\d{1,2})[./-](\d{1,2})[./-]\d{4}/.exec(text);
+    if (!match) continue;
+    if (+match[1] > 12) dayFirst = true;
+    if (+match[2] > 12) monthFirst = true;
+  }
+  if (dayFirst && !monthFirst) return 'dmy';
+  if (monthFirst && !dayFirst) return 'mdy';
+  if (yearFirst && !dayFirst && !monthFirst) return 'ymd';
+  return undefined;
+}
+
+export interface TimestampOptions {
+  /** Read `01/03/2025` as January 3 rather than 1 March. */
+  monthFirst?: boolean;
+  /** Zone of times written without one; UTC when absent. */
+  timeZone?: string;
+}
+
 /**
  * Reads the timestamp formats seen in exchange exports:
  * - ISO 8601 with or without a zone: `2024-01-15T14:30:00Z`, `2022-07-02T08:53:13+02:00`,
@@ -76,8 +153,14 @@ const monthNumber = (name: string) =>
  * - month names: `Jan 01 2026 10:33:55`, `Dec. 19, 2017, 02:10 PM`, `3 sty 2025, 08:23:04`
  * - Unix seconds or milliseconds
  */
-export function parseTimestamp(raw: string, options: { monthFirst?: boolean } = {}) {
-  const text = raw.trim().replace(/^(\d{4}-\d{2}-\d{2})T/, '$1 ');
+export function parseTimestamp(raw: string, options: TimestampOptions = {}) {
+  const zone = options.timeZone ?? 'UTC';
+  const text = raw
+    .trim()
+    .replace(/^(\d{4})[/.](\d{1,2})[/.](\d{1,2})/, (_, y: string, m: string, d: string) =>
+      [y, m.padStart(2, '0'), d.padStart(2, '0')].join('-'),
+    )
+    .replace(/^(\d{4}-\d{2}-\d{2})T/, '$1 ');
   if (!text) return undefined;
   if (/^\d{9,13}(\.\d+)?$/.test(text)) {
     const value = Number(text);
@@ -85,15 +168,15 @@ export function parseTimestamp(raw: string, options: { monthFirst?: boolean } = 
     return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
   }
   const time = clock(text.replace(/^\S+/, '')) ?? { hour: 0, minute: 0, second: 0 };
-  const offset = zoneOffset(text.replace(/^\d{4}-\d{2}-\d{2}/, '')) ?? 0;
+  const offset = zoneOffset(text.replace(/^\d{4}-\d{2}-\d{2}/, ''));
   let match = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
   if (match)
-    return iso(+match[1], +match[2], +match[3], time.hour, time.minute, time.second, offset);
+    return iso(+match[1], +match[2], +match[3], time.hour, time.minute, time.second, offset, zone);
   match = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})/.exec(text);
   if (match) {
     const [first, second] = [+match[1], +match[2]];
     const [day, month] = options.monthFirst ? [second, first] : [first, second];
-    return iso(+match[3], month, day, time.hour, time.minute, time.second, offset);
+    return iso(+match[3], month, day, time.hour, time.minute, time.second, offset, zone);
   }
   const words = text.replace(/,/g, ' ');
   match = /^(\d{1,2})\s+([^\d\s]+)\s+(\d{4})/.exec(words);
@@ -106,12 +189,13 @@ export function parseTimestamp(raw: string, options: { monthFirst?: boolean } = 
       time.minute,
       time.second,
       offset,
+      zone,
     );
   match = /^([^\d\s]+)\s+(\d{1,2})\s+(\d{4})/.exec(words);
   if (match && monthNumber(match[1])) {
     const rest = words.slice(match[0].length);
     const restTime = clock(rest) ?? { hour: 0, minute: 0, second: 0 };
-    const restOffset = zoneOffset(rest) ?? 0;
+    const restOffset = zoneOffset(rest);
     return iso(
       +match[3],
       monthNumber(match[1]),
@@ -120,6 +204,7 @@ export function parseTimestamp(raw: string, options: { monthFirst?: boolean } = 
       restTime.minute,
       restTime.second,
       restOffset,
+      zone,
     );
   }
   return undefined;

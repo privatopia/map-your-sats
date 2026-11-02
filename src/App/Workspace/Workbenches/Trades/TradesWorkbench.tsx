@@ -7,6 +7,7 @@ import {
   Link2,
   Plus,
   Wallet as WalletIcon,
+  Paperclip,
 } from 'lucide-react';
 import { download } from '../../../../Core/Browser/download';
 import {
@@ -827,12 +828,9 @@ export function TradesWorkbenchView({
                   {SORTABLE.map((column) => header(column.key, column.label, column.numeric))}
                   <th>Wallet or account</th>
                   {header('counterparty', 'Counterparty')}
-                  <th>Ramp</th>
                   {header('class', 'Class')}
                   <th>Payment</th>
-                  <th>Method</th>
                   <th>Reference</th>
-                  <th className="numeric">Evidence</th>
                 </tr>
               </thead>
               <tbody>
@@ -912,25 +910,53 @@ export function TradesWorkbenchView({
                           ''
                         )}
                       </td>
-                      <td>
-                        {names.counterparty(row.counterpartyId)}
-                        {row.partnerId && (
-                          <small className="muted"> with {names.counterparty(row.partnerId)}</small>
+                      <td className="trade-stacked">
+                        <span>
+                          {names.counterparty(row.counterpartyId)}
+                          {row.partnerId && (
+                            <small className="muted">
+                              {' '}
+                              with {names.counterparty(row.partnerId)}
+                            </small>
+                          )}
+                        </span>
+                        {(row.rampKind || row.platform) && (
+                          <small className="muted">
+                            {row.rampKind ? RAMP_KIND_NAMES[row.rampKind] : ''}
+                            {row.rampKind && row.platform ? ' · ' : ''}
+                            {row.platform}
+                          </small>
                         )}
                       </td>
-                      <td>
-                        {row.rampKind ? RAMP_KIND_NAMES[row.rampKind] : ''}
-                        {row.platform && <small className="muted"> {row.platform}</small>}
-                      </td>
                       <td>{row.kycStatus && <ProvenanceStatusBadge status={row.kycStatus} />}</td>
-                      <td>{names.paymentAccount(row.paymentAccountId)}</td>
-                      <td>{row.trade.method ? METHOD_NAMES[row.trade.method] : ''}</td>
-                      <td className="trade-ref">{row.trade.externalRef}</td>
-                      <td className="numeric">{row.trade.evidence?.length || ''}</td>
+                      <td className="trade-stacked">
+                        <span>{names.paymentAccount(row.paymentAccountId)}</span>
+                        {row.trade.method &&
+                          METHOD_NAMES[row.trade.method] !==
+                            names.paymentAccount(row.paymentAccountId) && (
+                            <small className="muted">{METHOD_NAMES[row.trade.method]}</small>
+                          )}
+                      </td>
+                      <td>
+                        <span className="trade-ref-cell">
+                          <span className="trade-ref" title={row.trade.externalRef}>
+                            {row.trade.externalRef}
+                          </span>
+                          {!!row.trade.evidence?.length && (
+                            <span
+                              className="trade-evidence"
+                              title={`${row.trade.evidence.length} evidence ${row.trade.evidence.length === 1 ? 'file' : 'files'}`}
+                            >
+                              <Paperclip size={11} aria-hidden="true" />
+                              {row.trade.evidence.length}
+                            </span>
+                          )}
+                        </span>
+                      </td>
                     </tr>
                     {selectedId === row.id && (
                       <tr className="trade-editor-row-host">
-                        <td colSpan={SORTABLE.length + 8} id={`trade-editor-${row.id}`}>
+                        <td colSpan={SORTABLE.length + 5} id={`trade-editor-${row.id}`}>
                           <TradeEditor
                             row={row}
                             editing={editing}

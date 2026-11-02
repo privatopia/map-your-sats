@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseTimestamp } from './dates';
+import { detectDateOrder, parseTimestamp } from './dates';
 
 describe('parseTimestamp', () => {
   it.each([
@@ -23,5 +23,21 @@ describe('parseTimestamp', () => {
     expect(parseTimestamp('01/03/2025', { monthFirst: true })).toBe('2025-01-03T00:00:00.000Z');
     expect(parseTimestamp('2025-02-30')).toBeUndefined();
     expect(parseTimestamp('soon')).toBeUndefined();
+  });
+
+  it('reads times without a zone in the chosen zone and keeps written zones', () => {
+    const berlin = { timeZone: 'Europe/Berlin' };
+    expect(parseTimestamp('2024-03-31 01:30', berlin)).toBe('2024-03-31T00:30:00.000Z');
+    expect(parseTimestamp('2024-03-31 03:30', berlin)).toBe('2024-03-31T01:30:00.000Z');
+    expect(parseTimestamp('2024/10/27 12:00', berlin)).toBe('2024-10-27T11:00:00.000Z');
+    expect(parseTimestamp('2024-07-01T12:00:00Z', berlin)).toBe('2024-07-01T12:00:00.000Z');
+    expect(parseTimestamp('2024-07-01 12:00 PST', berlin)).toBe('2024-07-01T20:00:00.000Z');
+  });
+
+  it('detects the order of numeric dates from the values of a column', () => {
+    expect(detectDateOrder(['01.02.2024', '31.01.2024'])).toBe('dmy');
+    expect(detectDateOrder(['01/02/2024', '01/31/2024'])).toBe('mdy');
+    expect(detectDateOrder(['2024-01-31 10:00'])).toBe('ymd');
+    expect(detectDateOrder(['01/02/2024'])).toBeUndefined();
   });
 });

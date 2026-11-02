@@ -341,7 +341,20 @@ balance, every recorded purchase and sale is a row linked to its transaction,
 and **Next missing** opens the hand-recorded cash meetup. Enter a BTC amount
 and only the link stays missing. Set **Cost basis** to FIFO to see the sales
 matched against the oldest coins, with the two sales to Anna and the Bisq
-sale held for more than a year.
+sale held for more than a year. To try the column mapping, save a few lines
+such as these as a `.csv` file and open **Import CSV**:
+
+```text
+Buchungsdatum;Vorgang;Menge (mBTC);Betrag;Gegenpartei;Bezahlt mit;Referenz
+03.10.2026 18:30;Kauf;2,5;"237,50";Erika Muster;Bargeld;T-100
+15.10.2026 12:00;Verkauf;-0,8;"79,10";Erika Muster;Bargeld;T-102
+31.10.2026 23:59;Zinsen;0,01;;;;T-104
+```
+
+The dialog suggests every column, reads mBTC and decimal commas, marks
+"Zinsen" as ignored and offers Erika Muster and Bargeld as a new counterparty
+and payment account. Import once and the next file with the same columns uses
+the saved template.
 
 **15. Umbrel / LND.** Open **Wallets** and the details of
 **Umbrel LND · nested**: nested SegWit receive, native SegWit change, and the

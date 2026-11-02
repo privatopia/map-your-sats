@@ -949,8 +949,10 @@ missing** opens the next **?** row in its editor.
 
 **The table.** Columns cover date, type, BTC, fiat amount, fee (fiat or BTC),
 price per BTC, premium in percent and in fiat, wallet or account,
-counterparty, ramp kind, KYC class, payment account, method, reference and
-evidence. Click a column heading to sort. A trade linked to a transaction
+counterparty with its ramp kind, KYC class, payment account with the method,
+and reference with the number of evidence files. Click a column heading to
+sort. In a narrow window the table scrolls sideways and keeps status and date
+in view. A trade linked to a transaction
 takes its type, BTC amount, date, wallet, counterparty and class from the
 transaction unless you enter them. Filters narrow the table, the totals and
 the charts by year or date range, buys or sells, counterparty, ramp kind, KYC
@@ -984,11 +986,49 @@ a bank account or a card. For a bank account only the last four IBAN
 characters are kept, inside the encrypted workspace; exports name the account
 and never include them.
 
-**Importing exports.** **Import CSV** reads an exchange export (detected
-automatically, or mapped column by column), previews the rows and flags those
-already in the ledger. Choose the venue account or wallet they belong to;
-**Import** adds the chosen rows as one step you can undo. Rows the ledger
-cannot accept are listed with the reason afterwards.
+**Importing exports.** **Import CSV** reads an export from a recognised venue
+automatically. Choose the venue account or wallet the rows belong to under
+**Add to**; **Counterparty and payment account** links every row to one of
+yours or a new one, and **Map columns instead** treats the file like any
+other CSV.
+
+Any other CSV is mapped by hand:
+
+- **Columns** lists each column with sample values. Map it to date and time,
+  type, BTC amount, fiat amount and currency, fee and fee currency,
+  transaction ID, address, reference, note, counterparty, payment account,
+  wallet or venue account, or premium %, or leave it ignored. Suggestions come
+  from the column names in English and German.
+- Beside the columns, set the **BTC unit** (BTC, mBTC or sats), the number
+  format (decimal point or comma; thousands separators are skipped), whether
+  negative amounts mean an outflow, the date order (detected from the file)
+  and the time zone of times written without one. Times without a zone are
+  read as UTC unless you choose another zone. Without a currency column, one
+  fiat currency applies to every row.
+- **Values** lists every distinct value of the type column, such as Kauf,
+  Verkauf, Auszahlung or Purchase, with a suggested meaning: buy, sell,
+  withdrawal, deposit, fee, buy or sell by sign, deposit or withdrawal by
+  sign, or ignore. Values without a suggestion stay errors until you choose.
+  Counterparty, payment account and account names are listed the same way:
+  link each to one you have (close spellings are suggested), to a new one
+  (a counterparty with its ramp kind, a payment account with its type, or a
+  new venue account), or to none.
+
+The preview shows every row with its status: ready, to check (a warning such
+as a buy without a fiat amount, a negative amount on a buy, or a duplicate),
+error with the reason (such as a date that was not recognised), or ignored.
+Rows already in the ledger or repeated in the file start unchecked; errors are
+never imported. **Import** adds the chosen rows, creates the new counterparties,
+payment accounts and venue accounts they link to, and saves the template, all
+as one step you can undo. Rows the ledger cannot accept are listed with the
+reason afterwards.
+
+**Templates.** **Save as template** keeps the mapping, the value meanings, the
+links and the **Add to** choice inside the encrypted workspace, named as you
+like. The next file with the same header row uses it automatically and shows
+**Using template**: **Edit mapping** opens it again, **Forget template**
+deletes it and starts from suggestions. **Saved templates** at the bottom of
+the dialog renames or deletes them.
 
 **Market prices.** **Refresh prices** loads the EUR price history from your
 own mempool instance through the backend, once for all trades, and keeps it in
