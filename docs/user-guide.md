@@ -419,7 +419,9 @@ paths are not supported.
 To add several wallets at once, switch to **Several wallets** and paste one
 wallet per line as `Name | key`, `Name<TAB>key` or `Name;key`, optionally
 followed by a third field with the script type (`legacy`, `nested`, `segwit`,
-`taproot` or `p2pkh`, `p2sh-p2wpkh`, `p2wpkh`, `p2tr`). Blank lines and lines
+`taproot`, `hybrid` or `p2pkh`, `p2sh-p2wpkh`, `p2wpkh`, `p2tr`). `hybrid` is
+LND's m/49' account: nested SegWit receive and native SegWit change addresses.
+Blank lines and lines
 starting with `#` are ignored. **Load BIP329 file** adds the file's `xpub`
 records, named by their labels. **Review wallets** shows each row's type, first
 receive address and status before anything is added. For a plain `xpub`/`tpub`
@@ -438,6 +440,68 @@ batches, using a gap limit, a maximum index and a transaction budget. Your key
 never leaves the browser, but the backend and upstreams see the queried script
 hashes. Reaching a limit leaves an incomplete view; cancel means incomplete, not
 empty.
+
+### Umbrel / LND
+
+An Umbrel node's on-chain wallet is LND's wallet. LND does not follow a single
+BIP44-style account: it uses three accounts, and plain xpub imports miss part of
+the activity.
+
+- `m/49'/0'/0'`: LND's hybrid account. Receive addresses are nested SegWit
+  (P2SH-P2WPKH), change addresses are native SegWit (P2WPKH).
+- `m/84'/0'/0'`: native SegWit (P2WPKH).
+- `m/86'/0'/0'`: Taproot (P2TR). Newer LND versions send change from their own
+  transactions here.
+- `m/1017'/0'/…`: channel key families for Lightning channels. These are not
+  address wallets and are not imported.
+
+On a test network the coin type is `1'` instead of `0'`, and the keys are
+`tpub`/`upub`/`vpub`.
+
+To export the account list, open a terminal on the Umbrel (SSH or the Umbrel
+terminal), find the LND container and run `lncli` inside it:
+
+```sh
+docker ps --format '{{.Names}}' | grep -i lnd
+docker exec -it <lnd container> lncli wallet accounts list
+```
+
+The container name varies with the Umbrel version, for example
+`lightning_lnd_1`. The command is read-only and prints JSON with each account's
+address type, extended public key, derivation path and key counts. It contains
+no private keys, but it identifies the whole wallet: treat it like an xpub and do
+not post it anywhere.
+
+In Chaingraph, open **Add wallet**, switch to **LND / Umbrel**, paste the JSON or
+use **Load file**, choose a name and select **Review accounts**. The review lists
+one wallet per account (for example `Umbrel LND · nested`, `· segwit` and
+`· taproot`, all in one color), accounts that are skipped and why, and the
+channel key families that are left out. Wallets already in the workspace are
+marked and not added again. The JSON is read in the browser; nothing is uploaded,
+and only the created wallets are saved in the encrypted workspace. Text
+containing a private key is rejected and cleared, and an export from a different
+network than the workspace is refused.
+
+LND hands out addresses that are never used, so gaps of more than 20 unused
+addresses are common and a normal gap limit can stop too early. Each imported
+wallet therefore checks LND's reported receive and change key counts plus 100
+addresses on every refresh, regardless of the gap limit and above the
+**Addresses per branch** setting, up to 5,000 per branch. The review shows how
+many addresses that is; together with the other wallets it must fit within the
+workspace's 50,000 wallet addresses. Activity beyond 5,000 addresses on a branch
+is not found. Checking that many addresses makes each refresh slower and sends
+more script hashes to your backend.
+
+Without the JSON, choose **Account keys** and paste the three account keys.
+Keep **Hybrid m/49' (LND)** selected for an LND node. Key counts are unknown in
+this case, so refresh uses the normal gap limit; raise **Gap limit** in Refresh
+settings if activity seems to be missing. The **Several wallets** list also
+accepts `hybrid` as a type.
+
+Channel opens, cooperative closes and force-close sweeps involve Lightning
+channel scripts that are not part of these wallets. They appear as transactions
+with your wallet's inputs or outputs next to outputs Chaingraph does not
+recognize.
 
 ### Review a wallet
 
