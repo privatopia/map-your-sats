@@ -10,7 +10,7 @@ import type { AppState } from '../useAppState';
 /** The workspace fields a removal plan is derived from. */
 type RemovalInput = Pick<
   Workspace,
-  'network' | 'chainData' | 'annotations' | 'wallets' | 'counterparties'
+  'network' | 'chainData' | 'annotations' | 'wallets' | 'counterparties' | 'trades'
 > & {
   view: Pick<Workspace['view'], 'inputContext'>;
 };
@@ -62,7 +62,7 @@ export function useEntityRemoval({
   const contextTransactionIds = activeWorkspace?.chainData.contextTransactionIds;
   const annotations = activeWorkspace?.annotations.entities;
   const tags = activeWorkspace?.annotations.tags;
-  const fiat = activeWorkspace?.annotations.fiat;
+  const trades = activeWorkspace?.trades;
   const counterparties = activeWorkspace?.counterparties;
   const wallets = activeWorkspace?.wallets.definitions;
   const watchedAddresses = activeWorkspace?.chainData.watchedAddresses;
@@ -76,7 +76,8 @@ export function useEntityRemoval({
         contextTransactionIds: contextTransactionIds,
         watchedAddresses: watchedAddresses,
       },
-      annotations: { entities: annotations, tags: tags, fiat },
+      annotations: { entities: annotations, tags: tags },
+      trades,
       counterparties,
       wallets: { definitions: wallets },
       view: { inputContext: inputContext },
@@ -88,7 +89,7 @@ export function useEntityRemoval({
     contextTransactionIds,
     annotations,
     tags,
-    fiat,
+    trades,
     counterparties,
     wallets,
     watchedAddresses,

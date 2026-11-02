@@ -24,7 +24,7 @@ import {
   type Annotation,
   type WorkspaceTag,
 } from './Annotations/annotations';
-import type { FiatRecords } from './Annotations/fiat';
+import { tradeRecordsSchema, validateTradeRecords, type TradeRecords } from './Trades/tradeRecords';
 import { parseOwnWalletDecisions, type OwnWalletDecision } from './Annotations/ownWallets';
 import { validateBridges, type BridgeLink } from './Annotations/bridges';
 
@@ -44,7 +44,7 @@ import {
 } from './Counterparties/counterpartyRecords';
 
 /** Decrypted workspace schema version, independent of the encrypted envelope version. */
-export const CURRENT_WORKSPACE_VERSION = 8 as const;
+export const CURRENT_WORKSPACE_VERSION = 9 as const;
 
 /** Canonical live and decrypted document. Runtime services belong to the unlocked session. */
 export interface WorkspaceDocument {
@@ -64,8 +64,6 @@ export interface WorkspaceDocument {
   annotations: {
     entities: Record<string, Annotation>;
     tags?: WorkspaceTag[];
-    /** Recorded fiat values of purchases and sales, keyed by `tx:<txid>`. */
-    fiat?: FiatRecords;
     /** Confirmed or rejected possible own wallets, keyed by their smallest address. */
     ownWallets?: OwnWalletDecision[];
     /** Confirmed links from outflows to the inflows their value returned through. */
@@ -74,6 +72,9 @@ export interface WorkspaceDocument {
   analysis: { findings: AnalysisFinding[] };
   /** Explicit human identities and scoped relationships, independent of wallet lifetime. */
   counterparties?: CounterpartyRecords;
+  /** Buys, sells, venue accounts and payment accounts (version 9). Fiat values of purchases
+   * and sales recorded on a transaction are trades linked to it. */
+  trades?: TradeRecords;
   /** Compact scan records and retained path evidence, encrypted with this workspace. */
   connectionScans?: ConnectionScanRecords;
   demo: boolean;
@@ -115,6 +116,7 @@ const workspaceSchema: z.ZodType<Workspace> = z.object({
   annotations: annotationsSchema,
   analysis: analysisSchema,
   counterparties: counterpartiesSchema.optional(),
+  trades: tradeRecordsSchema.optional(),
 });
 export function validateWorkspace(data: unknown, verifyDerivation = true): Workspace {
   assertWorkspaceBudget(data, true);
@@ -132,6 +134,7 @@ export function validateWorkspace(data: unknown, verifyDerivation = true): Works
     );
   if (parsed.annotations.bridges !== undefined)
     parsed.annotations.bridges = validateBridges(parsed.network, parsed.annotations.bridges);
+  if (parsed.trades) parsed.trades = validateTradeRecords(parsed.trades);
   if (parsed.counterparties) parsed.counterparties = validateCounterparties(parsed);
   else validateCounterparties(parsed);
   for (const finding of parsed.analysis.findings) {

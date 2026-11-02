@@ -13,7 +13,10 @@ import type { Wallet } from '../../../../../Core/Workspace/Wallets/wallets';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { ProvenanceWorkbenchView } from './ProvenanceWorkbench';
 import { TransactionFiatFields } from '../../../../Controls/Metadata/FiatFields';
-import { setTransactionFiat } from '../../../../../Core/Workspace/Annotations/fiat';
+import {
+  setTransactionFiat,
+  transactionFiatRecords,
+} from '../../../../../Core/Workspace/Trades/transactionTrade';
 
 const downloads = vi.hoisted(() => ({ calls: [] as [string, string, string?][] }));
 vi.mock('../../../../../Core/Browser/download', () => ({
@@ -427,7 +430,7 @@ describe('Transaction fiat fields in record details', () => {
     fireEvent.change(paid, { target: { value: '12.5' } });
     fireEvent.blur(paid);
     const [update] = onChange.mock.calls[0];
-    expect(update(workspace).annotations.fiat).toEqual({
+    expect(transactionFiatRecords(update(workspace))).toEqual({
       [`tx:${id(1)}`]: { currency: 'EUR', amount: 12.5 },
     });
     rerender(createElement(TransactionFiatFields, { workspace, txid: id(3), onChange }));

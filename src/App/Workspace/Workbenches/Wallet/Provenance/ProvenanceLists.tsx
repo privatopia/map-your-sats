@@ -15,6 +15,7 @@ import {
   type ProvenanceStatusGroup,
 } from '../../../../Controls/Display/provenanceStatus';
 import { Names, type ProvenanceEditing } from './ProvenanceWorklists';
+import { transactionFiatRecords } from '../../../../../Core/Workspace/Trades/transactionTrade';
 import {
   coinTotals,
   counterpartyName,
@@ -325,14 +326,14 @@ export function SourceList({ viewing }: { viewing: Viewing }) {
   const { workspace, result } = viewing;
   const [limit, setLimit] = useState(PAGE);
   const held = useMemo(() => heldBySource(result.coins), [result.coins]);
-  const fiatRecords = workspace.annotations.fiat;
+  const trades = workspace.trades;
   const paid = useMemo(
-    () => fiatPaidBySource(result, { annotations: { fiat: fiatRecords } }),
-    [result, fiatRecords],
+    () => fiatPaidBySource(result, transactionFiatRecords({ trades })),
+    [result, trades],
   );
   const received = useMemo(
-    () => fiatReceivedBySource(result, { annotations: { fiat: fiatRecords } }),
-    [result, fiatRecords],
+    () => fiatReceivedBySource(result, transactionFiatRecords({ trades })),
+    [result, trades],
   );
   // Named sources first, then by value currently held.
   const sources = useMemo(

@@ -9,16 +9,18 @@ import {
 import { createWalletOutputEvidenceResolver } from '../../../Core/Workspace/Wallets/walletOutputEvidence';
 import {
   addFiatEvidence,
+  removeFiatEvidence,
+  setTransactionFiat,
+  transactionFiat,
+} from '../../../Core/Workspace/Trades/transactionTrade';
+import {
   FIAT_FEE_CURRENCIES,
   FIAT_METHODS,
   fiatPrices,
   parseFeeAmount,
   parseFiatAmount,
   parsePremiumPercent,
-  removeFiatEvidence,
-  setTransactionFiat,
   sha256HexOfFile,
-  transactionFiat,
   type FiatChange,
   type FiatFeeCurrency,
   type FiatMethod,
@@ -27,14 +29,14 @@ import {
 import type { Workspace } from '../../../Core/Workspace/workspace';
 
 const plain = (value: number | string | undefined) => (value === undefined ? '' : String(value));
-const priceFormat = () =>
+const priceFormat = (currency = 'EUR') =>
   new Intl.NumberFormat(undefined, {
     style: 'currency',
-    currency: 'EUR',
+    currency,
     maximumFractionDigits: 0,
   });
 
-const METHOD_NAMES: Record<FiatMethod, string> = {
+export const METHOD_NAMES: Record<FiatMethod, string> = {
   sepa: 'SEPA transfer',
   cash: 'Cash',
   card: 'Card',
@@ -155,16 +157,26 @@ export function FiatFields({
   };
   return (
     <span className="fiat-fields" role="group" aria-label="Fiat value">
-      {input('amount', direction === 'paid' ? 'EUR paid' : 'EUR received', 'Not recorded')}
+      {input(
+        'amount',
+        `${record?.currency ?? 'EUR'} ${direction === 'paid' ? 'paid' : 'received'}`,
+        'Not recorded',
+      )}
       {input('premiumPercent', 'Premium %', '—')}
       <span className="fiat-price" title="Derived from the recorded amount and the BTC moved">
         <span className="muted">€/BTC</span>{' '}
-        {prices.price === undefined ? '—' : priceFormat().format(prices.price)}
+        {prices.price === undefined ? '—' : priceFormat(record?.currency).format(prices.price)}
         {prices.netPrice !== undefined && (
-          <span className="small muted"> · incl. fee {priceFormat().format(prices.netPrice)}</span>
+          <span className="small muted">
+            {' '}
+            · incl. fee {priceFormat(record?.currency).format(prices.netPrice)}
+          </span>
         )}
         {prices.marketPrice !== undefined && (
-          <span className="small muted"> · market {priceFormat().format(prices.marketPrice)}</span>
+          <span className="small muted">
+            {' '}
+            · market {priceFormat(record?.currency).format(prices.marketPrice)}
+          </span>
         )}
       </span>
       <button

@@ -10,7 +10,8 @@ import {
   applyEntityNote,
 } from '../../src/Core/Workspace/Annotations/batchMetadata';
 import { linkInflowToOutflows } from '../../src/Core/Workspace/Annotations/bridges';
-import { setTransactionFiat, type FiatChange } from '../../src/Core/Workspace/Annotations/fiat';
+import type { FiatChange } from '../../src/Core/Workspace/Annotations/fiat';
+import { setTransactionFiat } from '../../src/Core/Workspace/Trades/transactionTrade';
 import { decideOwnWallet } from '../../src/Core/Workspace/Annotations/ownWallets';
 import {
   saveCounterparty,

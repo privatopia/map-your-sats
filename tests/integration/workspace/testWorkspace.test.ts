@@ -17,6 +17,10 @@ import { createLndWallets, readLndAccounts } from '../../../src/Core/Workspace/W
 import { deriveWalletAddresses } from '../../../src/Core/Workspace/Wallets/walletDerivation';
 import type { Workspace } from '../../../src/Core/Workspace/workspace';
 import {
+  transactionFiat,
+  transactionFiatRecords,
+} from '../../../src/Core/Workspace/Trades/transactionTrade';
+import {
   buildTestWorkspace,
   buildUmbrelLndAccounts,
   TEST_PARTIES,
@@ -219,7 +223,7 @@ describe('generated test workspace', () => {
           },
         ]),
     );
-    expect(imported.annotations.fiat).toEqual(expected);
+    expect(transactionFiatRecords(imported)).toEqual(expected);
     const premiums = story.inflows.filter((flow) => flow.premiumPercent !== undefined);
     expect(premiums.map((flow) => flow.sender).sort()).toEqual([
       'bisq',
@@ -259,7 +263,7 @@ describe('generated test workspace', () => {
     expect(classOf('phoenix')).toBeUndefined();
 
     const { ramps } = story.scenarios;
-    const fiat = (txid: string) => imported.annotations.fiat?.[`tx:${txid}`];
+    const fiat = (txid: string) => transactionFiat(imported, txid);
     expect(fiat(ramps.exchangeBuy)).toMatchObject({
       feeAmount: 44.85,
       feeCurrency: 'EUR',

@@ -6,11 +6,11 @@ import { sha256 } from '@noble/hashes/sha2.js';
  * annotations. Absent means "not recorded", never zero. The currency is stored with each
  * value so further currencies need no migration. Prices per BTC are derived, never stored.
  */
-export const FIAT_CURRENCIES = ['EUR'] as const;
+export const FIAT_CURRENCIES = ['EUR', 'USD', 'CHF', 'GBP'] as const;
 export type FiatCurrency = (typeof FIAT_CURRENCIES)[number];
 
 /** A fee may be charged in fiat (trading fee) or in bitcoin (withdrawal fee). */
-export const FIAT_FEE_CURRENCIES = ['EUR', 'BTC'] as const;
+export const FIAT_FEE_CURRENCIES = [...FIAT_CURRENCIES, 'BTC'] as const;
 export type FiatFeeCurrency = (typeof FIAT_FEE_CURRENCIES)[number];
 
 export const FIAT_METHODS = ['sepa', 'cash', 'card', 'voucher', 'other'] as const;
@@ -47,7 +47,7 @@ export interface FiatRecord {
 export type FiatChange = {
   [K in Exclude<keyof FiatRecord, 'currency'>]?: FiatRecord[K] | undefined;
 };
-const FIAT_FIELDS = [
+export const FIAT_FIELDS = [
   'amount',
   'premiumPercent',
   'feeAmount',
@@ -131,7 +131,8 @@ export const fiatRecordSchema = z
     'Each evidence file is listed once.',
   );
 
-/** Keyed by the transaction reference `tx:<txid>`. */
+/** Keyed by the transaction reference `tx:<txid>`: the version 8 shape, kept to read older
+ * documents and as the per-transaction view of trades. */
 export const fiatRecordsSchema = z
   .record(z.string().regex(/^tx:[0-9a-f]{64}$/), fiatRecordSchema)
   .refine(
@@ -163,12 +164,6 @@ export function parsePremiumPercent(text: string): number | undefined {
   return premium;
 }
 
-type WithFiat = { annotations: { fiat?: FiatRecords } };
-
-export function transactionFiat(workspace: WithFiat, txid: string): FiatRecord | undefined {
-  return workspace.annotations.fiat?.[`tx:${txid}`];
-}
-
 /** Reads a typed fee. Fiat fees take two decimals, bitcoin fees eight. */
 export function parseFeeAmount(text: string, currency: FiatFeeCurrency): number | undefined {
   const value = text.trim().replace(/\s/g, '').replace(',', '.');
@@ -180,47 +175,6 @@ export function parseFeeAmount(text: string, currency: FiatFeeCurrency): number 
   if (!Number.isFinite(fee) || fee > (currency === 'BTC' ? MAX_FEE_BTC : MAX_FIAT_AMOUNT))
     throw new Error('Fee is too large.');
   return fee;
-}
-
-const sameRecord = (left: FiatRecord, right: FiatRecord) =>
-  left.currency === right.currency &&
-  FIAT_FIELDS.every((field) => JSON.stringify(left[field]) === JSON.stringify(right[field]));
-
-/**
- * Record, change or clear a transaction's fiat values in one update. Fields left out keep
- * their value; `undefined` clears a field, and a record with no field left is removed.
- * Clearing the fee amount also clears its currency.
- */
-export function setTransactionFiat<T extends WithFiat>(
-  workspace: T,
-  txid: string,
-  change: FiatChange,
-  currency: FiatCurrency = 'EUR',
-): T {
-  if (!/^[0-9a-f]{64}$/.test(txid)) throw new Error('Fiat values belong to a transaction.');
-  const key = `tx:${txid}`;
-  const previous = workspace.annotations.fiat?.[key];
-  const merged: FiatRecord = { ...previous, currency, ...change };
-  if ('feeAmount' in change && change.feeAmount === undefined) merged.feeCurrency = undefined;
-  if (merged.feeAmount !== undefined && merged.feeCurrency === undefined)
-    merged.feeCurrency = 'EUR';
-  if (merged.evidence && !merged.evidence.length) merged.evidence = undefined;
-  const next: FiatRecord = { currency };
-  for (const field of FIAT_FIELDS)
-    if (merged[field] !== undefined) Object.assign(next, { [field]: merged[field] });
-  const records = { ...workspace.annotations.fiat };
-  if (!FIAT_FIELDS.some((field) => next[field] !== undefined)) {
-    if (!previous) return workspace;
-    delete records[key];
-  } else {
-    fiatRecordSchema.parse(next);
-    if (previous && sameRecord(previous, next)) return workspace;
-    records[key] = next;
-  }
-  const annotations = { ...workspace.annotations };
-  if (Object.keys(records).length) annotations.fiat = records;
-  else delete annotations.fiat;
-  return { ...workspace, annotations };
 }
 
 /** Lowercase hex SHA-256 of a file's bytes, computed locally with WebCrypto. */
@@ -251,31 +205,6 @@ export async function sha256HexOfFile(
   return [...hash.digest()].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-/** Add one evidence entry, replacing an entry for the same file. */
-export function addFiatEvidence<T extends WithFiat>(
-  workspace: T,
-  txid: string,
-  entry: FiatEvidence,
-): T {
-  const evidence = transactionFiat(workspace, txid)?.evidence ?? [];
-  const parsed = fiatEvidenceSchema.parse(entry);
-  const kept = evidence.filter((item) => item.sha256 !== parsed.sha256);
-  if (kept.length >= MAX_FIAT_EVIDENCE)
-    throw new Error(`A transaction keeps at most ${MAX_FIAT_EVIDENCE} evidence files.`);
-  return setTransactionFiat(workspace, txid, { evidence: [...kept, parsed] });
-}
-
-export function removeFiatEvidence<T extends WithFiat>(
-  workspace: T,
-  txid: string,
-  sha256: string,
-): T {
-  const evidence = transactionFiat(workspace, txid)?.evidence ?? [];
-  return setTransactionFiat(workspace, txid, {
-    evidence: evidence.filter((item) => item.sha256 !== sha256),
-  });
-}
-
 /** Derived price per BTC; unknown without a recorded amount or a positive BTC amount. */
 export function fiatPricePerBtc(amount: number | undefined, valueSats: number | undefined) {
   if (amount === undefined || !valueSats || valueSats <= 0) return undefined;
@@ -303,7 +232,7 @@ export function fiatPrices(
 ): FiatPrices {
   const price = fiatPricePerBtc(record?.amount, valueSats);
   if (price === undefined || !record) return {};
-  const fee = record.feeCurrency === 'EUR' ? record.feeAmount : undefined;
+  const fee = record.feeCurrency === record.currency ? record.feeAmount : undefined;
   const netPrice =
     fee === undefined
       ? undefined

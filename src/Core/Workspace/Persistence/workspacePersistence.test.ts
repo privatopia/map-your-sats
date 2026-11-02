@@ -6,7 +6,7 @@ import { createWorkspacePersistence, parseWorkspace } from '../Persistence';
 import { WorkspacePersistenceImplementation } from './workspacePersistence';
 import { encryptWorkspace, decryptWorkspace } from './Codec/encryptedEnvelope';
 import { legacyWorkspace } from '../../../../tests/fixtures/legacyWorkspace';
-import { setTransactionFiat } from '../Annotations/fiat';
+import { setTransactionFiat, transactionFiatRecords } from '../Trades/transactionTrade';
 import { decideOwnWallet } from '../Annotations/ownWallets';
 import { linkInflowToOutflows } from '../Annotations/bridges';
 import { saveCounterparty } from '../Counterparties/counterparties';
@@ -122,7 +122,7 @@ describe('public workspace persistence facade', () => {
     });
     await persistence.save(workspace, password);
     const reopened = await persistence.load(persistence.list()[0], password);
-    expect(reopened.annotations.fiat).toEqual({
+    expect(transactionFiatRecords(reopened)).toEqual({
       [`tx:${'c'.repeat(64)}`]: { currency: 'EUR', amount: 1234.5, premiumPercent: -2.5 },
     });
     const file = await persistence.exportFile(workspace, password);
@@ -131,16 +131,16 @@ describe('public workspace persistence facade', () => {
 
   it('opens a saved workspace without fiat values unchanged', async () => {
     const workspace = createWorkspace('Public pre-fiat fixture', 'mainnet');
-    // A document saved before fiat records existed has no `fiat` key at all.
-    expect('fiat' in workspace.annotations).toBe(false);
+    // A document saved before trades existed has no `trades` key at all.
+    expect('trades' in workspace).toBe(false);
     const envelope = await encryptWorkspace(workspace, password);
     const persistence = createWorkspacePersistence();
     const reopened = await persistence.readFile(new Blob([JSON.stringify(envelope)]), password);
     expect(reopened).toEqual(workspace);
-    expect('fiat' in reopened.annotations).toBe(false);
+    expect('trades' in reopened).toBe(false);
   });
 
-  it('opens version 8 counterparties and fiat records saved before ramp details unchanged', async () => {
+  it('opens counterparties and fiat records saved before ramp details unchanged', async () => {
     const party = '50000000-0000-4000-8000-000000000001';
     const workspace = setTransactionFiat(
       saveCounterparty(createWorkspace('Public pre-ramp fixture', 'mainnet'), {
@@ -216,27 +216,36 @@ describe('public workspace persistence facade', () => {
     expect(await persistence.readFile(new Blob([file.contents]), password)).toEqual(workspace);
   });
 
-  it('rejects invalid fiat values in a saved document', () => {
+  it('rejects invalid fiat values in a saved version 8 document and invalid trades', () => {
     const workspace = createWorkspace('Public invalid fiat fixture', 'mainnet');
     const key = `tx:${'d'.repeat(64)}`;
+    const version8 = (fiat: unknown) => ({
+      ...workspace,
+      version: 8,
+      annotations: { entities: {}, fiat },
+    });
     for (const record of [
       { currency: 'EUR', amount: -1 },
       { currency: 'EUR', amount: 1.234 },
       { currency: 'EUR', amount: Number.POSITIVE_INFINITY },
       { currency: 'EUR', premiumPercent: 1001 },
       { currency: 'EUR', premiumPercent: -101 },
-      { currency: 'USD', amount: 1 },
+      { currency: 'XYZ', amount: 1 },
       { currency: 'EUR' },
     ])
-      expect(() =>
-        validateWorkspace({ ...workspace, annotations: { entities: {}, fiat: { [key]: record } } }),
-      ).toThrow();
-    expect(() =>
-      validateWorkspace({
-        ...workspace,
-        annotations: { entities: {}, fiat: { 'out:x': { currency: 'EUR', amount: 1 } } },
-      }),
-    ).toThrow();
+      expect(() => parseWorkspace(version8({ [key]: record }))).toThrow();
+    expect(() => parseWorkspace(version8({ 'out:x': { currency: 'EUR', amount: 1 } }))).toThrow();
+    const id = '50000000-0000-4000-8000-0000000000aa';
+    for (const trade of [
+      { id, kind: 'buy', fiatAmount: -1 },
+      { id, kind: 'buy', fiatAmount: 1.234 },
+      { id, kind: 'buy', sats: 1.5 },
+      { id, kind: 'swap' },
+      { id },
+      { id, kind: 'buy', feeAmount: 1.5, feeCurrency: 'BTC' },
+      { id, kind: 'buy', accountId: '50000000-0000-4000-8000-0000000000ab' },
+    ])
+      expect(() => validateWorkspace({ ...workspace, trades: { entries: [trade] } })).toThrow();
   });
 
   it('keeps own wallet decisions through encryption, browser save and reopening', async () => {

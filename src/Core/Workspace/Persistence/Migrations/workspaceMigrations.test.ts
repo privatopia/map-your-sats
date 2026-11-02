@@ -6,6 +6,7 @@ import { migrateWorkspace, WorkspaceSchemaVersionError } from './workspaceMigrat
 import { laboratoryWorkspace } from '../../../../../tests/fixtures/laboratory';
 import { address as bitcoinAddress } from 'bitcoinjs-lib';
 import { legacyWorkspace } from '../../../../../tests/fixtures/legacyWorkspace';
+import { transactionFiatRecords } from '../../Trades/transactionTrade';
 
 describe('decrypted workspace schema boundary', () => {
   it('migrates a versionless backup without changing its original data', () => {
@@ -116,12 +117,12 @@ describe('decrypted workspace schema boundary', () => {
     },
   );
 
-  it.each([2, 3, 4, 5, 6, 7] as const)(
+  it.each([2, 3, 4, 5, 6, 7, 8] as const)(
     'rejects missing v%s graph membership before accepting the document',
     (version) => {
       const current = createWorkspace('Public migration fixture', 'mainnet');
       const payload =
-        version === 5 || version === 6 || version === 7
+        version === 5 || version === 6 || version === 7 || version === 8
           ? { ...current, version }
           : legacyWorkspace(current, version);
       delete payload.view.graphNodeIds;
@@ -139,5 +140,40 @@ describe('decrypted workspace schema boundary', () => {
     expect(parsed.annotations).toEqual(before.annotations);
     expect(parsed.wallets.reviews).toEqual(before.wallets.reviews);
     expect(legacy).toEqual(before);
+  });
+
+  it('moves v8 per-transaction fiat records into trades linked to their transaction', () => {
+    const current = laboratoryWorkspace();
+    const bought = 'a'.repeat(64);
+    const sold = 'b'.repeat(64);
+    const fiat = {
+      [`tx:${bought}`]: {
+        currency: 'EUR',
+        amount: 3000,
+        premiumPercent: 4,
+        feeAmount: 44.85,
+        feeCurrency: 'EUR',
+        method: 'sepa',
+        tradeDate: '2026-04-02',
+        externalRef: 'BP-1',
+        evidence: [{ name: 'statement.pdf', sha256: 'f'.repeat(64), note: 'Statement' }],
+      },
+      [`tx:${sold}`]: { currency: 'EUR', amount: 387.3, feeAmount: 0.00012, feeCurrency: 'BTC' },
+    };
+    const legacy = { ...current, version: 8, annotations: { ...current.annotations, fiat } };
+    const before = structuredClone(legacy);
+    const parsed = parseWorkspace(legacy);
+    expect(legacy).toEqual(before);
+    expect(parsed.version).toBe(CURRENT_WORKSPACE_VERSION);
+    expect(parsed.annotations).toEqual(current.annotations);
+    expect(parsed.trades?.entries).toEqual([
+      expect.objectContaining({ txid: bought, fiatAmount: 3000, occurredAt: '2026-04-02' }),
+      expect.objectContaining({ txid: sold, feeAmount: 12_000, feeCurrency: 'BTC' }),
+    ]);
+    // Every v8 field reads back unchanged through the per-transaction view.
+    expect(transactionFiatRecords(parsed)).toEqual(fiat);
+    expect(parseWorkspace(parsed)).toEqual(parsed);
+    // A v8 document without fiat records gains no trades.
+    expect(parseWorkspace({ ...current, version: 8 }).trades).toBeUndefined();
   });
 });

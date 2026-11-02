@@ -1,5 +1,6 @@
 import { CURRENT_WORKSPACE_VERSION } from '../../workspace';
 import { migrateTransactionPlacement } from './transactionPlacement';
+import { migrateFiatRecordsToTrades } from './fiatTrades';
 
 export class WorkspaceSchemaVersionError extends Error {
   readonly code = 'unsupported-workspace-version';
@@ -23,9 +24,11 @@ export function migrateWorkspace(data: unknown): unknown {
   if (raw.version === CURRENT_WORKSPACE_VERSION) return data;
   if (
     Object.prototype.hasOwnProperty.call(raw, 'version') &&
-    ![1, 2, 3, 4, 5, 6, 7].includes(raw.version as number)
+    ![1, 2, 3, 4, 5, 6, 7, 8].includes(raw.version as number)
   )
     throw new WorkspaceSchemaVersionError();
+  // Version 8 moves its per-transaction fiat records into trades; nothing else changed.
+  if (raw.version === 8) return migrateFiatRecordsToTrades(raw, CURRENT_WORKSPACE_VERSION);
   const nested: Record<string, unknown> =
     raw.version === 5 || raw.version === 6 || raw.version === 7 ? raw : nestWorkspace(raw);
   const chainData = nested.chainData as Record<string, unknown> | undefined;
