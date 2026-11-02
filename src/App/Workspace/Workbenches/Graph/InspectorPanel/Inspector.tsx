@@ -201,7 +201,10 @@ export function WalletInspector({
             <Pencil size={13} aria-hidden="true" />
           </button>
         </div>
-        <p className="wallet-inspector-kind">Watch-only · {wallet.scriptType.toUpperCase()}</p>
+        <p className="wallet-inspector-kind">
+          Watch-only · {wallet.scriptType.toUpperCase()}
+          {wallet.changeScriptType ? `, change ${wallet.changeScriptType.toUpperCase()}` : ''}
+        </p>
         <div className="wallet-refresh-summary compact-controls">
           <button className="primary" disabled={busy || !canLoadChainData} onClick={onScan}>
             <RefreshCw size={13} aria-hidden="true" />

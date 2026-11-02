@@ -1,5 +1,6 @@
 import { mergeTransactionObservations } from '../../ChainData';
 import { invalidateFindings } from '../Analysis/findingStaleness';
+import { sameWalletDerivation } from '../Wallets/walletDerivation';
 import type { WorkspaceDocument } from '../workspace';
 
 function carryMap<T>(
@@ -72,12 +73,7 @@ export function carryAcceptedObservations(
   const updatedDefinitions = snapshot.wallets.definitions.map((wallet) => {
     const next = latest.get(wallet.id),
       old = previous.get(wallet.id);
-    if (
-      !next ||
-      next.key !== wallet.key ||
-      next.scriptType !== wallet.scriptType ||
-      next.addresses === old?.addresses
-    )
+    if (!next || !sameWalletDerivation(next, wallet) || next.addresses === old?.addresses)
       return wallet;
     changedWallet = true;
     return { ...wallet, addresses: next.addresses };

@@ -8,7 +8,68 @@ import {
   type Network,
   type ScriptType,
 } from '../../Bitcoin/index';
-import type { DerivedAddress } from './wallets';
+import type { DerivedAddress, Wallet } from './wallets';
+
+const SCRIPT_TYPES: readonly ScriptType[] = ['p2pkh', 'p2sh-p2wpkh', 'p2wpkh', 'p2tr'];
+
+/** The script types a wallet derives: receive branch 0 and, when it differs, change branch 1. */
+export type WalletScriptPolicy = Pick<Wallet, 'scriptType' | 'changeScriptType'>;
+
+/** LND's BIP0049Plus account (HYBRID_NESTED_WITNESS_PUBKEY_HASH): nested SegWit receive
+ * addresses and native SegWit change addresses under one m/49' account key. */
+export const LND_HYBRID_NESTED: Required<WalletScriptPolicy> = {
+  scriptType: 'p2sh-p2wpkh',
+  changeScriptType: 'p2wpkh',
+};
+
+export function branchScriptType(policy: WalletScriptPolicy, branch: 0 | 1): ScriptType {
+  return branch === 1 ? (policy.changeScriptType ?? policy.scriptType) : policy.scriptType;
+}
+
+/** A stable identity for a wallet's script policy, e.g. `p2sh-p2wpkh/p2wpkh` for hybrid. */
+export function walletScriptPolicyKey(policy: WalletScriptPolicy): string {
+  const change = branchScriptType(policy, 1);
+  return change === policy.scriptType ? policy.scriptType : `${policy.scriptType}/${change}`;
+}
+
+/** Same key and the same script type on both branches. */
+export function sameWalletDerivation(
+  a: Pick<Wallet, 'key' | 'scriptType' | 'changeScriptType'>,
+  b: Pick<Wallet, 'key' | 'scriptType' | 'changeScriptType'>,
+): boolean {
+  return (
+    a.key === b.key &&
+    a.scriptType === b.scriptType &&
+    branchScriptType(a, 1) === branchScriptType(b, 1)
+  );
+}
+
+/** A key encoding such as ypub fixes the receive script type. A change override is a
+ * separate, explicit policy and must differ from the receive type. */
+function assertScriptPolicy(
+  encoding: { prefix: string; script?: ScriptType },
+  policy: WalletScriptPolicy,
+): void {
+  if (!SCRIPT_TYPES.includes(policy.scriptType))
+    throw new Error('Choose an explicit wallet script type.');
+  if (encoding.script && encoding.script !== policy.scriptType)
+    throw new Error(`${encoding.prefix} requires ${encoding.script}.`);
+  if (
+    policy.changeScriptType !== undefined &&
+    (!SCRIPT_TYPES.includes(policy.changeScriptType) ||
+      policy.changeScriptType === policy.scriptType)
+  )
+    throw new Error('A change script type override must differ from the receive type.');
+}
+
+/** Validate a wallet's key and script policy for this network. */
+export function assertWalletScriptPolicy(
+  key: string,
+  network: Network,
+  policy: WalletScriptPolicy,
+): void {
+  assertScriptPolicy(parseAccountKey(key, network).encoding, policy);
+}
 
 /** Account keys sit at depth 3 (BIP44/49/84/86, e.g. m/84'/0'/0') or, for Electrum
  * SegWit wallets, at depth 1 (m/0'). Either way, receive branch 0 and change branch 1
@@ -51,11 +112,19 @@ export function deriveAddresses(
   start: number,
   count: number,
 ): DerivedAddress[] {
-  const { node, encoding } = parseAccountKey(key, network);
-  if (!['p2pkh', 'p2sh-p2wpkh', 'p2wpkh', 'p2tr'].includes(scriptType))
-    throw new Error('Choose an explicit wallet script type.');
-  if (encoding.script && encoding.script !== scriptType)
-    throw new Error(`${encoding.prefix} requires ${encoding.script}.`);
+  return deriveWalletAddresses({ key, scriptType }, network, branch, start, count);
+}
+
+/** Derive one branch of a wallet using that branch's script type. */
+export function deriveWalletAddresses(
+  wallet: Pick<Wallet, 'key' | 'scriptType' | 'changeScriptType'>,
+  network: Network,
+  branch: 0 | 1,
+  start: number,
+  count: number,
+): DerivedAddress[] {
+  const { node, encoding } = parseAccountKey(wallet.key, network);
+  assertScriptPolicy(encoding, wallet);
   if (
     (branch !== 0 && branch !== 1) ||
     !Number.isSafeInteger(start) ||
@@ -69,7 +138,14 @@ export function deriveAddresses(
       'Derive 1–1000 non-hardened addresses from receive branch 0 or change branch 1.',
     );
   }
-  return deriveRange(derivePublicChild(node, branch), network, scriptType, branch, start, count);
+  return deriveRange(
+    derivePublicChild(node, branch),
+    network,
+    branchScriptType(wallet, branch),
+    branch,
+    start,
+    count,
+  );
 }
 
 function deriveRange(
@@ -102,16 +178,13 @@ function deriveRange(
 export function verifyDerivedAddresses(
   key: string,
   network: Network,
-  scriptType: ScriptType,
+  scripts: WalletScriptPolicy,
   addresses: readonly DerivedAddress[],
 ): void {
   if (!Array.isArray(addresses) || addresses.length > 10000)
     throw new Error('Wallet address verification exceeds the import limit.');
   const { node, encoding } = parseAccountKey(key, network);
-  if (!['p2pkh', 'p2sh-p2wpkh', 'p2wpkh', 'p2tr'].includes(scriptType))
-    throw new Error('Choose an explicit wallet script type.');
-  if (encoding.script && encoding.script !== scriptType)
-    throw new Error(`${encoding.prefix} requires ${encoding.script}.`);
+  assertScriptPolicy(encoding, scripts);
   const ordered = [...addresses].sort((a, b) => a.branch - b.branch || a.index - b.index);
   for (let i = 0; i < ordered.length; i++) {
     const item = ordered[i];
@@ -143,7 +216,7 @@ export function verifyDerivedAddresses(
     const expected = deriveRange(
       parent,
       network,
-      scriptType,
+      branchScriptType(scripts, first.branch),
       first.branch,
       first.index,
       end - start,

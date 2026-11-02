@@ -86,6 +86,7 @@ function reviewDependencies(workspace: Workspace, wallet: Wallet): Dependencies 
     wallet.key,
     wallet.name,
     wallet.scriptType,
+    wallet.changeScriptType,
     ...relationshipDependencies(wallet),
     workspace.annotations.entities,
     workspace.annotations.tags,
@@ -102,6 +103,7 @@ function findingWalletDependencies(workspace: Workspace): Dependencies {
     wallet.id,
     wallet.key,
     wallet.scriptType,
+    wallet.changeScriptType,
     wallet.addresses,
   ]);
 }

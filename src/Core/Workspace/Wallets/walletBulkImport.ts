@@ -1,6 +1,12 @@
 import { parseExtendedPublicKey, type Network, type ScriptType } from '../../Bitcoin';
 import { fetchHistory } from '../../ChainData/api';
-import { deriveAddresses, inspectExtendedPublicKey } from './walletDerivation';
+import {
+  deriveAddresses,
+  inspectExtendedPublicKey,
+  LND_HYBRID_NESTED,
+  walletScriptPolicyKey,
+  type WalletScriptPolicy,
+} from './walletDerivation';
 import { MAX_WALLET_NAME_LENGTH, type Wallet } from './wallets';
 
 /** One wallet line or BIP329 `xpub` record before validation. Private material never
@@ -10,6 +16,8 @@ export interface BulkWalletEntry {
   name: string;
   key: string;
   scriptType?: ScriptType;
+  /** Set only for a hybrid policy such as LND's m/49' account. */
+  changeScriptType?: ScriptType;
   privateKey?: boolean;
   error?: string;
 }
@@ -29,15 +37,17 @@ export const WALLET_SCRIPT_TYPES: readonly ScriptType[] = [
   'p2pkh',
 ];
 
-const typeAliases: Record<string, ScriptType> = {
-  legacy: 'p2pkh',
-  p2pkh: 'p2pkh',
-  nested: 'p2sh-p2wpkh',
-  'p2sh-p2wpkh': 'p2sh-p2wpkh',
-  segwit: 'p2wpkh',
-  p2wpkh: 'p2wpkh',
-  taproot: 'p2tr',
-  p2tr: 'p2tr',
+const typeAliases: Record<string, WalletScriptPolicy> = {
+  legacy: { scriptType: 'p2pkh' },
+  p2pkh: { scriptType: 'p2pkh' },
+  nested: { scriptType: 'p2sh-p2wpkh' },
+  'p2sh-p2wpkh': { scriptType: 'p2sh-p2wpkh' },
+  segwit: { scriptType: 'p2wpkh' },
+  p2wpkh: { scriptType: 'p2wpkh' },
+  taproot: { scriptType: 'p2tr' },
+  p2tr: { scriptType: 'p2tr' },
+  hybrid: LND_HYBRID_NESTED,
+  'lnd-hybrid': LND_HYBRID_NESTED,
 };
 
 /** Extended private keys (any SLIP132 prefix) and WIF private keys. */
@@ -77,9 +87,11 @@ export function parseWalletLines(text: string): BulkWalletEntry[] {
     const entry: BulkWalletEntry = { line, name: name.slice(0, MAX_WALLET_NAME_LENGTH), key };
     if (extra.length) entry.error = 'Use at most three fields: name, key and script type.';
     else if (type) {
-      const scriptType = typeAliases[type.toLowerCase()];
-      if (scriptType) entry.scriptType = scriptType;
-      else entry.error = `Unknown script type “${type.slice(0, 20)}”.`;
+      const policy = typeAliases[type.toLowerCase()];
+      if (policy) {
+        entry.scriptType = policy.scriptType;
+        if (policy.changeScriptType) entry.changeScriptType = policy.changeScriptType;
+      } else entry.error = `Unknown script type “${type.slice(0, 20)}”.`;
     }
     entries.push(entry);
   }
@@ -176,11 +188,12 @@ export function createWalletKeyIndex(wallets: readonly Wallet[], network: Networ
     }
   });
   return {
-    /** Without a script type, any wallet sharing the key matches. */
-    find: (bip32Key: string, scriptType?: ScriptType) =>
+    /** Without a script policy, any wallet sharing the key matches. */
+    find: (bip32Key: string, policy?: WalletScriptPolicy) =>
       known.find(
         (item) =>
-          item.bip32Key === bip32Key && (!scriptType || item.wallet.scriptType === scriptType),
+          item.bip32Key === bip32Key &&
+          (!policy || walletScriptPolicyKey(item.wallet) === walletScriptPolicyKey(policy)),
       )?.wallet,
   };
 }
@@ -262,9 +275,10 @@ export function bulkWalletStatuses(
       return { kind: 'invalid', message: row.error ?? 'Invalid key.' };
     if (!row.name.trim()) return { kind: 'invalid', message: 'Enter a wallet name.' };
     if (!row.scriptType) return { kind: 'needs-type' };
-    const match = index.find(row.bip32Key, row.scriptType);
+    const policy = { scriptType: row.scriptType, changeScriptType: row.changeScriptType };
+    const match = index.find(row.bip32Key, policy);
     if (match) return { kind: 'duplicate', existing: match.name };
-    const identity = `${row.bip32Key}:${row.scriptType}`;
+    const identity = `${row.bip32Key}:${walletScriptPolicyKey(policy)}`;
     const earlier = seen.get(identity);
     if (earlier !== undefined) return { kind: 'duplicate', earlier };
     seen.set(identity, row.name.trim());

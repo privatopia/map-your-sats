@@ -11,6 +11,7 @@ import type { Workspace } from '../workspace';
 import { canonicalEntityReference } from '../entityReferences';
 import type { Network } from '../../Bitcoin';
 import { MAX_WALLET_NAME_LENGTH } from '../Wallets/wallets';
+import { walletScriptPolicyKey } from '../Wallets/walletDerivation';
 import {
   inspectLabelRecords,
   MAX_LABEL_FILE_BYTES,
@@ -157,7 +158,7 @@ function keyAnnotationResolver(
       wallets = keys.matching(key);
     const policy = incoming.encoding.script ?? wallets[0]?.scriptType;
     id =
-      new Set(wallets.map((wallet) => wallet.scriptType)).size > 1
+      new Set(wallets.map(walletScriptPolicyKey)).size > 1
         ? `xpub:${key}`
         : (annotations
             .get(incoming.bip32Key)
@@ -303,7 +304,7 @@ export function planLabelImport(
       // Annotation identity may use an equivalent encoding. The source key's
       // explicit script policy still governs which wallets may be renamed.
       const matches = keys.matching(sourceIds.get(row.line)!.slice(5));
-      if (new Set(matches.map((wallet) => wallet.scriptType)).size > 1) {
+      if (new Set(matches.map(walletScriptPolicyKey)).size > 1) {
         issues.push({
           line: row.line,
           id: row.id,

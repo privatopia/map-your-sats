@@ -59,6 +59,8 @@ function collectFindingInputs(
               ...(includeWalletNames ? { name: wallet.name } : {}),
               key: wallet.key,
               scriptType: wallet.scriptType,
+              // Absent for ordinary wallets, keeping their fingerprints unchanged.
+              ...(wallet.changeScriptType ? { changeScriptType: wallet.changeScriptType } : {}),
               addresses: wallet.addresses.map(({ address, scripthash }) => ({
                 address,
                 scripthash,

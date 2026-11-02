@@ -346,15 +346,50 @@ coordinates, never active-chain status. Sources are listed in
 ### Wallets and scanning
 
 `src/Core/Workspace/Wallets/walletDerivation.ts` accepts depth-3 account keys (`xpub`/`ypub`/`zpub`,
-`tpub`/`upub`/`vpub`), derives non-hardened receive (0) and change (1)
-branches, and builds P2PKH, P2SH-P2WPKH, P2WPKH or BIP86 P2TR scripts and their
-Electrum script hashes. Testnet4 shares testnet encodings, so a key cannot prove
+`tpub`/`upub`/`vpub`) and Electrum depth-1 keys, derives non-hardened receive (0)
+and change (1) branches, and builds P2PKH, P2SH-P2WPKH, P2WPKH or BIP86 P2TR
+scripts and their Electrum script hashes, with an optional separate change
+script type. Testnet4 shares testnet encodings, so a key cannot prove
 its network. Scanning is client-side: bounded address batches, gap and index
 limits, concurrency limits, reuse of loaded transactions, and a retained
 continuation queue of skipped transactions. Fetched addresses must be valid for
 the workspace network and agree with their scripts. The backend never sees a
 whole wallet. See [encryption-and-storage.md](encryption-and-storage.md)
 and [performance-notes.md](performance-notes.md).
+
+#### Decision: per-branch script type and scan floor (LND / Umbrel)
+
+Context: LND's on-chain wallet, which Umbrel exposes, derives nested SegWit
+receive and native SegWit change addresses from one m/49' account (BIP0049Plus,
+`HYBRID_NESTED_WITNESS_PUBKEY_HASH`), and sends change to its m/86' Taproot
+account. It also burns address indexes, so gaps beyond 20 are routine. One
+script type per wallet never derived that change, and the session gap limit
+stopped scanning early.
+
+Decision: `Wallet` gains two optional fields instead of a new grouping or
+descriptor model. `changeScriptType` overrides the script type of change branch
+1; `walletDerivation.ts` resolves the branch type (`branchScriptType`) for
+derivation, scanning and ownership verification, and the key encoding still
+binds only the receive type, so an LND `ypub` keeps working. `scanFloor` records
+addresses per branch to check on every refresh regardless of the gap, raising
+that wallet's per-branch limit up to 5,000 (two branches stay within the 10,000
+addresses a wallet may hold; the 50,000 workspace-wide wallet address budget is
+unchanged and checked again at import). Wallet identity everywhere compares
+`sameWalletDerivation` (key plus both branch types), and analysis fingerprints
+include the override only when present so existing findings stay current.
+
+Both fields are optional and absent for ordinary wallets, so saved workspaces
+load unchanged and the schema version stays 8. An older build drops the unknown
+fields and then rejects a workspace with hybrid change addresses during
+derivation verification, instead of misattributing them.
+
+`lndAccounts.ts` reads `lncli wallet accounts list` JSON (snake_case as lncli
+prints it, or camelCase), maps address types to policies, sets each scan floor
+to the reported key count plus 100, skips m/1017' channel key families, rejects
+private keys and other-network exports as a whole, and reports other problems
+per account. The LND wallets share a name prefix and color rather than a stored
+group. Channel key material is not kept yet; a funding-output matcher would need
+its own separately validated record.
 
 Session's `observe.walletRefresh` is the single Wallet intention: bounded history
 and admitted transaction loading, all discovered-address coin batches, then the

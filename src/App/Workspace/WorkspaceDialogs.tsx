@@ -7,6 +7,7 @@ import type { WorkspaceController } from './useWorkspace';
 import { short } from '../../Core/Formatting';
 import { parseExtendedPublicKey } from '../../Core/Bitcoin';
 import { createWalletKeyIndex } from '../../Core/Workspace/Wallets/walletBulkImport';
+import { sameWalletDerivation } from '../../Core/Workspace/Wallets/walletDerivation';
 import type { Workspace } from '../../Core/Workspace/workspace';
 import { LabelExchangeDialog } from './Annotations/LabelExchangeDialog';
 
@@ -161,7 +162,7 @@ export function WalletDialogs({ workspace }: Props) {
                 .filter((wallet) => {
                   try {
                     const { bip32Key } = parseExtendedPublicKey(wallet.key, current.network);
-                    return !known.find(bip32Key, wallet.scriptType);
+                    return !known.find(bip32Key, wallet);
                   } catch {
                     return false;
                   }
@@ -187,9 +188,8 @@ export function WalletDialogs({ workspace }: Props) {
           }}
           onAdd={(newWallet) => {
             if (
-              activeWorkspace.wallets.definitions.some(
-                (wallet) =>
-                  wallet.key === newWallet.key && wallet.scriptType === newWallet.scriptType,
+              activeWorkspace.wallets.definitions.some((wallet) =>
+                sameWalletDerivation(wallet, newWallet),
               )
             ) {
               workspace.setError('That wallet is already in this workspace.');

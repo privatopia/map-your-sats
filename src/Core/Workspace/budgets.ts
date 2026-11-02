@@ -3,7 +3,11 @@ import { assertConnectionScanBudget } from './ConnectionScan/records';
 import { assertCounterpartyBudget } from './Counterparties/counterpartyRecords';
 import { assertGraphNodeBudget, assertHiddenNodeBudget } from './view';
 
-import { assertWalletHistoryBudget, assertWalletReviewBudget } from './Wallets/wallets';
+import {
+  assertWalletHistoryBudget,
+  assertWalletReviewBudget,
+  MAX_WORKSPACE_WALLET_ADDRESSES,
+} from './Wallets/wallets';
 
 const MAX_GRAPH_RECORDS = 50_000;
 
@@ -175,7 +179,7 @@ export function assertWorkspaceBudget(data: unknown, validateScanBytes = false) 
     for (const wallet of raw.wallets) {
       if (wallet && typeof wallet === 'object' && Array.isArray(wallet.addresses))
         addresses += wallet.addresses.length;
-      if (addresses > MAX_GRAPH_RECORDS)
+      if (addresses > MAX_WORKSPACE_WALLET_ADDRESSES)
         throw new WorkspaceValidationError(
           'wallet-address-limit',
           'Workspace exceeds the 50,000 wallet address limit.',

@@ -70,9 +70,9 @@ export const WORKBENCH_TOUR: readonly TourStep[] = [
     view: { workbench: 'wallet', walletTab: 'transactions' },
     text: (
       <>
-        Open <strong>Wallet</strong>, then pick one or use <strong>Add wallet</strong>.{' '}
-        <strong>Refresh</strong> updates history, coins and local analysis together. Automatic
-        refresh keeps checking while your workspace is unlocked.
+        Open <strong>Wallet</strong>, then pick one or use <strong>Add wallet</strong>, which also
+        reads an LND / Umbrel account list. <strong>Refresh</strong> updates history, coins and
+        local analysis together. Automatic refresh keeps checking while your workspace is unlocked.
       </>
     ),
     missingTargetText:

@@ -68,3 +68,15 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+.lnd-source {
+  display: flex;
+  gap: var(--space-md);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+label.lnd-inline-option {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}

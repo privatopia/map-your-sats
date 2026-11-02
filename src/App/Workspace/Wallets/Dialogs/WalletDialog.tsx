@@ -9,6 +9,7 @@ import {
 
 import { Modal } from '../../../Dialogs/Modal';
 import { BulkWalletImport } from './BulkWalletImport';
+import { LndWalletImport } from './LndWalletImport';
 import './wallet-dialog.css';
 
 export function WalletDialog({
@@ -26,7 +27,7 @@ export function WalletDialog({
   onAddMany?: (wallets: Wallet[]) => void;
   onClose: () => void;
 }) {
-  const [mode, setMode] = useState<'one' | 'several'>('one');
+  const [mode, setMode] = useState<'one' | 'several' | 'lnd'>('one');
   const [name, setName] = useState('Personal wallet');
   const [key, setKey] = useState('');
   const [script, setScript] = useState<ScriptType>('p2wpkh');
@@ -48,11 +49,11 @@ export function WalletDialog({
     <Modal
       title={mode === 'one' ? 'Add a wallet' : 'Add wallets'}
       onClose={onClose}
-      className={mode === 'several' ? 'wallet-dialog-bulk' : undefined}
+      className={mode === 'one' ? undefined : 'wallet-dialog-bulk'}
     >
       {onAddMany && (
         <div className="wallet-dialog-modes" role="tablist" aria-label="Wallets to add">
-          {(['one', 'several'] as const).map((value) => (
+          {(['one', 'several', 'lnd'] as const).map((value) => (
             <button
               key={value}
               type="button"
@@ -61,12 +62,25 @@ export function WalletDialog({
               className={mode === value ? 'active' : undefined}
               onClick={() => setMode(value)}
             >
-              {value === 'one' ? 'One wallet' : 'Several wallets'}
+              {value === 'one'
+                ? 'One wallet'
+                : value === 'several'
+                  ? 'Several wallets'
+                  : 'LND / Umbrel'}
             </button>
           ))}
         </div>
       )}
-      {mode === 'several' && onAddMany ? (
+      {mode === 'lnd' && onAddMany ? (
+        <LndWalletImport
+          network={network}
+          existingWallets={existingWallets}
+          onAdd={(wallets) => {
+            onAddMany(wallets);
+            onClose();
+          }}
+        />
+      ) : mode === 'several' && onAddMany ? (
         <BulkWalletImport
           network={network}
           existingWallets={existingWallets}

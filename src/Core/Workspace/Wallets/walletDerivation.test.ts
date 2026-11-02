@@ -4,7 +4,10 @@ import { base58check } from '@scure/base';
 import { sha256 } from '@noble/hashes/sha2.js';
 import {
   deriveAddresses,
+  deriveWalletAddresses,
   inspectExtendedPublicKey,
+  LND_HYBRID_NESTED,
+  sameWalletDerivation,
   verifyDerivedAddresses,
 } from './walletDerivation';
 import { payments } from 'bitcoinjs-lib';
@@ -169,7 +172,9 @@ describe('Electrum depth-1 account keys', () => {
       expected("m/0'/0/0"),
     );
     const derived = deriveAddresses(zpubAtDepth1, 'mainnet', 'p2wpkh', 0, 0, 3);
-    expect(() => verifyDerivedAddresses(zpubAtDepth1, 'mainnet', 'p2wpkh', derived)).not.toThrow();
+    expect(() =>
+      verifyDerivedAddresses(zpubAtDepth1, 'mainnet', { scriptType: 'p2wpkh' }, derived),
+    ).not.toThrow();
   });
 
   it('keeps rejecting master keys, non-hardened depth-1 keys and other depths', () => {
@@ -204,15 +209,17 @@ describe('imported wallet ownership claims', () => {
         path: `account/${item.branch}/${item.index}`,
       }))
       .reverse();
-    expect(() => verifyDerivedAddresses(zpub, 'mainnet', 'p2wpkh', addresses)).not.toThrow();
+    expect(() =>
+      verifyDerivedAddresses(zpub, 'mainnet', { scriptType: 'p2wpkh' }, addresses),
+    ).not.toThrow();
   });
 
   it('rejects an address from another account even with matching hash and plausible path', () => {
     const foreign = deriveAddresses(taprootXpub, 'mainnet', 'p2wpkh', 0, 0, 1);
     expect(addressToScriptHash(foreign[0].address, 'mainnet')).toBe(foreign[0].scripthash);
-    expect(() => verifyDerivedAddresses(zpub, 'mainnet', 'p2wpkh', foreign)).toThrow(
-      'does not match',
-    );
+    expect(() =>
+      verifyDerivedAddresses(zpub, 'mainnet', { scriptType: 'p2wpkh' }, foreign),
+    ).toThrow('does not match');
   });
 
   it('checks sparse maximum indexes without scanning intervening children', () => {
@@ -223,7 +230,7 @@ describe('imported wallet ownership claims', () => {
     ];
     const spy = vi.spyOn(HDKey.prototype, 'deriveChild');
     try {
-      verifyDerivedAddresses(zpub, 'mainnet', 'p2wpkh', addresses);
+      verifyDerivedAddresses(zpub, 'mainnet', { scriptType: 'p2wpkh' }, addresses);
       expect(spy).toHaveBeenCalledTimes(5); // Two branch parents and three actual children.
     } finally {
       spy.mockRestore();
@@ -232,15 +239,113 @@ describe('imported wallet ownership claims', () => {
 
   it('rejects duplicate paths and modified derivation metadata', () => {
     const [address] = deriveAddresses(zpub, 'mainnet', 'p2wpkh', 0, 0, 1);
-    expect(() => verifyDerivedAddresses(zpub, 'mainnet', 'p2wpkh', [address, address])).toThrow(
-      'duplicate',
-    );
     expect(() =>
-      verifyDerivedAddresses(zpub, 'mainnet', 'p2wpkh', [{ ...address, path: 'account/1/0' }]),
+      verifyDerivedAddresses(zpub, 'mainnet', { scriptType: 'p2wpkh' }, [address, address]),
+    ).toThrow('duplicate');
+    expect(() =>
+      verifyDerivedAddresses(zpub, 'mainnet', { scriptType: 'p2wpkh' }, [
+        { ...address, path: 'account/1/0' },
+      ]),
     ).toThrow('does not match');
     expect(() =>
-      verifyDerivedAddresses(zpub, 'mainnet', 'p2wpkh', [{ ...address, index: 0x80000000 }]),
+      verifyDerivedAddresses(zpub, 'mainnet', { scriptType: 'p2wpkh' }, [
+        { ...address, index: 0x80000000 },
+      ]),
     ).toThrow('Invalid');
-    expect(() => verifyDerivedAddresses(zpub, 'mainnet', 'p2tr', [])).toThrow('requires');
+    expect(() => verifyDerivedAddresses(zpub, 'mainnet', { scriptType: 'p2tr' }, [])).toThrow(
+      'requires',
+    );
+  });
+});
+
+describe("LND hybrid m/49' accounts", () => {
+  // LND's BIP0049Plus scope derives nested SegWit receive addresses and native SegWit
+  // change addresses from the same m/49' account key.
+  const hybrid = { key: ypub, ...LND_HYBRID_NESTED };
+  const account = HDKey.fromExtendedKey(reversion(ypub, 0x0488b21e));
+  const child = (branch: number, index: number) =>
+    account.deriveChild(branch).deriveChild(index).publicKey!;
+
+  it('derives nested receive and native change, each matching an independent derivation', () => {
+    const receive = deriveWalletAddresses(hybrid, 'mainnet', 0, 0, 2);
+    const change = deriveWalletAddresses(hybrid, 'mainnet', 1, 0, 2);
+    // BIP49 vector for receive 0.
+    expect(receive[0].address).toBe('37VucYSaXLCAsxYyAPfbSi9eh4iEcbShgf');
+    expect(receive.map((item) => item.address)).toEqual(
+      [0, 1].map(
+        (index) => payments.p2sh({ redeem: payments.p2wpkh({ pubkey: child(0, index) }) }).address,
+      ),
+    );
+    expect(change.map((item) => item.address)).toEqual(
+      [0, 1].map((index) => payments.p2wpkh({ pubkey: child(1, index) }).address),
+    );
+    expect(change.map((item) => item.address)).toEqual(
+      deriveAddresses(reversion(ypub, 0x0488b21e), 'mainnet', 'p2wpkh', 1, 0, 2).map(
+        (item) => item.address,
+      ),
+    );
+    expect(change[0].address).toMatch(/^bc1q/);
+    expect(change[0].scripthash).toBe(addressToScriptHash(change[0].address, 'mainnet'));
+    // A plain nested wallet derives a different change address from the same key.
+    expect(deriveAddresses(ypub, 'mainnet', 'p2sh-p2wpkh', 1, 0, 1)[0].address).not.toBe(
+      change[0].address,
+    );
+  });
+
+  it('derives testnet hybrid addresses from a upub', () => {
+    const testnet = { key: upub, ...LND_HYBRID_NESTED };
+    expect(deriveWalletAddresses(testnet, 'testnet4', 0, 0, 1)[0].address).toBe(
+      '2Mww8dCYPUpKHofjgcXcBCEGmniw9CoaiD2',
+    );
+    expect(deriveWalletAddresses(testnet, 'testnet4', 1, 0, 1)[0].address).toMatch(/^tb1q/);
+  });
+
+  it('verifies hybrid ownership claims per branch and rejects the wrong change type', () => {
+    const addresses = [
+      ...deriveWalletAddresses(hybrid, 'mainnet', 0, 0, 2),
+      ...deriveWalletAddresses(hybrid, 'mainnet', 1, 0, 2),
+    ];
+    expect(() =>
+      verifyDerivedAddresses(ypub, 'mainnet', LND_HYBRID_NESTED, addresses),
+    ).not.toThrow();
+    expect(() =>
+      verifyDerivedAddresses(ypub, 'mainnet', { scriptType: 'p2sh-p2wpkh' }, addresses),
+    ).toThrow('does not match');
+    const nestedChange = deriveAddresses(ypub, 'mainnet', 'p2sh-p2wpkh', 1, 0, 1);
+    expect(() => verifyDerivedAddresses(ypub, 'mainnet', LND_HYBRID_NESTED, nestedChange)).toThrow(
+      'does not match',
+    );
+  });
+
+  it('keeps the key encoding binding to the receive type and rejects a no-op override', () => {
+    expect(() =>
+      deriveWalletAddresses(
+        { key: zpub, scriptType: 'p2sh-p2wpkh', changeScriptType: 'p2wpkh' },
+        'mainnet',
+        0,
+        0,
+        1,
+      ),
+    ).toThrow('requires p2wpkh');
+    expect(() =>
+      deriveWalletAddresses(
+        { key: ypub, scriptType: 'p2sh-p2wpkh', changeScriptType: 'p2sh-p2wpkh' },
+        'mainnet',
+        1,
+        0,
+        1,
+      ),
+    ).toThrow('must differ');
+  });
+
+  it('treats hybrid and plain nested wallets on the same key as different derivations', () => {
+    expect(sameWalletDerivation(hybrid, { key: ypub, scriptType: 'p2sh-p2wpkh' })).toBe(false);
+    expect(sameWalletDerivation(hybrid, { key: ypub, ...LND_HYBRID_NESTED })).toBe(true);
+    expect(
+      sameWalletDerivation(
+        { key: zpub, scriptType: 'p2wpkh' },
+        { key: zpub, scriptType: 'p2wpkh', changeScriptType: undefined },
+      ),
+    ).toBe(true);
   });
 });
