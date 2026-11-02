@@ -25,6 +25,7 @@ import {
   type WorkspaceTag,
 } from './Annotations/annotations';
 import type { FiatRecords } from './Annotations/fiat';
+import type { PriceCache } from './Trades/prices/priceCache';
 import { parseOwnWalletDecisions, type OwnWalletDecision } from './Annotations/ownWallets';
 import { validateBridges, type BridgeLink } from './Annotations/bridges';
 
@@ -94,6 +95,8 @@ export interface WorkspaceDocument {
     wallet?: Record<string, WalletPresentation>;
     automaticWalletRefresh?: boolean;
     walletRefreshIntervalSeconds?: number;
+    /** Cached historical price series, refreshed on demand. Disposable public data. */
+    prices?: PriceCache;
   };
 }
 

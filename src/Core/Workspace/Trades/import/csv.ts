@@ -71,7 +71,8 @@ export function parseCsv(text: string, delimiter: CsvDelimiter = ','): CsvRecord
   return records;
 }
 
-/** The delimiter used by the first non-empty line: comma unless semicolons or tabs dominate. */
+/** The delimiter of the first non-empty line: semicolon when at least as common as comma (such
+ * files use decimal commas), tab when more common, else comma. */
 export function detectDelimiter(text: string): CsvDelimiter {
   const first =
     text
@@ -80,7 +81,7 @@ export function detectDelimiter(text: string): CsvDelimiter {
       .find((line) => line.trim()) ?? '';
   const count = (char: string) => first.split(char).length - 1;
   const commas = count(',');
-  if (count(';') > commas && count(';') >= count('\t')) return ';';
+  if (count(';') && count(';') >= commas && count(';') >= count('\t')) return ';';
   if (count('\t') > commas) return '\t';
   return ',';
 }

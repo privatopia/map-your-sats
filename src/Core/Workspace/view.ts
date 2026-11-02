@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { canonicalEntityReference } from './entityReferences';
 import { type Network, MAX_MONEY_SATS } from '../Bitcoin/index';
+import { priceCacheSchema } from './Trades/prices/priceCache';
 
 const MAX_GRAPH_RECORDS = 50_000;
 const txid = z.string().regex(/^[0-9a-f]{64}$/);
@@ -206,6 +207,7 @@ export const viewSchema = z.object({
   selectedWallet: z.string().max(200).optional(),
   automaticWalletRefresh: z.boolean().optional(),
   walletRefreshIntervalSeconds: z.number().int().min(10).max(86400).optional(),
+  prices: priceCacheSchema,
   wallet: z
     .record(z.string().min(1).max(200), walletPresentationSchema)
     .refine((entries) => Object.keys(entries).length <= 100, 'Too many wallet presentations')
