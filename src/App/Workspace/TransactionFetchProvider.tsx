@@ -20,6 +20,11 @@ export function useTransactionFetch(priority: FetchPriority) {
   );
 }
 
+/** Session-bound reads for browsing that must not publish observations. */
+export function useChainDataReads() {
+  return useContext(TransactionFetchContext)?.read;
+}
+
 export function TransactionFetchProvider({
   acquisition,
   children,
