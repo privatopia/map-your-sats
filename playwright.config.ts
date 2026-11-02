@@ -2,12 +2,13 @@ import { defineConfig } from '@playwright/test';
 import { existsSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { productEnv } from './server/environmentNames';
 
-const port = Number(process.env.CHAINGRAPH_E2E_PORT ?? 4173);
+const port = Number(productEnv(process.env, 'E2E_PORT') ?? 4173);
 if (!Number.isInteger(port) || port < 1024 || port > 65535)
   throw new Error('CHAINGRAPH_E2E_PORT must be an integer between 1024 and 65535.');
 const origin = `http://127.0.0.1:${port}`;
-const preview = process.env.CHAINGRAPH_E2E_PREVIEW === '1';
+const preview = productEnv(process.env, 'E2E_PREVIEW') === '1';
 const cache = path.join(os.homedir(), '.cache/ms-playwright');
 const cachedChromium = existsSync(cache)
   ? readdirSync(cache)

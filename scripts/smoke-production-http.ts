@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { productEnv } from '../server/environmentNames';
 
 // No browser or upstream RPC: verify the real production HTTP surface.
-const base = new URL(process.env.CHAINGRAPH_SMOKE_URL ?? 'http://127.0.0.1:4300');
+const base = new URL(productEnv(process.env, 'SMOKE_URL') ?? 'http://127.0.0.1:4300');
 let step = 'application document';
 async function get(url: URL) {
   const response = await fetch(url, { signal: AbortSignal.timeout(10000), redirect: 'error' });

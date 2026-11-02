@@ -175,6 +175,6 @@ describe('isolated runtime network configuration', () => {
           ...values('mainnet'),
           CHAINGRAPH_USE_TXOSPENDERINDEX: setting,
         }),
-      ).toThrow('CHAINGRAPH_USE_TXOSPENDERINDEX');
+      ).toThrow('MAPYOURSATS_USE_TXOSPENDERINDEX');
   });
 });

@@ -6,10 +6,11 @@ import path from 'node:path';
 import { createWorkspacePersistence } from '../src/Core/Workspace/Persistence';
 import { createWorkspace } from '../src/Core/Workspace/createWorkspace';
 import { transactions } from '../tests/fixtures/bitcoin';
+import { productEnv } from '../server/environmentNames';
 
 // Exercise browser runtime boundaries using only a fresh, synthetic workspace.
 // Panel workflows and visual usability belong to explicitly scoped browser QA.
-const base = process.env.CHAINGRAPH_SMOKE_URL ?? 'http://127.0.0.1:4300';
+const base = productEnv(process.env, 'SMOKE_URL') ?? 'http://127.0.0.1:4300';
 const password = 'public-production-test-passphrase';
 const description = 'Public fixture standing in for encrypted private workspace content.';
 const workspaceName = 'Production smoke';

@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'dotenv';
+import { productEnv, productEnvName } from './environmentNames';
 
 export const NETWORKS = ['mainnet', 'testnet4'] as const;
 export type Network = (typeof NETWORKS)[number];
@@ -82,8 +83,9 @@ export function loadNetworkConfig(network: Network, env: NodeJS.ProcessEnv): Net
     throw new Error('Configure exactly one Bitcoin RPC authentication mode');
   if (!['true', 'false'].includes(env.FULCRUM_TLS ?? 'false'))
     throw new Error('Invalid configuration: FULCRUM_TLS');
-  if (!['true', 'false'].includes(env.CHAINGRAPH_USE_TXOSPENDERINDEX ?? 'false'))
-    throw new Error('Invalid configuration: CHAINGRAPH_USE_TXOSPENDERINDEX');
+  const useTxoSpenderIndex = productEnv(env, 'USE_TXOSPENDERINDEX') ?? 'false';
+  if (!['true', 'false'].includes(useTxoSpenderIndex))
+    throw new Error(`Invalid configuration: ${productEnvName('USE_TXOSPENDERINDEX')}`);
   const electrumHost = required(env, 'FULCRUM_HOST');
   if (electrumHost.length > 253 || /[\s/@?#]/.test(electrumHost))
     throw new Error('Invalid configuration: FULCRUM_HOST');
@@ -102,7 +104,7 @@ export function loadNetworkConfig(network: Network, env: NodeJS.ProcessEnv): Net
     queueTimeoutMs: integer(env, 'UPSTREAM_QUEUE_TIMEOUT_MS', 30000),
     coreConcurrency: integer(env, 'CORE_RPC_MAX_CONCURRENCY', 16, 1, 256),
     corePending: integer(env, 'CORE_RPC_MAX_PENDING', 256, 0, 10000),
-    useTxoSpenderIndex: env.CHAINGRAPH_USE_TXOSPENDERINDEX === 'true',
+    useTxoSpenderIndex: useTxoSpenderIndex === 'true',
     electrumConcurrency: integer(env, 'FULCRUM_MAX_CONCURRENCY', 16, 1, 256),
     electrumPending: integer(env, 'FULCRUM_MAX_PENDING', 256, 0, 10000),
     maxResponseBytes: integer(env, 'MAX_RESPONSE_BYTES', 5242880, 1024, 67108864),
@@ -157,7 +159,7 @@ export function loadConfig(
 }
 /** Runtime-only credential loading. No env-file content enters process.env or diagnostics. */
 export function loadEnvironment(env: NodeJS.ProcessEnv = process.env): ServerConfig {
-  const directory = path.resolve(env.CHAINGRAPH_NETWORK_CONFIG_DIR ?? process.cwd());
+  const directory = path.resolve(productEnv(env, 'NETWORK_CONFIG_DIR') ?? process.cwd());
   const networks: Partial<Record<Network, NetworkConfig>> = {};
   for (const network of NETWORKS) {
     const file = path.join(directory, `.env.${network}`);
