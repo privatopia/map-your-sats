@@ -1,6 +1,79 @@
 # Release notes
 
-## [0.1.0] - Unreleased
+## Unreleased
+
+Map Your Sats by Privatopia is a hard fork of chaingraph by Remco Ros. It keeps
+chaingraph's watch-only wallets, encrypted workspaces and local analysis, and
+turns them into a tool for tracing where your own coins came from.
+
+### Provenance
+
+- **Label only the edges.** Record who sent each incoming payment and whether
+  it was KYC or noKYC, and who received each outgoing payment. Moves between
+  your wallets inherit their history, so change and transfers never need a
+  label.
+- **See where your coins stand.** The Provenance Overview splits current coins
+  into KYC, noKYC, Mixed, Partly unknown and Unknown, per wallet, with next
+  steps. Worklists collect the inflows and outflows still to label, with
+  keyboard shortcuts and counterparty templates such as Kraken, Cash meetup,
+  Bisq, Phoenix or Boltz.
+- **Follow coins through accounts and swaps.** Mark a counterparty as an own
+  account (an exchange account or Lightning wallet) and its withdrawals inherit
+  what you paid in; link swap and peg payouts to the payments that funded
+  them. **Accounts and swaps** lists both.
+- **Catch privacy mistakes.** **KYC + noKYC combined** shows where the two
+  classes first met, including inside an account or swap, and where noKYC
+  coins were sent to a KYC service.
+- **Find forgotten wallets.** Possible own wallets suggests outside addresses
+  that look like a wallet of yours, with a likelihood and its reasons; confirm
+  or reject each one.
+- **Export inherited labels** as BIP-329 records such as `[KYC] Kraken` for
+  coin control in other wallets.
+
+### Flow
+
+- **A timeline of your coins.** Flow, adapted from am-i-exposed, shows time
+  from left to right with one lane per wallet, coloured by coin origin, and
+  marks CoinJoins by implementation. It replaces the earlier graph views.
+- **Label from the graph.** A **?** marks what only you can tell, a **!** marks
+  a warning. Quick labels answer "Where did this come from?" in a click, and
+  **Next unknown** steps through what is left.
+
+### Buys & sells
+
+- **A ledger of purchases and sales** with venue accounts, payment accounts,
+  fees, premiums, evidence fingerprints and a link to each transaction, with
+  totals and charts.
+- **Import CSV** from Kraken, Binance, Coinbase, Strike, 21bitcoin, River, Cash
+  App, Revolut X, Bitpanda and Bitstamp, or map any CSV's columns and values
+  yourself and save the mapping as a template.
+- **Prices from your own mempool instance**, or from a price file.
+- **Optional FIFO or moving-average cost basis**, with unknown costs kept
+  unknown.
+- **Exports** as a ledger CSV, for Kassiber and dali-rp2, and as BIP-329 rates.
+
+### Wallets
+
+- **Bulk import** of many wallets from a pasted list or a BIP-329 file, with a
+  review before anything is added and a progress panel while they scan.
+- **Umbrel and LND** on-chain wallets from `lncli wallet accounts list`,
+  including LND's hybrid account and its large address gaps.
+
+### Running it
+
+- **A browser-only version** at map.privatopia.de with a made-up demo
+  workspace, no server and no chain data.
+- **New names.** The Compose project, image and settings are now called Map
+  Your Sats (`MAPYOURSATS_*`); `CHAINGRAPH_*` settings and existing network
+  files keep working. Stop the old `chaingraph` Compose project once before
+  upgrading.
+- Workspaces saved by chaingraph open unchanged. Map Your Sats saves them in a
+  newer format that chaingraph does not read.
+
+## chaingraph 0.1.0 (upstream history)
+
+The release notes below were written for chaingraph before the fork and are
+kept as history.
 
 Chaingraph is a self-hosted, watch-only Bitcoin workbench for understanding your
 wallets and following activity on chain. Its first public release brings wallet
