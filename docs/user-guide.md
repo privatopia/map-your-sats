@@ -486,8 +486,13 @@ Five tabs share the existing list and detail panel, with **Transactions** first:
   annotations. Related transactions use an exact scope. Unlinking one association
   and deleting an identity are separate actions. Links survive wallet removal
   and reimport when their concrete activity remains saved.
-  Select an identity to edit **Name**, **Category**, **Tags**, **Note** or its icon
-  beside each value. **Show in Transactions** filters the wallet list to its
+  Select an identity to edit **Name**, **Category**, **Kind**, **Class**, **Tags**,
+  **Note** or its icon beside each value. **Kind** says how money moves with it
+  (exchange, broker, P2P cash, P2P online with a **Platform** such as Bisq,
+  ATM, mining, employer, gift, merchant, person or **Own account / service**);
+  choosing exchange, broker or ATM sets **KYC** and a P2P kind sets **noKYC**
+  unless you picked a class yourself. The class applies to every inflow from
+  that counterparty. **Show in Transactions** filters the wallet list to its
   related activity. The **…** menu offers **Bookmark** and **Remove counterparty**,
   with confirmation before removal. Clicking a counterparty in Graph's **Bookmarks**
   opens Wallet's **Counterparties** tab with that identity selected in the current
@@ -698,7 +703,9 @@ status: **KYC**, **noKYC**, **MIXED** (both), **+unknown** (one class plus
 unclassified value) or **UNKNOWN**. The totals at the top filter by status;
 the wallet menu narrows to one wallet. **Incomplete** means a funding
 transaction is not loaded, so more sources may apply. **Mixing** lists the
-transactions that first combined KYC and noKYC coins. **Sources** shows each
+transactions that first combined KYC and noKYC coins, including merges inside
+an own account or a link, and below them **noKYC coins disclosed to a KYC
+venue**: payments of noKYC coins to a counterparty tagged KYC. **Sources** shows each
 sender with its tags, the value it still holds in current coins and the
 recipients its value reached. The arrow on any row opens the record in the
 inspector, and the graph button shows it on the graph without adding anything
@@ -709,6 +716,27 @@ In Wallet review, moves between your wallets no longer ask who sent or
 received them; the record shows the inherited senders instead. Transactions
 that also spend outside inputs still ask.
 
+**Templates.** The sender and recipient picker offers ready-made
+counterparties, such as **Kraken** (exchange, KYC), **Cash meetup** (P2P
+cash, noKYC), **Bisq** (P2P online, noKYC), **Phoenix** (own Lightning wallet)
+and **Boltz** (swap service). Type to find more. A template creates the
+counterparty with its kind and class and assigns it in one step.
+
+**Own accounts and swaps.** Coins you send to your own exchange account or
+Lightning wallet and later withdraw are still yours. Set that counterparty's
+**Kind** to **Own account / service**. Payments to it then count as moves into
+the account, and every inflow it sends inherits everything you paid into it up
+to that block, plus the account's own class: a withdrawal from a KYC exchange
+is always KYC, because the exchange knows the address. For a swap or peg
+(Boltz, SideSwap, Liquid), press **Link to outflow…** on the inflow row. It
+lists outflows from the 48 hours before that paid out about the same amount
+less a 0.1 to 1% fee; tick the ones that belong to this swap, choose the
+service and press **Link**. Nothing is linked automatically. A linked inflow
+inherits exactly those outflows and leaves the list, and the linked payment
+no longer needs a recipient. **Bridged** lists every inflow explained by an
+own account or a link, with where it came from (such as **Via Kraken**), and
+**Unlink** removes a link.
+
 **Record what you paid or received.** Inflow rows have **EUR paid** and outflow
 rows **EUR received**, each with an optional **Premium %** (zero or negative is
 fine). Enter the euros that actually changed hands, premium included; amounts
@@ -716,10 +744,16 @@ take at most two decimals and a comma works as the decimal separator. The
 **€/BTC** beside them is worked out from that amount and the BTC your wallets
 received (purchase) or paid to outside addresses (sale); it is never saved. A
 blank field means not recorded, not zero, so exchange withdrawals can stay
-empty. The same fields appear in a transaction's inspector and in Wallet
+empty. **Trade details** adds the fee (in EUR or BTC), the payment method, the
+trade date, an exchange order or withdrawal reference and evidence files. For
+evidence, only the file name and a SHA-256 fingerprint computed in your
+browser are kept; the file itself never leaves your device. With a EUR fee the
+price also shows **incl. fee** (a purchase adds it, a sale subtracts it); with
+a premium it shows the implied **market** price, so a positive premium means
+above market whether you bought or sold. The same fields appear in a transaction's inspector and in Wallet
 record details for purchases and sales, and they undo, redo and autosave like
 other annotations. **Sources** shows the sum of EUR recorded as paid on each
-sender's inflows. Fiat values are not exported to BIP329 and are dropped if the
+sender's inflows and EUR received on the sales it funded. Fiat values are not exported to BIP329 and are dropped if the
 workspace is opened in upstream Chaingraph, which does not know these fields.
 
 **Export.** **Export inherited labels (BIP329)** downloads an unencrypted JSONL

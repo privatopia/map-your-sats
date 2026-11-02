@@ -4,10 +4,13 @@ Derived, read-only provenance for every wallet output in the workspace. The user
 labels only the edges (who sent money in, who received money going out) and the
 engine carries those labels through every internal move between their wallets.
 
-Nothing here is persisted and there is no schema change. `computeProvenance` is a
-pure function of the workspace snapshot: memoize it on the immutable workspace
+The engine persists nothing. It reads two optional human annotations of the
+version 8 document: a counterparty's `rampKind` (`own-account` pools value) and
+the confirmed links in `annotations.bridges`. `computeProvenance` is a pure
+function of the workspace snapshot: memoize it on the immutable workspace
 reference (or on `chainData.transactions`, `wallets.definitions`,
-`annotations` and `counterparties`). Derived provenance is inherited context from
+`annotations.entities`, `annotations.tags`, `annotations.bridges` and
+`counterparties`). Derived provenance is inherited context from
 the user's own labels plus verified wallet membership. Present it as derived,
 never as proof of ownership. Missing evidence is reported as unknown or
 incomplete, never as an empty set or zero.
@@ -64,7 +67,46 @@ script match used by `buildWalletMatches` / `verifiedWalletAddresses`.
   after it confirmed is omitted.
 - **Order.** Block height (mempool, then unplaced, last), then txid, always
   parents before children. Spend cycles are broken defensively and resolve as
-  missing data.
+  missing data. Bridges add ordering edges (below), so a bridged inflow is
+  always derived after the outflows it inherits from, even in the same block.
+
+## Bridges
+
+Value that leaves the wallets and comes back off-chain keeps its provenance
+through a bridge (`bridgeProvenance.ts`, a pure step called from
+`computeProvenance`).
+
+- **Own-account pool.** A counterparty with `rampKind: 'own-account'` (an
+  exchange account, a Lightning or custodial wallet) is a pool. Every outflow
+  paying it as recipient adds its funding union to the pool. An inflow whose
+  sender is that counterparty inherits the union of every pooled outflow at or
+  before its own block height (time-ordered, conservative: once value entered,
+  every later withdrawal may carry it). The counterparty appears as a source
+  and adds its own tags, so a KYC-tagged venue makes every withdrawal KYC, with
+  the pooled sources on top. An untagged own wallet passes value through
+  without adding an unknown part; with nothing pooled yet, the inflow stays
+  unclassified and keeps asking for a class.
+- **Link.** `annotations.bridges` holds user-confirmed links from outflow
+  outputs to inflow transactions (`provider`: Boltz, SideSwap, peg, other).
+  A linked inflow inherits exactly the union of the linked outflows' funding,
+  never a pool; outputs shared by several inflows form one N:M link. A linked
+  output that is not a loaded payment of a wallet outflow counts as missing
+  data. A link takes precedence over a pool for the same inflow.
+- **Merges.** The first time a pool or a link combines KYC and noKYC value,
+  with no single contributing outflow already mixed, the bridged inflow gets a
+  `ContaminationEvent` with `bridge` set and the contributing outflow outputs
+  as its input IDs. A KYC venue's own tag on a withdrawal is not a merge.
+- **Disclosure.** An outflow whose funding is noKYC and that pays a recipient
+  tagged KYC (`party:` tag) records a `DisclosureEvent`: the venue now knows
+  those coins.
+- **Worklists.** Linked inflows never appear as inflows to label. Pooled
+  inflows have a sender and leave the list once the result is classified.
+  Outputs paid into an own account have a recipient; linked outputs need none.
+  Both are marked `bridged` on their external output.
+- **Suggestions.** `rankLinkCandidates` (`bridgeCandidates.ts`) lists payable
+  outflow outputs paid at most 48 hours before an inflow, inside the 0.1 to 1
+  percent fee band first, then near it, then by time. It only suggests; the
+  user confirms every link.
 
 ## API
 
@@ -92,7 +134,11 @@ const result = computeProvenance(workspace); // ProvenanceResult
   `externalOutputs` with `recipientIds`, `recipientIds`, `likelyCoinJoin`,
   `incomplete`.
 - `recipients: Map<counterpartyId, { name, sourceIds }>`: the reverse closure.
-- `contaminationEvents`, `coins`, `incomplete`.
+- `contaminationEvents` (with `bridge` for merges inside a pool or link),
+  `disclosureEvents`, `coins`, `incomplete`.
+- `bridges: Map<txid, ProvenanceBridge>`: each pooled or linked inflow with
+  `kind`, own-account `counterpartyIds`, `bridgeId`/`provider`, the funding
+  outflow transactions and outputs, and `incomplete`.
 - `worklists.inflows` (missing sender and/or KYC classification) and
   `worklists.outflows` (payable external outputs without a recipient;
   `collaborative` for mixed transactions). Internal transfers never appear.
@@ -117,6 +163,14 @@ result is recomputed from the new snapshot.
   `walletScripthashes` (all wallets' verified script hashes) so its output scope
   editor separates wallet change from payments. A narrowed scope applies only to
   the chosen outputs.
+- **Ramp kind and templates.** `setCounterpartyRamp`
+  (`Counterparties/rampProfiles.ts`) sets `rampKind` and `platform` in one
+  update and applies the kind's usual class (exchange, broker, ATM: KYC; P2P
+  cash and online: noKYC) as the counterparty's `party:` tag unless the user
+  chose another class. `createCounterpartyFromTemplate` creates, classifies
+  and assigns a template counterparty in one update.
+- **Link (inflow row).** `linkInflowToOutflows` / `unlinkInflow`
+  (`Annotations/bridges.ts`) with the outflow outputs the user confirmed.
 - **KYC / noKYC and other tags.** `EntityTagEditor` / `BatchTagEditor`
   (`App/Controls/Metadata/MetadataEditors.tsx`), which call Core
   `createBatchTag` / `applyBatchTag`, on `tx:<txid>`, the received `out:` IDs or
@@ -145,7 +199,13 @@ result is recomputed from the new snapshot.
 
 Purchases and sales can carry a human-recorded fiat value in
 `workspace.annotations.fiat` (`Core/Workspace/Annotations/fiat.ts`), keyed by
-`tx:<txid>`: `{ currency: 'EUR', amount?, premiumPercent? }`. The amount is
+`tx:<txid>`: `{ currency: 'EUR', amount?, premiumPercent?, feeAmount?,
+feeCurrency?, method?, tradeDate?, externalRef?, evidence? }`. A fee is in EUR
+(two decimals) or BTC (eight). `method` is SEPA, cash, card, voucher or other;
+`tradeDate` is a calendar date; `externalRef` an exchange order or withdrawal
+ID. Each `evidence` entry is a file name, the SHA-256 of its bytes computed in
+the browser with WebCrypto, and an optional note; the file itself is never
+stored or sent. The amount is
 what changed hands including any premium (non-negative, at most two decimals);
 the premium is between -100 and 1000 percent. A missing record or field means
 not recorded, never zero. The currency is stored with each record so other
@@ -157,8 +217,12 @@ schema does not know the field and drops it when it saves such a workspace.
 Removing a transaction removes its fiat record and counts it as an annotation
 in the confirmation.
 
-The price per BTC is derived, never stored: `fiatReferenceSats`
+The prices per BTC are derived, never stored: `fiatReferenceSats`
 (`inheritance.ts`) picks the BTC the wallets received for a purchase (no wallet
-inputs) or paid to payable outside outputs for a sale, and `fiatPricePerBtc`
-divides. The Provenance Sources view sums recorded EUR paid per source over the
-inflows it sent; there is no tax, FIFO or BIP329 handling yet.
+inputs) or paid to payable outside outputs for a sale, and `fiatPrices`
+divides. With a EUR fee it also gives the net price (a purchase adds the fee,
+a sale subtracts it); with a premium it gives the implied market price,
+`price / (1 + premium / 100)`, which means the same for buys and sells. The
+Provenance Sources view sums recorded EUR paid per source over the inflows it
+sent (for a pooled withdrawal only the account itself) and EUR received over
+the sales it funded; there is no tax, FIFO or BIP329 handling yet.
