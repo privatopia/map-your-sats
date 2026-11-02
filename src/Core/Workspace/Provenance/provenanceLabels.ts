@@ -17,6 +17,8 @@ export const PROVENANCE_STATUS_NAMES: Record<ProvenanceStatus, string> = {
   unknown: 'UNKNOWN',
 };
 
+const MISSING_DATA_NAME = 'missing data';
+
 /** Named sources first; pseudo-sources are summarized so the label stays readable. */
 export function provenanceSourceNames(
   sourceIds: readonly string[],
@@ -36,18 +38,31 @@ export function provenanceSourceNames(
   }
   if (unlabeled) names.push(`${unlabeled} unlabeled inflow${unlabeled === 1 ? '' : 's'}`);
   if (outside) names.push('outside inputs');
-  if (missing) names.push('missing data');
+  if (missing) names.push(MISSING_DATA_NAME);
   return names;
 }
 
-/** `[MIXED] Coinbase, Joe`, shortened to the BIP329 label length with a `+N more` suffix. */
+/** Status an exported label states: with missing upstream data a KYC or noKYC coin may carry
+ * more than it shows, so it is marked `+unknown`. */
+const labelStatus = (
+  output: Pick<OutputProvenance, 'status'> & { incomplete?: boolean },
+): ProvenanceStatus => {
+  if (!output.incomplete) return output.status;
+  if (output.status === 'kyc') return 'kyc+unknown';
+  if (output.status === 'nokyc') return 'nokyc+unknown';
+  return output.status;
+};
+
+/** `[MIXED] Coinbase, Joe`, shortened to the BIP329 label length with a `+N more` suffix.
+ * An incomplete output is marked `+unknown` and names missing data. */
 export function inheritedLabelText(
-  output: Pick<OutputProvenance, 'status' | 'sourceIds'>,
+  output: Pick<OutputProvenance, 'status' | 'sourceIds'> & { incomplete?: boolean },
   sources: ReadonlyMap<string, ProvenanceSource>,
   limit = MAX_ANNOTATION_LABEL_LENGTH,
 ): string {
-  const prefix = `[${PROVENANCE_STATUS_NAMES[output.status]}]`;
+  const prefix = `[${PROVENANCE_STATUS_NAMES[labelStatus(output)]}]`;
   const names = provenanceSourceNames(output.sourceIds, sources);
+  if (output.incomplete && !names.includes(MISSING_DATA_NAME)) names.push(MISSING_DATA_NAME);
   const full = names.length ? `${prefix} ${names.join(', ')}` : prefix;
   if (full.length <= limit) return full;
   let text = prefix;

@@ -14,6 +14,7 @@ import {
 } from '../Counterparties/counterparties';
 import { setCounterpartyRamp } from '../Counterparties/rampProfiles';
 import { linkInflowToOutflows } from '../Annotations/bridges';
+import { exportInheritedLabels } from './provenanceLabels';
 import { walletTransactionCounterpartySubject } from '../Counterparties/walletCounterpartySubjects';
 import type { Wallet } from '../Wallets/wallets';
 import type { Workspace } from '../workspace';
@@ -628,6 +629,49 @@ describe('direct classification of moved coins', () => {
         taggedOutputIds: [out(3, 0)],
       }),
     ]);
+  });
+});
+
+describe('incomplete evidence', () => {
+  it('marks exported labels of incomplete outputs as partly unknown', () => {
+    // T13's first input comes from a transaction that is not loaded.
+    const partial = tx(
+      13,
+      [spend(id(78), 1), attached(id(913), EXT + 9, 1)],
+      [output(0, 4, 0.5)],
+      131,
+    );
+    let workspace = classifiedScenario([partial]);
+    workspace = sender(workspace, COINBASE, 'Coinbase', W2, id(13));
+    workspace = tag(workspace, 'KYC', [`tx:${id(13)}`]);
+    const result = computeProvenance(workspace);
+    expect(result.outputs.get(out(13, 0))).toMatchObject({ status: 'kyc', incomplete: true });
+    const labels = Object.fromEntries(
+      exportInheritedLabels(result)
+        .content.split('\n')
+        .map((line) => JSON.parse(line) as { ref: string; label: string })
+        .map((record) => [record.ref, record.label]),
+    );
+    expect(labels[`${id(13)}:0`]).toBe('[KYC +unknown] Coinbase, missing data');
+    expect(labels[`${id(1)}:0`]).toBe('[KYC] Coinbase');
+  });
+
+  it('cannot tell a spend whose funding is not loaded from an inflow (known limitation)', () => {
+    // T10 spends a wallet coin from an unloaded transaction without its previous output.
+    const spendOfUnloaded = tx(
+      10,
+      [spend(id(77), 0)],
+      [output(0, EXT, 0.5), output(1, 2, 0.3)],
+      120,
+    );
+    const result = computeProvenance(workspaceWith([spendOfUnloaded]));
+    expect(result.transactions.get(id(10))).toMatchObject({
+      kind: 'inflow',
+      unknownInputCount: 1,
+      incomplete: true,
+    });
+    expect(result.outputs.get(out(10, 1))?.incomplete).toBe(true);
+    expect(result.worklists.inflows.map((item) => item.transactionId)).toEqual([id(10)]);
   });
 });
 
