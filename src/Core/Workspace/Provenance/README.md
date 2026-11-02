@@ -5,7 +5,7 @@ labels only the edges (who sent money in, who received money going out) and the
 engine carries those labels through every internal move between their wallets.
 
 The engine persists nothing. It reads three optional human annotations of the
-version 8 document: decisions about possible own wallets in
+workspace document: decisions about possible own wallets in
 `annotations.ownWallets` (see below), a counterparty's `rampKind`
 (`own-account` pools value) and the confirmed links in `annotations.bridges`.
 `computeProvenance` is a pure function of the workspace snapshot: memoize it on
@@ -305,32 +305,27 @@ result is recomputed from the new snapshot.
 
 ## Fiat values
 
-Purchases and sales can carry a human-recorded fiat value in
-`workspace.annotations.fiat` (`Core/Workspace/Annotations/fiat.ts`), keyed by
-`tx:<txid>`: `{ currency: 'EUR', amount?, premiumPercent?, feeAmount?,
-feeCurrency?, method?, tradeDate?, externalRef?, evidence? }`. A fee is in EUR
-(two decimals) or BTC (eight). `method` is SEPA, cash, card, voucher or other;
-`tradeDate` is a calendar date; `externalRef` an exchange order or withdrawal
-ID. Each `evidence` entry is a file name, the SHA-256 of its bytes computed in
-the browser with WebCrypto, and an optional note; the file itself is never
-stored or sent. The amount is
-what changed hands including any premium (non-negative, at most two decimals);
-the premium is between -100 and 1000 percent. A missing record or field means
-not recorded, never zero. The currency is stored with each record so other
-currencies need no migration.
-
-This is an optional field of the version 8 document, so older workspaces open
-unchanged and no version bump or migration is needed. Upstream Chaingraph's
-schema does not know the field and drops it when it saves such a workspace.
-Removing a transaction removes its fiat record and counts it as an annotation
-in the confirmation.
+Purchases and sales carry human-recorded fiat values as trades
+(`workspace.trades`, `Core/Workspace/Trades/`, version 9). The trade linked to
+a transaction as its purchase or sale is read and written through
+`transactionFiat` / `setTransactionFiat` (`Trades/transactionTrade.ts`) in the
+per-transaction shape `{ currency, amount?, premiumPercent?, feeAmount?,
+feeCurrency?, method?, tradeDate?, externalRef?, evidence? }`. A fee is in
+fiat (two decimals) or BTC (eight; stored on the trade in sats). Each
+`evidence` entry is a file name, the SHA-256 of its bytes computed in the
+browser with WebCrypto, and an optional note; the file itself is never stored
+or sent. A missing record or field means not recorded, never zero. Version 8
+documents kept these records in `annotations.fiat`; the migration turns each
+into a trade linked to its transaction. Removing a transaction removes a trade
+that is only its fiat record and counts it as an annotation in the
+confirmation.
 
 The prices per BTC are derived, never stored: `fiatReferenceSats`
 (`inheritance.ts`) picks the BTC the wallets received for a purchase (no wallet
 inputs) or paid to payable outside outputs for a sale, and `fiatPrices`
-divides. With a EUR fee it also gives the net price (a purchase adds the fee,
-a sale subtracts it); with a premium it gives the implied market price,
-`price / (1 + premium / 100)`, which means the same for buys and sells. The
-Provenance Sources view sums recorded EUR paid per source over the inflows it
-sent (for a pooled withdrawal only the account itself) and EUR received over
-the sales it funded; there is no tax, FIFO or BIP329 handling yet.
+divides. With a fiat fee in the record's currency it also gives the net price
+(a purchase adds the fee, a sale subtracts it); with a premium it gives the
+implied market price, `price / (1 + premium / 100)`. The Provenance Sources
+view sums recorded EUR paid per source over the inflows it sent (for a pooled
+withdrawal only the account itself) and EUR received over the sales it funded.
+The ledger, venue accounts, lots and exports are in the Trades module.

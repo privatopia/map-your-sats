@@ -65,6 +65,7 @@ src/
           Provenance/               all-wallet labelling worklists, coins, mixing, sources and export
           Review/                   review panel, category definitions/matching, rows and flows
             WalletReviewInteractions.tsx  field review indicators, checklist and decision controls
+        Trades/                     Buys & sells workbench: ledger, editor, charts, accounts, cost basis
         Analysis/
           AnalysisWorkbench.tsx     controls, scope selection and reports
           useWorkspaceAnalysis.ts   analysis UI lifecycle and retained reports
@@ -108,6 +109,7 @@ src/
         inheritance.ts              which wallet review questions inheritance answers
         provenanceTags.ts           KYC/noKYC classification edits
         provenanceLabels.ts         status names and BIP329 inherited-label export
+      Trades/                       trades (v9), ledger, venue accounts, lots, exports, importer entry point
       view.ts                       saved panels, filters, geometry and membership
       budgets.ts                    aggregate resource limits and validation errors
       Persistence/
