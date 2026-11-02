@@ -18,6 +18,8 @@ import { createWalletOutputEvidenceResolver } from '../Wallets/walletOutputEvide
 import { readWalletUtxoCheck } from '../Wallets/WalletUtxos/walletUtxoCheck';
 import { reconcileWalletUtxos } from '../Wallets/WalletUtxos/walletUtxoObservation';
 import type { Workspace } from '../workspace';
+import { isUnknownWalletId } from '../Annotations/ownWallets';
+import { addConfirmedOwnWallets } from './unknownWallets';
 
 /** The single place that decides which tag names express a KYC classification. */
 export const PROVENANCE_TAG_CLASSES = Object.freeze({
@@ -211,7 +213,7 @@ export interface ProvenanceResult {
 export type ProvenanceWorkspace = Pick<Workspace, 'network' | 'counterparties'> & {
   chainData: Pick<Workspace['chainData'], 'transactions' | 'addressUtxos'>;
   wallets: Pick<Workspace['wallets'], 'definitions'>;
-  annotations: Pick<Workspace['annotations'], 'entities' | 'tags'>;
+  annotations: Pick<Workspace['annotations'], 'entities' | 'tags' | 'ownWallets'>;
 };
 
 export const MISSING_SOURCE_ID = 'missing';
@@ -328,6 +330,12 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       walletsByScript.set(address.scripthash, ids);
       walletAddressByScript.set(address.scripthash, address.address);
     }
+  addConfirmedOwnWallets(
+    walletsByScript,
+    walletAddressByScript,
+    workspace.annotations.ownWallets,
+    network,
+  );
   // Script hashes decide wallet membership; addresses are decoded only where they are used.
   const hashes = new Map<string, string | undefined>();
   const hashOf = (output: TxOutput): string | undefined => {
@@ -592,6 +600,8 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     const byWallet = new Map<string, string[]>();
     for (const anchor of anchors)
       for (const walletId of anchor.walletIds) {
+        // Counterparty relationships belong to workspace wallets, not confirmed unknown ones.
+        if (isUnknownWalletId(walletId)) continue;
         const ids = byWallet.get(walletId) ?? [];
         ids.push(anchor.id);
         byWallet.set(walletId, ids);
