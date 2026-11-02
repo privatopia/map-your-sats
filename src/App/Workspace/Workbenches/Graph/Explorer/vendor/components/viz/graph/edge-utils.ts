@@ -28,8 +28,60 @@ export interface EdgeStrokeStyle {
 
 // ─── Core edge path helpers ──────────────────────────────────────
 
+type Point = { x: number; y: number };
+
+/**
+ * A smooth path through `points`: level stretches are straight, and each change of height is a
+ * curve with horizontal tangents at both ends, so it stays between its two points.
+ */
+export function routedPath(points: readonly Point[]): string {
+  const [first, ...rest] = points;
+  if (!first) return '';
+  let d = `M${first.x},${first.y}`;
+  let prev = first;
+  for (const p of rest) {
+    if (Math.abs(p.y - prev.y) < 0.5) d += ` L${p.x},${p.y}`;
+    else {
+      const mx = (prev.x + p.x) / 2;
+      d += ` C${mx},${prev.y} ${mx},${p.y} ${p.x},${p.y}`;
+    }
+    prev = p;
+  }
+  return d;
+}
+
+/** The routed path of an edge between the given endpoints, drawn in the edge's direction. */
+function routedEdgePath(
+  edge: LayoutEdge,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): string | undefined {
+  if (!edge.route?.length) return undefined;
+  const points = [{ x: x1, y: y1 }, ...edge.route, { x: x2, y: y2 }];
+  return routedPath(edge.isBackward ? points.reverse() : points);
+}
+
+/**
+ * Where an edge's label goes: the middle of its direct curve, or for a routed edge the middle of
+ * a stretch between columns, where no box can be.
+ */
+export function edgeMidpoint(edge: LayoutEdge): Point {
+  if (!edge.route?.length) return { x: (edge.x1 + edge.x2) / 2, y: (edge.y1 + edge.y2) / 2 };
+  const points = [{ x: edge.x1, y: edge.y1 }, ...edge.route, { x: edge.x2, y: edge.y2 }];
+  // Stretches between columns start at even indices (the odd ones cross a column)
+  const gaps = Math.floor(points.length / 2);
+  const i = 2 * Math.floor(gaps / 2);
+  const a = points[i]!;
+  const b = points[Math.min(i + 1, points.length - 1)]!;
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+
 /** Build a cubic bezier SVG path for an edge. */
 export function edgePath(edge: LayoutEdge): string {
+  const routed = routedEdgePath(edge, edge.x1, edge.y1, edge.x2, edge.y2);
+  if (routed) return routed;
   const midX = (edge.x1 + edge.x2) / 2;
   return edge.isBackward
     ? `M${edge.x2},${edge.y2} C${midX},${edge.y2} ${midX},${edge.y1} ${edge.x1},${edge.y1}`
@@ -72,6 +124,8 @@ export function portAwareEdgePath(
     }
   }
 
+  const routed = routedEdgePath(edge, x1, y1, x2, y2);
+  if (routed) return routed;
   const cpOffset = Math.max(Math.abs(x2 - x1) * 0.4, 40);
 
   if (edge.isBackward) {
@@ -115,6 +169,11 @@ export function buildConsolidationPaths(
     const portPos = portPositions.get(`${edge.fromTxid}:output:${outIdx}`);
     const srcX = portPos?.x ?? edge.x1;
     const srcY = portPos?.y ?? edge.y1;
+    const routed = routedEdgePath(edge, srcX, srcY, destX, destY);
+    if (routed) {
+      paths.push(routed);
+      continue;
+    }
     const cpOffset = Math.max(Math.abs(destX - srcX) * 0.4, 40);
     paths.push(
       edge.isBackward
@@ -288,14 +347,19 @@ export function resolveEdgePaths(
           v.txid === edge.fromTxid && vouts.includes(v.vout) ? [`${edge.toTxid}:input:${i}`] : [],
         ) ?? [];
     const dst = portCentroid(destVins, portPositions) ?? { x: edge.x2, y: edge.y2 };
+    const mid = edge.route?.length
+      ? edgeMidpoint(edge)
+      : { x: (src.x + dst.x) / 2, y: (src.y + dst.y) / 2 };
     const bundle: EdgeBundle = {
       key,
-      x: (src.x + dst.x) / 2,
-      y: (src.y + dst.y) / 2,
+      x: mid.x,
+      y: mid.y,
       vouts,
       expanded: !!unbundledPairs?.has(key),
     };
     if (!bundle.expanded) {
+      const routed = routedEdgePath(edge, src.x, src.y, dst.x, dst.y);
+      if (routed) return { primary: routed, extraConsolidation: [], bundle };
       const cp = Math.max(Math.abs(dst.x - src.x) * 0.4, 40);
       const primary = edge.isBackward
         ? `M${dst.x},${dst.y} C${dst.x + cp},${dst.y} ${src.x - cp},${src.y} ${src.x},${src.y}`

@@ -44,16 +44,21 @@ interface GraphToolbarProps {
   onToggleSelectMode: () => void;
   /** Downloads the node and edge labels as BIP329; undefined when there are none. */
   onExportLabels?: () => void;
+  /** Whether the timeline layout (time columns, wallet lanes) is on instead of the compact one. */
+  timeline: boolean;
+  onSetTimeline: (on: boolean) => void;
 }
 
 function ToggleButton({
   pressed,
+  disabled,
   onClick,
   title,
   label,
   children,
 }: {
   pressed: boolean;
+  disabled?: boolean;
   onClick: () => void;
   title: string;
   label: string;
@@ -63,6 +68,7 @@ function ToggleButton({
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       aria-pressed={pressed}
       className="cgx-tool"
       title={title}
@@ -137,6 +143,7 @@ export function GraphToolbar(props: GraphToolbarProps) {
 
       <ToggleButton
         pressed={props.layoutMode === 'time'}
+        disabled={props.timeline}
         onClick={props.onToggleLayoutMode}
         title={t('graph.timeLayoutTitle', { defaultValue: 'Chronological layout (T)' })}
         label={t('graph.timeLayoutLabel', { defaultValue: 'Chronological layout' })}
@@ -253,6 +260,35 @@ export function GraphToolbar(props: GraphToolbarProps) {
       >
         {props.isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
       </button>
+
+      <div
+        className="cgx-segmented"
+        role="group"
+        aria-label={t('graph.layoutChoice', { defaultValue: 'Layout' })}
+      >
+        <button
+          type="button"
+          className="cgx-tool"
+          aria-pressed={props.timeline}
+          onClick={() => props.onSetTimeline(true)}
+          title={t('graph.timelineTitle', {
+            defaultValue: 'Time from left to right, one lane per wallet',
+          })}
+        >
+          {t('graph.timeline', { defaultValue: 'Timeline' })}
+        </button>
+        <button
+          type="button"
+          className="cgx-tool"
+          aria-pressed={!props.timeline}
+          onClick={() => props.onSetTimeline(false)}
+          title={t('graph.compactTitle', {
+            defaultValue: 'Columns by expansion step or block, without lanes',
+          })}
+        >
+          {t('graph.compact', { defaultValue: 'Compact' })}
+        </button>
+      </div>
     </div>
   );
 }

@@ -21,6 +21,8 @@ import {
   computeFitView,
   computeAutoFitView,
   computeNewestFitView,
+  computeTimelineFitView,
+  computeTimelineOpeningView,
   getViewportDims,
   findFreeY,
   SEED_BACKWARD_DX,
@@ -35,7 +37,12 @@ import { FilterChips } from './graph/FilterChips';
 import { nodesWithinHops, nextIsolateSeeds } from '../../lib/graph/isolate';
 import { edgesFromNodes, graphLabelsToBip329 } from '../../lib/graph/graph-labels-bip329';
 import { serializeBip329 } from '../../lib/labels/bip329';
-import { useGraphExplorerState, activePositionOverrides } from './graph/useGraphExplorerState';
+import {
+  useGraphExplorerState,
+  activeLayoutMode,
+  activePositionOverrides,
+} from './graph/useGraphExplorerState';
+import { TIMELINE_HEADER_H } from './graph/TimelineAxis';
 import { EMPTY_HEAT_MAP } from '../../analysisStubs';
 import type { GraphExpansion, TooltipData, NodeFilter, ViewTransform } from './graph/types';
 import type { GraphAnnotation } from '../../lib/graph/annotation-types';
@@ -60,8 +67,15 @@ export interface GraphExplorerProps {
   legendOpen?: boolean;
   /** Called when the user opens or closes the legend. */
   onLegendOpenChange?: (open: boolean) => void;
+  /** The starting layout: the timeline (default) or the compact columns. */
+  layout?: GraphLayoutChoice;
+  /** Called when the user switches the layout. */
+  onLayoutChange?: (layout: GraphLayoutChoice) => void;
   className?: string;
 }
+
+/** "timeline": time columns with one lane per wallet; "compact": columns without lanes. */
+export type GraphLayoutChoice = 'timeline' | 'compact';
 
 /** Room an open legend takes on the left of the opening view. */
 const LEGEND_INSET = 260;
@@ -98,6 +112,8 @@ export function GraphExplorer(props: GraphExplorerProps) {
     sidebarActions,
     legendOpen = false,
     onLegendOpenChange,
+    layout = 'timeline',
+    onLayoutChange,
     className,
   } = props;
   const { t } = useTranslation();
@@ -119,9 +135,12 @@ export function GraphExplorer(props: GraphExplorerProps) {
     [chartTooltip, showTooltip],
   );
   const legendOpenRef = useRef(legendOpen);
+  // Timeline lane names keep clear of an open legend
+  const [legendShown, setLegendShown] = useState(legendOpen);
   const changeLegendOpen = useCallback(
     (open: boolean) => {
       legendOpenRef.current = open;
+      setLegendShown(open);
       onLegendOpenChange?.(open);
     },
     [onLegendOpenChange],
@@ -142,9 +161,11 @@ export function GraphExplorer(props: GraphExplorerProps) {
     handleFullscreenExit,
     nodePositionsRef,
     containerDimsRef,
+    timelineBoundsRef,
   } = useGraphExplorerState(
     hasProvenance ? 'provenance' : 'default',
     graph.rootTxids.size > 1 ? 'time' : 'hops',
+    layout === 'timeline',
   );
 
   /** Moves the view without user input: any hover it leaves under the pointer is cleared. */
@@ -182,8 +203,11 @@ export function GraphExplorer(props: GraphExplorerProps) {
     hidden,
     isolate,
     selectMode,
+    timeline,
   } = state;
-  const timeMode = layoutMode === 'time';
+  const canvasLayoutMode = activeLayoutMode(state);
+  // Chronological layouts place new nodes by block height instead of seeding them
+  const timeMode = canvasLayoutMode !== 'hops';
   const positionOverrides = activePositionOverrides(state);
   const provenanceEdges = hasProvenance && edgeMode === 'provenance';
 
@@ -191,7 +215,6 @@ export function GraphExplorer(props: GraphExplorerProps) {
   const sidebarTx = graph.expandedNodeTxid
     ? graph.nodes.get(graph.expandedNodeTxid)?.tx
     : undefined;
-  const showSidebar = !!sidebarTx && !sidebarCollapsed;
 
   // Seed new nodes near their trigger node.
   const pendingSeedRef = useRef<{
@@ -335,11 +358,22 @@ export function GraphExplorer(props: GraphExplorerProps) {
 
   // While the desktop panel is open, framing leaves its width free on the right
   const panelOpen = !!connection;
+  // The timeline's sticky header covers the top of the view: framing uses the area below it
+  const topInset = timeline ? TIMELINE_HEADER_H : 0;
   const fitDims = useCallback(() => {
     const d = containerDimsRef.current;
     const inset = panelOpen && window.innerWidth >= SM_BREAKPOINT ? CONNECTION_PANEL_INSET : 0;
-    return inset && d.width > inset + 240 ? { ...d, width: d.width - inset } : d;
-  }, [panelOpen, containerDimsRef]);
+    const narrowed = inset && d.width > inset + 240 ? { ...d, width: d.width - inset } : d;
+    return topInset && narrowed.height > topInset
+      ? { ...narrowed, height: narrowed.height - topInset }
+      : narrowed;
+  }, [panelOpen, containerDimsRef, topInset]);
+  /** A transform framed in fitDims(), moved below the timeline header. */
+  const belowHeader = useCallback(
+    (vt: ViewTransform | null): ViewTransform | null =>
+      vt && topInset ? { ...vt, y: vt.y + topInset } : vt,
+    [topInset],
+  );
 
   const cycleEdgeMode = useCallback(() => {
     dispatch({ type: 'CYCLE_EDGE_MODE', hasProvenance });
@@ -453,18 +487,38 @@ export function GraphExplorer(props: GraphExplorerProps) {
 
   // Fit/auto-fit frame the boxes the canvas actually rendered (seeded and
   // dragged positions, expanded-node sizes), not a separately recomputed layout.
+  // The timeline fits all of its lanes.
   const handleFitView = useCallback(() => {
-    const vt = computeFitView([...nodePositionsRef.current.values()], fitDims());
+    const bounds = timeline ? timelineBoundsRef.current : undefined;
+    const vt = belowHeader(
+      bounds
+        ? computeTimelineFitView(bounds, fitDims())
+        : computeFitView([...nodePositionsRef.current.values()], fitDims()),
+    );
     if (vt) frame(vt);
-  }, [frame, nodePositionsRef, fitDims]);
+  }, [frame, nodePositionsRef, fitDims, timeline, timelineBoundsRef, belowHeader]);
 
   // A layout switch moves every column: frame all of the result (like Fit)
   const fitAllNextRef = useRef(false);
   const toggleLayoutMode = useCallback(() => {
+    if (timeline) return;
     pendingFrameRef.current = true;
     fitAllNextRef.current = true;
     dispatch({ type: 'TOGGLE_LAYOUT_MODE' });
-  }, [dispatch]);
+  }, [dispatch, timeline]);
+  // Switching to the timeline frames it like a new graph; the compact layout is fitted whole
+  const openingNextRef = useRef(false);
+  const setTimeline = useCallback(
+    (on: boolean) => {
+      if (on === timeline) return;
+      pendingFrameRef.current = true;
+      if (on) openingNextRef.current = true;
+      else fitAllNextRef.current = true;
+      dispatch({ type: 'SET_TIMELINE', on });
+      onLayoutChange?.(on ? 'timeline' : 'compact');
+    },
+    [dispatch, timeline, onLayoutChange],
+  );
 
   // ─── Centre on request ─────────────────────────────────
   // A request for a node that is not laid out yet waits for the next layout.
@@ -478,11 +532,11 @@ export function GraphExplorer(props: GraphExplorerProps) {
       const { cw, ch } = getViewportDims(fitDims());
       return {
         x: cw / 2 - (pos.x + pos.w / 2) * scale,
-        y: ch / 2 - (pos.y + pos.h / 2) * scale,
+        y: ch / 2 - (pos.y + pos.h / 2) * scale + topInset,
         scale,
       };
     },
-    [nodePositionsRef, fitDims],
+    [nodePositionsRef, fitDims, topInset],
   );
   const centerTxid = centerRequest?.txid;
   const centerKey = centerRequest?.key;
@@ -524,7 +578,9 @@ export function GraphExplorer(props: GraphExplorerProps) {
       fitAllNextRef.current = false;
       fittedKeysRef.current = keys;
       // The first framing of this graph opens on its newest roots
-      const opening = prev.size === 0;
+      const opening = prev.size === 0 || openingNextRef.current;
+      openingNextRef.current = false;
+      const bounds = timeline ? info.timelineBounds : undefined;
       centeredSinceFrameRef.current = null;
       // rAF: run after GraphCanvas's own first-render root centering
       requestAnimationFrame(() => {
@@ -537,16 +593,16 @@ export function GraphExplorer(props: GraphExplorerProps) {
           })
           .sort((a, b) => heightOf(b) - heightOf(a))
           .flatMap((node) => pos.get(node.txid) ?? []);
-        const fitted = fitAll
-          ? computeFitView([...pos.values()], fitDims())
-          : opening
-            ? computeNewestFitView(
-                newestRoots,
-                [...pos.values()],
-                fitDims(),
-                legendOpenRef.current ? LEGEND_INSET : 0,
-              )
-            : computeAutoFitView([...pos.values()], focus, fitDims());
+        const legendInset = legendOpenRef.current ? LEGEND_INSET : 0;
+        const fitted = belowHeader(
+          fitAll
+            ? computeFitView([...pos.values()], fitDims())
+            : opening && bounds
+              ? computeTimelineOpeningView(bounds, [...pos.values()], fitDims(), legendInset)
+              : opening
+                ? computeNewestFitView(newestRoots, [...pos.values()], fitDims(), legendInset)
+                : computeAutoFitView([...pos.values()], focus, fitDims()),
+        );
         // A pending or just applied centre request keeps the fitted zoom but centres its node
         const target = pendingCenter ?? centeredSinceFrameRef.current;
         const center =
@@ -566,6 +622,8 @@ export function GraphExplorer(props: GraphExplorerProps) {
       centerTransform,
       dispatch,
       frame,
+      timeline,
+      belowHeader,
     ],
   );
 
@@ -727,7 +785,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
     onSetNodeLabel: handleSetNodeLabel,
     edgeLabels,
     onSetEdgeLabel: handleSetEdgeLabel,
-    layoutMode,
+    layoutMode: canvasLayoutMode,
     unbundledPairs,
     onToggleBundle: (key: string) => dispatch({ type: 'TOGGLE_BUNDLE', key }),
     selection,
@@ -736,6 +794,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
     removableRoots: graph.addedRoots,
     // Once the explorer has framed the graph, a remounted canvas keeps that view
     autoCenter: !state.framed,
+    timelineLabelInset: legendShown ? LEGEND_INSET : 0,
     // The explorer's key handler owns Escape while any of these is open
     escapeTaken: selection.size > 0 || selectMode || pickMode || !!connection,
     // In pick mode a click (with or without a modifier) sets the connection's To
@@ -873,6 +932,8 @@ export function GraphExplorer(props: GraphExplorerProps) {
           selectMode={selectMode}
           onToggleSelectMode={() => dispatch({ type: 'SET_SELECT_MODE', active: !selectMode })}
           onExportLabels={exportLabels}
+          timeline={timeline}
+          onSetTimeline={setTimeline}
         />
         {chips}
       </div>
@@ -881,7 +942,6 @@ export function GraphExplorer(props: GraphExplorerProps) {
         canvasProps={canvasProps}
         viewTransform={viewTransform}
         onViewTransformChange={setViewTransform}
-        showSidebar={showSidebar}
         scrollRef={scrollRef}
         legend={
           <>

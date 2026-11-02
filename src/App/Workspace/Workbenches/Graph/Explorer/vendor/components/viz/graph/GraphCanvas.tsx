@@ -15,6 +15,7 @@ import { useGraphLayout } from './useGraphLayout';
 import { GraphAnnotations } from './GraphAnnotations';
 import { GraphNodeRenderer } from './GraphNodeRenderer';
 import { TimeAxis } from './TimeAxis';
+import { TimelineBackground, TimelineOverlay } from './TimelineAxis';
 import type { GraphCanvasProps, LayoutNode } from './types';
 import { isOpReturnOutput } from '../../../lib/analysis/heuristics/tx-utils';
 
@@ -76,6 +77,7 @@ export function GraphCanvas({
   escapeTaken,
   removableRoots,
   autoCenter = true,
+  timelineLabelInset,
 }: GraphCanvasProps) {
   // Subscribe to accent changes so SVG_COLORS.bitcoin resolves fresh values on re-render
   useTheme();
@@ -160,6 +162,7 @@ export function GraphCanvas({
     hoveredEdges,
     focusSpotlight,
     timeColumns,
+    timeline,
   } = useGraphLayout({
     nodes,
     rootTxid,
@@ -183,8 +186,16 @@ export function GraphCanvas({
       nodePositions,
       containerWidth,
       containerHeight: containerHeight ?? 0,
+      timelineBounds: timeline?.bounds,
     });
-  }, [layoutNodes.length, nodePositions, onLayoutComplete, containerWidth, containerHeight]);
+  }, [
+    layoutNodes.length,
+    nodePositions,
+    onLayoutComplete,
+    containerWidth,
+    containerHeight,
+    timeline,
+  ]);
 
   // Auto-center on first render when viewTransform is available.
   // GraphCanvas knows the real containerWidth/containerHeight from ParentSize,
@@ -459,6 +470,7 @@ export function GraphCanvas({
           />
 
           {timeColumns && <TimeAxis columns={timeColumns} />}
+          {timeline && <TimelineBackground timeline={timeline} />}
 
           {/* Edges (main edges and flow particles) */}
           <GraphEdges
@@ -576,6 +588,17 @@ export function GraphCanvas({
             onSetEdgeLabel={onSetEdgeLabel}
           />
         </g>
+
+        {/* Timeline: sticky time header and lane names, in screen space */}
+        {timeline && (
+          <TimelineOverlay
+            timeline={timeline}
+            viewTransform={viewTransform ?? { x: 0, y: 0, scale: 1 }}
+            width={viewTransform ? containerWidth : svgWidth}
+            height={viewTransform ? (containerHeight ?? svgHeight) : svgHeight}
+            labelInset={timelineLabelInset}
+          />
+        )}
       </svg>
 
       {/* Minimap - only in fullscreen, hidden when all nodes fit in viewport */}

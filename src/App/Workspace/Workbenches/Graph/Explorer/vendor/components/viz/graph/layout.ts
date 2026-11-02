@@ -18,6 +18,12 @@ import { calcExpandedHeight } from './portLayout';
 import type { GraphNode, LayoutNode, LayoutEdge, NodeFilter, ViewTransform } from './types';
 import type { MempoolTransaction } from '../../../lib/api/types';
 import type { GraphLayoutMode } from '../../../lib/graph/annotation-types';
+import {
+  placeTimeline,
+  routeTimelineEdges,
+  type TimelineLanes,
+  type TimelineLayout,
+} from './timelineLayout';
 
 /** Per-txid cache for CoinJoin and entity classification (cleared when node map identity changes). */
 let _layoutCacheNodes: Map<string, GraphNode> | null = null;
@@ -102,6 +108,8 @@ export function layoutGraph(
   layoutMode: GraphLayoutMode = 'hops',
   /** Txids left out like filtered ones (manual hides, outside an isolate). */
   excluded?: ReadonlySet<string>,
+  /** Lanes mode: the host's lanes and each transaction's lane. */
+  lanes?: TimelineLanes,
 ): {
   layoutNodes: LayoutNode[];
   edges: LayoutEdge[];
@@ -109,10 +117,12 @@ export function layoutGraph(
   height: number;
   nodePositions: Map<string, { x: number; y: number; w: number; h: number }>;
   timeColumns?: TimeColumn[];
+  timeline?: TimelineLayout;
 } {
   const layoutNodes: LayoutNode[] = [];
   const edges: LayoutEdge[] = [];
   const timeMode = layoutMode === 'time';
+  const lanesMode = layoutMode === 'lanes';
 
   const isRootTx = (txid: string) => (rootTxids ? rootTxids.has(txid) : txid === rootTxid);
   // Filter and exclusions (never the root, never the expanded node)
@@ -124,6 +134,61 @@ export function layoutGraph(
     if (entityMatch) return !filter.showEntity;
     return !filter.showStandard;
   };
+
+  const nodePositions = new Map<string, { x: number; y: number; w: number; h: number }>();
+  const addNode = (node: GraphNode, pos: { x: number; y: number; w: number; h: number }) => {
+    const { isCJ, coinJoinType, entityMatch } = getCachedAnalysis(graphNodes, node.tx, node.txid);
+    nodePositions.set(node.txid, pos);
+    const vsize = calcVsize(node.tx.weight);
+    // An unknown fee shows no rate rather than a misleading 0
+    const feeRate = !node.tx.feeKnown ? '' : vsize > 0 ? (node.tx.fee / vsize).toFixed(1) : '0';
+    layoutNodes.push({
+      txid: node.txid,
+      tx: node.tx,
+      x: pos.x,
+      y: pos.y,
+      width: pos.w,
+      height: pos.h,
+      depth: node.depth,
+      isRoot: isRootTx(node.txid),
+      isCoinJoin: isCJ,
+      coinJoinType,
+      entityLabel: entityMatch?.entityName,
+      entityCategory: entityMatch?.category,
+      entityOfac: entityMatch?.ofac,
+      entityConfidence: entityMatch?.confidence,
+      inputCount: node.tx.vin.length,
+      outputCount: node.tx.vout.length,
+      fee: node.tx.fee,
+      feeRate,
+      confirmed: node.tx.status?.confirmed ?? false,
+    });
+  };
+
+  // Timeline: time columns and lanes (see timelineLayout.ts)
+  let timeline: TimelineLayout | undefined;
+  let timelineCols: Map<string, number> | undefined;
+  if (lanesMode) {
+    const visible = [...graphNodes.values()].filter((node) => !isFiltered(node));
+    const placed = placeTimeline(
+      visible,
+      timeColumnKeys(graphNodes),
+      (node) =>
+        node.txid === expandedNodeTxid
+          ? { w: EXPANDED_NODE_W, h: calcExpandedHeight(node.tx) }
+          : { w: NODE_W, h: NODE_H },
+      lanes,
+    );
+    timeline = placed.timeline;
+    timelineCols = placed.colOf;
+    // Left to right, then top to bottom
+    const order = [...visible].sort((a, b) => {
+      const pa = placed.positions.get(a.txid)!;
+      const pb = placed.positions.get(b.txid)!;
+      return pa.x - pb.x || pa.y - pb.y;
+    });
+    for (const node of order) addNode(node, placed.positions.get(node.txid)!);
+  }
 
   // Column of each node: its depth, or (time mode) the rank of its (height, level) key.
   // Time mode builds columns from visible nodes only, so a filtered block leaves no empty column.
@@ -146,7 +211,7 @@ export function layoutGraph(
       const r = rank.get(`${k.height}:${k.level}`);
       if (r !== undefined) colOf.set(node.txid, r);
     }
-  } else {
+  } else if (!lanesMode) {
     for (const node of graphNodes.values()) colOf.set(node.txid, node.depth);
   }
 
@@ -192,8 +257,6 @@ export function layoutGraph(
   }
 
   // Layout each column with variable node heights
-  const nodePositions = new Map<string, { x: number; y: number; w: number; h: number }>();
-
   for (const depth of depths) {
     const group = depthGroups.get(depth)!;
     const x = colX.get(depth)!;
@@ -201,39 +264,9 @@ export function layoutGraph(
 
     group.forEach((node) => {
       if (isFiltered(node)) return;
-      const { isCJ, coinJoinType, entityMatch } = getCachedAnalysis(graphNodes, node.tx, node.txid);
-      const isRoot = isRootTx(node.txid);
-      const isExpanded = node.txid === expandedNodeTxid;
-      const nodeW = isExpanded ? EXPANDED_NODE_W : NODE_W;
-      const nodeH = isExpanded ? calcExpandedHeight(node.tx) : NODE_H;
-
-      nodePositions.set(node.txid, { x, y: yOffset, w: nodeW, h: nodeH });
-
-      const vsize = calcVsize(node.tx.weight);
-      // An unknown fee shows no rate rather than a misleading 0
-      const feeRate = !node.tx.feeKnown ? '' : vsize > 0 ? (node.tx.fee / vsize).toFixed(1) : '0';
-
-      layoutNodes.push({
-        txid: node.txid,
-        tx: node.tx,
-        x,
-        y: yOffset,
-        width: nodeW,
-        height: nodeH,
-        depth: node.depth,
-        isRoot,
-        isCoinJoin: isCJ,
-        coinJoinType,
-        entityLabel: entityMatch?.entityName,
-        entityCategory: entityMatch?.category,
-        entityOfac: entityMatch?.ofac,
-        entityConfidence: entityMatch?.confidence,
-        inputCount: node.tx.vin.length,
-        outputCount: node.tx.vout.length,
-        fee: node.tx.fee,
-        feeRate,
-        confirmed: node.tx.status?.confirmed ?? false,
-      });
+      const nodeW = node.txid === expandedNodeTxid ? EXPANDED_NODE_W : NODE_W;
+      const nodeH = node.txid === expandedNodeTxid ? calcExpandedHeight(node.tx) : NODE_H;
+      addNode(node, { x, y: yOffset, w: nodeW, h: nodeH });
 
       yOffset += nodeH + ROW_GAP;
     });
@@ -333,10 +366,23 @@ export function layoutGraph(
     }
   }
 
+  // Timeline edges that cross columns go around the boxes in between
+  if (timeline && timelineCols) {
+    const moved = positionOverrides
+      ? new Set([...positionOverrides.keys()].filter((txid) => nodePositions.has(txid)))
+      : undefined;
+    routeTimelineEdges(edges, nodePositions, timelineCols, timeline.columns, moved);
+  }
+
   // Calculate total dimensions (extra padding for pan/zoom drag surface)
   const extraPadding = reserveBackwardSpace ? 400 : 0;
-  const maxX = Math.max(...layoutNodes.map((n) => n.x + n.width), 0) + extraPadding;
-  const maxY = Math.max(...layoutNodes.map((n) => n.y + n.height), 0) + extraPadding;
+  const bounds = timeline?.bounds;
+  const maxX =
+    Math.max(...layoutNodes.map((n) => n.x + n.width), bounds ? bounds.x + bounds.w : 0, 0) +
+    extraPadding;
+  const maxY =
+    Math.max(...layoutNodes.map((n) => n.y + n.height), bounds ? bounds.y + bounds.h : 0, 0) +
+    extraPadding;
 
   // Time mode: one header per column, from any of its nodes (they share a height)
   let timeColumns: TimeColumn[] | undefined;
@@ -365,6 +411,7 @@ export function layoutGraph(
     height: maxY + MARGIN.bottom,
     nodePositions,
     timeColumns,
+    timeline,
   };
 }
 
@@ -489,6 +536,69 @@ export function computeNewestFitView(
     shown = next;
   }
   return shift(computeFitView(shown, area, 1));
+}
+
+/** Fit on the timeline never zooms out past this, so lane names and boxes stay legible. */
+const MIN_TIMELINE_FIT_SCALE = 0.5;
+
+/**
+ * Fit for the timeline: all lanes and columns, never past 1:1 and never below
+ * MIN_TIMELINE_FIT_SCALE. When the columns do not fit at that zoom, the newest (on the right)
+ * stay in view; when the lanes do not fit, the top ones do.
+ */
+export function computeTimelineFitView(bounds: Box, dims?: ContainerDims): ViewTransform | null {
+  if (bounds.w <= 0 || bounds.h <= 0) return null;
+  const { cw, ch } = getViewportDims(dims);
+  const availW = cw - 2 * FIT_PAD;
+  const availH = ch - 2 * FIT_PAD;
+  const scale = Math.min(
+    1,
+    Math.max(MIN_TIMELINE_FIT_SCALE, Math.min(availW / bounds.w, availH / bounds.h)),
+  );
+  const x =
+    bounds.w * scale <= availW
+      ? (cw - bounds.w * scale) / 2 - bounds.x * scale
+      : cw - FIT_PAD - (bounds.x + bounds.w) * scale;
+  const y =
+    bounds.h * scale <= availH
+      ? (ch - bounds.h * scale) / 2 - bounds.y * scale
+      : FIT_PAD / 2 - bounds.y * scale;
+  return { x, y, scale };
+}
+
+/**
+ * Opening view of the timeline: everything when it is readable as a whole; otherwise the
+ * newest columns (on the right) at a readable zoom, with the full height of the lanes when that
+ * fits at 0.8 or more. When the lanes are taller than the view, it starts at the topmost lane
+ * with a box in view. `leftInset` keeps a strip on the left free, for an open legend.
+ */
+export function computeTimelineOpeningView(
+  bounds: Box,
+  boxes: Box[],
+  dims?: ContainerDims,
+  leftInset = 0,
+): ViewTransform | null {
+  if (bounds.w <= 0 || bounds.h <= 0) return null;
+  const { cw, ch } = getViewportDims(dims);
+  const inset = cw - leftInset > 320 ? leftInset : 0;
+  const availW = cw - inset - 2 * FIT_PAD;
+  const availH = ch - 2 * FIT_PAD;
+  const fitW = availW / bounds.w;
+  const fitH = availH / bounds.h;
+  const clamp = (v: number) => Math.min(1, Math.max(MIN_OPENING_SCALE, v));
+  const scale = clamp(fitW >= MIN_OPENING_SCALE ? Math.min(fitW, fitH) : fitH);
+  const x =
+    bounds.w * scale <= availW
+      ? inset + (cw - inset - bounds.w * scale) / 2 - bounds.x * scale
+      : cw - FIT_PAD - (bounds.x + bounds.w) * scale;
+  if (bounds.h * scale <= availH)
+    return { x, y: (ch - bounds.h * scale) / 2 - bounds.y * scale, scale };
+  // Too tall: start at the topmost box in the horizontal window
+  const left = (inset + FIT_PAD - x) / scale;
+  const right = (cw - x) / scale;
+  const inView = boxes.filter((b) => b.x + b.w > left && b.x < right);
+  const top = inView.length ? Math.min(...inView.map((b) => b.y)) - 40 : bounds.y;
+  return { x, y: FIT_PAD / 2 - Math.max(bounds.y, top) * scale, scale };
 }
 
 // ─── Seeding positions for newly expanded nodes ─────────────────

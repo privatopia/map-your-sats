@@ -2,6 +2,7 @@
 import { useCallback } from 'react';
 import type { LayoutEdge, TooltipData } from './types';
 import type { useChartTooltip } from '../shared/ChartTooltip';
+import { edgeMidpoint } from './edge-utils';
 
 interface UseEdgeTooltipParams {
   tooltip: ReturnType<typeof useChartTooltip<TooltipData>>;
@@ -25,9 +26,8 @@ export function useEdgeTooltip({ tooltip, toScreen, setHoveredEdgeKey }: UseEdge
     (ctx: EdgeTooltipContext) => {
       const { edge, edgeKey, title } = ctx;
       setHoveredEdgeKey(edgeKey);
-      const eMidX = (edge.x1 + edge.x2) / 2;
-      const eMidY = (edge.y1 + edge.y2) / 2;
-      const pos = toScreen(eMidX, eMidY - 12);
+      const mid = edgeMidpoint(edge);
+      const pos = toScreen(mid.x, mid.y - 12);
       tooltip.showTooltip({
         tooltipData: {
           txid: edge.fromTxid,

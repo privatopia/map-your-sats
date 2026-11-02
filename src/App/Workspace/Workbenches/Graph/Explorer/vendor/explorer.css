@@ -260,6 +260,16 @@
 .cgx-explorer .cgx-tool:hover:not(:disabled) {
   color: var(--color-ink);
 }
+.cgx-segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-pill);
+}
+.cgx-explorer .cgx-segmented .cgx-tool[aria-pressed='false'] {
+  border-color: transparent;
+}
 
 /* Filter chips */
 .cgx-chips {

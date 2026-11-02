@@ -33,7 +33,10 @@ export interface GraphExplorerState {
   timePositionOverrides: Map<string, { x: number; y: number }>;
 
   // Column layout
+  /** The compact layout's columns: expansion depth or chronological. */
   layoutMode: GraphLayoutMode;
+  /** The timeline (time columns, wallet lanes) replaces the compact layout while on. */
+  timeline: boolean;
   /** Port-mode parallel-output bundles ("from->to") shown as separate beziers. */
   unbundledPairs: Set<string>;
 
@@ -91,6 +94,7 @@ type GraphExplorerAction =
   | { type: 'SET_SIDEBAR_COLLAPSED'; collapsed: boolean }
   | { type: 'SET_NODE_POSITION'; txid: string; x: number; y: number }
   | { type: 'TOGGLE_LAYOUT_MODE' }
+  | { type: 'SET_TIMELINE'; on: boolean }
   | { type: 'TOGGLE_BUNDLE'; key: string }
   | { type: 'RESET_VIEW' }
   | { type: 'SET_NODE_POSITION_OVERRIDES'; overrides: Map<string, { x: number; y: number }> }
@@ -146,7 +150,10 @@ function graphExplorerReducer(
     case 'SET_SIDEBAR_COLLAPSED':
       return { ...state, sidebarCollapsed: action.collapsed };
     case 'SET_NODE_POSITION': {
-      const field = state.layoutMode === 'time' ? 'timePositionOverrides' : 'nodePositionOverrides';
+      const field =
+        state.timeline || state.layoutMode === 'time'
+          ? 'timePositionOverrides'
+          : 'nodePositionOverrides';
       const next = new Map(state[field]);
       next.set(action.txid, { x: action.x, y: action.y });
       return { ...state, [field]: next };
@@ -159,6 +166,11 @@ function graphExplorerReducer(
         layoutMode: state.layoutMode === 'time' ? 'hops' : 'time',
         timePositionOverrides: new Map(),
       };
+    case 'SET_TIMELINE':
+      // Time-mode drags are session-only and mean nothing in the other layout
+      return state.timeline === action.on
+        ? state
+        : { ...state, timeline: action.on, timePositionOverrides: new Map() };
     case 'TOGGLE_BUNDLE': {
       const next = new Set(state.unbundledPairs);
       if (next.has(action.key)) next.delete(action.key);
@@ -280,7 +292,14 @@ function graphExplorerReducer(
 export function activePositionOverrides(
   state: GraphExplorerState,
 ): Map<string, { x: number; y: number }> {
-  return state.layoutMode === 'time' ? state.timePositionOverrides : state.nodePositionOverrides;
+  return state.timeline || state.layoutMode === 'time'
+    ? state.timePositionOverrides
+    : state.nodePositionOverrides;
+}
+
+/** The layout the canvas draws: the timeline, or the compact layout's mode. */
+export function activeLayoutMode(state: GraphExplorerState): GraphLayoutMode {
+  return state.timeline ? 'lanes' : state.layoutMode;
 }
 
 // ─── Initial state factory ──────────────────────────────────────────
@@ -288,9 +307,11 @@ export function activePositionOverrides(
 function createInitialState({
   edgeMode: initialEdgeMode,
   layoutMode: initialLayoutMode,
+  timeline: initialTimeline,
 }: {
   edgeMode: EdgeMode;
   layoutMode: GraphLayoutMode;
+  timeline: boolean;
 }): GraphExplorerState {
   return {
     hoveredNode: null,
@@ -301,6 +322,7 @@ function createInitialState({
     nodePositionOverrides: new Map(),
     timePositionOverrides: new Map(),
     layoutMode: initialLayoutMode,
+    timeline: initialTimeline,
     unbundledPairs: new Set(),
     annotations: [],
     annotateMode: false,
@@ -326,15 +348,17 @@ function createInitialState({
 
 /**
  * The initial modes are read once: provenance colouring starts on when the host supplies styles,
- * and a graph built from several roots starts on the time axis.
+ * a graph built from several roots starts on the time axis, and `initialTimeline` starts on the
+ * timeline layout.
  */
 export function useGraphExplorerState(
   initialEdgeMode: EdgeMode = 'default',
   initialLayoutMode: GraphLayoutMode = 'hops',
+  initialTimeline = false,
 ) {
   const [state, dispatch] = useReducer(
     graphExplorerReducer,
-    { edgeMode: initialEdgeMode, layoutMode: initialLayoutMode },
+    { edgeMode: initialEdgeMode, layoutMode: initialLayoutMode, timeline: initialTimeline },
     createInitialState,
   );
 
@@ -369,6 +393,9 @@ export function useGraphExplorerState(
     new Map(),
   );
   const containerDimsRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
+  const timelineBoundsRef = useRef<{ x: number; y: number; w: number; h: number } | undefined>(
+    undefined,
+  );
 
   const handleLayoutComplete = useCallback(
     (info: {
@@ -376,9 +403,11 @@ export function useGraphExplorerState(
       nodePositions: Map<string, { x: number; y: number; w: number; h: number }>;
       containerWidth: number;
       containerHeight: number;
+      timelineBounds?: { x: number; y: number; w: number; h: number };
     }) => {
       dispatch({ type: 'SET_VISIBLE_COUNT', count: info.visibleCount });
       nodePositionsRef.current = info.nodePositions;
+      timelineBoundsRef.current = info.timelineBounds;
       containerDimsRef.current = { width: info.containerWidth, height: info.containerHeight };
     },
     [],
@@ -401,5 +430,6 @@ export function useGraphExplorerState(
     handleFullscreenExit,
     nodePositionsRef,
     containerDimsRef,
+    timelineBoundsRef,
   };
 }

@@ -3,7 +3,6 @@
 // renders in pan/zoom ("fullscreen") mode: it fills whatever container the host gives it.
 import { useEffect, useState } from 'react';
 import { GraphCanvas } from './GraphCanvas';
-import { SIDEBAR_WIDTH } from './GraphSidebar';
 import type { GraphCanvasProps, ViewTransform } from './types';
 import type { ReactNode } from 'react';
 
@@ -14,8 +13,6 @@ interface GraphViewportProps {
   viewTransform?: ViewTransform;
   /** Callback when the view transform changes. */
   onViewTransformChange?: (vt: ViewTransform | undefined) => void;
-  /** Whether the sidebar is visible (adjusts canvas width). */
-  showSidebar: boolean;
   /** Ref for the scroll container. */
   scrollRef: React.RefObject<HTMLDivElement | null>;
   /** Legend and panels to overlay on the graph. */
@@ -60,7 +57,6 @@ export function GraphViewport({
   canvasProps,
   viewTransform,
   onViewTransformChange,
-  showSidebar,
   scrollRef,
   legend,
   tooltipContent,
@@ -71,7 +67,9 @@ export function GraphViewport({
     ...canvasProps,
     ...(viewTransform !== undefined ? { viewTransform, onViewTransformChange } : {}),
   };
-  const adjustedWidth = showSidebar ? Math.max(width - SIDEBAR_WIDTH, 200) : width;
+  // The sidebar is the stage's flex sibling (or an overlay on narrow screens), so the measured
+  // stage width is already what the canvas gets.
+  const adjustedWidth = width;
 
   return (
     <div className="cgx-viewport">

@@ -2,7 +2,13 @@
 import { Text } from '@visx/text';
 import { useTranslation } from '../../../lib/i18n';
 import { SVG_COLORS } from '../shared/svgConstants';
-import { edgePath, portAwareEdgePath, resolveEdgePaths, computeEdgeStroke } from './edge-utils';
+import {
+  edgeMidpoint,
+  edgePath,
+  portAwareEdgePath,
+  resolveEdgePaths,
+  computeEdgeStroke,
+} from './edge-utils';
 import { getScriptTypeColor } from './scriptStyles';
 import { useEdgeTooltip } from './useEdgeTooltip';
 import type { LayoutEdge, PortPositionMap, TooltipData } from './types';
@@ -185,7 +191,7 @@ function GraphEdge({
     extraConsolidation,
     bundle,
   } = resolveEdgePaths(edge, expandedNodeTxid, portPositions, nodes, unbundledPairs);
-  const midX = (edge.x1 + edge.x2) / 2;
+  const mid = edgeMidpoint(edge);
 
   const isConsolidation = edge.consolidationCount >= 2;
   const isDimmedByHover = !!hoveredNode && !hoveredEdges?.has(edgeKey);
@@ -254,8 +260,8 @@ function GraphEdge({
       )}
       {isConsolidation && !bundle && (
         <Text
-          x={midX}
-          y={(edge.y1 + edge.y2) / 2 - 6}
+          x={mid.x}
+          y={mid.y - 6}
           textAnchor="middle"
           fontSize={9}
           fontWeight={700}

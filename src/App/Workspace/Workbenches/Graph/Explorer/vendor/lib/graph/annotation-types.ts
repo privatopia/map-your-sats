@@ -19,5 +19,8 @@ export interface GraphAnnotation {
   connectedNodeTxid?: string;
 }
 
-/** "hops" = one column per expansion depth; "time" = one column per (block height, intra-block level). */
-export type GraphLayoutMode = 'hops' | 'time';
+/**
+ * "hops" = one column per expansion depth; "time" = one column per (block height, intra-block
+ * level); "lanes" = the timeline: time columns with one horizontal lane per host lane (wallet).
+ */
+export type GraphLayoutMode = 'hops' | 'time' | 'lanes';

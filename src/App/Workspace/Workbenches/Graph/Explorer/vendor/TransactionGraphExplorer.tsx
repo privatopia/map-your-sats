@@ -3,7 +3,7 @@
 // Public entry of the vendored explorer. It owns the graph state (useGraphExpansion) and seeds the
 // roots; all chain data comes from `fetcher` and all provenance styling from `styleProvider`.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { GraphExplorer } from './components/viz/GraphExplorer';
+import { GraphExplorer, type GraphLayoutChoice } from './components/viz/GraphExplorer';
 import { useGraphExpansion } from './hooks/useGraphExpansion';
 import { looksLikeAddress, type ExplorerNetwork } from './lib/network';
 import { useTranslation } from './lib/i18n';
@@ -41,6 +41,13 @@ export interface TransactionGraphExplorerProps {
   legendOpen?: boolean;
   /** Called when the user opens or closes the legend, for example to remember the choice. */
   onLegendOpenChange?: (open: boolean) => void;
+  /**
+   * The starting layout: "timeline" (default; time left to right, one lane per lane of
+   * `styleProvider`) or "compact" (columns by expansion step or block, without lanes).
+   */
+  layout?: GraphLayoutChoice;
+  /** Called when the user switches the layout, for example to remember the choice. */
+  onLayoutChange?: (layout: GraphLayoutChoice) => void;
   /** Extra class on the explorer's root element. It fills its container's height. */
   className?: string;
 }
@@ -62,6 +69,8 @@ export function TransactionGraphExplorer({
   onSelectTx,
   legendOpen,
   onLegendOpenChange,
+  layout,
+  onLayoutChange,
   className,
 }: TransactionGraphExplorerProps) {
   const { t } = useTranslation();
@@ -149,6 +158,8 @@ export function TransactionGraphExplorer({
       sidebarActions={sidebarActions}
       legendOpen={legendOpen}
       onLegendOpenChange={onLegendOpenChange}
+      layout={layout}
+      onLayoutChange={onLayoutChange}
       onSetAsRoot={(txid) => {
         const node = graph.nodes.get(txid);
         if (node) setRoot(node.tx);

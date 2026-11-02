@@ -23,6 +23,8 @@ The Graph workbench mounts it as Flow, its only graph, through `../GraphExplorer
 | `sidebarActions`     | Optional; renders host actions for the open transaction above the sidebar's graph actions.                                                   |
 | `legendOpen`         | Optional; whether the legend starts open. The host remembers the choice (the explorer uses no storage).                                      |
 | `onLegendOpenChange` | Optional; called when the user opens or closes the legend.                                                                                   |
+| `layout`             | Optional; `'timeline'` (default) or `'compact'`, the starting layout. The host remembers the choice.                                         |
+| `onLayoutChange`     | Optional; called when the user switches the layout in the toolbar.                                                                           |
 | `onSelectTx`         | Optional; called when the user opens a transaction node.                                                                                     |
 | `className`          | Optional class on the root element. The explorer fills its container's height (min 320px).                                                   |
 
@@ -45,6 +47,10 @@ Paths mirror upstream `src/` so files can be compared one to one:
 | `lib/graph/annotation-types.ts` | In-memory annotation and layout-mode types from `saved-graph-types.ts`                      |
 | `lib/labels/bip329.ts`          | Record type, `cut`, `userPart`, serializer (from `lib/wallet/bip329.ts`)                    |
 | `test/`                         | Fixture factory, render smoke test, network/storage scan                                    |
+
+`components/viz/graph/timelineLayout.ts` (timeline placement and edge routing) and
+`TimelineAxis.tsx` beside it (lane bands, gap markers, sticky time header and lane names) are
+added too.
 
 ## Removed
 
@@ -112,12 +118,32 @@ Differences from upstream:
   are drawn before the built-in badges (11px text). Node text sits inside the card: `nodeTitle`
   (the user's label) is the headline with the txid beneath, else `nodeLabel` (counterparty), else
   the txid; under a title the bottom row shows `nodeLabel`, otherwise the transaction type. The
-  box under a node holds only labels written in the explorer. `legend` entries, grouped by their
+  box under a node holds only labels written in the explorer. `lanes` and `laneOf` place
+  transactions in timeline lanes. `legend` entries, grouped by their
   `group` heading and drawn as lines or badges, replace the node and script-type sections while
   provenance edges are on; edge styles recompute when `version` changes.
-- Opening view: a graph built from several roots starts in the time layout and is framed on its
-  newest roots at no less than 0.8 zoom, leaving room for an open legend (`computeNewestFitView`).
-  Node height is 72 for the extra text row.
+- Timeline layout (`layoutMode: 'lanes'`, the default; the toolbar's Timeline and Compact
+  buttons, added at its end, switch to and from the upstream columns, where the clock button
+  still chooses hops or time). X is time: slots of (block height, intra-block level) left to
+  right, unconfirmed last; consecutive slots share a column when their transactions sit in
+  different bands and do not spend each other (at most four, each later one 16 px further
+  right), and six or more skipped blocks between columns become a fixed-width marker. Y is
+  bands: one per `styleProvider.lanes` entry with a shown transaction (`laneOf`), an outside
+  band above for transactions whose coins flow into a lane, and one below for the rest (one
+  unnamed band without lanes). Transactions of one band and slot stack in sub-rows, so boxes
+  never overlap. Edges that cross columns get waypoints (`LayoutEdge.route`) through free space
+  in each column, with 6 px channel offsets, drawn as level stretches joined by curves; edge
+  labels sit between columns. The time header and lane names are screen-space overlays that
+  stay put vertically and horizontally; framing keeps nodes below the header. Drags are
+  session-only and leave the dragged node's edges direct.
+- Opening view: the timeline opens on its newest columns at 0.8 to 1 zoom, with the full height
+  when that fits (`computeTimelineOpeningView`); Fit shows all of it, never below 0.5
+  (`computeTimelineFitView`). In the compact layout a graph built from several roots starts in
+  the time columns and is framed on its newest roots at no less than 0.8 zoom
+  (`computeNewestFitView`). Both leave room for an open legend. Node height is 72 for the extra
+  text row.
+- The canvas takes the measured stage width; upstream subtracted the sidebar width again,
+  although the sidebar already sits beside the stage.
 - Hover: a node that appears or moves under a still pointer gets no hover or tooltip; only pointer
   movement since the last automatic framing (load, fit, zoom buttons, centring) counts.
 - Keyboard shortcuts are handled on the explorer element, not the window, and only while focus is
@@ -155,7 +181,9 @@ only), `connection-search`, `path-to-graph`, `path-scoring` (answers injected th
 interface), `auto-trace-logic` (peel chain only), `graph-labels-bip329`, `layout-*`,
 `edge-bundling`, `tx-type` (synthetic transactions only), `useGraphExplorerState`,
 `useKeyboardNavigation` (plus modifier keys), `usePanZoom`. Added: unknown-spender cases (including spent without a
-spender and short outspend arrays), provenance edge mode, root reuse, the render smoke test,
+spender and short outspend arrays), provenance edge mode, root reuse, the render smoke test, the timeline layout
+(`layout-timeline`: lanes, outside bands, time order, gap compression, no overlap, routing, a
+200-node time budget) and the layout toggle,
 the network/storage scan and CoinJoin analysis (`test/coinJoinAnalysis.test.ts`); the detector's
 own cases are in `src/Core/ChainData/coinJoin.test.ts`.
 
