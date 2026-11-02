@@ -1,7 +1,7 @@
 .multi-select-filter-count {
   min-width: 18px;
   padding: 1px 5px;
-  border-radius: 9px;
+  border-radius: var(--radius-pill);
   background: var(--color-raised);
   font-size: 10px;
   text-align: center;

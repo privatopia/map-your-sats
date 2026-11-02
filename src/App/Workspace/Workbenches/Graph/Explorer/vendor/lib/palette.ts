@@ -32,7 +32,7 @@ export const COLORS = {
 } as const;
 
 /** Navy dark neutrals, mirroring tokens.css under data-theme="dark" (--color-paper,
- * --color-surface, --color-raised, --color-ink, --color-muted, --color-faint, --color-rule). */
+ * --color-surface, --color-raised, --color-ink, --color-muted, --color-faint, --color-rule-strong). */
 export const DARK_COLORS = {
   background: '#001a3a',
   foreground: '#e8f1fa',
@@ -41,7 +41,7 @@ export const DARK_COLORS = {
   surface1: '#002655',
   surface2: '#0b3366',
   cardBg: '#002655',
-  cardBorder: '#2a5288',
+  cardBorder: '#2f5a92',
   surfaceInset: '#001a3a',
   surfaceElevated: '#0b3366',
   bitcoinText: '#f7931a',
@@ -51,7 +51,7 @@ export const DARK_COLORS = {
 
 /** Light Privatopia neutrals, mirroring the default tokens in tokens.css. */
 export const LIGHT_COLORS = {
-  background: '#f4f8fc',
+  background: '#fafbfc',
   foreground: '#1d3349',
   muted: '#3a4f66',
   faint: '#56697e',
@@ -59,7 +59,7 @@ export const LIGHT_COLORS = {
   surface2: '#edf4fa',
   cardBg: '#ffffff',
   cardBorder: '#c9d6e3',
-  surfaceInset: '#f4f8fc',
+  surfaceInset: '#fafbfc',
   surfaceElevated: '#ffffff',
   bitcoinText: '#a84b07',
   bitcoinDisplay: '#a84b07',

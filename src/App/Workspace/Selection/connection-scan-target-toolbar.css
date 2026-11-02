@@ -13,12 +13,12 @@
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--color-surface) 96%, transparent);
-  box-shadow: 0 6px 24px var(--color-shadow-strong);
+  box-shadow: var(--shadow-soft);
   color: var(--color-ink);
   font-size: 11px;
 }
 .connection-scan-target-toolbar:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 3px;
 }
 .connection-scan-target-toolbar-header,

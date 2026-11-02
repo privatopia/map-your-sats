@@ -196,7 +196,7 @@
   color: var(--color-ink);
 }
 .address-history-tabs button:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: -1px;
 }
 .address-history-tabs button.active {
@@ -291,7 +291,7 @@
   color: var(--color-ink);
 }
 .address-history-section-toggle:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: -1px;
 }
 .address-history-row-utxo-status {
@@ -311,14 +311,14 @@
   min-width: 0;
   padding: 6px 8px;
   border: 1px solid var(--color-rule);
-  border-radius: 5px;
-  background: var(--color-paper);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
   text-align: left;
 }
 .address-history-row:hover:not(:disabled),
 .address-history-row:focus-visible {
   border-color: var(--color-accent);
-  background: color-mix(in srgb, var(--color-accent) 5%, var(--color-paper));
+  background: var(--color-tint);
 }
 .address-history-row.is-on-graph {
   border-left: 2px solid var(--color-accent);
@@ -587,10 +587,10 @@
   min-width: 0;
   min-height: 160px;
   border: 1px solid color-mix(in srgb, var(--color-accent) 38%, var(--color-rule));
-  border-radius: 9px;
+  border-radius: var(--radius-card);
   background: color-mix(in srgb, var(--color-accent) 6%, var(--color-paper));
   text-align: center;
-  box-shadow: 0 2px 5px #00000006;
+  box-shadow: var(--shadow-ambient);
   transition:
     background var(--dur-ui) var(--ease-ui),
     border-color var(--dur-ui) var(--ease-ui);
@@ -614,7 +614,7 @@
   width: 100%;
   min-width: 0;
   border: 0;
-  border-radius: 8px 8px 0 0;
+  border-radius: calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px) 0 0;
   padding: 8px;
   background: transparent;
   font-size: 11px;
@@ -687,7 +687,7 @@
   padding: 3px;
   border-top: 1px solid color-mix(in srgb, var(--color-accent) 18%, var(--color-rule));
   background: color-mix(in srgb, var(--color-accent) 6%, var(--color-paper));
-  border-radius: 0 0 8px 8px;
+  border-radius: 0 0 calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px);
 }
 .flow-panel-identity:hover .transaction-identity-tools,
 .flow-panel-identity:focus-within .transaction-identity-tools,

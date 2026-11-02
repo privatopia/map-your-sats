@@ -5,7 +5,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   border-radius: var(--radius-md);
-  box-shadow: 0 12px 30px var(--color-shadow);
+  box-shadow: var(--shadow-soft);
 }
 .metadata-editor {
   width: 100%;
@@ -255,7 +255,7 @@
   cursor: pointer;
 }
 .fiat-evidence-add:focus-within {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 .fiat-evidence .visually-hidden {

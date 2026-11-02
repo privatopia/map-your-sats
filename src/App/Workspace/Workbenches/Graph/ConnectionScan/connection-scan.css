@@ -86,7 +86,7 @@
   min-height: 28px;
 }
 .connection-scan summary:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 .connection-scan-advanced label {
