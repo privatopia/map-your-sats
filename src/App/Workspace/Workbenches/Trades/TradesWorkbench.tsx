@@ -16,6 +16,7 @@ import {
 import {
   buildTradeLedger,
   nextMissing,
+  seriesPriceAt,
   type KycGroup,
   type LedgerRow,
   type PriceAt,
@@ -57,6 +58,9 @@ import { PROVENANCE_CLASS_COLORS } from '../../../Controls/Display/provenanceSta
 import type { WorkspaceController } from '../../useWorkspace';
 import { useWorkspaceProvenance } from '../../useWorkspaceProvenance';
 import { TradeCharts } from './TradeCharts';
+import { TradeImportAction } from './TradeImportAction';
+import { TradePrices } from './TradePrices';
+import { workspacePriceSeries } from '../../../../Core/Workspace/Trades/prices/priceCache';
 import { TradeEditor, type TradeEditing } from './TradeEditor';
 import {
   KIND_NAMES,
@@ -80,7 +84,9 @@ export interface TradesWorkbenchViewProps {
   onChange: (update: (workspace: Workspace) => Workspace, group?: string) => void;
   onNotice: (message: string) => void;
   onOpenRecord: (ids: string[]) => void;
-  /** Market price per BTC on a date; market prices and derived premiums appear with it. */
+  /** Stores a market price series; not an undo step. Without it prices cannot be refreshed. */
+  onPrices?: (update: (workspace: Workspace) => Workspace) => void;
+  /** Market price per BTC on a date. Defaults to the workspace's cached EUR price series. */
   priceAt?: PriceAt;
   /** Mount point for the CSV import action in the header. */
   importSlot?: ReactNode;
@@ -185,9 +191,22 @@ function StatusMarker({ row }: { row: LedgerRow }) {
   );
 }
 
-function Kpi({ label, value, detail }: { label: string; value: string; detail?: string }) {
+const ONE_YEAR_RULE =
+  'Sold after the first anniversary of the purchase, counted by calendar: a sale on the anniversary itself is still within the year (German private sale rule).';
+
+function Kpi({
+  label,
+  value,
+  detail,
+  title,
+}: {
+  label: string;
+  value: string;
+  detail?: string;
+  title?: string;
+}) {
   return (
-    <div className="trade-kpi">
+    <div className="trade-kpi" title={title}>
       <dt>{label}</dt>
       <dd>
         <strong>{value || 'Not recorded'}</strong>
@@ -204,10 +223,14 @@ export function TradesWorkbenchView({
   onChange,
   onNotice,
   onOpenRecord,
-  priceAt,
+  onPrices,
+  priceAt: priceSource,
   importSlot,
 }: TradesWorkbenchViewProps) {
   const hasWallets = workspace.wallets.definitions.length > 0;
+  const series = workspacePriceSeries(workspace, 'EUR');
+  const seriesPrice = useMemo(() => seriesPriceAt(series), [series]);
+  const priceAt = priceSource ?? seriesPrice;
   const provenance = useWorkspaceProvenance(workspace, shown && hasWallets);
   const ledger = useMemo(
     () => buildTradeLedger(workspace, provenance, priceAt),
@@ -598,6 +621,15 @@ export function TradesWorkbenchView({
           euro totals.
         </p>
       )}
+      {onPrices && (
+        <TradePrices
+          workspace={workspace}
+          series={series}
+          rows={ledger.rows}
+          active={active}
+          onPrices={onPrices}
+        />
+      )}
       <TradeCharts charts={charts} />
       <section className="trades-section" aria-labelledby={`${popoverId}-accounts`}>
         <div className="trades-section-heading compact-controls">
@@ -958,7 +990,11 @@ export function TradesWorkbenchView({
                 }
               />
               {method === 'fifo' && (
-                <Kpi label="Sold after one year" value={`${btc(realised.taxFree)} BTC`} />
+                <Kpi
+                  label="Sold after one year"
+                  value={`${btc(realised.taxFree)} BTC`}
+                  title={ONE_YEAR_RULE}
+                />
               )}
               <Kpi
                 label="Disposals"
@@ -982,7 +1018,7 @@ export function TradesWorkbenchView({
                       <th className="numeric">Cost</th>
                       <th className="numeric">Gain</th>
                       {method === 'fifo' && <th className="numeric">Held days</th>}
-                      {method === 'fifo' && <th>After one year</th>}
+                      {method === 'fifo' && <th title={ONE_YEAR_RULE}>After one year</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -1313,8 +1349,22 @@ export function TradesWorkbench({ workspace }: { workspace: WorkspaceController 
           !tour.step
         }
         onChange={(update, group) => edit(update, true, group)}
+        onPrices={(update) => edit(update, false)}
         onNotice={setNotice}
         onOpenRecord={(ids) => actions.openRecord(ids, 'show')}
+        importSlot={
+          <TradeImportAction
+            workspace={activeWorkspace}
+            active={
+              viewOwner === activeWorkspace.id &&
+              workbench === 'trades' &&
+              !lockingWorkspace &&
+              !tour.step
+            }
+            onChange={(update) => edit(update, true)}
+            onNotice={setNotice}
+          />
+        }
       />
     </section>
   );

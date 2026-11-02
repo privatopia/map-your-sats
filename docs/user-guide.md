@@ -975,6 +975,22 @@ a bank account or a card. For a bank account only the last four IBAN
 characters are kept, inside the encrypted workspace; exports name the account
 and never include them.
 
+**Importing exports.** **Import CSV** reads an exchange export (detected
+automatically, or mapped column by column), previews the rows and flags those
+already in the ledger. Choose the venue account or wallet they belong to;
+**Import** adds the chosen rows as one step you can undo. Rows the ledger
+cannot accept are listed with the reason afterwards.
+
+**Market prices.** **Refresh prices** loads the EUR price history from your
+own mempool instance through the backend, once for all trades, and keeps it in
+the workspace. If the backend has no mempool configured for the network, a
+short note links to the setup in the deployment guide. **Import prices** reads
+a price file instead: a mempool price JSON, a Kraken OHLCVT CSV or a plain
+`date,price` CSV. The line above the charts says where the prices came from,
+whether they are daily or weekly (older mempool prices are weekly) and when
+they were refreshed. A market price implied by a premium you entered always
+wins over the loaded prices.
+
 **Totals and charts.** The totals show BTC bought, sold and net, euros spent
 and received, average buy price with and without fees, average sell price,
 premium paid on buys and premium earned on P2P sales, fees and the share
@@ -989,8 +1005,10 @@ coins still held; each exchange account has its own queue and all your wallets
 share one, so moves between your wallets keep the purchase date and a
 withdrawal carries the account's oldest coins with their dates. Each disposal
 shows proceeds, cost, gain, the shortest holding period and whether the coins
-were sold more than a year after purchase (counted by calendar, as German
-private sale rules do). **Moving average (Austria)** uses the average cost of
+were sold more than a year after purchase. The year is counted by calendar, as
+German private sale rules do: coins bought on 10 March 2024 are past the year
+only when sold on 11 March 2025 or later; a sale on the anniversary itself is
+still within it. **Moving average (Austria)** uses the average cost of
 each account and of the wallets instead. Inflows nobody recorded as buys, such
 as gifts, have an unknown cost, and payments nobody recorded as sales use up
 coins with unknown proceeds; unknown stays unknown and is never counted as

@@ -1,11 +1,13 @@
 import type { Workspace } from '../workspace';
 import type { TradeDraft } from './tradeDraft';
+import { findDuplicates, type TradeDraftIdentity } from './import/registry';
 import { parseTradeRecords, withTradeRecords, type Trade } from './tradeRecords';
 
 /**
  * The entry point for importers: persist drafts the user reviewed as trades, in one undoable
- * update. A draft whose source and external reference (and kind) match an existing trade, or
- * an earlier draft of the same batch, is a duplicate and is skipped. A draft the trade rules
+ * update. Duplicates follow `findDuplicates`: the same source and venue reference, or for rows
+ * without one the same source, kind, time and amount, as an imported trade or an earlier draft
+ * of the batch. They are skipped unless `keepDuplicates` says the user chose them anyway. A draft the trade rules
  * reject is reported with the reason instead of failing the whole batch.
  */
 
@@ -26,31 +28,25 @@ export interface TradeDraftResult<T> {
   rejected: { draft: TradeDraft; reason: string }[];
 }
 
-const duplicateKey = (
-  source: string | undefined,
-  ref: string | undefined,
-  kind: string | undefined,
-) => (source && ref ? `${source}\u0000${ref}\u0000${kind ?? ''}` : undefined);
-
-/** Drafts that would be skipped as duplicates, for the import review before persisting. */
-export function findDuplicateDrafts(
-  workspace: Pick<Workspace, 'trades'>,
-  drafts: readonly TradeDraft[],
-): Set<TradeDraft> {
-  const seen = new Set(
-    (workspace.trades?.entries ?? []).flatMap((trade) => {
-      const key = duplicateKey(trade.source, trade.externalRef, trade.kind);
-      return key ? [key] : [];
-    }),
+/**
+ * Imported trades as the importers identify them, for `findDuplicates`
+ * (`import/registry.ts`), the one duplicate rule shared by the import preview and this entry
+ * point. Trades entered by hand have no source and never count as duplicates.
+ */
+export function ledgerTradeIdentities(workspace: Pick<Workspace, 'trades'>): TradeDraftIdentity[] {
+  return (workspace.trades?.entries ?? []).flatMap((trade) =>
+    trade.source && trade.kind && trade.occurredAt && trade.sats !== undefined
+      ? [
+          {
+            source: trade.source,
+            kind: trade.kind,
+            occurredAt: trade.occurredAt,
+            sats: trade.sats,
+            ...(trade.externalRef && { externalRef: trade.externalRef }),
+          },
+        ]
+      : [],
   );
-  const duplicates = new Set<TradeDraft>();
-  for (const draft of drafts) {
-    const key = duplicateKey(draft.source, draft.externalRef?.trim(), draft.kind);
-    if (!key) continue;
-    if (seen.has(key)) duplicates.add(draft);
-    else seen.add(key);
-  }
-  return duplicates;
 }
 
 /** A draft as a trade; `id` is generated unless given (tests pass fixed IDs). */
@@ -97,10 +93,18 @@ export function addTradeDrafts<T extends Pick<Workspace, 'trades'>>(
   workspace: T,
   drafts: readonly TradeDraft[],
   target: TradeDraftTarget = {},
-  createId: () => string = () => crypto.randomUUID(),
+  options: {
+    /** The user reviewed the drafts and chose flagged duplicates on purpose. */
+    keepDuplicates?: boolean;
+    createId?: () => string;
+  } = {},
 ): TradeDraftResult<T> {
   const records = workspace.trades ?? { entries: [] };
-  const duplicates = findDuplicateDrafts(workspace, drafts);
+  const createId = options.createId ?? (() => crypto.randomUUID());
+  const flagged = options.keepDuplicates
+    ? drafts.map(() => false)
+    : findDuplicates(drafts, ledgerTradeIdentities(workspace));
+  const duplicates = new Set(drafts.filter((_, index) => flagged[index]));
   const added: Trade[] = [];
   const rejected: TradeDraftResult<T>['rejected'] = [];
   for (const draft of drafts) {

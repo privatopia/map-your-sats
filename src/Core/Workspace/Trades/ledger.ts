@@ -10,6 +10,7 @@ import {
 } from '../Provenance/provenance';
 import type { Workspace } from '../workspace';
 import type { Trade, TradeKind } from './tradeRecords';
+import { priceAt as lookupPrice, type PriceSeries } from './prices/priceSeries';
 
 /**
  * The ledger: one row per trade with everything the Buys & sells table, filters, KPIs,
@@ -19,6 +20,18 @@ import type { Trade, TradeKind } from './tradeRecords';
 
 /** Market price per BTC on a date, from the user's price source; unknown is `undefined`. */
 export type PriceAt = (date: Date) => number | undefined;
+
+/** A cached price series as a `PriceAt`; undefined without a series. A price implied by a
+ * premium the user entered wins over it in `ledgerRow`, as in `resolvePrice`. */
+export function seriesPriceAt(
+  series: Pick<PriceSeries, 'points'> | undefined,
+): PriceAt | undefined {
+  if (!series?.points.length) return undefined;
+  return (date) => {
+    const lookup = lookupPrice(series, date);
+    return lookup ? lookup.cents / 100 : undefined;
+  };
+}
 
 /** Information a trade still needs; the ledger marks such a row with "?". */
 export type TradeIssue =
@@ -193,6 +206,7 @@ export function ledgerRow(
   );
   const quoted =
     time !== undefined && fiatCurrency === 'EUR' ? priceAt?.(new Date(time)) : undefined;
+  // A manual price (implied by an entered premium) wins over the price source.
   const marketPrice = prices.marketPrice ?? (quoted && quoted > 0 ? quoted : undefined);
   const premiumPercent =
     trade.premiumPercent ??

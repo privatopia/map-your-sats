@@ -41,17 +41,22 @@ recorded on a transaction is a trade linked to it.
 ## Importers
 
 ```ts
-import { addTradeDrafts, findDuplicateDrafts } from './addTradeDrafts';
+import { addTradeDrafts, ledgerTradeIdentities } from './addTradeDrafts';
+import { findDuplicates } from './import/registry';
 
-// Before persisting, mark drafts that would be skipped.
-const duplicates = findDuplicateDrafts(workspace, drafts);
-// After review, one undoable edit:
-session.edit((current) => addTradeDrafts(current, reviewed, { accountId }).workspace);
+// The import preview flags duplicates with the same rule addTradeDrafts applies.
+const flags = findDuplicates(drafts, ledgerTradeIdentities(workspace));
+// After review, one undoable edit (the user may keep flagged rows on purpose):
+session.edit(
+  (current) => addTradeDrafts(current, reviewed, { accountId }, { keepDuplicates: true }).workspace,
+);
 ```
 
 `target` applies `accountId`, `walletId`, `counterpartyId` and
-`paymentAccountId` to every draft. Duplicates match on source, external
-reference and kind, against saved trades and earlier drafts of the batch. A
+`paymentAccountId` to every draft. Duplicates follow `findDuplicates`
+(`import/registry.ts`): source and venue reference, or source, kind, time and
+amount for rows without a reference, against imported trades and earlier drafts
+of the batch. A
 draft's `txid` becomes `reportedTxid`, a suggestion the user confirms in the
 editor. Rejected rows come back with a reason instead of failing the batch.
 The workbench view takes an `importSlot` node for the import action and an

@@ -5,7 +5,8 @@ import { planEntityRemoval, removeWorkspaceEntity } from '../entityRemoval';
 import { createWorkspacePersistence } from '../Persistence';
 import { WorkspaceStore } from '../Session/WorkspaceStore';
 import type { Workspace } from '../workspace';
-import { addTradeDrafts, findDuplicateDrafts } from './addTradeDrafts';
+import { addTradeDrafts, ledgerTradeIdentities } from './addTradeDrafts';
+import { findDuplicates } from './import/registry';
 import { buildTradeLedger, nextMissing } from './ledger';
 import { filterLedger, ledgerCharts, ledgerKpis, sortLedger } from './ledgerQuery';
 import type { TradeDraft } from './tradeDraft';
@@ -356,7 +357,7 @@ describe('importer entry point', () => {
       fixture(),
       drafts,
       { accountId: ACCOUNT, paymentAccountId: BANK },
-      () => id(n++),
+      { createId: () => id(n++) },
     );
     expect(result.added).toHaveLength(2);
     expect(result.duplicates).toEqual([drafts[2]]);
@@ -381,11 +382,17 @@ describe('importer entry point', () => {
       (row) => row.kind === 'withdrawal',
     )!;
     expect(withdrawal.issues).toEqual(['link']);
-    // Importing the same file again adds nothing.
-    expect(findDuplicateDrafts(result.workspace, drafts.slice(0, 2)).size).toBe(2);
+    // Importing the same file again adds nothing: the import preview flags the same rows.
+    expect(findDuplicates(drafts.slice(0, 2), ledgerTradeIdentities(result.workspace))).toEqual([
+      true,
+      true,
+    ]);
     const again = addTradeDrafts(result.workspace, drafts.slice(0, 2), { accountId: ACCOUNT });
     expect(again.added).toEqual([]);
     expect(again.workspace).toBe(result.workspace);
+    // A duplicate the user chose in the review is kept.
+    const chosen = addTradeDrafts(result.workspace, [drafts[0]], {}, { keepDuplicates: true });
+    expect(chosen.added).toHaveLength(1);
   });
 });
 

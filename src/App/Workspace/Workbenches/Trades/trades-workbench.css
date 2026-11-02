@@ -241,6 +241,10 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  white-space: nowrap;
+}
+.trade-chart-legend svg {
+  flex: none;
 }
 
 .trades-section {
@@ -606,4 +610,53 @@
 .trades-workbench .trade-filter-check input {
   width: auto;
   margin: 0;
+}
+.trade-prices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0 0 8px;
+}
+.trade-prices-status {
+  flex: 1 1 320px;
+  color: var(--color-muted);
+}
+.trades-workbench .trade-prices-file {
+  display: inline-flex;
+  flex-direction: row;
+  white-space: nowrap;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  font-size: var(--text-xs);
+}
+.trade-prices-file.is-disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+.trade-prices-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+.trades-workbench .is-spinning {
+  animation: trade-spin 1s linear infinite;
+}
+@keyframes trade-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.trade-rejected {
+  display: grid;
+  gap: 6px;
+  max-height: 320px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+.trade-rejected li {
+  display: grid;
 }

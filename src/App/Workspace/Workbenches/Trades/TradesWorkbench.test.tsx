@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createElement, useState } from 'react';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   buildTestWorkspace,
   type TestWorkspaceStory,
@@ -9,29 +9,44 @@ import {
 import type { Workspace } from '../../../../Core/Workspace/workspace';
 import { transactionFiat } from '../../../../Core/Workspace/Trades/transactionTrade';
 import { TradesWorkbenchView } from './TradesWorkbench';
+import { TradeImportAction } from './TradeImportAction';
 
 let story: TestWorkspaceStory;
 beforeAll(() => {
   story = buildTestWorkspace();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
-/** Renders the view over live state, so every edit lands in the next render. */
+/** Renders the view over live state, so every edit lands in the next render. Edits that are
+ * undo steps are counted apart from price updates, which are not. */
 function mount(initial: Workspace) {
-  const state: { current: Workspace } = { current: initial };
+  const state = { current: initial, undoSteps: 0, notices: [] as string[] };
   function Host() {
     const [workspace, setWorkspace] = useState(initial);
+    const apply = (update: (workspace: Workspace) => Workspace, undo: boolean) =>
+      setWorkspace((current) => {
+        const next = update(current);
+        if (undo && next !== current && next !== state.current) state.undoSteps++;
+        state.current = next;
+        return next;
+      });
     return createElement(TradesWorkbenchView, {
       workspace,
       shown: true,
       active: true,
-      onChange: (update) =>
-        setWorkspace((current) => {
-          state.current = update(current);
-          return state.current;
-        }),
-      onNotice: () => {},
+      onChange: (update) => apply(update, true),
+      onPrices: (update) => apply(update, false),
+      onNotice: (message) => state.notices.push(message),
       onOpenRecord: () => {},
+      importSlot: createElement(TradeImportAction, {
+        workspace,
+        active: true,
+        onChange: (update) => apply(update, true),
+        onNotice: (message) => state.notices.push(message),
+      }),
     });
   }
   render(createElement(Host));
@@ -83,5 +98,74 @@ describe('Buys & sells workbench', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Needs information' }));
     const rows = within(screen.getAllByRole('table')[0]).getAllByRole('button', { name: /Edit/ });
     expect(rows).toHaveLength(2);
+  });
+
+  it('imports reviewed CSV rows into a venue account as one undo step', async () => {
+    const state = mount(story.workspace);
+    const before = state.current.trades!.entries.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Import CSV' }));
+    const kraken = [
+      '"txid","ordertxid","pair","time","type","ordertype","price","cost","fee","vol","margin","misc","ledgers"',
+      '"TX1","O1","XXBTZEUR","2026-10-01 10:00:00","buy","limit","90000","900.00","1.44","0.01","0","",""',
+      '"TX2","O2","XXBTZEUR","2026-10-02 10:00:00","buy","limit","90000","450.00","0.72","0.005","0","",""',
+    ].join('\n');
+    fireEvent.change(screen.getByTestId('trade-import-file'), {
+      target: { files: [new File([kraken], 'kraken.csv', { type: 'text/csv' })] },
+    });
+    await screen.findByLabelText('Format');
+    fireEvent.change(screen.getByLabelText('Add to'), {
+      target: { value: story.scenarios.trades.krakenAccountId },
+    });
+    const steps = state.undoSteps;
+    fireEvent.click(screen.getByRole('button', { name: /^Import 2$/ }));
+    await waitFor(() => expect(state.current.trades!.entries).toHaveLength(before + 2));
+    expect(state.undoSteps).toBe(steps + 1);
+    expect(state.current.trades!.entries.slice(-2)).toEqual([
+      expect.objectContaining({
+        externalRef: 'TX1',
+        accountId: story.scenarios.trades.krakenAccountId,
+      }),
+      expect.objectContaining({ externalRef: 'TX2', sats: 500_000 }),
+    ]);
+    // The same file again: both rows are flagged as already in the ledger.
+    fireEvent.click(screen.getByRole('button', { name: 'Import CSV' }));
+    fireEvent.change(screen.getByTestId('trade-import-file'), {
+      target: { files: [new File([kraken], 'kraken.csv', { type: 'text/csv' })] },
+    });
+    await screen.findByLabelText('Format');
+    const boxes = within(
+      within(screen.getByRole('dialog', { name: 'Import CSV' })).getByRole('table'),
+    ).getAllByRole('checkbox');
+    expect(boxes.map((box) => (box as HTMLInputElement).checked)).toEqual([false, false]);
+  });
+
+  it('refreshes prices through the backend and explains when they are not set up', async () => {
+    const fetch = vi.fn(async (_url: string) =>
+      Response.json({ code: 'prices_not_configured' }, { status: 404 }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const state = mount(story.workspace);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh prices' }));
+    const hint = await screen.findByRole('link', { name: /How to set them up/ });
+    expect(hint.getAttribute('href')).toContain('deployment.md#optional-historical-prices');
+    const start = Date.UTC(2024, 10, 1) / 1000;
+    const prices = Array.from({ length: 800 }, (_, day) => ({
+      time: start + day * 86_400,
+      EUR: 80_000 + day * 10,
+    }));
+    fetch.mockImplementation(async (_url: string) => Response.json({ prices }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh prices' }));
+    await waitFor(() => expect(state.current.view.prices?.series).toHaveLength(1));
+    expect(state.current.view.prices?.series[0]).toMatchObject({
+      currency: 'EUR',
+      source: 'mempool',
+    });
+    expect(String(fetch.mock.calls.at(-1)?.[0])).toContain(
+      '/api/prices?network=testnet4&currency=EUR',
+    );
+    // Stored prices are not an undo step, and they reach the ledger: derived premiums appear.
+    expect(state.undoSteps).toBe(0);
+    expect(await screen.findByText(/Market prices from your mempool, daily/)).toBeTruthy();
+    expect(screen.getAllByTitle('Derived from the market price').length).toBeGreaterThan(0);
   });
 });

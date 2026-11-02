@@ -125,6 +125,18 @@ for (const theme of ['light', 'dark'] as const) {
     await workbench(page, 'Buys & sells');
     const trades = page.locator('#trades-workspace');
     await expect(trades.getByRole('table')).toBeVisible();
+    // A made-up daily EUR price file, imported as the alternative to a mempool refresh.
+    const start = Date.UTC(2024, 10, 1);
+    const prices = Array.from({ length: 730 }, (_, day) => {
+      const date = new Date(start + day * 86_400_000).toISOString().slice(0, 10);
+      return `${date},${Math.round(85_000 + 12_000 * Math.sin(day / 60) + day * 8)}`;
+    });
+    await trades.getByLabel('Import a price file').setInputFiles({
+      name: 'test-prices.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(['date,eur', ...prices].join('\n')),
+    });
+    await expect(trades.getByText(/Market prices from a price file/)).toBeVisible();
     await shot(page, `${theme}-30-trades`);
     await trades.getByRole('button', { name: /Next missing/ }).click();
     await expect(trades.getByRole('region', { name: /Buy on/ })).toBeVisible();
@@ -132,6 +144,21 @@ for (const theme of ['light', 'dark'] as const) {
     await trades.getByRole('combobox', { name: 'Cost basis method' }).selectOption('fifo');
     await trades.getByRole('heading', { name: 'Cost basis' }).scrollIntoViewIfNeeded();
     await shot(page, `${theme}-32-trades-fifo`);
+    await trades.getByRole('button', { name: 'Import CSV' }).click();
+    await page.getByTestId('trade-import-file').setInputFiles({
+      name: 'kraken-trades.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(
+        [
+          '"txid","ordertxid","pair","time","type","ordertype","price","cost","fee","vol","margin","misc","ledgers"',
+          '"TEST-1","O1","XXBTZEUR","2026-10-01 10:00:00","buy","limit","90000","900.00","1.44","0.01","0","",""',
+          '"TEST-2","O2","XXBTZEUR","2026-10-08 10:00:00","buy","limit","91000","455.00","0.73","0.005","0","",""',
+        ].join('\n'),
+      ),
+    });
+    await expect(page.getByRole('button', { name: /^Import 2$/ })).toBeVisible();
+    await shot(page, `${theme}-33-trades-import`);
+    await page.keyboard.press('Escape');
 
     expect(errors, errors.join('\n')).toEqual([]);
     expect([...requests], 'requests outside 127.0.0.1').toEqual([]);

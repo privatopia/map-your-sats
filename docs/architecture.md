@@ -993,9 +993,14 @@ and unrecorded inflows and payments with unknown cost or proceeds so sales
 consume what the wallets really held. Unknown cost basis stays `undefined`.
 The one-year flag counts by calendar (sold after the first anniversary).
 Prices are an optional `priceAt(date)` input to the ledger, totals and charts;
-without it market prices and derived premiums are simply absent. Importers
-call `addTradeDrafts(workspace, drafts, target)`, which skips duplicates by
-source, external reference and kind and reports rejected rows. Charts are
+the workbench builds it from the cached EUR series in `view.prices`
+(`seriesPriceAt`), and a price implied by an entered premium wins, as in
+`resolvePrice`. Refreshing or importing prices stores a series with
+`withPriceSeries` outside the undo history, since it is disposable public
+data. The Import CSV dialog hands reviewed drafts to `addTradeDrafts`, one
+undo step; `findDuplicates` (`import/registry.ts`) is the only duplicate rule,
+used by the preview against `ledgerTradeIdentities` and by `addTradeDrafts`,
+which keeps duplicates the user chose in the review and reports rejected rows. Charts are
 plain SVG with `@visx/text`; no dependency was added.
 
 **Consequences.** The workbench state other than the cost basis method is
