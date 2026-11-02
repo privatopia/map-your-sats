@@ -18,9 +18,10 @@ Saved records also work without a chain connection.
 
 ## What you can do
 
-- **Explore transactions.** Look up a transaction, address or output in a
-  chronologically ordered 3D or flat graph. Filter the view, follow funding and
-  spending links, and inspect bounded address history.
+- **Explore transactions.** Look up a transaction, address or output and follow
+  it input by input and output by output in a 2D flow explorer fed by your own
+  node. Keep what matters as workspace entities, filter them, and inspect
+  bounded address history.
 
 - **Review wallets.** Import one or more watch-only wallets from an account-level
   extended public key. Review transactions, coins, addresses and counterparties
@@ -42,15 +43,15 @@ Saved records also work without a chain connection.
 
 - **Scan connections.** Search loaded graph data for funding and spending paths,
   shared ancestors and descendants, and loops. Results are bounded observations
-  you can add to the graph.
+  you can add to the workspace and follow in the flow explorer.
 
 ## Requirements
 
 - A **Bitcoin Core** node and an **Electrum server** (Fulcrum is what Chaingraph is
   tested with) for mainnet, testnet4, or both. Each network uses its own pair.
 - Node.js 24 or newer for a native install, or Docker with Compose v2.
-- A modern browser with WebGL. Encrypted workspaces need a secure context, so
-  use `localhost` or HTTPS.
+- A modern browser. Encrypted workspaces need a secure context, so use
+  `localhost` or HTTPS.
 
 ## Install
 

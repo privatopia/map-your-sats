@@ -89,13 +89,13 @@ describe('encrypted save scheduling around graph interaction', () => {
     const oldScope = store.getUnlocked(id)!.fetchScope;
     store.pauseAutosave(id, true);
     void store.persist(id, true);
-    store.update(id, (w) => ({ ...w, view: { ...w.view, glow: false } }), false);
+    store.update(id, (w) => ({ ...w, view: { ...w.view, showAddresses: true } }), false);
     await store.lock(id);
     expect(store.getUnlocked(id)).toBeUndefined();
     expect(oldScope.closed).toBe(true);
     expect(oldScope.jobs.size).toBe(0);
     expect(await decryptWorkspace(JSON.parse(raw()!)[0].envelope, password)).toMatchObject({
-      view: { glow: false },
+      view: { showAddresses: true },
     });
   });
 
@@ -105,15 +105,15 @@ describe('encrypted save scheduling around graph interaction', () => {
     store.pauseAutosave(id, true);
     store.update(
       id,
-      (w) => ({ ...w, name: 'Latest export', view: { ...w.view, glow: false } }),
+      (w) => ({ ...w, name: 'Latest export', view: { ...w.view, showAddresses: true } }),
       false,
     );
     const result = await store.exportEncrypted(id);
     expect(result.name).toBe('Latest export');
-    expect(old.data.view.glow).not.toBe(false);
+    expect(old.data.view.showAddresses).not.toBe(true);
     expect(await decryptWorkspace(JSON.parse(result.contents), password)).toMatchObject({
       name: 'Latest export',
-      view: { glow: false },
+      view: { showAddresses: true },
     });
     expect(store.getUnlocked(id)!.revision).not.toBe(store.getUnlocked(id)!.savedRevision);
   });

@@ -137,12 +137,10 @@ describe('shared Show and Isolate preparation', () => {
     const workspace = fixture();
     const requested = outpointReference(parent, 1);
     workspace.view.hiddenNodeIds = [requested, transactionReference(child)];
-    workspace.view.smallAmountThreshold = 100_000_000;
     const navigation = prepareGraphNavigation(workspace, [requested], { isolate })!;
     expect(navigation.selectedId).toBe(requested);
     expect(navigation.workspace.view.graphNodeIds).toContain(requested);
     expect(navigation.workspace.view.hiddenNodeIds).toEqual([transactionReference(child)]);
-    expect(navigation.workspace.view.smallAmountThreshold).toBeUndefined();
     expect(navigation.workspace.chainData.transactions).toBe(workspace.chainData.transactions);
     expect(navigation.workspace.annotations.entities).toBe(workspace.annotations.entities);
     expect(navigation.workspace.wallets.definitions).toBe(workspace.wallets.definitions);

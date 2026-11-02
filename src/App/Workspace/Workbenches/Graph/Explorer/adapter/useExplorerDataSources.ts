@@ -51,5 +51,13 @@ export function useExplorerDataSources(
         : undefined,
     [provenance],
   );
-  return useMemo(() => ({ fetcher, styleProvider }), [fetcher, styleProvider]);
+  // Transactions the explorer has read this session, for adding one to the workspace.
+  const cachedTransaction = useMemo(
+    () => (cache ? (txid: string) => cache.peek(txid) : undefined),
+    [cache],
+  );
+  return useMemo(
+    () => ({ fetcher, styleProvider, cachedTransaction }),
+    [fetcher, styleProvider, cachedTransaction],
+  );
 }

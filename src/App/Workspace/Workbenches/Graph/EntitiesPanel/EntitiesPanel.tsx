@@ -23,12 +23,7 @@ export function EntitiesPanel({ workspace }: { workspace: WorkspaceController })
   } = workspace.graph.panels;
   const { scanTargets: connectionScanTargets } = workspace.graph;
   const { selected: wallet, discovery: walletDiscovery } = workspace.wallet;
-  const {
-    entityPanel: entityPanelFilters,
-    graph: graphFilters,
-    entityLinked: entityFiltersLinked,
-    setEntityPanel: setEntityPanelFilters,
-  } = workspace.graph.filters;
+  const { graph: graphFilters } = workspace.graph.filters;
   const {
     batch: selection,
     select,
@@ -45,19 +40,13 @@ export function EntitiesPanel({ workspace }: { workspace: WorkspaceController })
     entityVisibility,
     hiddenCount,
     visibleGraph,
-    canvasFilterResult,
+    filterResult,
     graphFiltering,
     entityNodes,
     entityBatchNodes,
   } = workspace.graph.projection;
-  const {
-    updateFilters,
-    resetEntityFilters,
-    resetGraphFilters,
-    setEntityFilterLink,
-    setEntityHidden,
-    showAllHidden,
-  } = workspace.graph.actions;
+  const { updateFilters, resetGraphFilters, setEntityHidden, showAllHidden } =
+    workspace.graph.actions;
   if (!activeWorkspace) return null;
   return (
     <EntitiesPanelDetail
@@ -120,40 +109,25 @@ export function EntitiesPanel({ workspace }: { workspace: WorkspaceController })
       monitorActivity={walletDiscovery.monitorActivity}
       setMonitorActivity={walletDiscovery.setMonitorActivity}
       canLoadChainData={canLoadChainData}
-      entityFilter={(entityFiltersLinked ? graphFilters : entityPanelFilters).query ?? ''}
-      setEntityFilter={(query) =>
-        entityFiltersLinked
-          ? updateFilters({ ...graphFilters, query })
-          : setEntityPanelFilters((filters) => ({ ...filters, query }))
-      }
-      entityKind={(entityFiltersLinked ? graphFilters : entityPanelFilters).kind ?? 'all'}
+      entityFilter={graphFilters.query ?? ''}
+      setEntityFilter={(query) => updateFilters({ ...graphFilters, query })}
+      entityKind={graphFilters.kind ?? 'all'}
       setEntityKind={(kind) =>
-        entityFiltersLinked
-          ? updateFilters({ ...graphFilters, kind: kind as GraphFilters['kind'] })
-          : setEntityPanelFilters((filters) => ({
-              ...filters,
-              kind: kind as GraphFilters['kind'],
-            }))
+        updateFilters({ ...graphFilters, kind: kind as GraphFilters['kind'] })
       }
-      graphFilters={entityFiltersLinked ? graphFilters : entityPanelFilters}
-      onGraphFiltersChange={entityFiltersLinked ? updateFilters : setEntityPanelFilters}
-      onResetGraphFilters={entityFiltersLinked ? resetGraphFilters : resetEntityFilters}
-      entityFiltersLinked={entityFiltersLinked}
-      onEntityFiltersLinkedChange={setEntityFilterLink}
+      graphFilters={graphFilters}
+      onGraphFiltersChange={updateFilters}
+      onResetGraphFilters={resetGraphFilters}
       entityTotalCount={
         entityVisibility === 'hidden'
           ? hiddenCount
-          : entityVisibility === 'visible'
+          : entityVisibility === 'graph'
             ? visibleEntityCount
             : recoveryGraph.nodes.length
       }
-      contextCount={
-        entityFiltersLinked && (entityVisibility === 'visible' || entityVisibility === 'graph')
-          ? visibleGraph.contextNodeIds.length
-          : 0
-      }
-      contextNodeCount={entityFiltersLinked ? canvasFilterResult.availableContextNodeCount : 0}
-      contextPreviewPending={entityFiltersLinked && graphFiltering}
+      contextCount={entityVisibility === 'graph' ? visibleGraph.contextNodeIds.length : 0}
+      contextNodeCount={filterResult.availableContextNodeCount}
+      contextPreviewPending={graphFiltering}
       hiddenNodeIds={activeWorkspace.view.hiddenNodeIds}
       onSetHidden={setEntityHidden}
       visibility={entityVisibility}

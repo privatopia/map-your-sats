@@ -39,18 +39,19 @@ beforeAll(async () => {
     },
     optimizeDeps: {
       noDiscovery: true,
-      include: ['three', 'three/addons/controls/OrbitControls.js', 'react-dom/client'],
+      include: ['@visx/text', 'react-dom/client'],
     },
   });
   await developmentServer.listen();
   const origin = developmentServer.resolvedUrls!.local[0];
-  const renderer = await fetch(
-    new URL('/src/App/Workspace/Workbenches/Graph/Renderer/FlowRenderer.ts', origin),
+  const explorer = await fetch(
+    new URL(
+      '/src/App/Workspace/Workbenches/Graph/Explorer/vendor/components/viz/graph/PortRow.tsx',
+      origin,
+    ),
   );
-  expect(renderer.status).toBe(200);
-  const dependency = (await renderer.text()).match(
-    /["']([^"']*three_addons_controls_OrbitControls__js[^"']*)["']/,
-  );
+  expect(explorer.status).toBe(200);
+  const dependency = (await explorer.text()).match(/["']([^"']*@visx_text[^"']*)["']/);
   expect(dependency).not.toBeNull();
   graphDependencyUrl = new URL(dependency![1], origin);
   server = await createServer({
@@ -122,7 +123,7 @@ it('keeps Fast Refresh instrumentation out of non-JSX hook modules', async () =>
   expect(result?.code).not.toMatch(/\$Refresh(?:Reg|Sig)\$/);
 });
 
-it('keeps a live Graph dependency available after the worker transform checks optimize React', async () => {
+it('keeps a live Flow dependency available after the worker transform checks optimize React', async () => {
   await server.transformRequest('/src/App/App.tsx');
   // Await this server's optimized runtime so any replacement of the shared cache has completed.
   const runtime = await server.transformRequest('/src/App/useAppState.ts');

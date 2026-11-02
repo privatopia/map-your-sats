@@ -31,10 +31,10 @@ export function VisibilityActions({
   const hidden = hiddenNodeIds.includes(nodeId);
   const offGraph = notOnGraph || hidden;
   const toggleLabel = notOnGraph
-    ? 'Add entity to graph'
+    ? 'Add entity to workspace'
     : hidden
-      ? 'Show entity in graph'
-      : 'Hide entity from graph';
+      ? 'Show hidden entity'
+      : 'Hide entity';
   const setMenu = (next: boolean) => {
     setOpen(next);
     onOpenChange?.(next);
@@ -166,8 +166,8 @@ function GroupVisibility({
               <span>
                 {side === 'inputs' ? 'Inputs' : 'Outputs'}{' '}
                 <small
-                  title={`${visibleIds.length} shown, ${hiddenIds.length} hidden, ${missingIds.length} not on graph`}
-                  aria-label={`${visibleIds.length} shown, ${hiddenIds.length} hidden, ${missingIds.length} not on graph, ${ids.length} total`}
+                  title={`${visibleIds.length} shown, ${hiddenIds.length} hidden, ${missingIds.length} not in workspace`}
+                  aria-label={`${visibleIds.length} shown, ${hiddenIds.length} hidden, ${missingIds.length} not in workspace, ${ids.length} total`}
                 >
                   {visibleIds.length} shown / {ids.length}
                 </small>
@@ -175,7 +175,7 @@ function GroupVisibility({
               <button
                 type="button"
                 disabled={!visibleIds.length}
-                aria-label={`Hide ${visibleIds.length} ${side} from graph`}
+                aria-label={`Hide ${visibleIds.length} ${side}`}
                 onClick={() => onSetHidden?.(visibleIds, true)}
               >
                 <EyeOff size={13} /> Hide {visibleIds.length}
@@ -183,7 +183,7 @@ function GroupVisibility({
               <button
                 type="button"
                 disabled={!offGraphIds.length}
-                aria-label={`Add or show ${offGraphIds.length} ${side} in graph`}
+                aria-label={`Add or show ${offGraphIds.length} ${side}`}
                 onClick={() => onSetHidden?.(offGraphIds, false)}
               >
                 <Eye size={13} /> Show {offGraphIds.length}

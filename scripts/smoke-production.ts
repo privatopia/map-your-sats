@@ -72,24 +72,6 @@ try {
   });
   await context.addInitScript(() => {
     localStorage.setItem('chaingraph.tour.seen', '1');
-    // Observe contexts created by the application; the assertion must not create one.
-    const observed = new WeakSet<HTMLCanvasElement>();
-    HTMLCanvasElement.prototype.getContext = new Proxy(HTMLCanvasElement.prototype.getContext, {
-      apply(target, canvas, args) {
-        const result = Reflect.apply(target, canvas, args);
-        if (args[0] === 'webgl2' && result && !observed.has(canvas)) {
-          observed.add(canvas);
-          canvas.setAttribute('data-smoke-webgl', result.isContextLost() ? 'lost' : 'ready');
-          canvas.addEventListener('webglcontextlost', () =>
-            canvas.setAttribute('data-smoke-webgl', 'lost'),
-          );
-          canvas.addEventListener('webglcontextrestored', () =>
-            canvas.setAttribute('data-smoke-webgl', 'ready'),
-          );
-        }
-        return result;
-      },
-    });
   });
   await context.addInitScript(
     ({ key, fixture }) => {
@@ -155,20 +137,8 @@ try {
       beforeSave,
     );
 
-    step = 'WebGL initialization';
-    const canvas = page.locator('.graph-stage canvas');
-    await expect(canvas).toBeVisible();
-    expect(
-      await canvas.evaluate((element) => {
-        const canvas = element as HTMLCanvasElement;
-        return (
-          canvas.getAttribute('data-smoke-webgl') === 'ready' &&
-          canvas.width > 0 &&
-          canvas.height > 0
-        );
-      }),
-      'a live WebGL2 context backs the canvas',
-    ).toBe(true);
+    step = 'Flow view';
+    await expect(page.getByTestId('flow-view')).toBeVisible();
 
     step = 'reload and worker unlock';
     await page.reload();
@@ -206,7 +176,7 @@ try {
     expect(errors, 'production browser errors').toEqual([]);
     await context.tracing.stop();
     console.log(
-      'Production runtime smoke passed: app boot, WebGL2 context, bundled encryption worker, encrypted save/reload/unlock/export. No live upstream or visual validation.',
+      'Production runtime smoke passed: app boot, Flow view, bundled encryption worker, encrypted save/reload/unlock/export. No live upstream or visual validation.',
     );
   } catch (error) {
     await mkdir(artifacts, { recursive: true });

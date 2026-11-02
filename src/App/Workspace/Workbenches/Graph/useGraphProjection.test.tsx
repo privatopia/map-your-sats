@@ -1,82 +1,64 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { createWorkspace } from '../../../../Core/Workspace/createWorkspace';
 import { transactionReference } from '../../../../Core/Workspace/entityReferences';
+import type { GraphFilters } from '../../../../Core/Workspace/view';
+import type { Workspace } from '../../../../Core/Workspace/workspace';
 import { useEntitySelection } from '../../Selection/useEntitySelection';
-import { presentGraph, type GraphPalette } from './Renderer/presentation';
 import { useGraphProjection } from './useGraphProjection';
 
 afterEach(cleanup);
 
-it('preserves Value-sized bodies for batch/scan selections and restores enlargement in other modes', () => {
-  const workspace = createWorkspace('Synthetic sizing', 'testnet4');
-  const txid = 'a'.repeat(64);
-  const id = transactionReference(txid);
-  workspace.view.graphNodeIds = [id];
-  workspace.chainData.transactions[txid] = {
-    txid,
-    vin: [{ coinbase: '00' }],
-    vout: [{ n: 0, value: 1.38, scriptPubKey: {} }],
-  };
-  const palette: GraphPalette = {
-    transaction: '#aaaaaa',
-    output: '#bbbbbb',
-    address: '#cccccc',
-    accent: '#ff8800',
-    muted: '#777777',
-    background: '#111111',
-  };
-  const { result, rerender } = renderHook(
-    ({ sizeBy, picking }: { sizeBy: 'value' | 'uniform' | 'degree'; picking: boolean }) => {
-      const selection = useEntitySelection(workspace.id);
-      const projection = useGraphProjection({
-        activeWorkspace: { ...workspace, view: { ...workspace.view, sizeBy, glow: false } },
-        graphFilters: {},
-        fitToken: 0,
-        selectedId: undefined,
-        selection,
-        scanTargetDraft: { workspaceId: workspace.id, source: 'synthetic', ids: [id] },
-        pickingScanTargets: picking,
-        entityPanelFilters: {},
-        entityFiltersLinked: true,
-      });
-      return { projection, selection };
-    },
-    { initialProps: { sizeBy: 'value', picking: false } },
-  );
-  const render = (selection: boolean) => {
-    const p = result.current.projection;
-    return presentGraph(
-      {
-        ...p.visibleGraph,
-        dimensions: 3,
-        sizeBy: p.appliedGraphRequest.sizeBy,
-        glow: false,
-        nodePresentation: selection ? p.batchPresentation : undefined,
-        batchSelectedIds: selection ? p.highlightedSelection : [],
-      },
-      palette,
-    ).nodes.find((node) => node.id === id)!;
-  };
-  const baseline = render(false).radius;
-  act(() => result.current.selection.replace([id]));
-  expect(render(true)).toMatchObject({
-    radius: baseline,
-    selected: false,
-    selectionRing: true,
-    color: palette.accent,
+const a = 'a'.repeat(64);
+const b = 'b'.repeat(64);
+function fixture(): Workspace {
+  const workspace = createWorkspace('Synthetic entities', 'testnet4');
+  for (const txid of [a, b])
+    workspace.chainData.transactions[txid] = {
+      txid,
+      vin: [{ coinbase: '00' }],
+      vout: [{ n: 0, value: 1, scriptPubKey: {} }],
+    };
+  workspace.view.graphNodeIds = [transactionReference(a), transactionReference(b)];
+  workspace.view.hiddenNodeIds = [transactionReference(b)];
+  return workspace;
+}
+
+function project(workspace: Workspace, graphFilters: GraphFilters = {}) {
+  return renderHook(() =>
+    useGraphProjection({
+      activeWorkspace: workspace,
+      graphFilters,
+      selectedId: undefined,
+      selection: useEntitySelection(workspace.id),
+    }),
+  ).result.current;
+}
+const ids = (nodes: { id: string }[]) => nodes.map((node) => node.id);
+
+it('lists shown workspace entities by default and hidden ones only on request', () => {
+  const workspace = fixture();
+  const shown = project(workspace);
+  expect(ids(shown.visibleGraph.nodes)).toEqual([transactionReference(a)]);
+  expect(ids(shown.entityNodes)).toEqual([transactionReference(a)]);
+  expect(shown.hiddenCount).toBe(1);
+
+  const hidden = project({ ...workspace, view: { ...workspace.view, entityVisibility: 'hidden' } });
+  expect(ids(hidden.entityNodes)).toEqual([transactionReference(b)]);
+
+  // The legacy value names the default listing
+  const legacy = project({
+    ...workspace,
+    view: { ...workspace.view, entityVisibility: 'visible' },
   });
-  act(() => result.current.selection.clear());
-  rerender({ sizeBy: 'value', picking: true });
-  expect(render(true)).toMatchObject({
-    radius: baseline,
-    selected: false,
-    selectionRing: true,
-    color: palette.accent,
-  });
-  for (const sizeBy of ['uniform', 'degree'] as const) {
-    rerender({ sizeBy, picking: true });
-    expect(render(true).radius).toBeCloseTo(render(false).radius * 1.35);
-  }
+  expect(legacy.entityVisibility).toBe('graph');
+  expect(ids(legacy.entityNodes)).toEqual([transactionReference(a)]);
+});
+
+it('scopes the listed entities with the filters', () => {
+  const workspace = { ...fixture(), view: { ...fixture().view, hiddenNodeIds: [] } };
+  expect(ids(project(workspace).visibleGraph.nodes)).toHaveLength(2);
+  const isolated = project(workspace, { includeIds: [transactionReference(b)] });
+  expect(ids(isolated.visibleGraph.matchedNodes)).toEqual([transactionReference(b)]);
 });

@@ -111,7 +111,6 @@ export function prepareGraphNavigation(
       view: {
         ...admitted.view,
         showAddresses: addresses.length > 0 || admitted.view.showAddresses,
-        smallAmountThreshold: undefined,
       },
       chainData: {
         ...admitted.chainData,

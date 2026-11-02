@@ -14,7 +14,7 @@ stay grouped by their actual concept.
 
 ## Set up
 
-Node 24+, npm and a WebGL-capable browser.
+Node 24+, npm and a current browser.
 
 ```sh
 npm ci
@@ -84,7 +84,7 @@ npm run test:e2e              # small smoke suite: the app renders and a workspa
 ```
 
 `CHAINGRAPH_SMOKE_URL` selects another origin. The browser runtime check covers
-the real encryption worker under production CSP, WebGL initialization and
+the real encryption worker under production CSP, the Flow view rendering and
 encrypted save/reload/unlock/export with synthetic data. It does not establish
 visual usability. Browser and screenshot validation happen only on explicit
 request or within an agreed QA scope; otherwise run the non-browser checks and

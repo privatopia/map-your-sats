@@ -1192,7 +1192,6 @@ export function FlowPanelTransactionView({
                 {props.onSmallAmountThresholdChange && (
                   <div className="transaction-flow-amounts">
                     <SmallAmountControl
-                      context="flow"
                       threshold={workspace.view.flowAmountThreshold}
                       onChange={props.onSmallAmountThresholdChange}
                     />

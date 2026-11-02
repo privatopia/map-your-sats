@@ -2,7 +2,7 @@
 //
 // Public entry of the vendored explorer. It owns the graph state (useGraphExpansion) and seeds the
 // roots; all chain data comes from `fetcher` and all provenance styling from `styleProvider`.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { GraphExplorer } from './components/viz/GraphExplorer';
 import { useGraphExpansion } from './hooks/useGraphExpansion';
 import { looksLikeAddress, type ExplorerNetwork } from './lib/network';
@@ -26,8 +26,15 @@ export interface TransactionGraphExplorerProps {
    * instead of rebuilding.
    */
   rootTxids: readonly string[];
-  /** Bump to apply `rootTxids` again, for example to focus a root the user navigated away from. */
+  /**
+   * Bump to apply `rootTxids` again, for example to focus a root the user navigated away from.
+   * A single root rebuilt by a request opens in the sidebar.
+   */
   rootRequest?: number;
+  /** A new `key` centres the view on `txid` once it is in the graph and shows the sidebar. */
+  focus?: { txid: string; key: string };
+  /** Extra actions for the open transaction, rendered in the sidebar. */
+  sidebarActions?: (txid: string) => ReactNode;
   /** Called when the user opens a transaction node. */
   onSelectTx?: (txid: string) => void;
   /** Extra class on the explorer's root element. It fills its container's height. */
@@ -46,6 +53,8 @@ export function TransactionGraphExplorer({
   network,
   rootTxids,
   rootRequest,
+  focus,
+  sidebarActions,
   onSelectTx,
   className,
 }: TransactionGraphExplorerProps) {
@@ -60,6 +69,14 @@ export function TransactionGraphExplorer({
     nodesRef.current = graph.nodes;
   }, [graph.nodes]);
   const applied = useRef<{ key: string; request?: number }>({ key: '' });
+  // A requested single root opens in the sidebar once the rebuilt graph has it as its root.
+  const pendingOpen = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const txid = pendingOpen.current;
+    if (!txid || graph.rootTxid !== txid || !graph.nodes.has(txid)) return;
+    pendingOpen.current = undefined;
+    void expandNode(txid);
+  }, [graph.rootTxid, graph.nodes, expandNode]);
 
   useEffect(() => {
     const txids = rootKey ? [...new Set(rootKey.split(','))] : [];
@@ -67,13 +84,16 @@ export function TransactionGraphExplorer({
     const previous = applied.current;
     applied.current = { key: rootKey, request: rootRequest };
     // A new fetcher alone (fresher data) keeps the graph and its open node as they are.
-    const requested =
-      previous.key !== rootKey || (rootRequest !== undefined && previous.request !== rootRequest);
+    const handoff = rootRequest !== undefined && previous.request !== rootRequest;
+    const requested = previous.key !== rootKey || handoff;
     const nodes = nodesRef.current;
     if (txids.every((txid) => nodes.has(txid))) {
+      pendingOpen.current = undefined;
       if (requested && txids.length === 1) void expandNode(txids[0]!);
       return;
     }
+    // Survives a rerun of this effect (a fresher fetcher) while the rebuild is in flight.
+    if (requested) pendingOpen.current = handoff && txids.length === 1 ? txids[0] : undefined;
     const ac = new AbortController();
     Promise.all(txids.map((txid) => fetcher.getTransaction(txid, ac.signal))).then(
       (txs: GraphTx[]) => {
@@ -119,6 +139,8 @@ export function TransactionGraphExplorer({
       styleProvider={styleProvider}
       isAddress={isAddress}
       onSelectTx={onSelectTx}
+      centerRequest={focus}
+      sidebarActions={sidebarActions}
       onSetAsRoot={(txid) => {
         const node = graph.nodes.get(txid);
         if (node) setRoot(node.tx);

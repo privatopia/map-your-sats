@@ -297,7 +297,6 @@ describe('compact connection scan records', () => {
     };
     workspace.view.hiddenNodeIds = [tn(3)];
     workspace.view.filters = { kind: 'address' };
-    workspace.view.smallAmountThreshold = 500;
     const saved = replaceScanRun(workspace, run, evidence);
     expect(prepareScanPath(saved, result).newNodeIds).toEqual([out(1), tn(2), out(2)]);
     const prefix = addScanPath(saved, result, 3);
@@ -307,9 +306,7 @@ describe('compact connection scan records', () => {
     const added = addScanPath(saved, result);
     expect(added.view.hiddenNodeIds).toBeUndefined();
     expect(added.view.filters).toBeUndefined();
-    expect(added.view.smallAmountThreshold).toBe(0);
     expect(added.annotations.entities).toBe(workspace.annotations.entities);
-    expect(added.view.graphSnapshot).toBe(workspace.view.graphSnapshot);
     expect(added.view.graphNodeIds).not.toContain(out(1, 1));
     expect(added.view.graphNodeIds).not.toContain(out(2, 1));
     expect(added.connectionScans!.evidence).toEqual({});
@@ -351,14 +348,14 @@ describe('compact connection scan records', () => {
     expect(store.getUnlocked(saved.id)!.history).toHaveLength(1);
     store.update(
       saved.id,
-      (current) => ({ ...current, view: { ...current.view, glow: false } }),
+      (current) => ({ ...current, view: { ...current.view, showAddresses: true } }),
       false,
     );
     store.undo(saved.id);
     const restored = store.getUnlocked(saved.id)!.data;
     expect(restored.chainData.transactions).toEqual(saved.chainData.transactions);
     expect(restored.view.graphNodeIds).toEqual(saved.view.graphNodeIds);
-    expect(restored.view.glow).toBe(false);
+    expect(restored.view.showAddresses).toBe(true);
     expect(restored.connectionScans).toEqual(saved.connectionScans);
     expect(() => parseWorkspace(restored)).not.toThrow();
   });

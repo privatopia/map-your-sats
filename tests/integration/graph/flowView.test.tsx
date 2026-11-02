@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { address as bitcoinAddress } from 'bitcoinjs-lib';
@@ -22,12 +22,7 @@ import type { AppState } from '../../../src/App/useAppState';
 import { GraphWorkbench } from '../../../src/App/Workspace/Workbenches/Graph/GraphWorkbench';
 import { ProvenanceWorkbench } from '../../../src/App/Workspace/Workbenches/Wallet/Provenance/ProvenanceWorkbench';
 import { MAX_FLOW_ROOTS } from '../../../src/App/Workspace/Workbenches/Graph/Explorer/flowRoots';
-
-// The WebGL canvas is outside this boundary; the stand-in keeps only its toolbar slot.
-vi.mock('../../../src/App/Workspace/Workbenches/Graph/GraphView', () => ({
-  default: ({ toolbar }: { toolbar: (slots: Record<string, null>) => ReactNode }) =>
-    toolbar({ motionToggle: null, groupOutputsToggle: null }),
-}));
+import { SIDEBAR_WIDTH } from '../../../src/App/Workspace/Workbenches/Graph/Explorer/vendor/components/viz/graph/GraphSidebar';
 
 const id = (n: number) => n.toString(16).padStart(64, '0');
 const short = (txid: string) => `${txid.slice(0, 8)}...${txid.slice(-8)}`;
@@ -68,7 +63,7 @@ const SAVINGS: Wallet = {
   })),
 };
 
-// INFLOW pays the wallet; SPEND moves it on; OTHER is loaded but not on the graph.
+// INFLOW pays the wallet; SPEND moves it on; OTHER is loaded but not a workspace entity.
 const INFLOW = tx(1, [external(1, 1.1)], [out(0, 1, 1)]);
 const SPEND = tx(2, [{ txid: id(1), vout: 0 }], [out(0, 2, 0.6), out(1, 60, 0.39)]);
 const OTHER = tx(3, [external(3, 0.3)], [out(0, 70, 0.2)]);
@@ -105,6 +100,7 @@ beforeEach(() => {
     removeEventListener: vi.fn(),
   }));
   Element.prototype.scrollIntoView ??= function scrollIntoView() {};
+  Element.prototype.scrollTo ??= function scrollTo() {};
   // jsdom does no layout: give the explorer's viewport a size so its canvas renders
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
     x: 0,
@@ -192,9 +188,6 @@ function Fixture({
       setError: vi.fn(),
       setNotice: vi.fn(),
       setNoticeSequence: vi.fn(),
-      setPendingGraphWorkspace: vi.fn(),
-      registerGraphSnapshotFlush: vi.fn(),
-      flushActiveGraph: () => activeWorkspaceRef.current?.id,
     }),
     [],
   );
@@ -216,8 +209,14 @@ function Fixture({
   useLayoutEffect(() => {
     onController(controller);
   }, [controller, onController]);
+  // Stands in for the workspace toolbar's lookup field, which Ctrl/Cmd+K focuses.
+  const { inputRef } = controller.graph.lookup;
+  const lookupInput = (element: HTMLInputElement | null) => {
+    inputRef.current = element;
+  };
   return (
     <TransactionFetchProvider acquisition={explorerAcquisition as ChainDataAcquisition}>
+      <input aria-label="Quick lookup" ref={lookupInput} />
       <GraphWorkbench workspace={controller} />
       <ProvenanceWorkbench workspace={controller} />
     </TransactionFetchProvider>
@@ -242,55 +241,68 @@ function setup(workspace = workspaceFixture()) {
 
 const explorerNode = (txid: string) =>
   document.querySelector<SVGGElement>(`.graph-explorer g[data-txid="${txid}"]`);
-const openFlow = async () =>
-  fireEvent.click(
-    within(await screen.findByRole('group', { name: 'Graph view' })).getByRole('button', {
-      name: 'Flow',
-    }),
-  );
 const openNode = async (txid: string) => {
   await act(async () => {
     fireEvent.click(explorerNode(txid)!.querySelector('rect[fill="transparent"]')!);
   });
 };
 
-it('switches to the Flow view and roots it on the wallet transactions on the graph', async () => {
+const sidebar = () => screen.queryByRole('complementary', { name: 'Transaction details' });
+/** Screen position of a laid-out node's centre under the explorer's current pan and zoom. */
+function screenCenter(txid: string) {
+  const viewport = document.querySelector('.graph-explorer svg g[transform^="translate"]')!;
+  const [, x, y, scale] = /translate\(([-\d.e]+),([-\d.e]+)\) scale\(([-\d.e]+)\)/
+    .exec(viewport.getAttribute('transform')!)!
+    .map(Number);
+  const box = explorerNode(txid)!.querySelector('rect[fill="transparent"]')!;
+  const at = (name: string) => Number(box.getAttribute(name));
+  return {
+    x: x + (at('x') + at('width') / 2) * scale,
+    y: y + (at('y') + at('height') / 2) * scale,
+  };
+}
+
+it('shows Flow as the Graph workbench, rooted on the listed workspace transactions', async () => {
   const f = setup();
-  expect(document.querySelector('.graph-explorer')).toBeNull();
   const before = f.data();
-  await openFlow();
   await waitFor(() => expect(explorerNode(SPEND.txid)).not.toBeNull());
   expect(explorerNode(INFLOW.txid)).not.toBeNull();
-  // OTHER is loaded but not on the graph, so it is not a root
+  // OTHER is loaded but not a workspace entity, so it is not a root
   expect(explorerNode(OTHER.txid)).toBeNull();
-  expect(
-    within(screen.getByRole('group', { name: 'Graph view' }))
-      .getByRole('button', { name: 'Flow' })
-      .getAttribute('aria-pressed'),
-  ).toBe('true');
+  expect(screen.queryByRole('group', { name: 'Graph view' })).toBeNull();
 
   // Expanding an input reads its funding from the node without adding it to the workspace
   await openNode(INFLOW.txid);
-  const sidebar = await screen.findByRole('complementary', { name: 'Transaction details' });
   await act(async () => {
-    fireEvent.click(within(sidebar).getAllByRole('button', { name: 'Expand in graph' })[0]!);
+    fireEvent.click(within(sidebar()!).getAllByRole('button', { name: 'Expand in graph' })[0]!);
   });
   await waitFor(() => expect(explorerNode(FUNDING.txid)).not.toBeNull());
   expect(f.reads.transaction.mock.calls.map((call) => call[0])).toContain(FUNDING.txid);
   expect(f.data().chainData).toBe(before.chainData);
+});
 
-  // Switching back restores the graph view
-  fireEvent.click(
-    within(screen.getByRole('group', { name: 'Graph view' })).getByRole('button', {
-      name: 'Graph',
-    }),
-  );
-  expect(document.querySelector('.graph-explorer')).toBeNull();
+it('follows hiding and the entity filters when nothing is selected', async () => {
+  const f = setup();
+  await waitFor(() => expect(explorerNode(SPEND.txid)).not.toBeNull());
+  const unselect = async () => {
+    act(() => f.controller().selection.select(`tx:${OTHER.txid}`));
+    await waitFor(() => expect(explorerNode(OTHER.txid)).not.toBeNull());
+    act(() => f.controller().selection.setSelectedId(undefined));
+  };
+  act(() => f.controller().graph.actions.setEntityHidden([`tx:${SPEND.txid}`], true));
+  await unselect();
+  await waitFor(() => expect(explorerNode(INFLOW.txid)).not.toBeNull());
+  expect(explorerNode(SPEND.txid)).toBeNull();
+
+  act(() => f.controller().graph.actions.setEntityHidden([`tx:${SPEND.txid}`], false));
+  act(() => f.controller().graph.actions.updateFilters({ includeIds: [`tx:${SPEND.txid}`] }));
+  await unselect();
+  await waitFor(() => expect(explorerNode(SPEND.txid)).not.toBeNull());
+  expect(explorerNode(INFLOW.txid)).toBeNull();
 });
 
 it('roots on the selected transaction or output and selects opened transactions for the Inspector', async () => {
   const f = setup();
-  await openFlow();
   await waitFor(() => expect(explorerNode(SPEND.txid)).not.toBeNull());
 
   // A transaction selected outside the explorer becomes its root
@@ -304,33 +316,54 @@ it('roots on the selected transaction or output and selects opened transactions 
   expect(explorerNode(SPEND.txid)).not.toBeNull();
   expect(explorerNode(OTHER.txid)).toBeNull();
 
-  // Opening a loaded transaction selects it without rebuilding the explorer or the graph membership
+  // Opening a loaded transaction selects it without rebuilding the explorer or the membership
   const membership = f.data().view.graphNodeIds;
   await openNode(SPEND.txid);
   await waitFor(() => expect(f.controller().selection.selectedId).toBe(`tx:${SPEND.txid}`));
   expect(f.controller().graph.projection.selected?.id).toBe(`tx:${SPEND.txid}`);
   expect(explorerNode(INFLOW.txid)).not.toBeNull();
   expect(f.data().view.graphNodeIds).toEqual(membership);
+});
 
-  // A transaction known only to the node stays explorer-only
+it('adds a transaction read from the node to the workspace as one Undo step', async () => {
+  const f = setup();
+  await waitFor(() => expect(explorerNode(INFLOW.txid)).not.toBeNull());
   await openNode(INFLOW.txid);
-  await waitFor(() => expect(f.controller().selection.selectedId).toBe(`tx:${INFLOW.txid}`));
-  const sidebar = await screen.findByRole('complementary', { name: 'Transaction details' });
+  // A workspace transaction offers no Add action
+  expect(within(sidebar()!).queryByRole('button', { name: /Add to workspace/ })).toBeNull();
   await act(async () => {
-    fireEvent.click(within(sidebar).getAllByRole('button', { name: 'Expand in graph' })[0]!);
+    fireEvent.click(within(sidebar()!).getAllByRole('button', { name: 'Expand in graph' })[0]!);
   });
   await waitFor(() => expect(explorerNode(FUNDING.txid)).not.toBeNull());
+
+  // Opening it keeps the Inspector on the last workspace transaction
   await openNode(FUNDING.txid);
   expect(f.controller().selection.selectedId).toBe(`tx:${INFLOW.txid}`);
   expect(f.data().chainData.transactions[FUNDING.txid]).toBeUndefined();
+
+  await act(async () => {
+    fireEvent.click(within(sidebar()!).getByRole('button', { name: /Add to workspace/ }));
+  });
+  expect(f.data().chainData.transactions[FUNDING.txid]).toBeDefined();
+  expect(f.data().view.graphNodeIds).toContain(`tx:${FUNDING.txid}`);
+  await waitFor(() => expect(f.controller().selection.selectedId).toBe(`tx:${FUNDING.txid}`));
+  expect(explorerNode(INFLOW.txid)).not.toBeNull();
+  await waitFor(() =>
+    expect(within(sidebar()!).queryByRole('button', { name: /Add to workspace/ })).toBeNull(),
+  );
+
+  // Undo takes it out of the workspace entities; the observation itself stays loaded
+  act(() => f.store.undo(f.data().id));
+  expect(f.data().view.graphNodeIds).not.toContain(`tx:${FUNDING.txid}`);
+  expect(f.data().chainData.transactions[FUNDING.txid]).toBeDefined();
 });
 
-it('focuses a transaction handed over from Provenance while the Flow view is active', async () => {
+it('opens a handed-over transaction in the sidebar and keeps shortcuts working inside Flow', async () => {
   const f = setup();
-  await openFlow();
   await waitFor(() => expect(explorerNode(SPEND.txid)).not.toBeNull());
   act(() => f.controller().selection.select(`tx:${OTHER.txid}`));
   await waitFor(() => expect(explorerNode(OTHER.txid)).not.toBeNull());
+  expect(sidebar()).toBeNull();
 
   const showInflowOnGraph = async () => {
     const inflows = await screen.findByRole('region', { name: 'Inflows to label' });
@@ -342,38 +375,107 @@ it('focuses a transaction handed over from Provenance while the Flow view is act
   act(() => f.controller().switchWorkbench('provenance'));
   await showInflowOnGraph();
 
+  // The rebuild on the new single root opens it in the sidebar
   expect(f.controller().shownWorkbench).toBe('graph');
   await waitFor(() => expect(explorerNode(INFLOW.txid)).not.toBeNull());
   expect(explorerNode(OTHER.txid)).toBeNull();
   expect(f.controller().selection.selectedId).toBe(`tx:${INFLOW.txid}`);
-  // Still the Flow view
-  expect(document.querySelector('.graph-explorer')).not.toBeNull();
+  await waitFor(() => expect(sidebar()).not.toBeNull());
+  expect(within(sidebar()!).getAllByTestId('output-row')).toHaveLength(INFLOW.vout.length);
 
-  // Handing over a transaction that is already in the explorer opens it instead of rebuilding
+  // Handing over a transaction that is already open opens it again instead of rebuilding
   await openNode(INFLOW.txid);
-  await openNode(INFLOW.txid);
-  expect(screen.queryByRole('complementary', { name: 'Transaction details' })).toBeNull();
+  expect(sidebar()).toBeNull();
   act(() => f.controller().switchWorkbench('provenance'));
   await showInflowOnGraph();
-  expect(f.controller().shownWorkbench).toBe('graph');
-  const sidebar = await screen.findByRole('complementary', { name: 'Transaction details' });
-  expect(within(sidebar).getAllByTestId('output-row')).toHaveLength(INFLOW.vout.length);
-  expect(explorerNode(INFLOW.txid)).not.toBeNull();
+  await waitFor(() => expect(sidebar()).not.toBeNull());
+
+  // App shortcuts still reach the workspace while focus is inside the explorer
+  const explorer = document.querySelector<HTMLElement>('.graph-explorer')!;
+  explorerNode(INFLOW.txid)!
+    .querySelector('rect[fill="transparent"]')!
+    .dispatchEvent(new FocusEvent('focus'));
+  fireEvent.keyDown(explorer, { key: 'k', ctrlKey: true });
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Quick lookup' }));
+  expect(sidebar()).not.toBeNull();
 });
 
-it('caps graph roots at the newest wallet transactions and says so', async () => {
+it('centres Flow on a transaction selected outside it', async () => {
+  const f = setup();
+  await waitFor(() => expect(explorerNode(SPEND.txid)).not.toBeNull());
+  const before = screenCenter(SPEND.txid);
+  act(() => f.controller().selection.select(`tx:${SPEND.txid}`));
+  // The open sidebar takes its width from the right of the 1000 pixel wide viewport
+  await waitFor(() => expect(sidebar()).not.toBeNull());
+  await waitFor(() =>
+    expect(screenCenter(SPEND.txid).x).toBeCloseTo((1000 - SIDEBAR_WIDTH) / 2, 0),
+  );
+  expect(screenCenter(SPEND.txid).x).not.toBeCloseTo(before.x, 0);
+  const { y } = screenCenter(SPEND.txid);
+  expect(y).toBeGreaterThan(0);
+  expect(y).toBeLessThan(700);
+});
+
+it('picks connection scan targets from Flow and from the Entities list', async () => {
+  const f = setup();
+  await waitFor(() => expect(explorerNode(SPEND.txid)).not.toBeNull());
+  act(() => {
+    f.controller().graph.panels.setRightTab('scan');
+    f.controller().graph.panels.setLeftTab('entities');
+    f.controller().selection.select(`tx:${INFLOW.txid}`);
+  });
+  act(() => f.controller().graph.scanTargets.beginPicking(`tx:${INFLOW.txid}`, document.body));
+  await waitFor(() => expect(f.controller().graph.scanTargets.picking).toBe(true));
+  await waitFor(() => expect(explorerNode(INFLOW.txid)).not.toBeNull());
+
+  // A Flow node click picks a target instead of selecting it
+  act(() =>
+    f.controller().graph.flow.showTransactions([INFLOW.txid, SPEND.txid], `tx:${INFLOW.txid}`),
+  );
+  await waitFor(() => expect(explorerNode(SPEND.txid)).not.toBeNull());
+  await openNode(SPEND.txid);
+  expect(f.controller().graph.scanTargets.draft?.ids).toEqual([`tx:${SPEND.txid}`]);
+  expect(f.controller().selection.selectedId).toBe(`tx:${INFLOW.txid}`);
+
+  // So does an Entities row, and a second pick of the same entity removes it
+  const list = screen.getByTestId('entity-list');
+  const row = within(list)
+    .getAllByTestId('entity-row')
+    .find((item) => item.getAttribute('title') === `tx:${SPEND.txid}`)!;
+  fireEvent.click(row);
+  expect(f.controller().graph.scanTargets.draft?.ids).toEqual([]);
+});
+
+it('roots Flow on requested transactions until the selection changes', async () => {
+  const f = setup();
+  await waitFor(() => expect(explorerNode(SPEND.txid)).not.toBeNull());
+  act(() => f.controller().selection.select(`tx:${OTHER.txid}`));
+  await waitFor(() => expect(explorerNode(SPEND.txid)).toBeNull());
+  act(() =>
+    f.controller().graph.flow.showTransactions([INFLOW.txid, SPEND.txid], `tx:${OTHER.txid}`),
+  );
+  await waitFor(() => expect(explorerNode(SPEND.txid)).not.toBeNull());
+  expect(explorerNode(INFLOW.txid)).not.toBeNull();
+  expect(explorerNode(OTHER.txid)).toBeNull();
+  act(() => f.controller().selection.select(`tx:${OTHER.txid}`));
+  expect(explorerNode(SPEND.txid)).not.toBeNull();
+  act(() => f.controller().selection.select(`out:${OTHER.txid}:0`));
+  await waitFor(() => expect(explorerNode(OTHER.txid)).not.toBeNull());
+  expect(explorerNode(SPEND.txid)).toBeNull();
+});
+
+it('caps the default roots at the newest listed transactions and says so', async () => {
   const total = MAX_FLOW_ROOTS + 5;
   const inflows = Array.from({ length: total }, (_, index) =>
     tx(100 + index, [external(100 + index, 0.2)], [out(0, 1, 0.1)]),
   );
   setup(workspaceFixture(inflows));
-  await openFlow();
   const newest = inflows.at(-1)!.txid;
   await waitFor(() => expect(explorerNode(newest)).not.toBeNull());
   const note = document.querySelector('.graph-explorer-note')!;
   expect(note.textContent).toContain(String(MAX_FLOW_ROOTS));
   expect(note.textContent).toContain(String(total + 2));
-  // INFLOW and SPEND are the oldest wallet transactions on the graph
+  // INFLOW and SPEND are the oldest wallet transactions in the workspace
   expect(explorerNode(INFLOW.txid)).toBeNull();
   expect(document.querySelectorAll('.graph-explorer g[data-txid]').length).toBe(MAX_FLOW_ROOTS);
 });

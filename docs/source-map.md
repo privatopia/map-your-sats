@@ -42,19 +42,19 @@ src/
         workbenchHandoff.ts          deliberate cross-workbench handoff contract
         graphHandoffNavigation.ts   navigation and contextual return behavior
         Graph/
-          GraphWorkbench.tsx        canvas and panel composition
-          GraphView.tsx             renderer binding and interaction routing
+          GraphWorkbench.tsx        Flow, side panel and transaction flow panel composition
+          useFlowFocus.ts           session-only Flow focus and requested roots
+          useGraphProjection.tsx    workspace entities, filters, labels and indexes
           Address/                  address presentation and lookup orchestration
           Navigation/               lookup UI and Graph expansion actions
             ancestry.ts             bounded previous-level loading and progress
           ConnectionScan/           panel, target projection and path-add actions
           TransactionFlow/          selected-entity flows and input-loading UI
-          InspectorPanel/           entity, script and wallet-record inspection
+          InspectorPanel/           entity and wallet-record inspection, Scan tab
           EntitiesPanel/            entity browser and filters
           TagsPanel/                tag-management panel
-          Filters/                  filter controls and Graph filtering
-          Renderer/                 Three.js, layout, camera and picking
-          Explorer/                 Flow view: vendored 2D explorer, contract and adapter
+          Filters/                  entity filter controls and filtering
+          Explorer/                 Flow: vendored 2D explorer, roots, contract and adapter
         Wallet/
           WalletWorkbench.tsx       wallet view and controller binding
           useWalletNavigation.ts    per-tab positions, selections and contextual return
@@ -73,7 +73,7 @@ src/
       index.ts                      public primitives; no app or workspace dependencies
       network.ts                    mainnet/testnet4 names and native encoding parameters
       extendedPublicKey.ts          public payload parsing and exact BIP32 child derivation
-      scripts.ts                    public-key scripts, address conversion and assembly inspection
+      scripts.ts                    public-key scripts and address conversion
       rawTransaction.ts             bounded native serialized-transaction decoding
       outputs.ts                    output script interpretation and content comparison
       transaction.ts                native input/output shapes
@@ -90,7 +90,6 @@ src/
       verboseTransaction.ts         upstream transaction decoding into the canonical model
       utxoStatus.ts                 current UTXO-set checks and output verification
       transactionScheduler.ts       prioritized, bounded fetches and request scopes
-      rawTransactionInspection.ts   raw-byte retrieval and loaded-observation binding
     Formatting/                     shared exact amounts and reference abbreviation
       index.ts                      public formatting functions
     Workspace/
@@ -184,7 +183,7 @@ tests/
 | Connection scanning          | Core `ConnectionScan/`, App Graph `ConnectionScan/`                                                             | Colocated engine tests and connection-scan integration tests             |
 | Analysis algorithms          | Core `Analysis/`                                                                                                | Colocated algorithm/recovery tests; format integration tests             |
 | Metadata and labels          | Core `Annotations/labels.ts`, `labelRecords.ts`, `labelScope.ts`; App metadata controls and label dialog/worker | Colocated mutations and workspace integration tests                      |
-| Canvas and flow presentation | App Graph `Renderer/`, `TransactionFlow/`                                                                       | Tests beside their presentation implementation                           |
+| Flow and flow presentation   | App Graph `Explorer/`, `TransactionFlow/`                                                                       | Colocated tests, `tests/integration/graph/flowView.test.tsx`             |
 | Membership or entity removal | App `GraphState/`, Core and App `entityRemoval.ts`                                                              | Colocated tests and graph integration tests                              |
 | Provenance and KYC labelling | Core `Workspace/Provenance/`, App Wallet `Provenance/`                                                          | Colocated engine, export and view tests; wallet review integration tests |
 | Fetch scheduling             | Core `ChainData/`, Core Workspace `Session/`                                                                    | Colocated scheduler tests and Bitcoin integration tests                  |
@@ -226,7 +225,7 @@ projection exclusions are not part of the saved filter type.
 Workbench implementations do not import sibling workbench internals. Wallet and
 Analysis reach Graph through `GraphHandoff`, never by changing its panel state
 directly. ConnectionScan's Core engine owns search and result meaning; Graph
-supplies its selected/visible targets and presents or adds the returned paths.
+supplies its selected or listed targets and presents or adds the returned paths.
 
 ## Workspace and scan vocabulary
 

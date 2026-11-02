@@ -75,12 +75,12 @@ describe('workspace tag import boundary', () => {
     expect(
       parseWorkspace({
         ...workspace,
-        view: { ...workspace.view, highlightMode: 'tags' },
+        view: { ...workspace.view, entityVisibility: 'hidden' },
         annotations: { ...workspace.annotations, tags: [] },
       }),
-    ).toMatchObject({ annotations: { tags: [] }, view: { highlightMode: 'tags' } });
+    ).toMatchObject({ annotations: { tags: [] }, view: { entityVisibility: 'hidden' } });
     expect(() =>
-      parseWorkspace({ ...workspace, view: { ...workspace.view, highlightMode: 'proof' } }),
+      parseWorkspace({ ...workspace, view: { ...workspace.view, entityVisibility: 'proof' } }),
     ).toThrow();
   });
 

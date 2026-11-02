@@ -11,12 +11,6 @@
   min-height: 150px;
   overflow: hidden;
 }
-.graph-renderer-region > .graph-view {
-  min-height: 0;
-}
-.graph-renderer-region .graph-controls {
-  flex-wrap: wrap;
-}
 .flow-panel-slot {
   flex: 0 1 auto;
   min-height: 0;

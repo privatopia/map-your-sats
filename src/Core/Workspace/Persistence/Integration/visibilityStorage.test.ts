@@ -23,16 +23,7 @@ describe('visibility undo and saved view interactions', () => {
         view: {
           ...current.view,
           selectionId: id,
-          graphSnapshot: {
-            version: 1,
-            dimensions: 3,
-            nodes: [{ id, x: 0, y: 0, z: 0 }],
-            camera: {
-              position: { x: 0, y: 0, z: 200 },
-              target: { x: 0, y: 0, z: 0 },
-              up: { x: 0, y: 1, z: 0 },
-            },
-          },
+          showAddresses: true,
         },
       }),
       false,
@@ -42,7 +33,7 @@ describe('visibility undo and saved view interactions', () => {
     const restored = store.getUnlocked(workspace.id)!.data;
     expect(restored.view.graphNodeIds).toEqual([id]);
     expect(restored.view.selectionId).toBe(id);
-    expect(restored.view.graphSnapshot?.camera.position.z).toBe(200);
+    expect(restored.view.showAddresses).toBe(true);
   });
   it('retains hide and show-all undo through selection and filter autosave', () => {
     const store = createBrowserWorkspaceStore({

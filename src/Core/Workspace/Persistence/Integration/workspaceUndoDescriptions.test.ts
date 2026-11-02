@@ -19,12 +19,12 @@ describe('undo entry descriptions', () => {
     expect(session().history.at(-1)?.description).toBe('Edit workspace description');
     const head = session().undoRevision;
     store.update(id, (w) => w);
-    store.update(id, (w) => ({ ...w, view: { ...w.view, dimensions: 2 } }), false);
+    store.update(id, (w) => ({ ...w, view: { ...w.view, showAddresses: true } }), false);
     expect(session().undoRevision).toBe(head);
     expect(session().history.at(-1)?.description).toBe('Edit workspace description');
     store.undo(id);
     expect(session().data.description).toBeUndefined();
-    expect(session().data.view.dimensions).toBe(2);
+    expect(session().data.view.showAddresses).toBe(true);
     expect(session().history.at(-1)?.description).toBe('Rename workspace');
     store.undo(id);
     expect(session().data.name).toBe('Undo fixture');

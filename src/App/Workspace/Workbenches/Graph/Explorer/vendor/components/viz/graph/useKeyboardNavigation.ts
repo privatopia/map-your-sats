@@ -43,6 +43,8 @@ export function useKeyboardNavigation({
     (e: React.KeyboardEvent) => {
       // Don't capture keys when typing in an input element
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      // Leave Ctrl, Cmd and Alt combinations to the app and the browser
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       const firstNode = layoutNodes[0];
       if (!focusedNode && firstNode) {

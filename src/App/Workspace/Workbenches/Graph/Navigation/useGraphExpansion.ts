@@ -26,9 +26,7 @@ interface Inputs {
   transactions: ChainDataAcquisition;
   operation: WorkspaceOperation;
   setGraphFilters: Dispatch<SetStateAction<GraphFilters>>;
-  setFocusRequest: Dispatch<
-    SetStateAction<{ id: string; token: number; preserveZoom?: boolean } | undefined>
-  >;
+  setFocusRequest: Dispatch<SetStateAction<{ id: string; token: number } | undefined>>;
   recoveryGraph: GraphData;
   canTraceAncestry: boolean;
 }
@@ -46,12 +44,7 @@ export function useGraphExpansion({
 }: Inputs) {
   const { activeWorkspace, activeWorkspaceRef, workspaces, setOperation, setNotice } = core;
   const { getUnlocked } = workspaces;
-  const {
-    generation: selectionGeneration,
-    preserveCamera: preserveSelectionCamera,
-    select,
-    selectedId,
-  } = selection;
+  const { generation: selectionGeneration, select, selectedId } = selection;
   const { transaction: getTransaction } = transactions.read;
   const { transactions: recordTransactions } = transactions.observe;
   const { run } = operation;
@@ -64,11 +57,7 @@ export function useGraphExpansion({
     const offsets = spendingOffsets.current;
     return () => offsets.clear();
   }, [activeWorkspace?.id]);
-  async function expand(
-    direction: 'funding' | 'spending',
-    nodeId = selectedId,
-    options?: { preserveCamera?: boolean },
-  ) {
+  async function expand(direction: 'funding' | 'spending', nodeId = selectedId) {
     if (!activeWorkspace) return;
     const snapshot = getUnlocked(activeWorkspace.id)?.data;
     if (!snapshot) return;
@@ -82,10 +71,6 @@ export function useGraphExpansion({
     if (!canTraceAncestry && !snapshot.chainData.transactions[node.txid]) {
       setNotice('This transaction is not saved. Connect to a matching Bitcoin backend to load it.');
       return;
-    }
-    if (options?.preserveCamera) {
-      preserveSelectionCamera(selectedId);
-      setFocusRequest(undefined);
     }
     await run(async (signal) => {
       setOperation(
@@ -124,9 +109,9 @@ export function useGraphExpansion({
             }),
             false,
           );
-          select(id, options);
+          select(id);
           setGraphFilters({});
-          if (!options?.preserveCamera) setFocusRequest({ id, token: Date.now() });
+          setFocusRequest({ id, token: Date.now() });
         } else if (!loaded) {
           signal.throwIfAborted();
           recordTransactions(activeWorkspace.id, [transaction]);
@@ -256,10 +241,8 @@ export function useGraphExpansion({
         )
           setNotice(notice);
         if (node.kind === 'output' && result.transactions.length === 1)
-          select(transactionReference(result.transactions[0].txid), options);
+          select(transactionReference(result.transactions[0].txid));
       }
-      // Tracing extends the investigation without taking over its camera.
-      // Initial framing, explicit Fit and Lock to selection own camera changes.
     });
   }
   return { expand };

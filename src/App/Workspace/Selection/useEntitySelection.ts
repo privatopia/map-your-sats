@@ -28,7 +28,7 @@ function currentSelection(state: SelectionState, workspaceId: string | undefined
   return state.workspaceId === workspaceId ? state : emptySelection(workspaceId);
 }
 
-/** Shared UI selection for the flow, canvas and entity lists.
+/** Shared UI selection for the transaction flow panel, Flow and entity lists.
  * It holds explicit identifiers only. It never grows from filter or query
  * results, and it is cleared when the active workspace changes so one
  * workspace's batch can never reach another's entities.

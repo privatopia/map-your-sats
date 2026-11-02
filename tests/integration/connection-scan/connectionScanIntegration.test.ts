@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { indexGraphFlow } from '../../../src/App/Workspace/Workbenches/Graph/Renderer/flowContext';
+import { indexLoadedSpenders } from '../../../src/App/Workspace/Workbenches/Graph/loadedSpenders';
 import {
   DEFAULT_SCAN_SETTINGS,
   runConnectionScan,
@@ -49,7 +49,7 @@ describe('connection scan module integration', () => {
         [id(target)]: pool[id(target)],
       };
       workspace.view.graphNodeIds = [node(source), node(target)];
-      const loadedIndex = indexGraphFlow(
+      const loadedSpenders = indexLoadedSpenders(
         buildGraph({ ...workspace, chainData: { ...workspace.chainData, transactions: pool } }),
       );
       const signal = new AbortController().signal;
@@ -59,7 +59,7 @@ describe('connection scan module integration', () => {
         scope: new TransactionFetchScope(workspace.network),
         signal,
         allowNetwork: false,
-        loadedSpenders: (id) => loadedIndex.spenders.get(id) ?? [],
+        loadedSpenders: (id) => loadedSpenders.get(id) ?? [],
       });
       const run = await runConnectionScan({
         id: `integration-${relationship}`,

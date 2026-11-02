@@ -7,7 +7,7 @@ type LegacyGraphWorkspace = Pick<Workspace, 'network' | 'chainData'> & {
   view: Pick<Workspace['view'], 'showAddresses' | 'inputContext'>;
 };
 
-/** Reconstruct pre-v2 canvas membership without depending on App presentation. */
+/** Reconstruct pre-v2 graph membership without depending on App presentation. */
 export function legacyGraphNodeIds(workspace: LegacyGraphWorkspace): string[] {
   const ids = new Set<string>();
   const previousOutputs = indexPreviousOutputs({

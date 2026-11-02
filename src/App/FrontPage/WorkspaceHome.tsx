@@ -77,7 +77,7 @@ export function WorkspaceHome({
           </li>
           <li>
             <Waypoints size={15} aria-hidden="true" />
-            <span>2D and 3D visualizations</span>
+            <span>Transaction flow graph</span>
           </li>
           <li>
             <Wallet size={15} aria-hidden="true" />

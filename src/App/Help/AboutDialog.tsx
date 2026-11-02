@@ -52,7 +52,7 @@ export function AboutDialog({
       {tab === 'guide' ? (
         <div className="help-content">
           <h3>
-            <Keyboard size={15} /> Keyboard and graph controls
+            <Keyboard size={15} /> Keyboard and Flow controls
           </h3>
           <dl className="shortcut-list">
             <div>
@@ -68,9 +68,9 @@ export function AboutDialog({
               </dd>
             </div>
             <div>
-              <dt>Selected graph details</dt>
+              <dt>Open the focused transaction</dt>
               <dd>
-                <kbd>Enter</kbd> on the canvas
+                <kbd>Enter</kbd> in Flow, arrows to move
               </dd>
             </div>
             <div>
@@ -80,13 +80,15 @@ export function AboutDialog({
               </dd>
             </div>
             <div>
-              <dt>Orbit / pan / zoom</dt>
-              <dd>Drag / right-drag / scroll</dd>
+              <dt>Pan / zoom / fit</dt>
+              <dd>
+                Drag / scroll / <kbd>0</kbd>
+              </dd>
             </div>
           </dl>
           <p className="small muted">
-            Flat view and the entity list provide alternatives to 3D navigation. Filters and view
-            settings are saved in your encrypted workspace. Selection history stays in this session.
+            The entity list offers the same actions without a pointer. Filters are saved in your
+            encrypted workspace. Selection history and what Flow has expanded stay in this session.
           </p>
           <h3>Build an investigation</h3>
           <ol className="workflow-guide">
@@ -95,15 +97,14 @@ export function AboutDialog({
               address.
             </li>
             <li>
-              <strong>Follow one path at a time.</strong> Cubes are transactions; spheres are
-              outputs. Select an output in Graph and use its creating or spending transaction links
-              to inspect the loaded flow.
+              <strong>Follow one path at a time.</strong> Flow shows each transaction with its
+              inputs on the left and outputs on the right. Expand an input or output to fetch the
+              next transaction from your node; add it to the workspace when it matters.
             </li>
             <li>
               <strong>Narrow your view.</strong> Use Entities to filter labels, values, funding
-              details and loaded spends. Isolate selection, beside Lock to selection, follows one
-              connection around your selection; Paths can expand it to two. Turn it off or use Reset
-              filters to clear filters while preserving manual hiding.
+              details and loaded spends. Flow starts from the selection, or from the listed
+              transactions when nothing is selected. Clear filters keeps manual hiding.
             </li>
             <li>
               <strong>Review the evidence.</strong> Open Analysis and Scan Current selection or
@@ -228,19 +229,16 @@ export function AboutDialog({
           </div>
           <h3>Research and acknowledgements</h3>
           <p className="small">
-            The graph uses Three.js and 3d-force-graph. Bitcoin primitives use bitcoinjs, scure and
-            noble libraries. Analysis references are recorded with their assumptions in the project
-            research log.
+            Flow is adapted from the am-i-exposed transaction graph explorer. Bitcoin primitives use
+            bitcoinjs, scure and noble libraries. Analysis references are recorded with their
+            assumptions in the project research log.
           </p>
           <div className="about-links">
             <a href="https://github.com/bitcoin/bips" target="_blank" rel="noreferrer">
               Bitcoin Improvement Proposals
             </a>
-            <a href="https://github.com/vasturiano/3d-force-graph" target="_blank" rel="noreferrer">
-              3d-force-graph
-            </a>
-            <a href="https://threejs.org/" target="_blank" rel="noreferrer">
-              Three.js
+            <a href="https://github.com/Copexit/am-i-exposed" target="_blank" rel="noreferrer">
+              am-i-exposed
             </a>
           </div>
           <p className="small muted">

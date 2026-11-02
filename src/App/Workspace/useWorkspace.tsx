@@ -13,7 +13,7 @@ import {
 } from 'react';
 import { useWorkspaceSelection } from './Selection/useWorkspaceSelection';
 import { useWorkspaceFilters } from './Workbenches/Graph/Filters/useWorkspaceFilters';
-import { useGraphCanvas } from './Workbenches/Graph/useGraphCanvas';
+import { useFlowFocus } from './Workbenches/Graph/useFlowFocus';
 import type { WorkspaceCore } from './workspaceCore';
 import type { GraphHandoff } from './Workbenches/workbenchHandoff';
 import { graphPanelsInView, useGraphPanels } from './Workbenches/Graph/useGraphPanels';
@@ -89,11 +89,7 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     setNotice,
     setNoticeSequence,
     setError,
-    pendingGraphWorkspace,
-    setPendingGraphWorkspace,
     activeWorkspaceRef,
-    registerGraphSnapshotFlush,
-    flushActiveGraph,
   } = app;
   const lookup = useGraphLookupState(activeWorkspace);
   const focusLookup = lookup.focus;
@@ -108,23 +104,10 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     getWorkspace: getUnlockedWorkspace,
   });
   const { setRightTab, setMobilePanel, setPanels } = graphPanels;
-  const graphCanvas = useGraphCanvas({
-    getUnlockedWorkspace,
-    workspaceId,
-    registerSnapshotFlush: registerGraphSnapshotFlush,
-    flushActive: flushActiveGraph,
-    pendingWorkspaceId: pendingGraphWorkspace,
-    setPendingWorkspaceId: setPendingGraphWorkspace,
-  });
-  const { setFocusRequest, fitToken } = graphCanvas;
-  const fitAll = graphCanvas.fitAll;
+  const flowFocus = useFlowFocus(workspaceId);
+  const { setFocusRequest } = flowFocus;
   const filters = useWorkspaceFilters();
-  const {
-    graph: graphFilters,
-    setGraph: setGraphFilters,
-    entityPanel: entityPanelFilters,
-    entityLinked: entityFiltersLinked,
-  } = filters;
+  const { graph: graphFilters, setGraph: setGraphFilters } = filters;
   const analysis = useWorkspaceAnalysis(workspaces.unlocked);
   const walletNavigationSession = useWalletNavigationSessions(workspaces.unlocked);
   const [lockingWorkspace, setLockingWorkspace] = useState(false);
@@ -187,7 +170,6 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     select,
     setNavigation,
     prune,
-    preserveCamera: preserveSelectionCamera,
   } = selection;
   const [prefetchDepth, setPrefetchDepth] = useState<0 | 1 | 2>(0);
   const [operation, setOperation] = useState('');
@@ -237,14 +219,12 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     onSelectSource: setSelectedId,
     onShowPanel: setMobilePanel,
   });
-  const pickingScanTargets = connectionScanTargets.picking;
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if ((!event.ctrlKey && !event.metaKey) || event.altKey) return;
       const current = activeWorkspaceRef.current;
       if (event.key.toLowerCase() === 's' && current) {
         event.preventDefault();
-        flushActiveGraph();
         void workspaces
           .getUnlocked(current.id)
           ?.persist()
@@ -258,17 +238,12 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     };
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
-  }, [workspaces, flushActiveGraph, activeWorkspaceRef, setError, focusLookup]);
+  }, [workspaces, activeWorkspaceRef, setError, focusLookup]);
   const graphProjection = useGraphProjection({
     activeWorkspace,
     graphFilters,
-    fitToken,
     selectedId,
     selection: selection.batch,
-    scanTargetDraft: connectionScanTargets.draft,
-    pickingScanTargets,
-    entityPanelFilters,
-    entityFiltersLinked,
   });
   const { recoveryGraph, recoveryNodesById, selected } = graphProjection;
   useEffect(() => {
@@ -294,7 +269,6 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
   });
   const resetWorkspacePresentation = useEffectEvent(() => {
     workspaceOperation.cancel();
-    preserveSelectionCamera(undefined);
     setOperation('');
     setSelectedId(activeWorkspace?.view.selectionId);
     connectionScanTargets.reset();
@@ -332,7 +306,6 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
         ? { ids: [activeWorkspace.view.selectionId], index: 0 }
         : { ids: [], index: -1 },
     );
-    if (!activeWorkspace?.view.graphSnapshot) fitAll();
   });
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- Aborts running work and restores a saved presentation when the workspace changes.
@@ -403,7 +376,6 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     transactions: transactionEvidence,
     operation: workspaceOperation,
     canLoadChainData,
-    fitAll,
     automatic: {
       walletId: evidenceWallet?.id,
       ready: canLoadChainData && viewOwner === workspaceId && !lockingWorkspace && !tourStep,
@@ -460,7 +432,6 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     operation: workspaceOperation,
     evidence: addressEvidence,
     selected,
-    setGraphFilters,
     setFocusRequest,
     canLoadChainData,
     revealLookup,
@@ -492,15 +463,10 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     utxos: addressEvidence.addressUtxos,
     historyLoad: addressEvidence.addressHistoryLoad,
     backgroundHistoryLoad: addressEvidence.backgroundAddressHistoryLoad,
-    outputIds: addressNavigation.addressOutputIds,
-    lastTransactionTargets: addressNavigation.lastAddressTransactionTargets,
     actions: {
       openHistory: addressNavigation.openAddressHistory,
-      openOutputAddress: addressNavigation.openSelectedOutputAddress,
       refreshBalance: addressEvidence.refreshAddressBalance,
       loadUtxos: addressEvidence.loadAddressUtxos,
-      showOutputs: addressNavigation.showAddressOutputs,
-      showLastTransactions: addressNavigation.showLastAddressTransactions,
       openHistoryTransaction: addressNavigation.openAddressHistoryTransaction,
     },
   };
@@ -520,7 +486,6 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
       view: {
         ...current.view,
         hiddenNodeIds: current.view.hiddenNodeIds?.filter((hidden) => hidden !== id),
-        smallAmountThreshold: undefined,
         showAddresses: !!address || current.view.showAddresses,
       },
       chainData: {
@@ -540,7 +505,7 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     setFocusRequest((previous) => ({ id, token: (previous?.token ?? 0) + 1 }));
   }
   async function exportWorkspace() {
-    const id = flushActiveGraph();
+    const id = activeWorkspaceRef.current?.id;
     if (!id) return;
     await run(async () => {
       setOperation('Encrypting workspace export…');
@@ -556,12 +521,11 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     projection: graphProjection,
     filters,
     panels: graphPanels,
-    canvas: graphCanvas,
+    flow: flowFocus,
     scanTargets: connectionScanTargets,
     annotations,
     transactions: transactionEvidence,
     operation: workspaceOperation,
-    viewOwner,
   });
   function captureReturnPoint(origin: WorkbenchMode): WorkbenchReturnPoint | undefined {
     if (!activeWorkspace) return;
@@ -611,7 +575,6 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
           }
         : undefined,
     );
-    flushActiveGraph();
     setWorkbench(next);
   }
   function switchWorkbench(next: WorkbenchMode, options?: WorkbenchSwitchOptions) {
@@ -725,7 +688,7 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
   return {
     graph: {
       projection: graphProjection,
-      canvas: graphCanvas,
+      flow: flowFocus,
       panels: { ...graphPanels, ...shownPanels },
       filters,
       actions: graphActions,

@@ -120,7 +120,7 @@ describe('workspace format at persistence and import boundaries', () => {
     store.update(current.id, (w) => ({
       ...w,
       description: 'Latest edit. '.repeat(500),
-      view: { ...w.view, glow: false },
+      view: { ...w.view, showAddresses: true },
     }));
     const backup = await store.exportEncrypted(current.id);
     expect(JSON.parse(backup.contents)).toMatchObject({ version: 2, compression: 'gzip' });

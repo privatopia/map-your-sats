@@ -1,8 +1,6 @@
-import { useId, useState } from 'react';
-import { ChevronDown, Wallet } from 'lucide-react';
+import { useState } from 'react';
 import { selectedWalletFilterIds } from './graphFilters';
 import type { GraphFilters } from '../../../../../Core/Workspace/view';
-import { AnchoredPopover } from '../../../../Controls/AnchoredPopover';
 import './graph-filters.css';
 
 interface WalletFilterProps {
@@ -11,7 +9,7 @@ interface WalletFilterProps {
   onChange: (filters: GraphFilters) => void;
 }
 
-/** Shared choices for the toolbar dropdown and the full filter panel. */
+/** Wallet choices in the filter panel. */
 export function WalletFilterOptions({
   filters,
   wallets,
@@ -83,49 +81,5 @@ export function WalletFilterOptions({
         )}
       </div>
     </div>
-  );
-}
-
-export function GraphWalletFilter({
-  active = true,
-  ...props
-}: WalletFilterProps & { active?: boolean }) {
-  const [openState, setOpen] = useState(false);
-  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
-  const id = useId();
-  const count = selectedWalletFilterIds(props.filters).length;
-  if (!active && openState) setOpen(false);
-  const open = active && openState;
-  return (
-    <>
-      <button
-        type="button"
-        className={`graph-filter-trigger ${count ? 'active' : ''}`}
-        aria-label={count ? `Wallets, ${count} selected` : 'Wallets'}
-        title="Filter by associated wallets"
-        aria-haspopup="dialog"
-        aria-expanded={active && open}
-        aria-controls={active && open ? id : undefined}
-        onClick={(event) => {
-          setTrigger(event.currentTarget);
-          setOpen((value) => !value);
-        }}
-      >
-        <Wallet size={14} /> Wallets
-        {count > 0 && <span className="graph-filter-count">{count}</span>}
-        <ChevronDown size={12} />
-      </button>
-      {active && open && trigger && (
-        <AnchoredPopover
-          id={id}
-          anchor={trigger}
-          title="Wallets"
-          width={320}
-          onClose={() => setOpen(false)}
-        >
-          <WalletFilterOptions {...props} autofocus />
-        </AnchoredPopover>
-      )}
-    </>
   );
 }

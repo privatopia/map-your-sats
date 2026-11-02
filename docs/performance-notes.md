@@ -3,23 +3,6 @@
 Measured causes behind a few non-obvious pieces of code. Numbers are from local
 runs on synthetic or public data and are not benchmarks or guarantees.
 
-## Camera gestures and encrypted autosave
-
-Camera gestures used to freeze the UI. The pinned OrbitControls dispatches an
-`end` event for every wheel event, and each one synchronously collected,
-validated, sorted and serialized all node positions, then rebuilt wallet script
-matches and graph presentation through broad React dependencies. On a synthetic
-workspace of 15,100 nodes (about 4 MB), full validation took 1.1 to 1.3 s
-synchronously and wallet matching 23 to 48 ms per rebuild.
-
-Fixes: coalesce camera snapshots after 1.2 s of quiet, pause autosave while a
-gesture is active, run validation, serialization and encryption in a worker,
-and never recompute wallet matches or captions for camera-only changes. Lock,
-export and workspace switch flush the latest camera synchronously instead of
-waiting. Worker messaging still clones the workspace, so dispatch waits for
-interaction to settle. A Chromium regression with 15,000 saved outputs recorded
-zero encryption jobs during wheel and drag input, followed by one idle save.
-
 ## Core keep-alive resets
 
 Independent reviews saw connection failures right after idle time. Bitcoin Core
@@ -53,15 +36,6 @@ selection additionally decoded every loaded output. `walletSelectionIndex.ts`
 now builds those indexes once per immutable transaction snapshot and network,
 and the workbench keeps them above the keyed panel. New observations rebuild
 them; nothing is persisted.
-
-## Layout worker and stale replies
-
-An obsolete layout could occupy the worker for tens of seconds before a newer
-filter request ran. New topology requests now terminate obsolete work
-immediately, stale replies are ignored, and views whose nodes already have cached
-positions restore synchronously without simulation. Explicit snapshot flushes
-save the current camera and last displayed geometry rather than running a
-pending layout on the UI thread.
 
 ## Workspace compression
 
@@ -104,8 +78,8 @@ rejected: structured cloning the inputs took about 50 ms and cloning the result
 back about 220 ms, more than deriving it. Instead one snapshot cache
 (`App/Workspace/useWorkspaceProvenance.ts`) keyed on the transactions, address
 UTXO observations, wallet definitions, annotations, tags and counterparties is
-shared by the Provenance workbench, Graph's provenance highlight and the
+shared by the Provenance workbench, Flow's provenance edge colours and the
 inherited-sender hint in Wallet records. It derives only while one of them is
-shown and never for camera, selection or other view changes. Lists render 50
+shown and never for selection or other view changes. Lists render 50
 rows per page. Each label edit still re-derives once, which is the remaining
 main-thread block at this size.

@@ -43,7 +43,7 @@ export function InspectorPanelDetail({ workspace }: { workspace: WorkspaceContro
   const { balance: addressBalance } = workspace.graph.address;
   const { refreshBalance: refreshAddressBalance } = workspace.graph.address.actions;
   const { expand } = workspace.graph.navigation;
-  const { revealGraphNodes, centerNode, setEntityHidden, updateFilters, refreshTransaction } =
+  const { revealGraphNodes, showInFlow, setEntityHidden, updateFilters, refreshTransaction } =
     workspace.graph.actions;
   if (!activeWorkspace) return null;
   return shownRightTab === 'scan' ||
@@ -139,8 +139,7 @@ export function InspectorPanelDetail({ workspace }: { workspace: WorkspaceContro
         if (id.startsWith('addr:')) revealGraphNodes([id]);
         select(id);
       }}
-      onCenter={() => centerNode()}
-      onShowAndCenter={() => centerNode(selected.id, undefined, true)}
+      onShowInFlow={() => showInFlow(selected.id)}
       hiddenNodeIds={activeWorkspace.view.hiddenNodeIds}
       graphNodeIds={activeWorkspace.view.graphNodeIds}
       onSetHidden={setEntityHidden}
@@ -182,7 +181,7 @@ export function InspectorPanelDetail({ workspace }: { workspace: WorkspaceContro
         <p className="workspace-description">{activeWorkspace.description}</p>
       )}
       <p>
-        Select a node in the graph or an item in Entities to inspect it, add labels and notes, and
+        Select a transaction in Flow or an item in Entities to inspect it, add labels and notes, and
         follow its paths.
       </p>
       <button

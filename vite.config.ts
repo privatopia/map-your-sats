@@ -56,8 +56,8 @@ export default defineConfig({
       output: {
         codeSplitting: {
           // Keep stable dependency families cached across application edits.
-          // Three stays behind GraphView's existing dynamic import; combining
-          // all dependencies would pull the renderer into the startup graph.
+          // The explorer's dependencies stay behind Flow's dynamic import; combining
+          // all dependencies would pull them into the startup graph.
           groups: [
             {
               name: 'react-vendor',
@@ -68,7 +68,6 @@ export default defineConfig({
               name: 'bitcoin-vendor',
               test: /[\\/]node_modules[\\/](?:bitcoinjs-lib|bip174|bs58check|bs58|uint8array-tools|varuint-bitcoin|valibot)[\\/]|[\\/]node_modules[\\/]@(?:noble|scure)[\\/]/,
             },
-            { name: 'graph-vendor', test: /[\\/]node_modules[\\/]three[\\/]/ },
             // SVG text layout for the vendored transaction graph explorer and its helpers.
             {
               name: 'explorer-vendor',

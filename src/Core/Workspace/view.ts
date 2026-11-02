@@ -108,45 +108,6 @@ const walletPresentationSchema = z.object({
 /** Each Wallet tab's saved browsing position, separate from human decisions. */
 export type WalletPresentation = z.infer<typeof walletPresentationSchema>;
 
-export const GRAPH_SNAPSHOT_NODE_LIMIT = 50_000;
-const coordinate = z.number().finite().min(-10_000_000).max(10_000_000);
-const point = z.object({ x: coordinate, y: coordinate, z: coordinate });
-export const graphSnapshotSchema = z.object({
-  version: z.literal(1),
-  dimensions: z.union([z.literal(2), z.literal(3)]),
-  camera: z
-    .object({ position: point, target: point, up: point })
-    .refine(
-      ({ position, target, up }) =>
-        Math.hypot(position.x - target.x, position.y - target.y, position.z - target.z) > 0.001 &&
-        Math.hypot(up.x, up.y, up.z) > 0.001,
-      'Invalid camera orientation',
-    ),
-  nodes: z
-    .array(point.extend({ id: z.string().min(1).max(200) }))
-    .max(GRAPH_SNAPSHOT_NODE_LIMIT)
-    .refine(
-      (nodes) => new Set(nodes.map((node) => node.id)).size === nodes.length,
-      'Duplicate graph positions',
-    ),
-});
-
-/** Geometry only: no renderer objects, annotations, Bitcoin data or actions. */
-export type GraphSnapshot = z.infer<typeof graphSnapshotSchema>;
-
-export function validateGraphSnapshot(value: unknown) {
-  return graphSnapshotSchema.safeParse(value);
-}
-
-/** Camera-only updates need not traverse the unchanged position records. */
-export function validateGraphCamera(value: unknown) {
-  return graphSnapshotSchema.shape.camera.safeParse(value);
-}
-
-export function validateGraphPositions(value: unknown) {
-  return graphSnapshotSchema.shape.nodes.safeParse(value);
-}
-
 export const MAX_GRAPH_NODES = 110_000;
 export const MAX_GRAPH_ACTION_NODES = 50_000;
 export const graphNodeIdsSchema = z.array(z.string().max(200)).max(MAX_GRAPH_NODES);
@@ -182,21 +143,11 @@ export function parseHiddenNodeIds(value: unknown, network: Network): string[] {
 
 export const viewSchema = z.object({
   inputContext: z.record(txid, z.array(uint32).min(1).max(10000)).optional(),
-  dimensions: z.union([z.literal(2), z.literal(3)]),
-  sizeBy: z.enum(['uniform', 'value', 'degree']),
-  glow: z.boolean(),
   showAddresses: z.boolean(),
   graphNodeIds: graphNodeIdsSchema.optional(),
   hiddenNodeIds: hiddenNodeIdsSchema.optional(),
   entityVisibility: z.enum(['visible', 'hidden', 'all', 'graph']).optional(),
-  smallAmountThreshold: z.number().int().min(0).max(MAX_MONEY_SATS).optional(),
   flowAmountThreshold: z.number().int().min(0).max(MAX_MONEY_SATS).optional(),
-  showLabels: z.boolean().optional(),
-  showTags: z.boolean().optional(),
-  showIcons: z.boolean().optional(),
-  lockToSelection: z.boolean().optional(),
-  highlightMode: z.enum(['all', 'wallets', 'tags', 'none']).optional(),
-  graphSnapshot: graphSnapshotSchema.optional(),
   selectionId: z.string().max(300).optional(),
   filters: z
     .object({

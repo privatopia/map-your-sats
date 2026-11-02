@@ -885,23 +885,6 @@ small,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.entity-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--color-muted);
-  flex-shrink: 0;
-}
-.entity-dot.transaction {
-  background: var(--color-tx);
-}
-.entity-dot.output {
-  background: var(--color-output);
-}
-.entity-dot.address {
-  background: var(--color-address);
-}
 .inset {
   padding: 14px;
 }
@@ -911,77 +894,6 @@ small,
   min-width: 0;
   min-height: 280px;
   background: var(--color-paper);
-}
-.graph-controls {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  right: 12px;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  pointer-events: none;
-}
-.graph-controls > * {
-  pointer-events: auto;
-}
-.graph-controls .small-amount-control,
-.graph-controls .highlight-control {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-  margin: 0;
-}
-.graph-controls select {
-  height: 32px;
-  min-height: 32px;
-  padding: 4px 23px 4px 7px;
-  font-size: 11px;
-}
-.view-toggle {
-  display: flex;
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-sm);
-  padding: 2px;
-  background: var(--color-paper);
-}
-.view-toggle button {
-  border: 0;
-  border-radius: 3px;
-  background: none;
-  color: var(--color-muted);
-  font-size: 10px;
-  min-height: 26px;
-  padding: 3px 10px;
-}
-.view-toggle button.active {
-  background: var(--color-raised);
-  color: var(--color-ink);
-}
-.size-control {
-  display: inline-flex;
-  flex-direction: row;
-  align-items: center;
-  min-width: 0;
-  gap: 4px;
-  font-size: 11px;
-  margin-left: auto;
-}
-.size-control > span {
-  display: none;
-}
-.size-control select {
-  max-width: 118px;
-}
-.graph-controls .icon-button {
-  background: var(--color-paper);
-  min-width: 28px;
-  min-height: 28px;
-  padding: 4px;
-}
-.graph-controls .icon-button.active {
-  color: var(--color-accent);
 }
 .graph-empty {
   pointer-events: auto;
@@ -1018,49 +930,6 @@ small,
 }
 .graph-empty .primary {
   margin-top: 6px;
-}
-.graph-legend {
-  position: absolute;
-  z-index: 3;
-  bottom: 13px;
-  left: 17px;
-  right: 17px;
-  display: flex;
-  gap: 12px;
-  pointer-events: none;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  color: var(--color-muted);
-}
-.graph-legend > span {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.graph-legend .entity-dot {
-  width: 5px;
-  height: 5px;
-}
-.graph-legend .graph-help {
-  display: none;
-  margin-left: auto;
-  color: var(--color-faint);
-  font-size: 8px;
-}
-.demo-badge {
-  position: absolute;
-  top: 58px;
-  left: 16px;
-  color: var(--color-tx);
-  font: 8px var(--font-mono);
-  letter-spacing: 0.08em;
-  pointer-events: none;
-}
-.demo-badge span {
-  color: var(--color-faint);
-  margin-left: 9px;
-  font-size: 8px;
-  letter-spacing: 0;
 }
 .inspector-scroll {
   overflow-y: auto;
@@ -1481,12 +1350,6 @@ small,
   .export-button span {
     display: inline;
   }
-  .size-control > span {
-    display: inline;
-  }
-  .graph-legend .graph-help {
-    display: flex;
-  }
 }
 @media (min-width: 1000px) {
   .welcome {
@@ -1560,11 +1423,6 @@ small,
   .workbench {
     --left-panel-width: 310px;
     --right-panel-width: 310px;
-  }
-  .graph-controls {
-    left: 20px;
-    right: 20px;
-    top: 16px;
   }
 }
 @media (max-width: 480px) {
@@ -1650,10 +1508,6 @@ small,
   .graph-empty-mark {
     display: none;
   }
-  .graph-legend {
-    font-size: 8px;
-    gap: 8px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -1667,16 +1521,6 @@ small,
 .selection-heading > .text-button {
   display: flex;
   width: 100%;
-}
-
-.graph-legend .entity-dot.transaction,
-.entity-row .entity-dot.transaction {
-  border-radius: 1px;
-}
-.graph-legend .entity-dot.address,
-.entity-row .entity-dot.address {
-  border-radius: 1px;
-  transform: rotate(45deg);
 }
 .workspace-description {
   white-space: pre-wrap;
@@ -1989,7 +1833,7 @@ small,
   }
 }
 
-/* Amount filtering is shared by the canvas and transaction flow. */
+/* Amount filtering in the transaction flow panel. */
 .small-amount-control {
   display: inline-flex;
   align-items: center;
@@ -2249,10 +2093,6 @@ small,
 .entity-browser .entity-chain-status,
 .flow-panel-header > small {
   font-size: 12px;
-}
-.graph-legend,
-.graph-legend .graph-help {
-  font-size: 11px;
 }
 @media (max-width: 999px) {
   .connection-network {

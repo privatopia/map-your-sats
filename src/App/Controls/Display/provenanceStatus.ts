@@ -23,7 +23,7 @@ export function provenanceStatusGroup(status: ProvenanceStatus): ProvenanceStatu
   return status === 'kyc+unknown' || status === 'nokyc+unknown' ? 'partial' : status;
 }
 
-/** Status colors reuse the tag presets so they read like tags on the canvas. A partially
+/** Status colors reuse the tag presets so they read like tags in Flow. A partially
  * classified coin keeps its class hue; the badge text names the unknown part. */
 export function provenanceStatusColor(status: ProvenanceStatus): string {
   if (status === 'mixed') return TAG_COLOR.red;

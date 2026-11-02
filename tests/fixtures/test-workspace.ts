@@ -757,7 +757,6 @@ export function buildTestWorkspace(): TestWorkspaceStory {
     createdAt: CREATED_AT,
     description:
       'Made-up testnet4 data for trying Chaingraph without a node. Keys come from a published test seed; never send funds to these addresses.',
-    view: { ...workspace.view, dimensions: 2 },
     wallets: { definitions: story.finishWallets() },
     chainData: {
       ...workspace.chainData,

@@ -34,7 +34,7 @@ export function createLabelKeyMatcher(workspace: Workspace) {
   return { parse, matching };
 }
 
-/** Use script-verified relationships, including off-canvas loaded evidence. */
+/** Use script-verified relationships, including loaded evidence outside the workspace entities. */
 export function labelScopeIds(
   workspace: Workspace,
   ids: readonly string[],

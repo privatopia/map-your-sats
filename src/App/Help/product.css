@@ -59,57 +59,12 @@ kbd {
   gap: 5px;
   font-size: 12px;
 }
-.graph-navigation,
-.graph-navigation-shell {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-  padding: 6px;
-  background: color-mix(in srgb, var(--color-surface) 94%, transparent);
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-md);
-  box-shadow: 0 3px 14px #0003;
-  font-size: 11px;
-}
-.graph-navigation button,
-.graph-camera-controls button {
-  min-height: 30px;
-  padding: 4px 7px;
-  font-size: 11px;
-}
-.graph-navigation label {
-  flex-direction: row;
-  align-items: center;
-  gap: 5px;
-}
-.graph-navigation select {
-  width: 95px;
-  padding: 4px 24px 4px 8px;
-  font-size: 11px;
-}
 .graph-nav-caption {
   display: none;
-}
-.graph-navigation .view-summary {
-  flex-basis: 100%;
-  color: var(--color-muted);
-  font-size: 10px;
-  padding: 0 3px;
-  overflow-wrap: anywhere;
 }
 @media (min-width: 1300px) {
   .graph-nav-caption {
     display: inline;
-  }
-}
-@media (max-width: 480px) {
-  .graph-navigation {
-    gap: 4px;
-    padding: 5px;
-  }
-  .graph-path-label {
-    display: none;
   }
 }
 .skip-link {
@@ -178,21 +133,6 @@ a {
   .help-tabs button {
     padding: 6px 8px;
   }
-}
-
-.filtered-graph-empty {
-  position: absolute;
-  inset: 60px 20px 55px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  text-align: center;
-  background: var(--color-paper);
-}
-.filtered-graph-empty p {
-  color: var(--color-muted);
-  max-width: 330px;
 }
 
 .identifier-row {
@@ -381,58 +321,4 @@ a {
 .network-connection-row span {
   color: var(--color-muted);
   text-align: right;
-}
-
-.graph-navigation .view-summary:empty {
-  display: none;
-}
-
-.graph-navigation .graph-lock-selection .graph-nav-caption,
-.graph-navigation .graph-isolate-selection .graph-nav-caption {
-  display: inline;
-}
-.graph-navigation .graph-lock-selection.active,
-.graph-navigation .graph-isolate-selection.active {
-  color: var(--color-accent);
-  border-color: var(--color-accent);
-  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-paper));
-}
-
-.graph-navigation-shell .graph-navigation {
-  display: contents;
-}
-.graph-camera-controls {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  border-left: 1px solid var(--color-rule);
-  padding-left: 5px;
-}
-.graph-navigation-shell .view-summary:empty {
-  display: none;
-}
-
-.graph-navigation-shell {
-  flex-direction: column;
-  align-items: stretch;
-}
-.graph-navigation-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-.graph-navigation-status {
-  min-width: 0;
-  border-top: 1px solid var(--color-rule);
-  padding: 5px 3px 1px;
-  color: var(--color-muted);
-  font-size: 10px;
-  overflow-wrap: anywhere;
-}
-.graph-navigation-status .view-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
 }

@@ -139,9 +139,9 @@ export const WORKBENCH_TOUR: readonly TourStep[] = [
       <>
         Click a field to edit it. <strong>Needs review</strong> opens its question and decisions.
         Answered questions disappear. <strong>Mark reviewed</strong> records a finding assessment;
-        <strong>Review later</strong> postpones it. Use <strong>Show on graph</strong> to jump to
-        the item in Graph, then <strong>Back to Wallet</strong> whenever you want to return to your
-        list and selection.
+        <strong>Review later</strong> postpones it. Use <strong>Show on graph</strong> to open the
+        item in Flow, then <strong>Back to Wallet</strong> whenever you want to return to your list
+        and selection.
       </>
     ),
     missingTargetText: (
@@ -176,25 +176,23 @@ export const WORKBENCH_TOUR: readonly TourStep[] = [
   },
   {
     id: 'graph',
-    label: '3D graph',
-    title: 'Read the shape of the transaction graph',
+    label: 'Flow',
+    title: 'Follow funds transaction by transaction',
     icon: Box,
     target: '[data-tour="graph-stage"]',
     view: { panel: 'graph' },
     text: (
       <>
-        Cubes are transactions, spheres are outputs, and arrows show which way the funds move. Drag
-        empty space to orbit, scroll to zoom, and right-drag to pan. Switch to <strong>Flat</strong>{' '}
-        for a 2D layout, or to <strong>Flow</strong> to follow the selection transaction by
-        transaction.
+        Flow starts from your selection, or from the transactions listed in Entities. Each box is a
+        transaction with its inputs on the left and outputs on the right. Expand an input or output
+        to fetch the next transaction from your node.
       </>
     ),
     tip: (
       <>
-        Hover a node to trace or edit it. Choose <strong>Value</strong> under{' '}
-        <strong>Size by</strong> to compare amounts at a glance. <strong>Fit</strong> frames
-        everything currently visible, and <strong>Hide panels</strong> collapses both side panels
-        without moving the camera.
+        Clicking a saved transaction opens it in the Inspector. One your node returned but the
+        workspace does not hold has <strong>Add to workspace</strong> in its details.{' '}
+        <strong>Hide panels</strong> gives Flow the whole width.
       </>
     ),
   },
@@ -207,8 +205,8 @@ export const WORKBENCH_TOUR: readonly TourStep[] = [
     fallbackTarget: '[data-tour="graph-stage"]',
     view: { panel: 'graph', flowOpen: true },
     missingTargetText:
-      'Select a loaded transaction or output after the tour to open its flow view.',
-    text: 'The flow view lines up inputs and outputs next to their transaction. Select an output and follow its spending arrow, or select an input to jump to the transaction that created it.',
+      'Select a loaded transaction or output after the tour to open its transaction flow panel.',
+    text: 'The transaction flow panel lines up inputs and outputs next to their transaction. Select an output and follow its spending arrow, or select an input to jump to the transaction that created it.',
     tip: 'A spending link points to an exact outpoint, so it is solid. Working out which other output carries the same funds onward is an inference though, especially through a CoinJoin.',
   },
   {
@@ -222,7 +220,7 @@ export const WORKBENCH_TOUR: readonly TourStep[] = [
     view: { panel: 'right', rightTab: 'inspect' },
     missingTargetText:
       'Select an entity after the tour to see its label, notes and icon controls in the Inspector.',
-    text: 'Give any selected address, output or transaction a label, a note and an icon. Hover cards and the pencils in flow view all open the same editor.',
+    text: 'Give any selected address, output or transaction a label, a note and an icon. The pencils in the transaction flow panel open the same editor.',
     tip: 'Use the note to say where a claim came from. Keep a guess like “possible exchange deposit” clearly separate from a verified transaction fact. Everything saves automatically as you go.',
   },
   {
@@ -239,7 +237,7 @@ export const WORKBENCH_TOUR: readonly TourStep[] = [
         wearing it.
       </>
     ),
-    tip: 'Tags and wallet matches can both highlight the graph. Sharing a tag records a grouping you made.',
+    tip: 'Show a tag to list everything wearing it and start Flow from those transactions. Sharing a tag records a grouping you made.',
   },
   {
     id: 'entities',
@@ -248,7 +246,7 @@ export const WORKBENCH_TOUR: readonly TourStep[] = [
     icon: ListFilter,
     target: '[data-tour="wallet-panel"]',
     view: { panel: 'left', leftTab: 'entities' },
-    text: 'Browse transactions, outputs and addresses as a list. Filter by type, label, value or visibility, then select a row to see it on the graph.',
+    text: 'Browse the transactions, outputs and addresses in your workspace. Filter by type, label, value or visibility, then select a row to open it in Flow and the Inspector.',
     tip: 'Hide keeps the data in your workspace, just out of view. Use the Hidden filter to bring it back anytime.',
   },
   {

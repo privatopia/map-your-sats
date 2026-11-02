@@ -25,7 +25,6 @@ interface Inputs {
   transactions: ChainDataAcquisition;
   operation: WorkspaceOperation;
   canLoadChainData: boolean;
-  fitAll: () => void;
   automatic: { walletId?: string; ready: boolean; busy: boolean };
 }
 const DEFAULT_INTERVAL_SECONDS = 60;
@@ -36,7 +35,6 @@ export function useWalletActivity({
   transactions,
   operation,
   canLoadChainData,
-  fitAll,
   automatic,
 }: Inputs): WalletDiscovery {
   const { workspaceId, workspaces, activeWorkspaceRef, setOperation, setNotice } = core;
@@ -110,7 +108,6 @@ export function useWalletActivity({
             const wallet = current.data.wallets.definitions.find((entry) => entry.id === id);
             if (!wallet) continue;
             attempted.set(id, Date.now());
-            const initiallyEmpty = !Object.keys(current.data.chainData.transactions).length;
             progress(id, `Refreshing ${wallet.name}`);
             const result = await transactions.observe.walletRefresh(wallet, {
               gap: gapLimit,
@@ -137,7 +134,6 @@ export function useWalletActivity({
               },
             }));
             if (!background) setNotice(message);
-            if (initiallyEmpty && result.wallet.lastActivity?.addedTransactionCount) fitAll();
           }
           if (background && monitorActivity) {
             const current = workspaces.getUnlocked(session.data.id)?.data;

@@ -96,14 +96,14 @@ describe('workspace persistence state transitions', () => {
     edit('ab');
     store.update(
       w.id,
-      (current) => ({ ...current, view: { ...current.view, glow: false } }),
+      (current) => ({ ...current, view: { ...current.view, showAddresses: true } }),
       false,
     );
     edit('abc');
     expect(store.getSnapshot().unlocked[0].history).toHaveLength(1);
     store.undo(w.id);
     expect(store.getSnapshot().unlocked[0].data.annotations.entities.example).toBeUndefined();
-    expect(store.getSnapshot().unlocked[0].data.view.glow).toBe(false);
+    expect(store.getSnapshot().unlocked[0].data.view.showAddresses).toBe(true);
     edit('next');
     expect(store.getSnapshot().unlocked[0].history).toHaveLength(1);
     store.undo(w.id);

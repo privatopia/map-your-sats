@@ -253,9 +253,8 @@ export function describeWorkspaceChange(before: Workspace, after: Workspace): st
       }
       viewKeys.delete('hiddenNodeIds');
     }
-    // Selection and camera snapshots frequently accompany a content edit.
+    // A selection snapshot frequently accompanies a content edit.
     viewKeys.delete('selectionId');
-    viewKeys.delete('graphSnapshot');
     const transactionChange =
       labels.length === 1 && /^(Add|Remove) (\d+ )?transactions?$/.test(labels[0]);
     if (transactionChange) viewKeys.delete('inputContext');

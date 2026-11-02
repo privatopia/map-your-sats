@@ -6,21 +6,23 @@
 - Licence: MIT, Copyright (c) 2026 Copexit (full text below). Every adapted file starts with
   the attribution line `// Adapted from am-i-exposed (...) @ 39c7992. MIT License, Copyright (c) 2026 Copexit.`
 
-The Graph workbench mounts it as its Flow view through `../GraphExplorerView.tsx`.
+The Graph workbench mounts it as Flow, its only graph, through `../GraphExplorerView.tsx`.
 
 ## Public interface
 
 `index.ts` exports `TransactionGraphExplorer` and its props:
 
-| Prop            | Meaning                                                                                               |
-| --------------- | ----------------------------------------------------------------------------------------------------- |
-| `fetcher`       | `GraphExpansionFetcher` from `../explorerContract.ts`. The only source of chain data. Keep it stable. |
-| `styleProvider` | Optional `GraphStyleProvider`: edge and node styles, badges, default node labels, legend, `version`.  |
-| `network`       | `'mainnet' \| 'testnet4'`; used only to check addresses typed into Find connection.                   |
-| `rootTxids`     | One txid seeds a single root (`setRoot`), several seed a multi-root graph (`setMultiRoot`).           |
-| `rootRequest`   | Optional; bump to apply `rootTxids` again, so a root already in the graph is opened.                  |
-| `onSelectTx`    | Optional; called when the user opens a transaction node.                                              |
-| `className`     | Optional class on the root element. The explorer fills its container's height (min 320px).            |
+| Prop             | Meaning                                                                                                                                      |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fetcher`        | `GraphExpansionFetcher` from `../explorerContract.ts`. The only source of chain data. Keep it stable.                                        |
+| `styleProvider`  | Optional `GraphStyleProvider`: edge and node styles, badges, default node labels, legend, `version`.                                         |
+| `network`        | `'mainnet' \| 'testnet4'`; used only to check addresses typed into Find connection.                                                          |
+| `rootTxids`      | One txid seeds a single root (`setRoot`), several seed a multi-root graph (`setMultiRoot`).                                                  |
+| `rootRequest`    | Optional; bump to apply `rootTxids` again. A root already in the graph is opened; a single root rebuilt by the request opens in the sidebar. |
+| `focus`          | Optional `{ txid, key }`; a new `key` centres the view on `txid` once laid out and shows the sidebar.                                        |
+| `sidebarActions` | Optional; renders host actions for the open transaction above the sidebar's graph actions.                                                   |
+| `onSelectTx`     | Optional; called when the user opens a transaction node.                                                                                     |
+| `className`      | Optional class on the root element. The explorer fills its container's height (min 320px).                                                   |
 
 ## Layout
 
@@ -90,7 +92,12 @@ Paths mirror upstream `src/` so files can be compared one to one:
   until the user sets one; `legend` appears in the legend while provenance edges are on; edge
   styles recompute when `version` changes.
 - Keyboard shortcuts are handled on the explorer element, not the window, and only while focus is
-  inside it. Search, save, load and share shortcuts are gone.
+  inside it. Search, save, load and share shortcuts are gone. Keyboard navigation ignores Ctrl, Cmd
+  and Alt combinations so the host's shortcuts keep working.
+- Host seams: `GraphExplorer` takes `centerRequest` (centre a node once laid out, pending until the
+  next layout if needed, and reveal the sidebar) and `sidebarActions`; `GraphSidebar` takes
+  `actions`. `TransactionGraphExplorer` maps `focus` and `sidebarActions` onto them and opens a
+  single root rebuilt by a `rootRequest` once it is the graph's root.
 - Labels, annotations and change marks live in memory only. BIP329 export downloads a local file.
 
 ## Diffing against upstream
@@ -118,7 +125,7 @@ Ported from upstream: `graph-reducer`, `graph-expansion-ops`, `graph-helpers` (c
 only), `connection-search`, `path-to-graph`, `path-scoring` (answers injected through the stub
 interface), `auto-trace-logic` (peel chain only), `graph-labels-bip329`, `layout-*`,
 `edge-bundling`, `tx-type` (synthetic transactions only), `useGraphExplorerState`,
-`useKeyboardNavigation`, `usePanZoom`. Added: unknown-spender cases (including spent without a
+`useKeyboardNavigation` (plus modifier keys), `usePanZoom`. Added: unknown-spender cases (including spent without a
 spender and short outspend arrays), provenance edge mode, root reuse, the render smoke test and
 the network/storage scan.
 

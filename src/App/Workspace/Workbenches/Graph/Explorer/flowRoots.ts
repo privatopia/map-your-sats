@@ -11,15 +11,17 @@ export interface FlowRoots {
   txids: string[];
   /** Matching transactions before the cap. */
   total: number;
-  source: 'selection' | 'graph';
+  source: 'request' | 'selection' | 'entities';
 }
 
 export interface FlowRootInputs {
   network: Network;
   selected: Pick<GraphNode, 'id' | 'kind' | 'txid' | 'address'> | undefined;
   transactions: Readonly<Record<string, Transaction>>;
-  /** Saved graph membership, `view.graphNodeIds`. */
-  graphNodeIds: readonly string[] | undefined;
+  /** Explicitly requested roots, such as a connection scan path; they take precedence. */
+  requested?: readonly string[];
+  /** Listed workspace entities: membership with the filters and manual hiding applied. */
+  entityIds: readonly string[];
   walletMatches: ReadonlyMap<string, WalletMatch>;
 }
 
@@ -84,28 +86,40 @@ function selectionTransactions(inputs: FlowRootInputs): string[] | undefined {
   return selected.address ? addressTransactions(inputs, selected.address) : undefined;
 }
 
-function graphWalletTransactions(inputs: FlowRootInputs): string[] {
-  return (inputs.graphNodeIds ?? []).flatMap((id) =>
-    id.startsWith('tx:') && inputs.walletMatches.has(id) ? [id.slice(3)] : [],
-  );
+function entityTransactions(inputs: FlowRootInputs): string[] {
+  return inputs.entityIds.flatMap((id) => (id.startsWith('tx:') ? [id.slice(3)] : []));
 }
 
 /**
- * Where the Flow view starts: the selected transaction, the transactions of a selected output or
- * address, or else the wallet transactions on the graph. Only transactions already known to the
- * workspace (or named by the selection) are used, so choosing roots never fetches.
+ * Where Flow starts: explicitly requested transactions, the selected transaction, the
+ * transactions of a selected output or address, or else the transactions among the listed
+ * workspace entities, wallet transactions first. Only transactions already known to the
+ * workspace (or named by the selection or request) are used, so choosing roots never fetches.
  */
 export function flowRoots(inputs: FlowRootInputs): FlowRoots {
-  const fromSelection = selectionTransactions(inputs);
-  const source = fromSelection?.length ? 'selection' : 'graph';
-  const candidates = fromSelection?.length ? fromSelection : graphWalletTransactions(inputs);
+  const fromSelection = inputs.requested?.length ? undefined : selectionTransactions(inputs);
+  const source = inputs.requested?.length
+    ? 'request'
+    : fromSelection?.length
+      ? 'selection'
+      : 'entities';
+  const candidates =
+    source === 'request'
+      ? inputs.requested!
+      : source === 'selection'
+        ? fromSelection!
+        : entityTransactions(inputs);
   const unique = [...new Set(candidates.map((txid) => txid.toLowerCase()))].filter((txid) =>
     TXID.test(txid),
   );
+  const newest = newestFirst(inputs.transactions);
+  const wallet = (txid: string) => (inputs.walletMatches.has(`tx:${txid}`) ? 0 : 1);
   // A selected transaction stays first; related transactions follow newest first.
   const ordered =
     source === 'selection' && inputs.selected?.kind === 'transaction'
       ? unique
-      : [...unique].sort(newestFirst(inputs.transactions));
+      : source === 'entities'
+        ? [...unique].sort((a, b) => wallet(a) - wallet(b) || newest(a, b))
+        : [...unique].sort(newest);
   return { txids: ordered.slice(0, MAX_FLOW_ROOTS), total: ordered.length, source };
 }

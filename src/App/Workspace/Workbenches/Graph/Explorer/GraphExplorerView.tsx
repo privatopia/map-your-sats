@@ -1,5 +1,13 @@
-import { useMemo, type ReactNode } from 'react';
-import { GitBranch } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckSquare,
+  GitBranch,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+} from 'lucide-react';
 import type { WorkspaceController } from '../../../useWorkspace';
 import { TransactionGraphExplorer } from './vendor';
 import { useExplorerDataSources } from './adapter/useExplorerDataSources';
@@ -7,37 +15,69 @@ import { explorerNetwork } from './explorerNetwork';
 import { flowRoots } from './flowRoots';
 import './explorer-view.css';
 
+const OUTPUT = /^out:([0-9a-f]{64}):\d+$/;
+
+/** The transaction a selected entity opens in Flow: itself, or an output's creating transaction. */
+function focusTxidOf(id: string | undefined): string | undefined {
+  if (id?.startsWith('tx:')) return id.slice(3);
+  return id ? OUTPUT.exec(id)?.[1] : undefined;
+}
+
 /**
- * The Graph workbench's Flow view: the vendored transaction explorer rooted on the shared
+ * The Graph workbench's centre: the vendored transaction explorer rooted on the shared
  * selection, fed from the user's own node and coloured by provenance. Browsing never changes the
- * workspace; opening a transaction the workspace holds selects it for the Inspector.
+ * workspace; opening a transaction the workspace holds selects it for the Inspector, and a
+ * transaction read from the node can be added explicitly.
  */
-export default function GraphExplorerView({
-  workspace,
-  viewSwitch,
-}: {
-  workspace: WorkspaceController;
-  viewSwitch: ReactNode;
-}) {
-  const { activeWorkspace } = workspace;
-  const { selected, walletMatches } = workspace.graph.projection;
-  const { focusRequest } = workspace.graph.canvas;
-  const { select } = workspace.selection;
-  const { fetcher, styleProvider } = useExplorerDataSources(workspace);
+export default function GraphExplorerView({ workspace }: { workspace: WorkspaceController }) {
+  const { activeWorkspace, operation } = workspace;
+  const { selected, walletMatches, visibleGraph } = workspace.graph.projection;
+  const { focusRequest, roots: requestedRoots, showTransactions } = workspace.graph.flow;
+  const { scanTargets } = workspace.graph;
+  const { select, selectedId, navigation, batch: selection } = workspace.selection;
+  const { navigateSelection, addFetchedTransaction } = workspace.graph.actions;
+  const {
+    left: { collapsed: leftCollapsed },
+    right: { collapsed: rightCollapsed },
+    toggleSidePanels,
+  } = workspace.graph.panels;
+  const { fetcher, styleProvider, cachedTransaction } = useExplorerDataSources(workspace);
   const network = explorerNetwork(activeWorkspace?.network);
   const transactions = activeWorkspace?.chainData.transactions;
-  const graphNodeIds = activeWorkspace?.view.graphNodeIds;
+  // Requested roots apply while the selection is still the one they came with.
+  const requested =
+    requestedRoots && requestedRoots.anchorId === selectedId ? requestedRoots.txids : undefined;
+  const entityIds = useMemo(() => visibleGraph.nodes.map((node) => node.id), [visibleGraph]);
   const roots = useMemo(
     () =>
       network && transactions
-        ? flowRoots({ network, selected, transactions, graphNodeIds, walletMatches })
+        ? flowRoots({ network, selected, transactions, requested, entityIds, walletMatches })
         : undefined,
-    [network, selected, transactions, graphNodeIds, walletMatches],
+    [network, selected, transactions, requested, entityIds, walletMatches],
   );
-  // A handoff or Center on the current selection focuses it again, even when the roots match.
+  // A handoff or another focus request on the current selection focuses it again, even when the
+  // roots match. Requested roots refocus on each new request.
   const rootRequest =
-    focusRequest && selected && focusRequest.id === selected.id ? focusRequest.token : undefined;
+    focusRequest && selected && focusRequest.id === selected.id
+      ? focusRequest.token
+      : requested
+        ? requestedRoots?.token
+        : undefined;
+  // A selection made outside Flow (Entities, Inspector, a handoff) centres Flow on it; opening a
+  // node inside Flow selects it without moving the view.
+  const [browsedId, setBrowsedId] = useState<string>();
+  const focusTxid = selectedId !== browsedId ? focusTxidOf(selectedId) : undefined;
+  const focus = focusTxid
+    ? {
+        txid: focusTxid,
+        key: `${selectedId}:${focusRequest?.id === selectedId ? focusRequest?.token : 0}`,
+      }
+    : undefined;
   const capped = roots && roots.total > roots.txids.length;
+  const panelsCollapsed = leftCollapsed && rightCollapsed;
+  const addDisabledReason = operation.status
+    ? 'Wait for the current operation to finish.'
+    : undefined;
 
   let body: ReactNode;
   if (!network)
@@ -51,8 +91,8 @@ export default function GraphExplorerView({
       <div className="graph-explorer-message">
         <GitBranch size={28} aria-hidden />
         <p>
-          Select a transaction, output or address to follow its flow, or add wallet transactions to
-          the graph.
+          Select a transaction, output or address to follow its flow, or add transactions to the
+          workspace.
         </p>
       </div>
     );
@@ -64,25 +104,104 @@ export default function GraphExplorerView({
         network={network}
         rootTxids={roots.txids}
         rootRequest={rootRequest}
+        focus={focus}
         onSelectTx={(txid) => {
-          // Only a transaction the workspace holds can be inspected; others stay explorer-only.
-          if (activeWorkspace?.chainData.transactions[txid])
-            select(`tx:${txid}`, { admit: false, pickTarget: false, preserveCamera: true });
+          // Only a transaction the workspace holds can be inspected or picked as a scan target;
+          // others stay explorer-only until added.
+          if (!activeWorkspace?.chainData.transactions[txid]) return;
+          if (scanTargets.picking) select(`tx:${txid}`);
+          else {
+            setBrowsedId(`tx:${txid}`);
+            select(`tx:${txid}`, { admit: false, pickTarget: false });
+          }
         }}
+        sidebarActions={(txid) =>
+          activeWorkspace?.chainData.transactions[txid] || !cachedTransaction?.(txid) ? null : (
+            <button
+              type="button"
+              className="cgx-btn cgx-btn--block"
+              disabled={!!addDisabledReason}
+              title={addDisabledReason ?? 'Save this transaction and list it in Entities'}
+              onClick={() => {
+                const transaction = cachedTransaction(txid);
+                if (transaction) addFetchedTransaction(transaction);
+              }}
+            >
+              <Plus size={13} aria-hidden /> Add to workspace
+            </button>
+          )
+        }
         className="graph-explorer"
       />
     );
 
   return (
-    <div className="graph-explorer-view">
+    <div className="graph-explorer-view" data-testid="flow-view">
       <div className="graph-explorer-toolbar">
-        {viewSwitch}
+        <div className="graph-explorer-actions">
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Previous selection"
+            title="Previous selection"
+            disabled={navigation.index <= 0}
+            onClick={() => navigateSelection(-1)}
+          >
+            <ArrowLeft size={14} />
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Next selection"
+            title="Next selection"
+            disabled={navigation.index >= navigation.ids.length - 1}
+            onClick={() => navigateSelection(1)}
+          >
+            <ArrowRight size={14} />
+          </button>
+          <button
+            type="button"
+            className={`selection-mode-toggle ${selection.mode ? 'active' : ''}`}
+            aria-pressed={selection.mode}
+            title="Choose several entities for batch labels, tags and icons. Ctrl or Cmd click in Entities also toggles an entity."
+            disabled={scanTargets.picking}
+            onClick={() => selection.setMode(!selection.mode)}
+          >
+            <CheckSquare size={14} /> Select
+          </button>
+          <button
+            type="button"
+            className={`icon-button ${panelsCollapsed ? 'active' : ''}`}
+            aria-label={panelsCollapsed ? 'Show panels' : 'Hide panels'}
+            title={
+              panelsCollapsed ? 'Show the side panels' : 'Hide side panels to give Flow more room'
+            }
+            onClick={toggleSidePanels}
+          >
+            {panelsCollapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
+          </button>
+        </div>
+        {roots?.source === 'request' && (
+          <span className="graph-explorer-note" role="status">
+            Showing {roots.total.toLocaleString()} requested{' '}
+            {roots.total === 1 ? 'transaction' : 'transactions'}
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => showTransactions([], undefined)}
+            >
+              Back to selection
+            </button>
+          </span>
+        )}
         {capped && (
           <span className="graph-explorer-note" role="status">
             Showing the {roots.txids.length} newest of {roots.total}{' '}
-            {roots.source === 'graph'
-              ? 'wallet transactions on the graph'
-              : 'transactions of this selection'}
+            {roots.source === 'entities'
+              ? 'listed transactions'
+              : roots.source === 'request'
+                ? 'requested transactions'
+                : 'transactions of this selection'}
           </span>
         )}
       </div>

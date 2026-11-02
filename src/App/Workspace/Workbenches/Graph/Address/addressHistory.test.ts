@@ -1,10 +1,7 @@
 import { address as bitcoinAddress } from 'bitcoinjs-lib';
 import { describe, expect, it } from 'vitest';
 import {
-  addressHistoryOutputIds,
   indexAddressHistoryTransactions,
-  LAST_ADDRESS_TRANSACTION_LIMIT,
-  lastAddressHistoryEntries,
   listAddressHistory,
   recentAddressUtxos,
   shouldLoadAddressHistory,
@@ -12,7 +9,6 @@ import {
 import { paginateAddressHistorySections } from '../TransactionFlow/addressHistorySections';
 import { addressToScriptHash } from '../../../../../Core/Bitcoin';
 import { createWorkspace } from '../../../../../Core/Workspace/createWorkspace';
-import { outpointReference } from '../../../../../Core/Workspace/entityReferences';
 import type { Transaction } from '../../../../../Core/ChainData';
 import { addressBalanceSats } from '../../../../../Core/ChainData/observations';
 
@@ -159,44 +155,7 @@ describe('address history projection', () => {
     ).toBe(false);
   });
 
-  it('orders the last five graph transactions with pending and newest heights first', () => {
-    const entries = lastAddressHistoryEntries({
-      address: address(4),
-      entries: [
-        {
-          txid: id(2),
-          height: 0,
-          mempool: true,
-          direction: 'unknown',
-          onGraph: false,
-          hidden: false,
-        },
-        {
-          txid: id(3),
-          height: 12,
-          mempool: false,
-          direction: 'unknown',
-          onGraph: false,
-          hidden: false,
-        },
-        {
-          txid: id(1),
-          height: 10,
-          mempool: false,
-          direction: 'unknown',
-          onGraph: false,
-          hidden: false,
-        },
-      ],
-      knownCount: 3,
-      loadedCount: 0,
-      unloadedCount: 3,
-      complete: true,
-      source: 'address history',
-    });
-    expect(entries.map(({ txid }) => txid)).toEqual([id(2), id(3), id(1)]);
-    expect(LAST_ADDRESS_TRANSACTION_LIMIT).toBe(5);
-
+  it('orders recent address UTXOs pending first, then newest heights', () => {
     const utxos = recentAddressUtxos({
       network: 'mainnet',
       checkedAt: new Date().toISOString(),
@@ -210,51 +169,6 @@ describe('address history projection', () => {
     expect(
       recentAddressUtxos({ network: 'mainnet', checkedAt: new Date().toISOString(), utxos: [] }, 0),
     ).toEqual([]);
-  });
-
-  it('limits the explicit transaction action to the last five entries', () => {
-    const entries = lastAddressHistoryEntries({
-      address: address(4),
-      entries: [6, 5, 4, 3, 2, 1].map((value) => ({
-        txid: id(value),
-        mempool: false,
-        direction: 'unknown' as const,
-        onGraph: false,
-        hidden: false,
-      })),
-      knownCount: 6,
-      loadedCount: 0,
-      unloadedCount: 6,
-      complete: true,
-      source: 'address history',
-    });
-
-    expect(entries.map(({ txid }) => txid)).toEqual([id(6), id(5), id(4), id(3), id(2)]);
-  });
-
-  it('lists every loaded output directly matching an address, including spent outputs', () => {
-    const target = address(1);
-    const anotherReceipt: Transaction = {
-      txid: id(7),
-      vin: [{ coinbase: '00' }],
-      vout: [
-        { n: 0, value: 1, scriptPubKey: { address: target } },
-        { n: 1, value: 1, scriptPubKey: { address: address(8) } },
-        { n: 2, value: 1, scriptPubKey: { address: target } },
-      ],
-    };
-    const workspace = createWorkspace('Address outputs', 'mainnet');
-    workspace.chainData.transactions = {
-      [received.txid]: received,
-      [spent.txid]: spent,
-      [anotherReceipt.txid]: anotherReceipt,
-    };
-
-    expect(addressHistoryOutputIds(listAddressHistory(workspace, target), 'mainnet')).toEqual([
-      outpointReference(received.txid, 0),
-      outpointReference(anotherReceipt.txid, 0),
-      outpointReference(anotherReceipt.txid, 2),
-    ]);
   });
 
   it('keeps expanded sections represented within a bounded pending-first page', () => {

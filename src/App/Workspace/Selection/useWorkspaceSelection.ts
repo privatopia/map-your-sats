@@ -5,7 +5,6 @@ import type { AppState } from '../../useAppState';
 import { useEntitySelection, type EntitySelection } from './useEntitySelection';
 
 export interface SelectOptions {
-  preserveCamera?: boolean;
   /** False for programmatic selection, which never feeds a picking mode. */
   pickTarget?: boolean;
   /**
@@ -28,9 +27,6 @@ export interface WorkspaceSelection {
   /** Invalidates in-flight work that selected evidence, so late results are dropped. */
   invalidate: () => void;
   generation: React.RefObject<number>;
-  /** Suppresses camera follow for this selection until a normal select or Center. */
-  preserveCamera: (id: string | undefined) => void;
-  cameraPreserved: React.RefObject<string | undefined>;
   /** Back and forward history of visited entities. */
   navigation: { ids: string[]; index: number };
   setNavigation: Dispatch<SetStateAction<{ ids: string[]; index: number }>>;
@@ -85,16 +81,10 @@ export function useWorkspaceSelection({
     index: -1,
   });
   const generation = useRef(0);
-  // Toolbar expansion can change selection without engaging Lock to selection.
-  // A normal selection, explicit Center, or Lock toggle resumes camera following.
-  const cameraPreserved = useRef<string | undefined>(undefined);
   const pending = useRef<string | undefined>(undefined);
   const pickHandler = useRef<((id: string) => void) | undefined>(undefined);
   const invalidate = useCallback(() => {
     generation.current++;
-  }, []);
-  const preserveCamera = useCallback((id: string | undefined) => {
-    cameraPreserved.current = id;
   }, []);
   const setPickHandler = useCallback((handler: ((id: string) => void) | undefined) => {
     pickHandler.current = handler;
@@ -111,7 +101,6 @@ export function useWorkspaceSelection({
       // deferred projection can only do a render later.
       pending.current = id;
       generation.current++;
-      cameraPreserved.current = options?.preserveCamera ? id : undefined;
       // A click admits exactly one entity, never its transaction's other branches.
       if (options?.admit !== false)
         getUnlocked(currentRef.current?.id ?? '')?.edit(
@@ -166,8 +155,6 @@ export function useWorkspaceSelection({
     select,
     invalidate,
     generation,
-    preserveCamera,
-    cameraPreserved,
     navigation,
     setNavigation,
     prune,

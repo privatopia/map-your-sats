@@ -2,20 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { GraphMetadataProjection, EMPTY_GRAPH_ANNOTATIONS } from './graphMetadata';
 import { createWorkspace } from '../../../../Core/Workspace/createWorkspace';
 import { fullGraphMembershipEvidence } from '../../GraphState/graphMembership';
-import { buildTagIndex } from '../../Annotations/tagProjection';
 import { filterGraph } from './Filters/graphFilters';
 import { sortEntities } from './EntitiesPanel/entitySort';
 import type { Annotation } from '../../../../Core/Workspace/Annotations/annotations';
 import type { Workspace } from '../../../../Core/Workspace/workspace';
 import type { GraphData } from '../../GraphState/types';
-import { provenanceStatusColor } from '../../../Controls/Display/provenanceStatus';
 
 const id = '1'.repeat(64);
 const transaction = `tx:${id}`;
 const output = `out:${id}:0`;
 const address = 'bc1q8c6fshw2dlwun7ekn9qwf37cu2rn755upcp6el';
 const blank: Annotation = { label: '', icon: '', note: '', bookmarked: false };
-const matches = new Map();
 function setup() {
   const workspace = createWorkspace('Metadata fixture', 'mainnet');
   workspace.chainData.transactions[id] = {
@@ -28,12 +25,11 @@ function setup() {
     annotations: { ...workspace.annotations, entities: EMPTY_GRAPH_ANNOTATIONS },
   });
   const cache = new GraphMetadataProjection();
-  const tags = buildTagIndex(workspace, graph);
   return {
     workspace,
     graph,
     cache,
-    project: (w: Workspace) => cache.project(graph, w, tags, matches, 'all'),
+    project: (w: Workspace) => cache.project(graph, w.annotations.entities),
   };
 }
 const labelGraph = (
@@ -45,7 +41,7 @@ const labelGraph = (
 });
 
 describe('graph metadata projection', () => {
-  it('keeps graph presentation unchanged for bookmark and note edits, while metadata filters stay accurate', () => {
+  it('keeps labels unchanged for bookmark and note edits, while metadata filters stay accurate', () => {
     const { workspace, graph, project } = setup();
     const initial = project(workspace);
     const edited = {
@@ -61,20 +57,12 @@ describe('graph metadata projection', () => {
         (n) => n.id,
       ),
     ).toEqual([output]);
-    expect(
-      filterGraph(graph, { query: 'review later' }, edited.annotations.entities).matchedNodes.map(
-        (n) => n.id,
-      ),
-    ).toEqual([output]);
     expect(project(workspace)).toBe(initial);
-    expect(
-      filterGraph(graph, { bookmarkedOnly: true }, workspace.annotations.entities).matchedNodes,
-    ).toEqual([]);
   });
 
-  it('updates only edited appearances and preserves label sorting, icon search, clearing and replayed renders', () => {
+  it('applies labels and icons, preserving label sorting, icon search, clearing and replayed renders', () => {
     const { workspace, graph, project } = setup();
-    const initial = project(workspace);
+    project(workspace);
     const edited = {
       ...workspace,
       annotations: {
@@ -86,11 +74,8 @@ describe('graph metadata projection', () => {
       },
     };
     const changed = project(edited);
-    expect(changed.presentation.get(`addr:${address}`)).toBe(
-      initial.presentation.get(`addr:${address}`),
-    );
-    expect(changed.presentation.get(output)).toMatchObject({ label: 'Apple', icon: '★' });
-    const displayed = labelGraph(graph, changed.labeledNodes);
+    expect(changed.has(`addr:${address}`)).toBe(false);
+    const displayed = labelGraph(graph, changed);
     expect(displayed.nodes.find((n) => n.id === output)?.label).toBe('★ Apple');
     expect(
       sortEntities(
@@ -104,53 +89,10 @@ describe('graph metadata projection', () => {
       ),
     ).toEqual([output]);
     const cleared = project(workspace);
-    expect(cleared.presentation.get(output)).toMatchObject({ label: '', icon: '' });
-    expect(cleared.labeledNodes.size).toBe(0);
+    expect(cleared.size).toBe(0);
     // Older snapshots must remain valid after later and abandoned projections.
-    expect(changed.presentation.get(output)?.label).toBe('Apple');
-    expect(project(edited).labeledNodes.get(output)?.label).toBe('★ Apple');
-  });
-
-  it('patches address-inherited tags and clears their color without changing unrelated nodes', () => {
-    const { workspace, graph, cache } = setup();
-    const initial = cache.project(
-      graph,
-      workspace,
-      buildTagIndex(workspace, graph),
-      matches,
-      'all',
-    );
-    const tagged = {
-      ...workspace,
-      annotations: {
-        ...workspace.annotations,
-        tags: [
-          { id: 'fixture', name: 'Recognized', color: '#f7931a', nodeIds: [`addr:${address}`] },
-        ],
-      },
-    };
-    const changed = cache.project(graph, tagged, buildTagIndex(tagged, graph), matches, 'all');
-    expect(changed.presentation.get(transaction)).toBe(initial.presentation.get(transaction));
-    for (const nodeId of [output, `addr:${address}`]) {
-      expect(changed.presentation.get(nodeId)).toMatchObject({
-        tags: ['Recognized'],
-        color: '#f7931a',
-        highlight: true,
-      });
-    }
-    const cleared = cache.project(
-      graph,
-      workspace,
-      buildTagIndex(workspace, graph),
-      matches,
-      'all',
-    );
-    expect(cleared.presentation.get(output)).toMatchObject({
-      tags: [],
-      color: undefined,
-      highlight: undefined,
-    });
-    expect(changed.presentation.get(output)?.tags).toEqual(['Recognized']);
+    expect(changed.get(output)?.label).toBe('★ Apple');
+    expect(project(edited).get(output)?.label).toBe('★ Apple');
   });
 
   it('drops old node metadata when graph evidence changes', () => {
@@ -162,45 +104,7 @@ describe('graph metadata projection', () => {
         entities: { [output]: { ...blank, label: 'Old output' } },
       },
     });
-    const next = cache.project({ nodes: [], links: [] }, workspace, new Map(), matches, 'all');
-    expect(next.presentation.size).toBe(0);
-    expect(next.labeledNodes.size).toBe(0);
-    expect(
-      cache.project(graph, workspace, new Map(), matches, 'all').presentation.get(output)?.label,
-    ).toBe('');
-  });
-});
-
-describe('provenance highlight', () => {
-  it('colors wallet outputs by inherited status only in provenance mode', () => {
-    const { workspace, graph, cache } = setup();
-    const tags = buildTagIndex(workspace, graph);
-    const statuses = new Map([[output, 'mixed' as const]]);
-    const mixed = cache.project(graph, workspace, tags, matches, 'provenance', statuses);
-    expect(mixed.presentation.get(output)).toMatchObject({
-      color: provenanceStatusColor('mixed'),
-      highlight: true,
-    });
-    expect(mixed.presentation.get(transaction)?.highlight).toBeUndefined();
-
-    const kyc = cache.project(
-      graph,
-      workspace,
-      tags,
-      matches,
-      'provenance',
-      new Map([[output, 'kyc']]),
-    );
-    expect(kyc.presentation.get(output)?.color).toBe(provenanceStatusColor('kyc'));
-
-    const all = cache.project(graph, workspace, tags, matches, 'all', statuses);
-    expect(all.presentation.get(output)?.highlight).toBeUndefined();
-  });
-
-  it('maps statuses to distinct colors with partial classes keeping their hue', () => {
-    const colors = (['kyc', 'nokyc', 'mixed', 'unknown'] as const).map(provenanceStatusColor);
-    expect(new Set(colors).size).toBe(4);
-    expect(provenanceStatusColor('kyc+unknown')).toBe(provenanceStatusColor('kyc'));
-    expect(provenanceStatusColor('nokyc+unknown')).toBe(provenanceStatusColor('nokyc'));
+    expect(cache.project({ nodes: [], links: [] }, workspace.annotations.entities).size).toBe(0);
+    expect(cache.project(graph, workspace.annotations.entities).get(output)).toBeUndefined();
   });
 });

@@ -364,7 +364,7 @@ export function ConnectionScanPanel(props: Props) {
     }
     if (targetIds.length > SCAN_LIMITS.maxTargets) {
       setError(
-        `Choose Neighbours, pick custom targets or choose a smaller graph scope: at most ${SCAN_LIMITS.maxTargets} targets per scan.`,
+        `Choose Neighbours, pick custom targets or filter the Entities list: at most ${SCAN_LIMITS.maxTargets} targets per scan.`,
       );
       return;
     }
@@ -427,7 +427,7 @@ export function ConnectionScanPanel(props: Props) {
           targetIds,
           displayedNodeIds: [...props.visibleNodeIds],
           // Automatic targets already belong to loaded evidence, even when their
-          // nodes are not on the canvas. This also applies to fixed custom picks.
+          // entities are not listed. This also applies to fixed custom picks.
           knownNodeIds: [...props.neighbours.keys()],
           knownLinks:
             frozenSettings.targetScope === 'custom'
@@ -640,8 +640,8 @@ export function ConnectionScanPanel(props: Props) {
                 }}
               >
                 <option value="neighbours">Neighbours</option>
-                <option value="visible">Visible graph</option>
-                <option value="added">All added nodes</option>
+                <option value="visible">Listed entities</option>
+                <option value="added">All workspace entities</option>
                 <option value="custom">Custom targets</option>
               </select>
             </label>
@@ -823,7 +823,9 @@ export function ConnectionScanPanel(props: Props) {
                     ? 'custom targets'
                     : run.settings.targetScope === 'neighbours'
                       ? 'nearby loaded nodes'
-                      : `${run.settings.targetScope === 'visible' ? 'visible' : 'added'} graph nodes`}
+                      : run.settings.targetScope === 'visible'
+                        ? 'listed entities'
+                        : 'workspace entities'}
                 </dd>
                 <dt>Direction</dt>
                 <dd>
@@ -1228,7 +1230,9 @@ function ScanResultRow({
           </p>
         )}
         {obscured && (
-          <p className="small muted">Adding reveals hidden nodes and resets graph filters.</p>
+          <p className="small muted">
+            Adding reveals hidden entities, clears the entity filters and starts Flow from the path.
+          </p>
         )}
         {error && (
           <p className="connection-scan-error" role="alert">

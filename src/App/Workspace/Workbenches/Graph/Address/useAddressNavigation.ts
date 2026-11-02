@@ -1,8 +1,7 @@
-import { useMemo, type Dispatch, type SetStateAction } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 
 import { addGraphNodes } from '../../../GraphState/graphMembership';
 import { setFlowPanelTransaction } from '../../../GraphState/panelState';
-import type { GraphFilters } from '../../../../../Core/Workspace/view';
 import {
   addressReference,
   outpointReference,
@@ -14,16 +13,7 @@ import type { WorkspaceSelection } from '../../../Selection/useWorkspaceSelectio
 import type { ChainDataAcquisition } from '../../../../../Core/Workspace/Session/chainDataAcquisition';
 import type { WorkspaceOperation } from '../../../useWorkspaceOperation';
 
-import type { Transaction } from '../../../../../Core/ChainData';
-
-import { mapLimit } from '../../../../../Core/ChainData/api';
-import {
-  addressHistoryOutputIds,
-  LAST_ADDRESS_TRANSACTION_LIMIT,
-  lastAddressHistoryEntries,
-  listAddressHistory,
-  selectedAddress as selectedAddressForHistory,
-} from './addressHistory';
+import { listAddressHistory, selectedAddress as selectedAddressForHistory } from './addressHistory';
 import type { useAddressEvidence } from './useAddressEvidence';
 
 interface Inputs {
@@ -33,15 +23,12 @@ interface Inputs {
   operation: WorkspaceOperation;
   evidence: ReturnType<typeof useAddressEvidence>;
   selected: GraphNode | undefined;
-  setGraphFilters: Dispatch<SetStateAction<GraphFilters>>;
-  setFocusRequest: Dispatch<
-    SetStateAction<{ id: string; token: number; preserveZoom?: boolean } | undefined>
-  >;
+  setFocusRequest: Dispatch<SetStateAction<{ id: string; token: number } | undefined>>;
   canLoadChainData: boolean;
   revealLookup: (id: string) => void;
 }
 
-/** Navigation from an address record into concrete Graph nodes and flow views. */
+/** Navigation from an address record into workspace entities, Flow and the flow panel. */
 export function useAddressNavigation({
   core,
   selection,
@@ -49,7 +36,6 @@ export function useAddressNavigation({
   operation,
   evidence,
   selected,
-  setGraphFilters,
   setFocusRequest,
   canLoadChainData,
   revealLookup,
@@ -57,9 +43,8 @@ export function useAddressNavigation({
   const { activeWorkspace, activeWorkspaceRef, workspaces, setOperation, setNotice } = core;
   const { getUnlocked } = workspaces;
   const { generation: selectionGeneration, select } = selection;
-  const { transaction: getTransaction, addressHistory: getAddressHistory } = transactions.read;
-  const { transactions: recordTransactions, addresses: recordAddressObservations } =
-    transactions.observe;
+  const { transaction: getTransaction } = transactions.read;
+  const { transactions: recordTransactions } = transactions.observe;
   const { run } = operation;
 
   function selectedAddressAction() {
@@ -68,18 +53,6 @@ export function useAddressNavigation({
     return address
       ? { address, generation: selectionGeneration.current, ownerId: activeWorkspace.id }
       : undefined;
-  }
-
-  function revealAddressGraphNodes(ownerId: string, ids: string[]) {
-    if (!ids.length) return;
-    getUnlocked(ownerId)?.edit((current) => {
-      const revealed = addGraphNodes(current, ids);
-      return {
-        ...revealed,
-        view: { ...revealed.view, smallAmountThreshold: undefined },
-      };
-    }, false);
-    setGraphFilters({});
   }
 
   function openAddressHistory(force = false) {
@@ -94,105 +67,6 @@ export function useAddressNavigation({
       return;
     }
     evidence.startAddressHistoryLoad(action.address, force);
-  }
-
-  function openSelectedOutputAddress() {
-    if (!activeWorkspace || selected?.kind !== 'output') return;
-    const address = selectedAddressForHistory(selected, activeWorkspace.network);
-    if (!address) return;
-    const id = addressReference(address);
-    revealAddressGraphNodes(activeWorkspace.id, [id]);
-    revealLookup(id);
-  }
-
-  function showAddressOutputs() {
-    const action = selectedAddressAction();
-    if (!action) return;
-    const current = getUnlocked(action.ownerId)?.data;
-    if (!current) return;
-    const outputIds = addressHistoryOutputIds(
-      listAddressHistory(current, action.address),
-      current.network,
-    );
-    if (!outputIds.length) {
-      if (canLoadChainData) evidence.startAddressHistoryLoad(action.address);
-      setNotice('No loaded outputs directly match this address.');
-      return;
-    }
-    revealAddressGraphNodes(action.ownerId, outputIds);
-  }
-
-  function showLastAddressTransactions() {
-    const action = selectedAddressAction();
-    if (!action) return;
-    const current = getUnlocked(action.ownerId)?.data;
-    if (!current) return;
-    void run(async (signal) => {
-      let latest = getUnlocked(action.ownerId)?.data ?? current;
-      let history = listAddressHistory(latest, action.address);
-      let historyLoadActive = evidence.isAddressHistoryLoading(
-        action.ownerId,
-        current.network,
-        action.address,
-      );
-      const needsObservedHistory =
-        !history || history.source === 'loaded transactions' || history.entries.length === 0;
-      if (needsObservedHistory && !historyLoadActive && canLoadChainData) {
-        setOperation('Loading last 5 transactions…');
-        const observedHistory = await getAddressHistory(action.address, signal);
-        signal.throwIfAborted();
-        if (
-          selectionGeneration.current !== action.generation ||
-          activeWorkspaceRef.current?.id !== action.ownerId
-        )
-          return;
-        recordAddressObservations({ addressHistories: { [action.address]: observedHistory } });
-        latest = getUnlocked(action.ownerId)?.data ?? latest;
-        history = listAddressHistory(latest, action.address);
-        historyLoadActive = evidence.isAddressHistoryLoading(
-          action.ownerId,
-          current.network,
-          action.address,
-        );
-      }
-      const last = lastAddressHistoryEntries(history, LAST_ADDRESS_TRANSACTION_LIMIT);
-      if (!last.length) {
-        setNotice(
-          historyLoadActive
-            ? 'Address history is still loading. Try again when the last 5 transactions are available.'
-            : 'No observed transactions for this address.',
-        );
-        return;
-      }
-      const detailTargets = last.filter((entry) => !latest.chainData.transactions[entry.txid]);
-      const details = await mapLimit(
-        canLoadChainData ? detailTargets : [],
-        4,
-        async (entry): Promise<Transaction | undefined> => {
-          try {
-            return await getTransaction(entry.txid, signal, 'visible', entry.height);
-          } catch {
-            signal.throwIfAborted();
-            return undefined;
-          }
-        },
-      );
-      signal.throwIfAborted();
-      if (
-        selectionGeneration.current !== action.generation ||
-        activeWorkspaceRef.current?.id !== action.ownerId
-      )
-        return;
-      recordTransactions(
-        action.ownerId,
-        details.filter((transaction): transaction is Transaction => !!transaction),
-        { promotionIds: [...new Set(last.map((entry) => entry.txid))] },
-      );
-      revealAddressGraphNodes(
-        action.ownerId,
-        last.map((entry) => transactionReference(entry.txid)),
-      );
-    });
   }
 
   function openAddressHistoryTransaction(txid: string, height?: number, vout?: number) {
@@ -233,26 +107,8 @@ export function useAddressNavigation({
     });
   }
 
-  const addressOutputNetwork = activeWorkspace?.network;
-  const addressOutputIds = useMemo(
-    () =>
-      addressOutputNetwork
-        ? addressHistoryOutputIds(evidence.addressHistory, addressOutputNetwork)
-        : [],
-    [addressOutputNetwork, evidence.addressHistory],
-  );
-  const lastAddressTransactionTargets = useMemo(
-    () => lastAddressHistoryEntries(evidence.addressHistory, LAST_ADDRESS_TRANSACTION_LIMIT),
-    [evidence.addressHistory],
-  );
-
   return {
     openAddressHistory,
-    openSelectedOutputAddress,
-    showAddressOutputs,
-    showLastAddressTransactions,
     openAddressHistoryTransaction,
-    addressOutputIds,
-    lastAddressTransactionTargets,
   };
 }

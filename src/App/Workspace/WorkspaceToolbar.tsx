@@ -39,7 +39,6 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
   } = workspace;
   const operation = workspaceOperation.status;
   const lookup = workspace.graph.lookup;
-  const { flushActive: flushActiveGraph } = workspace.graph.canvas;
   const workspaceMenu = useRef<HTMLDivElement>(null);
   const workspaceMenuTrigger = useRef<HTMLButtonElement>(null);
   // Scoped to its workspace, so switching or locking one closes the menu.
@@ -269,7 +268,6 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
                 onClick={() => {
                   setMenu(false);
                   workspaceOperation.cancel();
-                  flushActiveGraph();
                   setLockingWorkspace(true);
                   void workspaces.active
                     ?.lock()

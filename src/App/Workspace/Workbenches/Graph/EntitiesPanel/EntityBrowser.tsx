@@ -26,13 +26,10 @@ import {
   Eye,
   EyeOff,
   Layers,
-  Link2,
-  Link2Off,
   CheckSquare,
   Trash2,
-  X,
 } from 'lucide-react';
-import { valueFilterError } from '../Filters/graphFilters';
+import { selectedWalletFilterIds, valueFilterError } from '../Filters/graphFilters';
 import { sortEntities, type EntitySort } from './entitySort';
 import { hasActiveFilters } from '../Filters/filterPresentation';
 import type { GraphFilters } from '../../../../../Core/Workspace/view';
@@ -46,13 +43,17 @@ import type { Transaction } from '../../../../../Core/ChainData';
 import './entity-browser.css';
 import type { VisibilityProps } from '../../../Selection/VisibilityActions';
 import { AnchoredPopover } from '../../../../Controls/AnchoredPopover';
-import { GraphConnectionsAction, GraphFilterButton } from '../Filters/GraphFilterControls';
+import {
+  FilterChips,
+  GraphConnectionsAction,
+  GraphFilterButton,
+} from '../Filters/GraphFilterControls';
 import { SelectionCheckbox } from '../../../Selection/SelectionToolbar';
 import type { EntitySelection } from '../../../Selection/useEntitySelection';
 import { ResponsiveIdentifier } from '../../../../Controls/Display/ResponsiveIdentifier';
 
-/** Icons mirror the transaction flow block (Box), output side toolbar (ArrowRightFromLine)
- * and the graph's address-node toggle (Layers), so entities read the same way everywhere. */
+/** Icons mirror the transaction flow block (Box), output rows (ArrowRightFromLine)
+ * and address lists (Layers), so entities read the same way everywhere. */
 const TYPE_FILTERS: {
   value: GraphNode['kind'];
   label: string;
@@ -67,7 +68,7 @@ const TYPE_ICON = Object.fromEntries(
 ) as Record<GraphNode['kind'], ComponentType<{ size?: number; className?: string }>>;
 
 const SORT_OPTIONS: { value: EntitySort; label: string }[] = [
-  { value: 'graph', label: 'Graph order' },
+  { value: 'graph', label: 'Workspace order' },
   { value: 'label', label: 'Label A–Z' },
   { value: 'value-desc', label: 'Value high first' },
   { value: 'value-asc', label: 'Value low first' },
@@ -136,8 +137,7 @@ function EntitySortButton({
 }
 
 type VisibilityMode = 'visible' | 'hidden' | 'all' | 'graph';
-/** Manual "Not hidden"/"Match graph" distinction collapses into one default state
- * for the tri-state control; both still map through unchanged to onVisibilityChange. */
+/** The legacy "visible" value and the default listing share one state in the tri-state control. */
 const VISIBILITY_CYCLE: VisibilityMode[] = ['graph', 'hidden', 'all'];
 const VISIBILITY_META: Record<
   VisibilityMode,
@@ -145,18 +145,18 @@ const VISIBILITY_META: Record<
 > = {
   graph: {
     Icon: Eye,
-    label: 'On graph',
-    hint: 'Listing entities currently drawn on the canvas.',
+    label: 'Shown',
+    hint: 'Listing workspace entities that are not hidden.',
   },
   visible: {
     Icon: Eye,
-    label: 'On graph',
-    hint: 'Listing entities currently drawn on the canvas.',
+    label: 'Shown',
+    hint: 'Listing workspace entities that are not hidden.',
   },
   hidden: {
     Icon: EyeOff,
     label: 'Hidden',
-    hint: 'Listing only entities manually hidden from the graph.',
+    hint: 'Listing only entities you hid.',
   },
   all: {
     Icon: Asterisk,
@@ -187,7 +187,6 @@ interface Props extends VisibilityProps {
   filters: GraphFilters;
   onFiltersChange: (filters: GraphFilters) => void;
   onResetFilters?: () => void;
-  extraFiltersActive?: boolean;
   selectedId?: string;
   onSelect: (id: string) => void;
   totalCount?: number;
@@ -197,8 +196,6 @@ interface Props extends VisibilityProps {
   wallets?: readonly { id: string; name: string }[];
   tags?: readonly { id: string; name: string }[];
   selection?: EntitySelection;
-  filtersLinked?: boolean;
-  onFiltersLinkedChange?: (linked: boolean) => void;
 }
 
 interface EntityRowActions {
@@ -320,7 +317,7 @@ const EntityRow = memo(function EntityRow({
                 type="button"
                 className="icon-button entity-row-restore"
                 aria-label={`${hidden ? 'Show' : 'Hide'} ${node.label} ${hidden ? 'in' : 'from'} graph`}
-                title={hidden ? 'Show entity in graph' : 'Hide entity from graph'}
+                title={hidden ? 'Show hidden entity' : 'Hide entity'}
                 onClick={(event) => {
                   event.stopPropagation();
                   actions.current.onSetHidden?.([node.id], !hidden);
@@ -365,7 +362,6 @@ export default function EntityBrowser({
   filters,
   onFiltersChange,
   onResetFilters,
-  extraFiltersActive = false,
   selectedId,
   onSelect,
   totalCount,
@@ -385,8 +381,6 @@ export default function EntityBrowser({
   wallets = [],
   tags = [],
   selection,
-  filtersLinked = true,
-  onFiltersLinkedChange,
 }: Props) {
   const loadedCount = totalCount ?? nodes.length;
   // Rows read actions only from event handlers. Refresh after commit so new
@@ -395,14 +389,14 @@ export default function EntityBrowser({
     onSelect,
     onSetHidden,
     onRemoveNode,
-    toggleSelection: filtersLinked ? selection?.toggle : undefined,
+    toggleSelection: selection?.toggle,
   });
   useLayoutEffect(() => {
     rowActions.current = {
       onSelect,
       onSetHidden,
       onRemoveNode,
-      toggleSelection: filtersLinked ? selection?.toggle : undefined,
+      toggleSelection: selection?.toggle,
     };
   });
   const network = workspace?.network;
@@ -450,7 +444,7 @@ export default function EntityBrowser({
     showSelectedPage();
     // Follow explicit selection changes without undoing the user's next-page action.
   }, [selectedId]);
-  const activeFilters = hasActiveFilters(filters) || extraFiltersActive;
+  const activeFilters = hasActiveFilters(filters);
   const selectable = batchNodes ?? nodes;
   const excludedContext = nodes.length - selectable.length;
   return (
@@ -458,7 +452,7 @@ export default function EntityBrowser({
       <div className="entity-filters">
         <input
           data-testid="entity-filter-query"
-          aria-label={filtersLinked ? 'Filter graph entities' : 'Filter entities in the list'}
+          aria-label="Filter entities"
           type="search"
           placeholder="Search labels, IDs, notes…"
           value={filters.query ?? ''}
@@ -516,12 +510,7 @@ export default function EntityBrowser({
             filters={filters}
             onChange={onFiltersChange}
             onReset={onResetFilters}
-            extraFiltersActive={extraFiltersActive}
-            title={
-              filtersLinked
-                ? 'Filter the graph and entity list'
-                : 'Filter entities in this list only'
-            }
+            title="Filter the entity list and the transactions Flow starts from"
             wallets={wallets}
             tags={tags}
           />
@@ -530,47 +519,27 @@ export default function EntityBrowser({
               type="button"
               className={`selection-mode-toggle ${selection.mode ? 'active' : ''}`}
               aria-pressed={selection.mode}
-              disabled={!filtersLinked}
-              title={
-                filtersLinked
-                  ? 'Show checkboxes for choosing several entities. Single click still inspects an entity.'
-                  : 'Link filters to the graph to select entities from this panel.'
-              }
+              title="Show checkboxes for choosing several entities. Single click still inspects an entity."
               onClick={() => selection.setMode(!selection.mode)}
             >
               <CheckSquare size={13} /> Select
             </button>
           )}
-          {onFiltersLinkedChange && (
-            <button
-              type="button"
-              className={`entity-filter-link ${filtersLinked ? 'active' : ''}`}
-              aria-label={
-                filtersLinked ? 'Unlink entity filters from graph' : 'Link entity filters to graph'
-              }
-              aria-pressed={filtersLinked}
-              title={
-                filtersLinked
-                  ? 'Entity filters are linked to the graph. Click to filter this list only.'
-                  : 'Entity filters are local to this list. Click to follow the graph filters.'
-              }
-              onClick={() => onFiltersLinkedChange(!filtersLinked)}
-            >
-              {filtersLinked ? <Link2 size={14} /> : <Link2Off size={14} />}
-            </button>
-          )}
         </div>
         {activeFilters && (
-          <button
-            type="button"
-            className="entity-clear-filters"
-            onClick={() => (onResetFilters ? onResetFilters() : onFiltersChange({}))}
-            aria-label={filtersLinked ? 'Clear entity and graph filters' : 'Clear entity filters'}
-          >
-            <X size={12} /> Clear filters
-          </button>
+          <FilterChips
+            filters={filters}
+            onChange={onFiltersChange}
+            onReset={onResetFilters}
+            names={{
+              walletNames: selectedWalletFilterIds(filters).map(
+                (id) => wallets.find((wallet) => wallet.id === id)?.name ?? 'Removed wallet',
+              ),
+              tagName: tags.find((tag) => tag.id === filters.tagId)?.name,
+            }}
+          />
         )}
-        {filtersLinked && selection?.mode && (
+        {selection?.mode && (
           <div className="entity-selection-bar">
             {selectable.length > 0 && (
               <button
@@ -620,7 +589,7 @@ export default function EntityBrowser({
           <span role="status">
             {contextPreviewPending
               ? 'Filtering…'
-              : `${nodes.length.toLocaleString()} ${visibility === 'graph' ? 'on graph' : 'matches'} / ${loadedCount.toLocaleString()} loaded`}
+              : `${nodes.length.toLocaleString()} ${visibility === 'graph' ? 'shown' : 'matches'} / ${loadedCount.toLocaleString()} loaded`}
           </span>
           <div className="entity-result-actions">
             <EntitySortButton sort={sort} onChange={setSort} />
@@ -633,14 +602,14 @@ export default function EntityBrowser({
         )}
         {contextCount > 0 && (
           <p className="entity-context-note">
-            Canvas also shows {contextCount.toLocaleString()} connected context entities that do not
+            Also listing {contextCount.toLocaleString()} connected context entities that do not
             match these filters.
           </p>
         )}
         {filters.focus && (
           <p className="entity-context-note">
-            Limited to {filters.focus.hops} graph {filters.focus.hops === 1 ? 'hop' : 'hops'} from
-            the focused entity.
+            Limited to {filters.focus.hops} {filters.focus.hops === 1 ? 'hop' : 'hops'} from the
+            focused entity.
           </p>
         )}
         {filters.includeIds && (
@@ -653,7 +622,7 @@ export default function EntityBrowser({
         ref={listRef}
         className="entity-list"
         data-testid="entity-list"
-        aria-label={filtersLinked ? 'Matching graph entities' : 'Matching entities'}
+        aria-label="Matching entities"
       >
         {sorted.slice(first, first + pageSize).map((node) => (
           <EntityRow
@@ -666,8 +635,8 @@ export default function EntityBrowser({
             hidden={hidden.has(node.id)}
             canSetHidden={!!onSetHidden}
             canRemove={removable.has(node.id) && !!onRemoveNode}
-            batchMode={filtersLinked && !!selection?.mode}
-            batchSelected={filtersLinked && !!selection?.has(node.id)}
+            batchMode={!!selection?.mode}
+            batchSelected={!!selection?.has(node.id)}
             actions={rowActions}
           />
         ))}
