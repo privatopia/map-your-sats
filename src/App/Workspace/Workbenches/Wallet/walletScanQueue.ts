@@ -237,11 +237,15 @@ export class WalletScanQueue {
   dismiss() {
     if (this.snapshot.run?.finished) this.publish({ run: undefined });
   }
+  /** Accepts scans while its owner is mounted; a remount after `dispose` revives it. */
+  activate() {
+    this.disposed = false;
+  }
+  /** Stops the running scan when its session or owner goes away. */
   dispose() {
     this.disposed = true;
     this.current?.controller.abort();
     this.wake?.();
-    this.listeners.clear();
   }
 
   private start(): Promise<void> {

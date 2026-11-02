@@ -93,7 +93,10 @@ export function useWalletActivity({
     void sessionScope;
     return new WalletScanQueue();
   }, [sessionScope]);
-  useEffect(() => () => queue.dispose(), [queue]);
+  useEffect(() => {
+    queue.activate();
+    return () => queue.dispose();
+  }, [queue]);
   const snapshot = useSyncExternalStore(queue.subscribe, queue.getSnapshot);
   useLayoutEffect(() => {
     const id = workspaceId;

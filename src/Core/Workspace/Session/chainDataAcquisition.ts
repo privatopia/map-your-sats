@@ -693,17 +693,20 @@ export function createChainDataAcquisition({
         }, false);
         if (failure) throw failure.error;
         if (!accepted) throw new DOMException('Wallet was removed or replaced.', 'AbortError');
-        if (analysis && !analysisAccepted)
-          throw new DOMException('Wallet evidence changed during analysis.', 'AbortError');
-        // Retry failed tools on the next refresh rather than marking their input complete.
-        if (analysis && !analysis.reports.some((report) => report.status === 'error'))
+        // Findings for evidence that changed meanwhile are dropped and the next refresh
+        // analyses again; failed tools are likewise retried rather than marked complete.
+        if (
+          analysis &&
+          analysisAccepted &&
+          !analysis.reports.some((report) => report.status === 'error')
+        )
           analyzedInputs.set(wallet.id, analysis.inputFingerprint ?? '');
         const completedSnapshot = requireSession(options.signal).data;
         return {
           ...result,
           wallet: completedSnapshot.wallets.definitions.find((entry) => entry.id === wallet.id)!,
           coins,
-          analysis,
+          analysis: analysisAccepted ? analysis : undefined,
           unchangedAddresses,
           snapshot: completedSnapshot,
         };
