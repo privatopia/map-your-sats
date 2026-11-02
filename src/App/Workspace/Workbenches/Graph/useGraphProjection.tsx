@@ -25,6 +25,31 @@ import { useEntitySelection } from '../../Selection/useEntitySelection';
 import type { GraphEvidenceWorkspace } from '../../GraphState/graphEvidence';
 import { omitAmountOrphans } from './smallAmounts';
 import type { GraphData } from '../../GraphState/types';
+import { walletEvidenceChanged } from '../../../../Core/Workspace/Wallets/walletActivity';
+import type { Wallet } from '../../../../Core/Workspace/Wallets/wallets';
+
+/**
+ * The workspace snapshot the projection reads. While no view shows it, the projection keeps
+ * the last shown snapshot of the same workspace instead of rebuilding on every edit; it
+ * catches up once when shown again. Pass-through on every call while shown.
+ */
+class ShownSnapshot<T extends { id: string } | undefined> {
+  private last: T | undefined;
+  pass(value: T, shown: boolean): T {
+    if (shown || !this.last || this.last.id !== value?.id) this.last = value;
+    return this.last as T;
+  }
+}
+
+/** The previous definitions while only refresh dates or queues changed, so wallet matching
+ * keys on the addresses and names it reads rather than on every refresh. */
+class WalletEvidence {
+  private last: Wallet[] | undefined;
+  pass(value: Wallet[] | undefined): Wallet[] | undefined {
+    if (!value || !this.last || walletEvidenceChanged(this.last, value)) this.last = value;
+    return this.last;
+  }
+}
 
 type GraphEvidenceInput = Omit<GraphEvidenceWorkspace, 'annotations' | 'view'>;
 function completeGraphFromEvidence(input: GraphEvidenceInput | undefined): GraphData {
@@ -74,6 +99,8 @@ function membershipFilters(
 import type { AppState } from '../../../useAppState';
 interface Inputs {
   activeWorkspace: AppState['activeWorkspace'];
+  /** False while no shown view reads the projection; it then keeps its last snapshot. */
+  shown?: boolean;
   graphFilters: GraphFilters;
   selectedId: string | undefined;
   selection: ReturnType<typeof useEntitySelection>;
@@ -84,17 +111,29 @@ interface Inputs {
  * list, Flow's default roots and the connection scan target scopes.
  */
 export function useGraphProjection({
-  activeWorkspace,
+  activeWorkspace: currentWorkspace,
+  shown = true,
   graphFilters,
   selectedId,
   selection,
 }: Inputs) {
+  const snapshot = useMemo(() => new ShownSnapshot<AppState['activeWorkspace']>(), []);
+  const activeWorkspace = useMemo(
+    () => snapshot.pass(currentWorkspace, shown),
+    [snapshot, currentWorkspace, shown],
+  );
+  const live = activeWorkspace === currentWorkspace;
+  const walletEvidence = useMemo(() => new WalletEvidence(), []);
   const workspaceNetwork = activeWorkspace?.network;
   const workspaceTransactions = activeWorkspace?.chainData.transactions;
   const workspaceFindings = activeWorkspace?.analysis.findings;
   const workspaceAnnotations = activeWorkspace?.annotations.entities;
   const workspaceTags = activeWorkspace?.annotations.tags;
-  const workspaceWallets = activeWorkspace?.wallets.definitions;
+  const allWallets = activeWorkspace?.wallets.definitions;
+  const workspaceWallets = useMemo(
+    () => walletEvidence.pass(allWallets),
+    [walletEvidence, allWallets],
+  );
   const workspaceWatchedAddresses = activeWorkspace?.chainData.watchedAddresses;
   const workspaceAddressBalances = activeWorkspace?.chainData.addressBalances;
   // Controls commit first; expensive list projection can yield to newer input.
@@ -288,15 +327,15 @@ export function useGraphProjection({
         <EntityBadges
           tags={tagIndex.get(id) ?? []}
           wallets={
-            activeWorkspace?.wallets.definitions
-              .filter((wallet) => match?.walletIds.includes(wallet.id))
+            workspaceWallets
+              ?.filter((wallet) => match?.walletIds.includes(wallet.id))
               .map((wallet) => wallet.name) ?? []
           }
           related={match?.kind === 'transaction'}
         />
       );
     },
-    [walletMatches, tagIndex, activeWorkspace?.wallets.definitions],
+    [walletMatches, tagIndex, workspaceWallets],
   );
   const selected = selectedId
     ? (labeledNodes.get(selectedId) ?? recoveryNodesById.get(selectedId))
@@ -325,6 +364,8 @@ export function useGraphProjection({
     [visibleGraph],
   );
   return {
+    /** False while the projection shows an earlier snapshot because no view reads it. */
+    live,
     graphFiltering,
     graph,
     loadedSpenders,

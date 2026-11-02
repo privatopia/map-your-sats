@@ -6,16 +6,27 @@ import {
 } from '../../Core/Workspace/Provenance/provenance';
 
 /** The immutable snapshot parts `computeProvenance` reads. View, selection and camera
- * changes keep these references, so they never trigger a recomputation. */
+ * changes keep these references, so they never trigger a recomputation. Of the wallets it
+ * reads only identity and addresses, and of the coin observations only those of wallet
+ * addresses, so refresh dates and coin checks of other addresses keep the cached result. */
 function inputsOf(workspace: ProvenanceWorkspace): readonly unknown[] {
+  const observations = workspace.chainData.addressUtxos;
   return [
     workspace.network,
     workspace.chainData.transactions,
-    workspace.chainData.addressUtxos,
-    workspace.wallets.definitions,
     workspace.annotations.entities,
     workspace.annotations.tags,
     workspace.counterparties,
+    workspace.wallets.definitions.length,
+    ...workspace.wallets.definitions.flatMap((wallet) => [
+      wallet.id,
+      wallet.key,
+      wallet.scriptType,
+      wallet.addresses,
+    ]),
+    ...workspace.wallets.definitions.flatMap((wallet) =>
+      wallet.addresses.map((address) => observations?.[address.address]),
+    ),
   ];
 }
 

@@ -239,16 +239,20 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
   }, [workspaces, activeWorkspaceRef, setError, focusLookup]);
+  // Graph and Analysis read the entity projection; Wallet and Provenance do not, so a scan
+  // running behind them does not rebuild it on every accepted edit.
   const graphProjection = useGraphProjection({
     activeWorkspace,
+    shown: shownWorkbench === 'graph' || shownWorkbench === 'analysis',
     graphFilters,
     selectedId,
     selection: selection.batch,
   });
-  const { recoveryGraph, recoveryNodesById, selected } = graphProjection;
+  const { recoveryGraph, recoveryNodesById, selected, live: projectionLive } = graphProjection;
   useEffect(() => {
-    prune(recoveryNodesById);
-  }, [recoveryNodesById, prune]);
+    // An earlier snapshot is not evidence that a newer selection is gone.
+    if (projectionLive) prune(recoveryNodesById);
+  }, [recoveryNodesById, prune, projectionLive]);
   const wallet = activeWorkspace?.wallets.definitions.find((x) => x.id === selectedWallet);
   const tx = selected?.txid ? activeWorkspace?.chainData.transactions[selected.txid] : undefined;
   const annotations = useAnnotations({
