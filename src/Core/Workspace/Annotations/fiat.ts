@@ -64,8 +64,11 @@ export const MAX_FIAT_RECORDS = 50_000;
 export const MAX_FIAT_EVIDENCE = 20;
 const MAX_FEE_BTC = 21_000_000;
 
-const hasDecimals = (places: number) => (value: number) =>
-  Math.abs(Math.round(value * 10 ** places) - value * 10 ** places) < 1e-6;
+/**
+ * True when `value` is the number a decimal with at most `places` decimals parses to. Compares
+ * the rounded decimal rather than an absolute tolerance, which large amounts exceed.
+ */
+const hasDecimals = (places: number) => (value: number) => Number(value.toFixed(places)) === value;
 const hasTwoDecimals = hasDecimals(2);
 
 /** A real calendar date in `YYYY-MM-DD` form. */

@@ -161,6 +161,34 @@ describe('ramp details on fiat records', () => {
     expect(() => parseFeeAmount('0.001', 'EUR')).toThrow();
   });
 
+  it('saves every amount and fee the input accepts, including large values', () => {
+    const workspace = createWorkspace('Large amounts', 'mainnet');
+    for (const text of [
+      '295714984.22',
+      '999999999999.99',
+      '1000000000000',
+      '0.07',
+      '1 234 567.89',
+    ]) {
+      const amount = parseFiatAmount(text)!;
+      const fee = parseFeeAmount(text, 'EUR')!;
+      const recorded = setTransactionFiat(workspace, txid, { amount, feeAmount: fee });
+      expect(transactionFiat(recorded, txid)).toMatchObject({ amount, feeAmount: fee });
+      expect(validateWorkspace(recorded, false).annotations.fiat).toEqual(
+        recorded.annotations.fiat,
+      );
+    }
+    for (const text of ['20999999.99999999', '123456.12345678', '0.00000001']) {
+      const fee = parseFeeAmount(text, 'BTC')!;
+      const recorded = setTransactionFiat(workspace, txid, { feeAmount: fee, feeCurrency: 'BTC' });
+      expect(transactionFiat(recorded, txid)).toMatchObject({ feeAmount: fee });
+    }
+    expect(() => setTransactionFiat(workspace, txid, { amount: 295714984.225 })).toThrow();
+    expect(() =>
+      setTransactionFiat(workspace, txid, { feeAmount: 123456.123456789, feeCurrency: 'BTC' }),
+    ).toThrow();
+  });
+
   it('keeps evidence as name, local hash and note, one entry per file', async () => {
     const hash = await sha256Hex(new TextEncoder().encode('abc'));
     expect(hash).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
