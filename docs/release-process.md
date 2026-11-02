@@ -1,6 +1,6 @@
 # Container release process
 
-This is the maintainer and developer procedure for publishing Chaingraph
+This is the maintainer and developer procedure for publishing Map Your Sats
 container releases. End users should follow the concise release validation in
 the [README](../README.md#validating-a-release) and the normal
 [deployment guide](deployment.md). Advanced users who want to rebuild a release
@@ -18,10 +18,10 @@ GitHub Actions, not by a maintainer key: the Release workflow creates
 identity) for every release file and for the container image. The release files
 are:
 
-- `chaingraph-vX.Y.Z.release.json`, a small mapping that binds the tag and
+- `map-your-sats-vX.Y.Z.release.json`, a small mapping that binds the tag and
   commit to the immutable OCI index and the explicit `linux/amd64` and
   `linux/arm64` image manifests;
-- `chaingraph-vX.Y.Z-source.tar.gz`, a `git archive` of the tagged commit;
+- `map-your-sats-vX.Y.Z-source.tar.gz`, a `git archive` of the tagged commit;
 - `SHA256SUMS`, listing the other two files.
 
 The image attestation is stored next to the image in GHCR. Mutable GHCR tags are
@@ -165,7 +165,7 @@ To run the HTTP portion locally against an already running built app or
 container:
 
 ```sh
-CHAINGRAPH_SMOKE_URL=http://127.0.0.1:3000 npm run test:production:http
+MAPYOURSATS_SMOKE_URL=http://127.0.0.1:3000 npm run test:production:http
 ```
 
 When the production browser runtime check is part of the agreed validation
@@ -173,7 +173,7 @@ scope, install Chromium and run the combined command against that same server:
 
 ```sh
 npx playwright install chromium
-CHAINGRAPH_SMOKE_URL=http://127.0.0.1:3000 npm run test:production
+MAPYOURSATS_SMOKE_URL=http://127.0.0.1:3000 npm run test:production
 ```
 
 Use the manual **Browser QA** workflow for a production runtime check or the
@@ -185,7 +185,7 @@ each checkout. Failure diagnostics stay under `artifacts/` and are retained by
 the browser and release workflows for seven days. Passing non-browser checks
 does not establish visual usability.
 
-`CHAINGRAPH_SOURCE_URL` includes the project's public GitHub link in the UI, and
+`MAPYOURSATS_SOURCE_URL` includes the project's public GitHub link in the UI, and
 `VCS_REF` records the source commit in image metadata. The Bake contract supplies
 both. Credentials must only be provided at runtime, never as build arguments,
 because provenance can expose build arguments.

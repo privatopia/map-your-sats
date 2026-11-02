@@ -81,7 +81,7 @@ export function UnlockWorkspaceDialog({
           describedBy={error ? errorId : undefined}
         />
         <p className="small muted">
-          Workspaces lock on reload. Chaingraph never stores your password.
+          Workspaces lock on reload. Map Your Sats never stores your password.
         </p>
         {busy && (
           <p className="small muted unlock-progress" role="status">

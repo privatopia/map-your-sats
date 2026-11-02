@@ -31,7 +31,7 @@ export async function spendingNotice(
   if (result.provenance?.fallback === 'history-limit') {
     const message =
       result.provenance.exact === 'not-configured'
-        ? `${subject}: Address-history fallback exceeded its configured limit. Configure Core txospenderindex and set CHAINGRAPH_USE_TXOSPENDERINDEX=true for this network. This application setting uses an existing Core index; it does not enable or synchronize it.`
+        ? `${subject}: Address-history fallback exceeded its configured limit. Configure Core txospenderindex and set MAPYOURSATS_USE_TXOSPENDERINDEX=true for this network. This application setting uses an existing Core index; it does not enable or synchronize it.`
         : `${subject}: Exact-output lookup could not be used. It may be disabled, synchronizing, unsupported, or temporarily unavailable. Address-history fallback exceeded its configured limit.`;
     return createFeedback(message, { kind: 'error', lifetime: 'persistent' });
   }

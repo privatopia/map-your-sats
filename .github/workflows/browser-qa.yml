@@ -48,7 +48,7 @@ jobs:
           cp .env.example "$config_dir/.env.testnet4"
           cp .env.example "$config_dir/.env.mainnet"
           mkdir -p artifacts/production-smoke
-          CHAINGRAPH_NETWORK_CONFIG_DIR="$config_dir" SERVER_PORT=4300 SERVER_HOST=127.0.0.1 NODE_ENV=production node --use-system-ca --import tsx server/index.ts > artifacts/production-smoke/server.log 2>&1 &
+          MAPYOURSATS_NETWORK_CONFIG_DIR="$config_dir" SERVER_PORT=4300 SERVER_HOST=127.0.0.1 NODE_ENV=production node --use-system-ca --import tsx server/index.ts > artifacts/production-smoke/server.log 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true; rm -rf "$config_dir"' EXIT
           for attempt in {1..20}; do

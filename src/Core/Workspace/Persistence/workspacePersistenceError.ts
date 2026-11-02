@@ -17,9 +17,9 @@ const messages = {
     'The workspace could not be sent to the workspace worker. Your data was preserved. Retry the operation.',
 
   'schema-version':
-    'Unsupported workspace schema version. Open it with a compatible Chaingraph version. The original was preserved.',
+    'Unsupported workspace schema version. Open it with a compatible Map Your Sats version. The original was preserved.',
   'unsupported-format':
-    'Unsupported encrypted workspace format or compression. Open it with a compatible Chaingraph version. The original was preserved.',
+    'Unsupported encrypted workspace format or compression. Open it with a compatible Map Your Sats version. The original was preserved.',
   'compression-unavailable':
     'This browser lacks the required gzip support. Use a browser with CompressionStream and DecompressionStream support. Your data was preserved.',
   'size-limit': 'Workspace exceeds the 32 MiB decompressed size limit. The original was preserved.',

@@ -212,8 +212,8 @@ export function CreateWorkspaceDialog({
         <p className="security-note">
           <LockKeyhole size={16} />{' '}
           <strong>
-            Contents are encrypted. Chaingraph never stores your password, your password cannot be
-            recovered.
+            Contents are encrypted. Map Your Sats never stores your password, your password cannot
+            be recovered.
           </strong>
         </p>
         {error && (

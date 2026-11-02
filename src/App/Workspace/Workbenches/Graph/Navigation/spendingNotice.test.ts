@@ -128,7 +128,7 @@ describe('spending lookup feedback', () => {
     ).resolves.toMatchObject({
       kind: 'error',
       lifetime: 'persistent',
-      message: expect.stringContaining('CHAINGRAPH_USE_TXOSPENDERINDEX=true'),
+      message: expect.stringContaining('MAPYOURSATS_USE_TXOSPENDERINDEX=true'),
     });
     expect(fetch).not.toHaveBeenCalled();
   });

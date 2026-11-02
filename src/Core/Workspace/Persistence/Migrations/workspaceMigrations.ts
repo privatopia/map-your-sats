@@ -5,7 +5,7 @@ export class WorkspaceSchemaVersionError extends Error {
   readonly code = 'unsupported-workspace-version';
 
   constructor() {
-    super('Unsupported workspace schema version. Open it with a compatible Chaingraph version.');
+    super('Unsupported workspace schema version. Open it with a compatible Map Your Sats version.');
     this.name = 'WorkspaceSchemaVersionError';
   }
 }

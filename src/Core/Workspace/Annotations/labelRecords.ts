@@ -83,7 +83,7 @@ export function inspectLabelRecords(content: string, network: Network): LabelIns
         line,
         reason: 'unsupported',
         recordType: row.type,
-        detail: 'Record type is not modeled by Chaingraph.',
+        detail: 'Record type is not modeled by Map Your Sats.',
       });
       continue;
     }

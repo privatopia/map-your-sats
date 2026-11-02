@@ -1,6 +1,6 @@
-# Chaingraph
+# Map Your Sats
 
-Chaingraph is a watch-only Bitcoin workbench. A Workspace preserves the chain
+Map Your Sats is a watch-only Bitcoin workbench. A Workspace preserves the chain
 information and human work needed to continue an investigation.
 
 ## Language

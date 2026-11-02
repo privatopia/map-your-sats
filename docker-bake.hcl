@@ -1,12 +1,12 @@
 variable "IMAGE" {
-  default = "chaingraph"
+  default = "map-your-sats"
 }
 
 variable "VERSION" {
   default = "local"
 }
 
-variable "CHAINGRAPH_SOURCE_URL" {
+variable "MAPYOURSATS_SOURCE_URL" {
   default = ""
 }
 
@@ -26,7 +26,7 @@ target "_image" {
   context    = "."
   dockerfile = "Dockerfile"
   args = {
-    CHAINGRAPH_SOURCE_URL = CHAINGRAPH_SOURCE_URL
+    MAPYOURSATS_SOURCE_URL = MAPYOURSATS_SOURCE_URL
     VCS_REF                = VCS_REF
     SOURCE_DATE_EPOCH      = SOURCE_DATE_EPOCH
   }

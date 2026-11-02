@@ -128,7 +128,7 @@ async function upstream(network: Network, useSpenderIndex = false) {
     CORE_RPC_MAX_PENDING: '0',
     FULCRUM_MAX_CONCURRENCY: '1',
     FULCRUM_MAX_PENDING: '0',
-    CHAINGRAPH_USE_TXOSPENDERINDEX: String(useSpenderIndex),
+    MAPYOURSATS_USE_TXOSPENDERINDEX: String(useSpenderIndex),
   });
   return { state, config, height, coreCalls, electrumCalls, coreSockets, electrumSockets };
 }

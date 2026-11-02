@@ -156,7 +156,7 @@ export class ElectrumClient {
           socket.once('error', failed);
           socket.once('close', failed);
         });
-        const version = await this.raw('server.version', ['ChainGraph', '1.4']);
+        const version = await this.raw('server.version', ['Map Your Sats', '1.4']);
         if (
           !Array.isArray(version) ||
           version.length !== 2 ||

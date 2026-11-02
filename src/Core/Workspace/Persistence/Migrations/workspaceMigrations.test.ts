@@ -63,7 +63,7 @@ describe('decrypted workspace schema boundary', () => {
     expect(failure).toMatchObject({
       code: 'unsupported-workspace-version',
       message:
-        'Unsupported workspace schema version. Open it with a compatible Chaingraph version.',
+        'Unsupported workspace schema version. Open it with a compatible Map Your Sats version.',
     });
     expect(original).toEqual(snapshot);
   });

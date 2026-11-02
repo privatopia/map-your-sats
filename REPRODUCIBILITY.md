@@ -1,17 +1,17 @@
-# Reproducing a Chaingraph container release
+# Reproducing a Map Your Sats container release
 
-This is the canonical procedure for independently checking a Chaingraph
+This is the canonical procedure for independently checking a Map Your Sats
 container release. The normal deployment path is in
 [`docs/deployment.md`](docs/deployment.md). This procedure is for advanced
 users who want to verify the release files and rebuild one native platform.
 
-Chaingraph releases are signed by GitHub Actions. The Release workflow creates
+Map Your Sats releases are signed by GitHub Actions. The Release workflow creates
 GitHub artifact attestations (Sigstore-backed SLSA build provenance) for:
 
-1. `chaingraph-vX.Y.Z.release.json`, a small JSON mapping that binds the tag and
+1. `map-your-sats-vX.Y.Z.release.json`, a small JSON mapping that binds the tag and
    commit to one immutable OCI image index and its `linux/amd64` and
    `linux/arm64` image manifests;
-2. `chaingraph-vX.Y.Z-source.tar.gz`, a `git archive` of the tagged commit;
+2. `map-your-sats-vX.Y.Z-source.tar.gz`, a `git archive` of the tagged commit;
 3. `SHA256SUMS`, listing the two files above;
 4. the OCI image index in GHCR.
 
@@ -41,11 +41,11 @@ REPO=privatopia/map-your-sats
 mkdir "release-$TAG" && cd "release-$TAG"
 gh release download "$TAG" --repo "$REPO"
 sha256sum --check SHA256SUMS
-for file in SHA256SUMS chaingraph-"$TAG".release.json chaingraph-"$TAG"-source.tar.gz; do
+for file in SHA256SUMS map-your-sats-"$TAG".release.json map-your-sats-"$TAG"-source.tar.gz; do
   gh attestation verify "$file" --repo "$REPO" \
     --signer-workflow "$REPO/.github/workflows/release.yml"
 done
-MAPPING="$(pwd)/chaingraph-$TAG.release.json"
+MAPPING="$(pwd)/map-your-sats-$TAG.release.json"
 ```
 
 Reject the release if `SHA256SUMS` lists other files, a checksum differs, or any
@@ -65,7 +65,7 @@ The source archive is a `git archive` of that commit. Its uncompressed tar must
 match a local archive exactly:
 
 ```sh
-cmp <(gzip -dc "../release-$TAG/chaingraph-$TAG-source.tar.gz") \
+cmp <(gzip -dc "../release-$TAG/map-your-sats-$TAG-source.tar.gz") \
   <(git archive --format=tar --prefix="map-your-sats-${TAG#v}/" "$COMMIT")
 ```
 
@@ -145,7 +145,7 @@ release workflow:
 ```sh
 export IMAGE=ghcr.io/privatopia/map-your-sats
 export VERSION="${TAG#v}"
-export CHAINGRAPH_SOURCE_URL=https://github.com/privatopia/map-your-sats
+export MAPYOURSATS_SOURCE_URL=https://github.com/privatopia/map-your-sats
 export VCS_REF="$COMMIT"
 export SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$COMMIT")"
 docker buildx bake reproduce --no-cache --metadata-file local-build.json

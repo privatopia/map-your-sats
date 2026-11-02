@@ -23,7 +23,7 @@ Only test systems and data you own or are authorized to use. If a test exposes
 real private data, stop and mention that in the report without sending the
 data.
 
-Chaingraph is watch-only software for one trusted user on a trusted machine.
+Map Your Sats is watch-only software for one trusted user on a trusted machine.
 Its backend is not an authenticated multi-user service and public hosting is
 not supported. Reports about the browser app, backend proxy, encrypted storage,
 network isolation, read-only RPC controls or release artifacts are in scope.

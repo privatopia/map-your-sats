@@ -424,7 +424,7 @@ export function TransferOutcomes({
             <p className="muted">
               {importing
                 ? reason === 'unsupported' && entries.every((entry) => entry.recordType)
-                  ? 'Chaingraph does not support labels for these items.'
+                  ? 'Map Your Sats does not support labels for these items.'
                   : issueCopy[reason].hint
                 : reason === 'unsupported'
                   ? 'The selected destination does not use these label types.'

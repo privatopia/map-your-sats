@@ -43,7 +43,7 @@ try {
         PATH: process.env.PATH,
         HOME: process.env.HOME,
         NODE_OPTIONS: '--use-system-ca',
-        CHAINGRAPH_PROXY_TARGET: `http://${host}:${config.port}`,
+        MAPYOURSATS_PROXY_TARGET: `http://${host}:${config.port}`,
       },
     },
   );

@@ -1,18 +1,18 @@
 # MAPYOURSATS_* settings fall back to the CHAINGRAPH_* names used by earlier deployments.
-name: chaingraph
+name: map-your-sats
 services:
-  chaingraph:
-    image: ${MAPYOURSATS_IMAGE:-${CHAINGRAPH_IMAGE:-chaingraph:local}}
+  map-your-sats:
+    image: ${MAPYOURSATS_IMAGE:-${CHAINGRAPH_IMAGE:-map-your-sats:local}}
     build:
       context: .
       args:
-        CHAINGRAPH_SOURCE_URL: ${MAPYOURSATS_SOURCE_URL:-${CHAINGRAPH_SOURCE_URL:-}}
+        MAPYOURSATS_SOURCE_URL: ${MAPYOURSATS_SOURCE_URL:-${CHAINGRAPH_SOURCE_URL:-}}
         VCS_REF: ${MAPYOURSATS_REVISION:-${CHAINGRAPH_REVISION:-}}
     environment:
       NODE_ENV: production
       SERVER_HOST: 0.0.0.0
       SERVER_PORT: '3000'
-      CHAINGRAPH_NETWORK_CONFIG_DIR: /run/chaingraph
+      MAPYOURSATS_NETWORK_CONFIG_DIR: /run/map-your-sats
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-}
       SERVER_HANDLER_TIMEOUT_MS: ${SERVER_HANDLER_TIMEOUT_MS:-120000}
       MAX_RESPONSE_BYTES: ${MAX_RESPONSE_BYTES:-5242880}
@@ -21,7 +21,7 @@ services:
     volumes:
       - type: bind
         source: ${MAPYOURSATS_CONFIG_DIR:-${CHAINGRAPH_CONFIG_DIR:-./config}}
-        target: /run/chaingraph
+        target: /run/map-your-sats
         read_only: true
         bind:
           create_host_path: false

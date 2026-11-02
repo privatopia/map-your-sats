@@ -190,7 +190,7 @@ function ImportSettings({
           <SettingTitle
             label="Transaction memos / notes"
             htmlFor={id + '-transactions'}
-            hint="Save the source wallet's transaction text in Chaingraph Notes or Labels. Notes hold longer descriptions; Labels are short names shown beside transactions."
+            hint="Save the source wallet's transaction text in Map Your Sats Notes or Labels. Notes hold longer descriptions; Labels are short names shown beside transactions."
           />
           <select
             id={id + '-transactions'}
@@ -199,8 +199,8 @@ function ImportSettings({
               onChange({ transactionText: event.target.value as 'profile' | 'label' })
             }
           >
-            <option value="profile">Save as Chaingraph Notes</option>
-            <option value="label">Save as Chaingraph labels</option>
+            <option value="profile">Save as Map Your Sats Notes</option>
+            <option value="label">Save as Map Your Sats labels</option>
           </select>
         </div>
       ) : (
@@ -211,8 +211,8 @@ function ImportSettings({
                 label="File label text"
                 hint={
                   options.profile === 'btcpay'
-                    ? 'Each BTCPay label becomes one Chaingraph tag. Repeated records add multiple tags to the same transaction, address or output.'
-                    : 'Each transaction, address, output or key label is saved as a Chaingraph label. Punctuation stays part of the label; it is not split into tags.'
+                    ? 'Each BTCPay label becomes one Map Your Sats tag. Repeated records add multiple tags to the same transaction, address or output.'
+                    : 'Each transaction, address, output or key label is saved as a Map Your Sats label. Punctuation stays part of the label; it is not split into tags.'
                 }
               />
             </dt>
@@ -220,8 +220,8 @@ function ImportSettings({
               {options.profile === 'btcpay'
                 ? options.combineTagLabels
                   ? 'Save as tags and create a combined label'
-                  : 'Save as Chaingraph tags'
-                : 'Save as Chaingraph labels'}
+                  : 'Save as Map Your Sats tags'
+                : 'Save as Map Your Sats labels'}
             </dd>
           </div>
         </dl>
@@ -232,13 +232,13 @@ function ImportSettings({
             <dt>
               <SettingTitle
                 label="Address / output labels"
-                hint="Keeper supports multiple labels on an address or output. Each one becomes a Chaingraph tag, keeping the collection intact."
+                hint="Keeper supports multiple labels on an address or output. Each one becomes a Map Your Sats tag, keeping the collection intact."
               />
             </dt>
             <dd>
               {options.combineTagLabels
                 ? 'Save as tags and create a combined label'
-                : 'Save as Chaingraph tags'}
+                : 'Save as Map Your Sats tags'}
             </dd>
           </div>
         </dl>
@@ -341,7 +341,7 @@ function ExportSettings({
           <SettingTitle
             label="Transaction memos / notes"
             htmlFor={id + '-transactions'}
-            hint="Choose which Chaingraph field supplies the destination wallet's transaction memo or note. With Notes selected, a transaction's label is used when its Note is empty."
+            hint="Choose which Map Your Sats field supplies the destination wallet's transaction memo or note. With Notes selected, a transaction's label is used when its Note is empty."
           />
           <select
             id={id + '-transactions'}
@@ -351,7 +351,7 @@ function ExportSettings({
             }
           >
             <option value="note">Use Notes, then labels if empty</option>
-            <option value="label">Use Chaingraph labels</option>
+            <option value="label">Use Map Your Sats labels</option>
           </select>
         </div>
       ) : (
@@ -362,16 +362,16 @@ function ExportSettings({
                 label={options.profile === 'btcpay' ? 'BTCPay labels' : 'Labels to export'}
                 hint={
                   options.profile === 'btcpay'
-                    ? 'Each Chaingraph tag is exported as a separate label for BTCPay. Several tags on one transaction, address or output produce several records.'
-                    : 'Export Chaingraph labels on transactions, addresses and outputs. Notes are not included. Public-key labels can be included under More options.'
+                    ? 'Each Map Your Sats tag is exported as a separate label for BTCPay. Several tags on one transaction, address or output produce several records.'
+                    : 'Export Map Your Sats labels on transactions, addresses and outputs. Notes are not included. Public-key labels can be included under More options.'
                 }
               />
             </dt>
             <dd>
               {options.profile === 'btcpay'
                 ? options.includeEntityLabels
-                  ? 'Use Chaingraph tags and labels'
-                  : 'Use Chaingraph tags'
+                  ? 'Use Map Your Sats tags and labels'
+                  : 'Use Map Your Sats tags'
                 : options.includeKeyLabels
                   ? 'Transaction, address, output and key labels'
                   : 'Transaction, address and output labels'}
@@ -385,13 +385,13 @@ function ExportSettings({
             <dt>
               <SettingTitle
                 label="Address / output labels"
-                hint="Each Chaingraph tag becomes one Keeper label. Multiple tags are exported as separate records for the same address or output."
+                hint="Each Map Your Sats tag becomes one Keeper label. Multiple tags are exported as separate records for the same address or output."
               />
             </dt>
             <dd>
               {options.includeEntityLabels
-                ? 'Use Chaingraph tags and labels'
-                : 'Use Chaingraph tags'}
+                ? 'Use Map Your Sats tags and labels'
+                : 'Use Map Your Sats tags'}
             </dd>
           </div>
         </dl>
@@ -518,7 +518,7 @@ function ReviewControls({
               ? 'Shorten over-limit values for this destination'
               : 'Shorten over-limit values'}
           </label>
-          {exporting && <span className="muted">Full text stays in Chaingraph.</span>}
+          {exporting && <span className="muted">Full text stays in Map Your Sats.</span>}
         </div>
       )}
     </div>

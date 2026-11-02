@@ -40,14 +40,14 @@ partial discovery and a continue action, with no completeness percentage,
 because a watch-only wallet cannot know about addresses beyond its scanned gap
 (Sparrow FAQ). When selected outputs carry different recorded sources, one
 sentence notes that combining them in an ordinary spend would publish that link
-(Sparrow, spending privately). Chaingraph has no spend composer, coin selection,
+(Sparrow, spending privately). Map Your Sats has no spend composer, coin selection,
 PSBT, signing or broadcast, and never claims a privacy score.
 
 Counterparty labels such as "Exchange A withdrawal" are personal annotations on a
 receipt. They do not attribute address ownership, and labelling one output never
 implies the other outputs of that transaction belong to the same party. No
 public entity or exchange dataset is consulted or bundled. Review decisions and
-tags are Chaingraph-specific encrypted data and are deliberately not exported as
+tags are Map Your Sats-specific encrypted data and are deliberately not exported as
 BIP329 records; BIP329 carries labels only.
 
 ## Sources

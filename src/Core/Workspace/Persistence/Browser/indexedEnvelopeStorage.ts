@@ -27,7 +27,7 @@ export function indexedEnvelopeStorage(factory: IDBFactory): EnvelopeStorage {
         settled = true;
         reject(
           new Error(
-            'Encrypted browser storage did not open. Close other Chaingraph tabs and retry.',
+            'Encrypted browser storage did not open. Close other Map Your Sats tabs and retry.',
           ),
         );
       }, 10000);

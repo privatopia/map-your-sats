@@ -190,7 +190,7 @@ describe('release library', () => {
   });
 
   it('refuses to release from an unprotected default branch', async () => {
-    const directory = '/synthetic/chaingraph';
+    const directory = '/synthetic/map-your-sats';
     const response = (stdout = '', status = 0, stderr = '') => ({ stderr, status, stdout });
 
     await expect(
@@ -240,7 +240,7 @@ describe('release library', () => {
         'git@github.com:privatopia/map-your-sats.git\ngit@evilgithub.com:privatopia/map-your-sats.git\n',
     },
   ])('refuses $name on origin', async ({ fetchUrls, pushUrls }) => {
-    const directory = '/synthetic/chaingraph';
+    const directory = '/synthetic/map-your-sats';
     const response = (stdout = '', status = 0, stderr = '') => ({ stderr, status, stdout });
 
     await expect(
@@ -424,7 +424,7 @@ describe('release library', () => {
     let sleeps = 0;
     const response = (stdout = '', status = 0, stderr = '') => ({ stderr, status, stdout });
     const draft = {
-      assets: [{ name: 'chaingraph-v0.2.0.release.json' }],
+      assets: [{ name: 'map-your-sats-v0.2.0.release.json' }],
       isDraft: true,
       isPrerelease: false,
       tagName: 'v0.2.0',
@@ -433,7 +433,7 @@ describe('release library', () => {
 
     const release = await waitForReleaseDraft(
       {
-        cwd: '/synthetic/chaingraph',
+        cwd: '/synthetic/map-your-sats',
         runner: {
           run(command: string, args: string[]) {
             const invocation = [command, ...args].join(' ');
@@ -493,7 +493,7 @@ describe('release library', () => {
   });
 
   it('requires a default-branch push check before tagging', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'chaingraph-release-check-test-'));
+    const directory = await mkdtemp(join(tmpdir(), 'map-your-sats-release-check-test-'));
     const pullHead = '2'.repeat(40);
     const mergeCommit = '3'.repeat(40);
     const branch = 'release/v0.2.0';
@@ -626,7 +626,7 @@ describe('release library', () => {
   it('refuses a remote tag object that differs from the verified local tag', async () => {
     const localTagOid = '4'.repeat(40);
     const remoteTagOid = '5'.repeat(40);
-    const { runner } = resumeAfterMerge('/synthetic/chaingraph', (invocation) => {
+    const { runner } = resumeAfterMerge('/synthetic/map-your-sats', (invocation) => {
       if (invocation === 'git ls-remote origin refs/tags/v0.2.0') {
         return response(`${remoteTagOid}\trefs/tags/v0.2.0\n`);
       }
@@ -636,7 +636,7 @@ describe('release library', () => {
 
     await expect(
       runReleaseCli(['0.2.0', '--dry-run'], {
-        cwd: '/synthetic/chaingraph',
+        cwd: '/synthetic/map-your-sats',
         isTTY: false,
         runner,
         write: () => {},
@@ -645,7 +645,7 @@ describe('release library', () => {
   });
 
   it('runs without a maintainer key and verifies checksums and attestations before publishing', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'chaingraph-release-finish-test-'));
+    const directory = await mkdtemp(join(tmpdir(), 'map-your-sats-release-finish-test-'));
     try {
       const assets = releaseFixture();
       const { commands, runner } = resumeAfterMerge(directory, finishedRelease(assets));
@@ -688,7 +688,7 @@ describe('release library', () => {
   });
 
   it('stops before attestation checks or publication when a release file differs from SHA256SUMS', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'chaingraph-release-tamper-test-'));
+    const directory = await mkdtemp(join(tmpdir(), 'map-your-sats-release-tamper-test-'));
     try {
       const assets = releaseFixture();
       assets.contents[assets.names.sourceArchive] = 'substituted archive';
@@ -712,7 +712,7 @@ describe('release library', () => {
   });
 
   it('refuses to publish when a GitHub attestation does not verify', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'chaingraph-release-attest-test-'));
+    const directory = await mkdtemp(join(tmpdir(), 'map-your-sats-release-attest-test-'));
     try {
       const assets = releaseFixture();
       const finish = finishedRelease(assets);
@@ -740,7 +740,7 @@ describe('release library', () => {
   });
 
   it('keeps preparation dry-runs read-only through the command seam', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'chaingraph-release-test-'));
+    const directory = await mkdtemp(join(tmpdir(), 'map-your-sats-release-test-'));
     const commands: string[] = [];
     const writes: string[] = [];
     const commit = '1'.repeat(40);
@@ -827,7 +827,7 @@ describe('release library', () => {
   });
 
   it('previews abort without closing the PR or deleting branches', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'chaingraph-abort-test-'));
+    const directory = await mkdtemp(join(tmpdir(), 'map-your-sats-abort-test-'));
     const commands: string[] = [];
     const writes: string[] = [];
     const base = '1'.repeat(40);

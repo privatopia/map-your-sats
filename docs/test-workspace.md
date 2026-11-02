@@ -1,6 +1,6 @@
 # Test workspace with made-up data
 
-A ready-made encrypted workspace for trying Chaingraph without a node and
+A ready-made encrypted workspace for trying Map Your Sats without a node and
 without real wallets. It holds nine wallets, 83 transactions over about two
 years and the labels a careful user would have recorded, so Provenance, the
 Flow view and the KYC/noKYC colours have something to show straight away. Its
@@ -42,7 +42,7 @@ because every encryption uses a fresh salt and IV.
 
 ## Import it
 
-1. Start Chaingraph (`npm run dev`). No backend network needs to be configured.
+1. Start Map Your Sats (`npm run dev`). No backend network needs to be configured.
 2. On the Workspaces screen choose **Open file** and pick the generated file.
 3. Enter the password **`test-workspace`**.
 

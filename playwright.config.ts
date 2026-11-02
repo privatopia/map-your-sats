@@ -6,7 +6,7 @@ import { productEnv } from './server/environmentNames';
 
 const port = Number(productEnv(process.env, 'E2E_PORT') ?? 4173);
 if (!Number.isInteger(port) || port < 1024 || port > 65535)
-  throw new Error('CHAINGRAPH_E2E_PORT must be an integer between 1024 and 65535.');
+  throw new Error('MAPYOURSATS_E2E_PORT must be an integer between 1024 and 65535.');
 const origin = `http://127.0.0.1:${port}`;
 const preview = productEnv(process.env, 'E2E_PREVIEW') === '1';
 const cache = path.join(os.homedir(), '.cache/ms-playwright');
@@ -39,7 +39,7 @@ export default defineConfig({
   },
   webServer: {
     // React Compiler now runs in both modes, so the dev run exercises compiled
-    // output too. CHAINGRAPH_E2E_PREVIEW=1 builds and serves the production
+    // output too. MAPYOURSATS_E2E_PREVIEW=1 builds and serves the production
     // bundle instead, which additionally covers minification and chunking.
     command: preview
       ? `npm exec vite -- build && npm exec vite -- preview --host 127.0.0.1 --port ${port} --strictPort`

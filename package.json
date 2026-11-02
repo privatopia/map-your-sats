@@ -1,5 +1,5 @@
 {
-  "name": "chaingraph",
+  "name": "map-your-sats",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -16,7 +16,7 @@
     "start:live": "node --use-system-ca --import tsx server/index.ts",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "test:e2e:prod": "CHAINGRAPH_E2E_PREVIEW=1 playwright test",
+    "test:e2e:prod": "MAPYOURSATS_E2E_PREVIEW=1 playwright test",
     "lint": "oxlint --config .oxlintrc.json src server scripts tests *.config.ts",
     "lint:fix": "oxlint --config .oxlintrc.json --fix src server scripts tests",
     "check:compiler": "node scripts/check-react-compiler.mjs",

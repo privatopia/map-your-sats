@@ -1,6 +1,6 @@
-# Using Chaingraph
+# Using Map Your Sats
 
-Chaingraph is watch-only. You can import public wallet information, inspect
+Map Your Sats is watch-only. You can import public wallet information, inspect
 transactions and organize your own observations without ever supplying a seed or
 private key. Amounts are shown in BTC with eight decimals grouped for reading,
 for example `0.00 025 000 BTC`; hover an amount for its exact satoshi value.
@@ -59,7 +59,7 @@ export dialog for the whole workspace. In Wallet, **Import wallet metadata** and
 scoped to the selected wallet. You can also choose selected
 entities. Select the source or destination software to use its field meanings:
 
-| Software                 | Imported into Chaingraph                                              | Exported by default                                                 |
+| Software                 | Imported into Map Your Sats                                              | Exported by default                                                 |
 | ------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Generic BIP329 / Sparrow | Literal entity labels                                                 | Populated entity labels                                             |
 | BTCPay Server            | Each repeated label becomes a tag; existing entity labels stay intact | One record per tag membership                                       |
@@ -140,7 +140,7 @@ clearing through other wallets is not promised.
 
 BlueWallet is available only on mainnet for the audited release. Keeper exports
 require one selected wallet: **Import into the matching wallet in Keeper**.
-Chaingraph exports origin-free records rather than inventing a descriptor with
+Map Your Sats exports origin-free records rather than inventing a descriptor with
 an unknown master fingerprint or derivation path.
 
 BIP329 files do not preserve icons, bookmarks, tag colors/descriptions, layout,
@@ -443,7 +443,7 @@ address type, extended public key, derivation path and key counts. It contains
 no private keys, but it identifies the whole wallet: treat it like an xpub and do
 not post it anywhere.
 
-In Chaingraph, open **Add wallet**, switch to **LND / Umbrel**, paste the JSON or
+In Map Your Sats, open **Add wallet**, switch to **LND / Umbrel**, paste the JSON or
 use **Load file**, choose a name and select **Review accounts**. The review lists
 one wallet per account (for example `Umbrel LND · nested`, `· segwit` and
 `· taproot`, all in one color), accounts that are skipped and why, and the
@@ -471,7 +471,7 @@ accepts `hybrid` as a type.
 
 Channel opens, cooperative closes and force-close sweeps involve Lightning
 channel scripts that are not part of these wallets. They appear as transactions
-with your wallet's inputs or outputs next to outputs Chaingraph does not
+with your wallet's inputs or outputs next to outputs Map Your Sats does not
 recognize.
 
 ### Review a wallet
@@ -680,7 +680,7 @@ turns periodic checks on or off; explicit Refresh and first-import refresh remai
 
 Labels and counterparties are your annotations, not proven identities. **No wallet match**
 means no match to discovered addresses. A co-spend warning describes the link
-spending selected outputs together would publish; Chaingraph has no coin selection,
+spending selected outputs together would publish; Map Your Sats has no coin selection,
 signing or broadcast. Hiding amounts and balances is a separate planned feature.
 
 ## Analysis
@@ -914,7 +914,7 @@ investigation grows large.
   backend's configuration directory and restart. Core and Electrum must serve
   the same chain.
 - **Transaction unavailable**: the node may lack the transaction or `txindex`;
-  Chaingraph also tries the Electrum server.
+  Map Your Sats also tries the Electrum server.
 - **Incomplete history**: a bound was reached. Do not infer "no activity" from
   data that could not be loaded.
 - **Autosave failed**: export the unlocked workspace immediately. Another tab

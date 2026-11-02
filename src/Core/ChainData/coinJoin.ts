@@ -367,7 +367,7 @@ export function detectCoinJoin(tx: CoinJoinCandidate): CoinJoinKind | undefined 
   return undefined;
 }
 
-// Chaingraph transaction model.
+// Map Your Sats transaction model.
 
 function scriptTypeOf(output: TxOutputDetails): CoinJoinScriptType {
   if (isOpReturn(output.scriptPubKey.hex)) return 'op_return';

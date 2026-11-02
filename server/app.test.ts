@@ -773,7 +773,7 @@ describe('Core stale keep-alive transport', () => {
 describe('optional exact-outpoint spender lookup', () => {
   const options = { mempool_only: false, return_spending_tx: false };
   const outputs = [{ txid: hash, vout: 0 }];
-  const enabled = { CHAINGRAPH_USE_TXOSPENDERINDEX: 'true' };
+  const enabled = { MAPYOURSATS_USE_TXOSPENDERINDEX: 'true' };
   it('is absent from discovery by default and rejects direct calls before touching upstreams', async () => {
     const f = await fixture();
     expect(await (await fetch(`${f.base}/api/networks`)).json()).toEqual({

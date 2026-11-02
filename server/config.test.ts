@@ -40,16 +40,16 @@ describe('isolated runtime network configuration', () => {
       BITCOIN_RPC_PASSWORD: 'different-password',
       CORE_RPC_MAX_CONCURRENCY: '2',
       FULCRUM_MAX_CONCURRENCY: '3',
-      CHAINGRAPH_USE_TXOSPENDERINDEX: 'true',
+      MAPYOURSATS_USE_TXOSPENDERINDEX: 'true',
     };
     await writeFile(path.join(dir, '.env.mainnet'), text(main));
     await writeFile(path.join(dir, '.env.testnet4'), text(test));
     const before = process.env.BITCOIN_RPC_PASSWORD;
     const config = loadEnvironment({
       ...values('ignored-ambient'),
-      CHAINGRAPH_NETWORK_CONFIG_DIR: dir,
+      MAPYOURSATS_NETWORK_CONFIG_DIR: dir,
       SERVER_PORT: '4321',
-      CHAINGRAPH_USE_TXOSPENDERINDEX: 'true',
+      MAPYOURSATS_USE_TXOSPENDERINDEX: 'true',
     });
     expect(Object.keys(config.networks)).toEqual(['mainnet', 'testnet4']);
     expect(config.port).toBe(4321);
@@ -79,12 +79,12 @@ describe('isolated runtime network configuration', () => {
     for (const network of ['mainnet', 'testnet4'] as const) {
       const dir = await directory();
       expect(() =>
-        loadEnvironment({ ...values(network), CHAINGRAPH_NETWORK_CONFIG_DIR: dir }),
+        loadEnvironment({ ...values(network), MAPYOURSATS_NETWORK_CONFIG_DIR: dir }),
       ).toThrow('No network configuration found');
       await writeFile(path.join(dir, `.env.${network}`), text(values(network)));
-      expect(Object.keys(loadEnvironment({ CHAINGRAPH_NETWORK_CONFIG_DIR: dir }).networks)).toEqual(
-        [network],
-      );
+      expect(
+        Object.keys(loadEnvironment({ MAPYOURSATS_NETWORK_CONFIG_DIR: dir }).networks),
+      ).toEqual([network]);
     }
   });
   it('rejects filename/network mismatches and partial configuration rather than borrowing another pair', async () => {
@@ -94,7 +94,7 @@ describe('isolated runtime network configuration', () => {
       path.join(dir, '.env.testnet4'),
       text({ ...values('testnet4'), BITCOIN_NETWORK: 'mainnet' }),
     );
-    expect(() => loadEnvironment({ CHAINGRAPH_NETWORK_CONFIG_DIR: dir })).toThrow(
+    expect(() => loadEnvironment({ MAPYOURSATS_NETWORK_CONFIG_DIR: dir })).toThrow(
       'Invalid testnet4 configuration file',
     );
     await writeFile(
@@ -102,7 +102,7 @@ describe('isolated runtime network configuration', () => {
       'FULCRUM_HOST=testnet4.invalid\nFULCRUM_PORT=51002',
     );
     expect(() =>
-      loadEnvironment({ ...values('mainnet'), CHAINGRAPH_NETWORK_CONFIG_DIR: dir }),
+      loadEnvironment({ ...values('mainnet'), MAPYOURSATS_NETWORK_CONFIG_DIR: dir }),
     ).toThrow('Invalid testnet4 configuration file');
   });
   it('retains cookie authentication and reports malformed or oversized files without their contents', async () => {
@@ -115,7 +115,7 @@ describe('isolated runtime network configuration', () => {
       text({ ...env, BITCOIN_RPC_COOKIE_FILE: '/run/cookies/mainnet.cookie' }),
     );
     expect(
-      loadEnvironment({ CHAINGRAPH_NETWORK_CONFIG_DIR: dir }).networks.mainnet?.coreCookieFile,
+      loadEnvironment({ MAPYOURSATS_NETWORK_CONFIG_DIR: dir }).networks.mainnet?.coreCookieFile,
     ).toBe('/run/cookies/mainnet.cookie');
     await writeFile(
       path.join(dir, '.env.mainnet'),
@@ -124,16 +124,16 @@ describe('isolated runtime network configuration', () => {
         BITCOIN_RPC_URL: 'https://private-user:private-password@private.invalid',
       }),
     );
-    expect(() => loadEnvironment({ CHAINGRAPH_NETWORK_CONFIG_DIR: dir })).toThrow(
+    expect(() => loadEnvironment({ MAPYOURSATS_NETWORK_CONFIG_DIR: dir })).toThrow(
       /^Invalid mainnet configuration file$/,
     );
     await writeFile(path.join(dir, '.env.mainnet'), 'secret'.repeat(12000));
-    expect(() => loadEnvironment({ CHAINGRAPH_NETWORK_CONFIG_DIR: dir })).toThrow(
+    expect(() => loadEnvironment({ MAPYOURSATS_NETWORK_CONFIG_DIR: dir })).toThrow(
       /^Unable to load mainnet configuration file$/,
     );
     await rm(path.join(dir, '.env.mainnet'));
     await mkdir(path.join(dir, '.env.mainnet'));
-    expect(() => loadEnvironment({ CHAINGRAPH_NETWORK_CONFIG_DIR: dir })).toThrow(
+    expect(() => loadEnvironment({ MAPYOURSATS_NETWORK_CONFIG_DIR: dir })).toThrow(
       /^Unable to load mainnet configuration file$/,
     );
   });
@@ -162,18 +162,20 @@ describe('isolated runtime network configuration', () => {
       expect(
         loadNetworkConfig('mainnet', {
           ...values('mainnet'),
-          CHAINGRAPH_USE_TXOSPENDERINDEX: setting,
+          MAPYOURSATS_USE_TXOSPENDERINDEX: setting,
         }).useTxoSpenderIndex,
       ).toBe(false);
     expect(
-      loadNetworkConfig('mainnet', { ...values('mainnet'), CHAINGRAPH_USE_TXOSPENDERINDEX: 'true' })
-        .useTxoSpenderIndex,
+      loadNetworkConfig('mainnet', {
+        ...values('mainnet'),
+        MAPYOURSATS_USE_TXOSPENDERINDEX: 'true',
+      }).useTxoSpenderIndex,
     ).toBe(true);
     for (const setting of ['', '1', 'TRUE', 'yes'])
       expect(() =>
         loadNetworkConfig('mainnet', {
           ...values('mainnet'),
-          CHAINGRAPH_USE_TXOSPENDERINDEX: setting,
+          MAPYOURSATS_USE_TXOSPENDERINDEX: setting,
         }),
       ).toThrow('MAPYOURSATS_USE_TXOSPENDERINDEX');
   });

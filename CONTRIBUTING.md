@@ -1,6 +1,6 @@
 # Contributing
 
-Chaingraph is a watch-only Bitcoin workbench. The browser owns workspaces,
+Map Your Sats is a watch-only Bitcoin workbench. The browser owns workspaces,
 wallets, scanning and encryption; the server is a bounded read-only bridge.
 Read [docs/architecture.md](docs/architecture.md) before changing a module
 boundary, and keep chain observations, user annotations and heuristic
@@ -83,7 +83,7 @@ npm run test:production       # the above plus a narrow browser runtime check
 npm run test:e2e              # small smoke suite: the app renders and a workspace opens
 ```
 
-`CHAINGRAPH_SMOKE_URL` selects another origin. The browser runtime check covers
+`MAPYOURSATS_SMOKE_URL` selects another origin. The browser runtime check covers
 the real encryption worker under production CSP, the Flow view rendering and
 encrypted save/reload/unlock/export with synthetic data. It does not establish
 visual usability. Browser and screenshot validation happen only on explicit
@@ -98,7 +98,7 @@ Each checkout needs its own `npm ci` and test output; do not symlink
 rather than silently testing another checkout, so assign distinct ports:
 
 ```sh
-CHAINGRAPH_E2E_PORT=4176 CHAINGRAPH_GRAPH_TEST_PORT=4186 npm run test:e2e
+MAPYOURSATS_E2E_PORT=4176 MAPYOURSATS_GRAPH_TEST_PORT=4186 npm run test:e2e
 ```
 
 Defaults are 4173 (app) and 4184 (renderer fixture). Run one browser suite at a
@@ -109,7 +109,7 @@ For an **additional UI** against a running backend, verify its listener and
 frontend-only preview:
 
 ```sh
-CHAINGRAPH_PROXY_TARGET=http://127.0.0.1:4400 \
+MAPYOURSATS_PROXY_TARGET=http://127.0.0.1:4400 \
   node --use-system-ca node_modules/vite/bin/vite.js --host 127.0.0.1 --port 3103 --strictPort
 ```
 

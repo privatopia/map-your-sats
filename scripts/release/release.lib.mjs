@@ -195,8 +195,8 @@ export function validateIndex(raw, mapping) {
  * artifact attestation, and SHA256SUMS lists the other two. */
 export function releaseAssetNames(tag) {
   return {
-    mapping: `chaingraph-${tag}.release.json`,
-    sourceArchive: `chaingraph-${tag}-source.tar.gz`,
+    mapping: `map-your-sats-${tag}.release.json`,
+    sourceArchive: `map-your-sats-${tag}-source.tar.gz`,
     checksums: 'SHA256SUMS',
   };
 }
@@ -661,7 +661,7 @@ async function preparePullRequest(runtime, options, reporter, repository) {
       inherit: !options.json,
     });
   }
-  const bodyDirectory = await mkdtemp(join(tmpdir(), 'chaingraph-release-'));
+  const bodyDirectory = await mkdtemp(join(tmpdir(), 'map-your-sats-release-'));
   const bodyPath = join(bodyDirectory, 'pull-request.md');
   await writeFile(
     bodyPath,
@@ -810,7 +810,7 @@ async function createOrPushTag(runtime, options, reporter, commit) {
   );
   if (approved !== true) return false;
   if (!localTag) {
-    run(runtime, 'git', ['tag', '-a', '-m', `Chaingraph ${options.tag}`, options.tag, commit], {
+    run(runtime, 'git', ['tag', '-a', '-m', `Map Your Sats ${options.tag}`, options.tag, commit], {
       inherit: !options.json,
     });
     verifyAnnotatedTag(runtime, options.tag);

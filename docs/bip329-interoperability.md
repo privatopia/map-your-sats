@@ -119,7 +119,7 @@ resolution, not persisted as per-account labels.
 | Empty label import               | Empty and missing labels are skipped                                | Blank labels are skipped                                                     |
 
 Sparrow can apply frozen-output `spendable` records independently of labels.
-Chaingraph should report those fields as unsupported rather than translating
+Map Your Sats should report those fields as unsupported rather than translating
 them into chain observations. Missing-label rows in Sparrow exports are normal,
 not necessarily malformed records.
 
@@ -130,10 +130,10 @@ not necessarily malformed records.
 | Repeated references          | The last transaction memo replaces earlier values                           | Distinct strings are stored separately; the transaction screen uses one note and editing it replaces the collection                      |
 | Separator parsing            | None; punctuation remains literal                                           | None; each repeated address/output label is a complete string                                                                            |
 | Origin                       | Ignored                                                                     | Normalized descriptor equality with the selected wallet; missing origin is assigned to that wallet, without a reference-membership check |
-| Empty label import           | Explicit empty string clears the memo; omitted label is ignored             | No portable clear contract established; retain Chaingraph's explicit-clear policy                                                        |
+| Empty label import           | Explicit empty string clears the memo; omitted label is ignored             | No portable clear contract established; retain Map Your Sats' explicit-clear policy                                                        |
 | Exported information         | Transaction memos only; separate address labels and UTXO memos are excluded | `type`, `ref`, `label`, `origin`; label colors, descriptions and internal system flags are excluded                                      |
 | Destination limits           | No explicit label/file/record cap found in the audited path                 | No explicit label/file/record cap found in the audited path                                                                              |
-| Supported Chaingraph network | Mainnet only in the audited release                                         | Mainnet and testnet4 source integration; not live validated                                                                              |
+| Supported Map Your Sats network | Mainnet only in the audited release                                         | Mainnet and testnet4 source integration; not live validated                                                                              |
 
 BlueWallet's released watch-only validation uses mainnet address/key encodings;
 testnet4 support is an open feature request. Disable that named destination in
@@ -141,15 +141,15 @@ a testnet4 workspace with a short explanation. Transaction-only JSONL cannot
 prove its originating network from references alone. Imports must retain a
 visible source-network context rather than promise detection from transaction
 IDs. Absence of an explicit external limit is not a promise of unlimited runtime
-capacity; Chaingraph's own safety budgets still apply.
+capacity; Map Your Sats' own safety budgets still apply.
 
 Keeper expects an abbreviated wallet descriptor as origin. An account xpub does
-not supply the missing master fingerprint and origin path, so Chaingraph must
+not supply the missing master fingerprint and origin path, so Map Your Sats must
 not fabricate that descriptor. For example, a mixed Personal/Business export
 with no origins, imported while Keeper's Personal wallet is open, is stored as
 Personal metadata even for unrelated Business references. This affects metadata
 association, not keys or funds. The accepted export rule is one selected
-Chaingraph wallet, with metadata associated through known wallet addresses and
+Map Your Sats wallet, with metadata associated through known wallet addresses and
 loaded transactions, and the instruction to import into the matching Keeper
 wallet. Show exclusions where the loaded evidence does not establish an
 association. Whole-workspace Generic BIP329 export remains available.
@@ -222,7 +222,7 @@ expanded to research one or two additional widely used wallets/tools.
 
 ## Implemented profile projections
 
-Keep Chaingraph labels, notes, tags, icons and bookmarks separate. Treat BIP329
+Keep Map Your Sats labels, notes, tags, icons and bookmarks separate. Treat BIP329
 as a projection selected for a destination. Do not automatically split arbitrary
 punctuation, assume repeated references always mean tags, or promise lossless
 rich-metadata round trips through other wallets.

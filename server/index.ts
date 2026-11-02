@@ -6,11 +6,11 @@ try {
   const { app, close } = createApp(config);
   const server = app.listen(config.port, config.host, () => {
     console.log(
-      `ChainGraph listening on port ${config.port} (${Object.keys(config.networks).join(', ')})`,
+      `Map Your Sats listening on port ${config.port} (${Object.keys(config.networks).join(', ')})`,
     );
   });
   server.on('error', () => {
-    console.error('Unable to start ChainGraph HTTP server');
+    console.error('Unable to start Map Your Sats HTTP server');
     close();
     process.exitCode = 1;
   });
@@ -31,6 +31,6 @@ try {
   process.once('SIGTERM', stop);
 } catch {
   // Config values and underlying exception strings may contain credentials.
-  console.error('Unable to start ChainGraph: check server configuration');
+  console.error('Unable to start Map Your Sats: check server configuration');
   process.exitCode = 1;
 }

@@ -1,6 +1,6 @@
 # Architecture
 
-Chaingraph is a browser-owned investigation workspace in front of a bounded,
+Map Your Sats is a browser-owned investigation workspace in front of a bounded,
 read-only bridge to Bitcoin Core RPC and the Electrum protocol. The server has no
 database, chain index, wallet import or workspace cache. Everything a user
 creates lives in the browser, encrypted at rest.
@@ -236,7 +236,7 @@ counterparty association references.
 ## Backend: networks and the read-only bridge
 
 `loadEnvironment` discovers `.env.mainnet` and `.env.testnet4` in
-`CHAINGRAPH_NETWORK_CONFIG_DIR` (default: working directory), parses each file
+`MAPYOURSATS_NETWORK_CONFIG_DIR` (default: working directory), parses each file
 into an immutable per-network configuration and requires at least one. Upstream
 credentials never enter `process.env`; `.env` and `.env.live` are not read. An
 optional `BITCOIN_NETWORK` in a file must match its name. Shared HTTP settings
@@ -270,7 +270,7 @@ path, preventing an HTML fallback from inheriting immutable caching.
 
 ### Optional exact-output spender lookup
 
-`CHAINGRAPH_USE_TXOSPENDERINDEX=true` in a network file lets the server pass
+`MAPYOURSATS_USE_TXOSPENDERINDEX=true` in a network file lets the server pass
 `gettxspendingprevout` (Core 31+) for up to 500 deduplicated outpoints, with
 `mempool_only:false, return_spending_tx:false`, and raises that network's body
 limit to 64 KiB. Discovery advertises the opt-in, not index health. Failures
@@ -570,7 +570,7 @@ Flow is the 2D transaction explorer from am-i-exposed (MIT), vendored under
 
 - **Vendored, not rebuilt.** The explorer already solves click-to-expand
   layout, port rows, connection search and auto-trace for one transaction at a
-  time. Vendoring keeps it diffable against upstream; chaingraph owns only the
+  time. Vendoring keeps it diffable against upstream; Map Your Sats owns only the
   contract, the adapter and a few documented seams.
 - **One data seam.** `explorerContract.ts` is everything the explorer sees: a
   `GraphExpansionFetcher` for transactions, outspends and address history, and

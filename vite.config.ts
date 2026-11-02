@@ -6,7 +6,7 @@ const { version } = JSON.parse(readFileSync(new URL('./package.json', import.met
 const defaultSource = 'https://github.com/privatopia/map-your-sats';
 const source = productEnv(process.env, 'SOURCE_URL') ?? defaultSource;
 if (source && !/^https:\/\/github\.com\/[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+\/?$/.test(source))
-  throw new Error('CHAINGRAPH_SOURCE_URL must be an HTTPS GitHub repository URL.');
+  throw new Error('MAPYOURSATS_SOURCE_URL must be an HTTPS GitHub repository URL.');
 export default defineConfig({
   plugins: [
     react({

@@ -1,6 +1,6 @@
 # Previous outputs and the Core 31 spender index
 
-How Chaingraph obtains input values without loading every parent, and how the
+How Map Your Sats obtains input values without loading every parent, and how the
 optional `txospenderindex` lookup works. Verified against the Bitcoin Core 31.0
 RPC documentation and the `v31.0` source tag; later versions may differ.
 
@@ -9,7 +9,7 @@ RPC documentation and the `v31.0` source tag; later versions may differ.
 `getrawtransaction` at verbosity 2 returns `vin[].prevout` (value, script,
 optional address, creation height, coinbase flag) from the spending block's undo
 data. One request for a 327-input CoinJoin returned all 327 input values and
-scripts (432 KB) instead of requiring 113 parent downloads. Chaingraph requests
+scripts (432 KB) instead of requiring 113 parent downloads. Map Your Sats requests
 verbosity 2, falls back to verbosity 1 when a node reports prevouts unavailable,
 and then to Electrum's `blockchain.transaction.get`.
 
@@ -33,7 +33,7 @@ transactions in one block but is too large for single lookups and is not used.
 Core 31 adds `txospenderindex`, mapping exact outpoints to spending
 transactions. The RPC takes an array of `{txid, vout}` and an options object;
 `mempool_only` and `return_spending_tx` are option fields, not positional
-booleans. Chaingraph sends `{ mempool_only: false, return_spending_tx: false }`
+booleans. Map Your Sats sends `{ mempool_only: false, return_spending_tx: false }`
 so confirmed coverage is required and spenders are loaded through the normal
 validated transaction path. Rows echo `txid`/`vout` and add `spendingtxid`
 (plus `blockhash` for confirmed spends).
@@ -54,7 +54,7 @@ Behaviour that shapes the integration:
 
 ## Integration
 
-`CHAINGRAPH_USE_TXOSPENDERINDEX=true` in a network file opts that network in and
+`MAPYOURSATS_USE_TXOSPENDERINDEX=true` in a network file opts that network in and
 is advertised in `/api/networks` as configuration, not health. The server
 allowlists only the fixed options, 1 to 500 canonical deduplicated outpoints
 with non-negative 32-bit indexes, validates that reply rows correlate exactly,

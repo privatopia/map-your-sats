@@ -1,6 +1,6 @@
 const errorMessages = {
   'unsupported-format':
-    'Unsupported encrypted workspace format, compression or encryption settings. Use a compatible Chaingraph version; the original has not been changed.',
+    'Unsupported encrypted workspace format, compression or encryption settings. Use a compatible Map Your Sats version; the original has not been changed.',
   'invalid-envelope': 'Invalid encrypted workspace fields or encoding.',
   'compression-unavailable':
     'This browser does not support workspace gzip compression. Use a browser with CompressionStream and DecompressionStream support; your saved workspace has not been changed.',
