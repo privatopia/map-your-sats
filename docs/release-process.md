@@ -11,14 +11,23 @@ should use [REPRODUCIBILITY.md](../REPRODUCIBILITY.md).
 `package.json` is the version authority. Keep both `package-lock.json` version
 fields and the changelog in sync.
 
-A PGP-signed annotated `vX.Y.Z` Git tag authenticates the source. A small
-PGP-signed release mapping binds that tag and commit to the immutable OCI index
-and the explicit `linux/amd64` and `linux/arm64` image manifests. The same
-OpenPGP key signs both documents. Its public key must be published on the GitHub
-repository owner's account so automation can verify the tag.
+An annotated `vX.Y.Z` Git tag names the source commit. Releases are signed by
+GitHub Actions, not by a maintainer key: the Release workflow creates
+[GitHub artifact attestations](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations)
+(Sigstore-backed SLSA build provenance, issued through the workflow's OIDC
+identity) for every release file and for the container image. The release files
+are:
 
-Mutable GHCR tags and GitHub OIDC provenance are supplementary. They are not
-canonical release authority.
+- `chaingraph-vX.Y.Z.release.json`, a small mapping that binds the tag and
+  commit to the immutable OCI index and the explicit `linux/amd64` and
+  `linux/arm64` image manifests;
+- `chaingraph-vX.Y.Z-source.tar.gz`, a `git archive` of the tagged commit;
+- `SHA256SUMS`, listing the other two files.
+
+The image attestation is stored next to the image in GHCR. Mutable GHCR tags are
+convenience pointers, not release authority. Reproducible builds remain the
+independent check that the published image matches the source; see
+[REPRODUCIBILITY.md](../REPRODUCIBILITY.md).
 
 ## Guided release command
 
@@ -30,13 +39,13 @@ npm run release -- 0.2.0
 
 The command is resumable. It derives its state from Git, GitHub and the
 registry, so re-run the same command after a pull request merge, a workflow
-wait or a signing checkpoint. Its ignored status report is written to
+wait or a confirmation checkpoint. Its ignored status report is written to
 `artifacts/releases/vX.Y.Z/status.json`; that report is evidence for the
 operator, not release authority.
 
 Use `--dry-run` to inspect the next action without changing Git or GitHub
 release state. Use `--json` for an machine-readable report. Actions that push,
-sign, publish or abort still require an interactive `y/N` confirmation.
+publish or abort still require an interactive `y/N` confirmation.
 
 Stable versions and SemVer prereleases are supported. Leading `v` prefixes,
 build metadata and inferred version bumps are deliberately rejected.
@@ -78,11 +87,12 @@ normal `Check` workflow to have succeeded for that exact commit. It also
 revalidates the version, changelog and changed-file boundary.
 
 The command then shows the release commit and asks for `y/N` confirmation. It
-creates an annotated tag signed by the pinned release key, verifies the tag's
-`VALIDSIG` primary-key fingerprint and pushes that tag. A failed push leaves
-the verified local tag available for a safe retry.
+creates an annotated tag and pushes it. A failed push leaves the local tag
+available for a safe retry; the command refuses a remote tag object that differs
+from the local one.
 
-The tag workflow re-verifies the signed annotated tag, version, normal checks,
+The tag workflow checks that the tag is annotated and targets the checked-out
+commit, then re-verifies the version, normal checks,
 license notices, Bake definition and narrow production runtime check. Native
 GitHub-hosted amd64 and arm64 runners use `docker-bake.hcl` to publish one image
 manifest each. A final job joins those immutable digests into an OCI index
@@ -90,28 +100,31 @@ containing exactly the `linux/amd64` and `linux/arm64` manifests. Stable release
 receive full version, minor and `latest` tags. Prereleases receive only their
 prerelease version.
 
-A standard GitHub OIDC provenance attestation is attached separately. It is
-optional supplementary evidence and is not part of the signed release mapping.
+The publish job attests the OCI index with `actions/attest` and pushes the
+attestation to GHCR, so `gh attestation verify oci://...` finds it next to the
+image.
 
-## Sign and publish the release mapping
+## Attest and publish the release files
 
-The workflow derives the two platform digests from the published index, writes
-the small release mapping, and creates a draft GitHub Release with that unsigned
-mapping attached. It has no release signing key.
+The final job copies the release mapping, creates the
+source archive with `git archive --format=tar` piped through `gzip -n`, writes
+`SHA256SUMS`, attests all three files and creates a draft GitHub Release with
+them attached. The jobs that attest have `id-token: write` and
+`attestations: write`; no job holds a signing key.
 
 After pushing the tag, the command waits for the matching Release workflow to
 appear and watches it through completion. Press `Ctrl+C` to stop the local
 watcher; this does not cancel the GitHub workflow. Re-run the same release
 command later to resume. As soon as the successful workflow creates its draft
-release, the command downloads the mapping and verifies its source tag, source
-commit, image name, index digest and exact amd64 and arm64 manifest membership.
-It asks for `y/N` confirmation before invoking GPG. The private key and PIN
-remain under GPG control. It verifies the detached signature against the pinned
-primary-key fingerprint before uploading it, and it never replaces an existing
-signature asset.
+release, the command downloads the three files, checks them against
+`SHA256SUMS`, and verifies the mapping's source tag, source commit, image name,
+index digest and exact amd64 and arm64 manifest membership against the
+registry. It then runs `gh attestation verify` for each file and for
+`oci://IMAGE@INDEX_DIGEST`, requiring the repository and the Release workflow as
+signer. Any failure stops before publication.
 
 After one more `y/N` confirmation, the command publishes the draft and verifies
-that the public mutable container tags resolve to the signed index.
+that the public mutable container tags resolve to the attested index.
 Stable releases verify the full version, minor version and `latest` tags.
 Prereleases verify only their full prerelease version. See
 [REPRODUCIBILITY.md](../REPRODUCIBILITY.md) for independent manual inspection.

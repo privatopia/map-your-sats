@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,9 +18,159 @@ const {
   runReleaseCli,
   validateIndex,
   validatePreparedChangelog,
+  releaseAssetNames,
+  validateChecksums,
   validateReleaseMapping,
   waitForReleaseDraft,
 } = releaseTool;
+
+type Response = { stderr: string; status: number; stdout: string };
+type Handler = (invocation: string, args: string[]) => Response | undefined;
+
+const response = (stdout = '', status = 0, stderr = ''): Response => ({ stderr, status, stdout });
+const pullHead = '2'.repeat(40);
+const mergeCommit = '3'.repeat(40);
+const tagOid = '4'.repeat(40);
+const preparedChangelog =
+  '# Changelog\n\n## [Unreleased]\n\n## [0.2.0] - 2026-09-22\n\nRelease notes.\n';
+
+/** Command responses for resuming v0.2.0 after its PR merged and the annotated tag was pushed.
+ * `handler` answers first so a test can vary the tag, release and registry state. */
+function resumeAfterMerge(directory: string, handler: Handler) {
+  const commands: string[] = [];
+  const runner = {
+    run(command: string, args: string[]) {
+      const invocation = [command, ...args].join(' ');
+      commands.push(invocation);
+      const handled = handler(invocation, args);
+      if (handled) return handled;
+      if (invocation === 'git rev-parse --show-toplevel') return response(directory);
+      if (
+        invocation === 'git remote get-url --all origin' ||
+        invocation === 'git remote get-url --push --all origin'
+      ) {
+        return response('https://github.com/privatopia/map-your-sats.git\n');
+      }
+      if (
+        invocation === 'gh repo view privatopia/map-your-sats --json nameWithOwner,defaultBranchRef'
+      ) {
+        return response(
+          JSON.stringify({
+            defaultBranchRef: { name: 'main' },
+            nameWithOwner: RELEASE_CONFIG.repository,
+          }),
+        );
+      }
+      if (invocation === 'gh api repos/privatopia/map-your-sats/branches/main --method GET') {
+        return response(JSON.stringify({ protected: true }));
+      }
+      if (invocation.startsWith('gh pr list ')) {
+        return response(
+          JSON.stringify([
+            {
+              baseRefName: 'main',
+              headRefName: 'release/v0.2.0',
+              headRefOid: pullHead,
+              isDraft: false,
+              mergeCommit: { oid: mergeCommit },
+              mergedAt: '2026-09-22T10:00:00Z',
+              number: 42,
+              state: 'MERGED',
+              url: 'https://github.com/privatopia/map-your-sats/pull/42',
+            },
+          ]),
+        );
+      }
+      if (invocation === 'gh pr diff 42 --name-only --repo privatopia/map-your-sats') {
+        return response('CHANGELOG.md\npackage.json\npackage-lock.json\n');
+      }
+      for (const commit of [pullHead, mergeCommit]) {
+        if (invocation === `git show ${commit}:package.json`) {
+          return response(JSON.stringify({ version: '0.2.0' }));
+        }
+        if (invocation === `git show ${commit}:package-lock.json`) {
+          return response(
+            JSON.stringify({ packages: { '': { version: '0.2.0' } }, version: '0.2.0' }),
+          );
+        }
+        if (invocation === `git show ${commit}:CHANGELOG.md`) return response(preparedChangelog);
+      }
+      if (invocation === 'git show-ref --verify --quiet refs/tags/v0.2.0') return response();
+      if (invocation === 'git ls-remote origin refs/tags/v0.2.0') {
+        return response(`${tagOid}\trefs/tags/v0.2.0\n`);
+      }
+      if (invocation === 'git cat-file -t refs/tags/v0.2.0') return response('tag\n');
+      if (invocation === 'git rev-parse v0.2.0^{commit}') return response(mergeCommit);
+      if (invocation === 'git rev-parse refs/tags/v0.2.0') return response(tagOid);
+      throw new Error(`Unexpected command: ${invocation}`);
+    },
+  };
+  return { commands, runner };
+}
+
+/** Synthetic draft-release files whose SHA256SUMS matches until a test alters a file. */
+function releaseFixture() {
+  const names = releaseAssetNames('v0.2.0');
+  const platforms = {
+    'linux/amd64': `sha256:${'a'.repeat(64)}`,
+    'linux/arm64': `sha256:${'b'.repeat(64)}`,
+  };
+  const index = `${JSON.stringify({
+    mediaType: 'application/vnd.oci.image.index.v1+json',
+    manifests: Object.entries(platforms).map(([platform, digest]) => {
+      const [os, architecture] = platform.split('/');
+      return {
+        mediaType: 'application/vnd.oci.image.manifest.v1+json',
+        digest,
+        platform: { architecture, os },
+      };
+    }),
+  })}\n`;
+  const indexDigest = `sha256:${createHash('sha256').update(index).digest('hex')}`;
+  const contents: Record<string, string> = {
+    [names.mapping]: JSON.stringify({
+      schemaVersion: 1,
+      source: { commit: mergeCommit, tag: 'v0.2.0' },
+      image: { name: RELEASE_CONFIG.image, indexDigest, platforms },
+    }),
+    [names.sourceArchive]: 'synthetic source archive',
+  };
+  contents[names.checksums] = [names.mapping, names.sourceArchive]
+    .map((name) => `${createHash('sha256').update(contents[name]).digest('hex')}  ${name}\n`)
+    .join('');
+  return { contents, index, indexDigest, names };
+}
+
+/** Answers for a successful Release workflow whose draft carries the fixture files. */
+function finishedRelease(assets: ReturnType<typeof releaseFixture>): Handler {
+  return (invocation, args) => {
+    if (invocation.startsWith('gh release view v0.2.0 ')) {
+      return response(
+        JSON.stringify({
+          assets: Object.values(assets.names).map((name) => ({ name })),
+          isDraft: true,
+          isPrerelease: false,
+          tagName: 'v0.2.0',
+          url: 'https://github.com/privatopia/map-your-sats/releases/tag/v0.2.0',
+        }),
+      );
+    }
+    if (invocation.startsWith('gh release download v0.2.0 --pattern ')) {
+      const name = args[4];
+      writeFileSync(join(args[6], name), assets.contents[name]);
+      return response();
+    }
+    if (
+      invocation ===
+      `docker buildx imagetools inspect ${RELEASE_CONFIG.image}@${assets.indexDigest} --raw`
+    ) {
+      return response(assets.index);
+    }
+    if (invocation.startsWith('gh attestation verify '))
+      return response('Verification succeeded!\n');
+    return undefined;
+  };
+}
 
 describe('release library', () => {
   it('provides concise command help without repository access', async () => {
@@ -218,15 +369,49 @@ describe('release library', () => {
     expect(() => validateIndex(raw.replace('linux', 'other'), mapping)).toThrow(/digest mismatch/);
   });
 
-  it('keeps the workflow and CLI pinned to the same key', async () => {
-    const workflow = await readFile('.github/workflows/release.yml', 'utf8');
-    const match = workflow.match(/RELEASE_PRIMARY_FINGERPRINT: '?([^'\n]+)'?\n/);
+  it('accepts SHA256SUMS only when it lists exactly the release files with matching digests', () => {
+    const names = releaseAssetNames('v1.2.3');
+    const files = {
+      [names.mapping]: Buffer.from('{"schemaVersion":1}\n'),
+      [names.sourceArchive]: Buffer.from('archive bytes'),
+    };
+    const sum = (value: Buffer) => createHash('sha256').update(value).digest('hex');
+    const manifest = Object.entries(files)
+      .map(([name, value]) => `${sum(value)}  ${name}`)
+      .join('\n');
 
-    expect(match?.[1]).toBe(RELEASE_CONFIG.signingFingerprint);
-    expect(workflow.match(/RELEASE_PRIMARY_FINGERPRINT:/g)).toHaveLength(1);
-    // Until the maintainer pins a key, both carry the same explicit placeholder.
-    expect(RELEASE_CONFIG.signingFingerprint).toMatch(
-      /^(?:[A-F0-9]{40}|TODO: maintainer signing key)$/,
+    expect(() => validateChecksums(`${manifest}\n`, files)).not.toThrow();
+    expect(() =>
+      validateChecksums(manifest, { ...files, [names.sourceArchive]: Buffer.from('tampered') }),
+    ).toThrow(`Checksum mismatch for ${names.sourceArchive}.`);
+    expect(() => validateChecksums(manifest.split('\n')[0], files)).toThrow(/must list exactly/);
+    expect(() => validateChecksums(`${manifest}\n${'0'.repeat(64)}  extra.bin`, files)).toThrow(
+      /must list exactly/,
+    );
+    expect(() => validateChecksums('not a checksum line', files)).toThrow(
+      'SHA256SUMS is malformed.',
+    );
+  });
+
+  it('signs releases with GitHub artifact attestations instead of a maintainer key', async () => {
+    const workflow = await readFile('.github/workflows/release.yml', 'utf8');
+    const library = await readFile('scripts/release/release.lib.mjs', 'utf8');
+
+    for (const source of [workflow, library]) {
+      expect(source).not.toMatch(/\bgpg\b|GNUPG|FINGERPRINT|git verify-tag|\.asc\b/i);
+    }
+    // Every attestation uses a commit-pinned action and the jobs that call it may mint OIDC tokens.
+    const attestSteps = workflow.match(/uses: actions\/attest@[a-f0-9]{40} # v\d+/g) ?? [];
+    expect(attestSteps).toHaveLength(2);
+    expect(workflow.match(/^ {6}id-token: write$/gm)).toHaveLength(2);
+    expect(workflow.match(/^ {6}attestations: write$/gm)).toHaveLength(2);
+    expect(workflow).toContain('push-to-registry: true');
+    const names = releaseAssetNames('${{ github.ref_name }}');
+    for (const name of Object.values(names)) {
+      expect(workflow).toContain(`\${{ runner.temp }}/release-files/${name}`);
+    }
+    expect(RELEASE_CONFIG.signerWorkflow).toBe(
+      `${RELEASE_CONFIG.repository}/.github/workflows/${RELEASE_CONFIG.releaseWorkflow}`,
     );
   });
 
@@ -439,180 +624,119 @@ describe('release library', () => {
   });
 
   it('refuses a remote tag object that differs from the verified local tag', async () => {
-    const directory = '/synthetic/chaingraph';
-    const pullHead = '2'.repeat(40);
-    const mergeCommit = '3'.repeat(40);
     const localTagOid = '4'.repeat(40);
     const remoteTagOid = '5'.repeat(40);
-    const branch = 'release/v0.2.0';
-    const changelog =
-      '# Changelog\n\n## [Unreleased]\n\n## [0.2.0] - 2026-09-22\n\nRelease notes.\n';
-    const response = (stdout = '', status = 0, stderr = '') => ({ stderr, status, stdout });
-    const signingFingerprint = 'A'.repeat(40);
+    const { runner } = resumeAfterMerge('/synthetic/chaingraph', (invocation) => {
+      if (invocation === 'git ls-remote origin refs/tags/v0.2.0') {
+        return response(`${remoteTagOid}\trefs/tags/v0.2.0\n`);
+      }
+      if (invocation === 'git rev-parse refs/tags/v0.2.0') return response(localTagOid);
+      return undefined;
+    });
 
     await expect(
       runReleaseCli(['0.2.0', '--dry-run'], {
-        signingFingerprint,
-        cwd: directory,
+        cwd: '/synthetic/chaingraph',
         isTTY: false,
-        runner: {
-          run(command: string, args: string[]) {
-            const invocation = [command, ...args].join(' ');
-            if (invocation === 'git rev-parse --show-toplevel') return response(directory);
-            if (
-              invocation === 'git remote get-url --all origin' ||
-              invocation === 'git remote get-url --push --all origin'
-            ) {
-              return response('https://github.com/privatopia/map-your-sats.git\n');
-            }
-            if (
-              invocation ===
-              'gh repo view privatopia/map-your-sats --json nameWithOwner,defaultBranchRef'
-            ) {
-              return response(
-                JSON.stringify({
-                  defaultBranchRef: { name: 'main' },
-                  nameWithOwner: RELEASE_CONFIG.repository,
-                }),
-              );
-            }
-            if (invocation === 'gh api repos/privatopia/map-your-sats/branches/main --method GET') {
-              return response(JSON.stringify({ protected: true }));
-            }
-            if (invocation.startsWith('gh pr list ')) {
-              return response(
-                JSON.stringify([
-                  {
-                    baseRefName: 'main',
-                    headRefName: branch,
-                    headRefOid: pullHead,
-                    isDraft: false,
-                    mergeCommit: { oid: mergeCommit },
-                    mergedAt: '2026-09-22T10:00:00Z',
-                    number: 42,
-                    state: 'MERGED',
-                    url: 'https://github.com/privatopia/map-your-sats/pull/42',
-                  },
-                ]),
-              );
-            }
-            if (invocation === 'gh pr diff 42 --name-only --repo privatopia/map-your-sats') {
-              return response('CHANGELOG.md\npackage.json\npackage-lock.json\n');
-            }
-            if (invocation === `git show ${pullHead}:package.json`) {
-              return response(JSON.stringify({ version: '0.2.0' }));
-            }
-            if (invocation === `git show ${pullHead}:package-lock.json`) {
-              return response(
-                JSON.stringify({ packages: { '': { version: '0.2.0' } }, version: '0.2.0' }),
-              );
-            }
-            if (invocation === `git show ${pullHead}:CHANGELOG.md`) return response(changelog);
-            if (invocation === 'git show-ref --verify --quiet refs/tags/v0.2.0') {
-              return response();
-            }
-            if (invocation === 'git ls-remote origin refs/tags/v0.2.0') {
-              return response(`${remoteTagOid}\trefs/tags/v0.2.0\n`);
-            }
-            if (invocation === 'git verify-tag --raw v0.2.0') {
-              return response(`[GNUPG:] VALIDSIG ${signingFingerprint}\n`);
-            }
-            if (invocation === 'git rev-parse v0.2.0^{commit}') return response(mergeCommit);
-            if (invocation === 'git rev-parse refs/tags/v0.2.0') return response(localTagOid);
-            throw new Error(`Unexpected command: ${invocation}`);
-          },
-        },
+        runner,
         write: () => {},
       }),
     ).rejects.toThrow('The remote release tag does not match the verified local tag object.');
   });
 
-  it('refuses to verify a release tag until a signing key is configured', async () => {
-    const directory = '/synthetic/chaingraph';
-    const pullHead = '2'.repeat(40);
-    const mergeCommit = '3'.repeat(40);
-    const localTagOid = '4'.repeat(40);
-    const remoteTagOid = '5'.repeat(40);
-    const branch = 'release/v0.2.0';
-    const changelog =
-      '# Changelog\n\n## [Unreleased]\n\n## [0.2.0] - 2026-09-22\n\nRelease notes.\n';
-    const response = (stdout = '', status = 0, stderr = '') => ({ stderr, status, stdout });
+  it('runs without a maintainer key and verifies checksums and attestations before publishing', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'chaingraph-release-finish-test-'));
+    try {
+      const assets = releaseFixture();
+      const { commands, runner } = resumeAfterMerge(directory, finishedRelease(assets));
 
-    await expect(
-      runReleaseCli(['0.2.0', '--dry-run'], {
-        signingFingerprint: 'TODO: maintainer signing key',
+      const exitCode = await runReleaseCli(['0.2.0', '--json'], {
         cwd: directory,
         isTTY: false,
-        runner: {
-          run(command: string, args: string[]) {
-            const invocation = [command, ...args].join(' ');
-            if (invocation === 'git rev-parse --show-toplevel') return response(directory);
-            if (
-              invocation === 'git remote get-url --all origin' ||
-              invocation === 'git remote get-url --push --all origin'
-            ) {
-              return response('https://github.com/privatopia/map-your-sats.git\n');
-            }
-            if (
-              invocation ===
-              'gh repo view privatopia/map-your-sats --json nameWithOwner,defaultBranchRef'
-            ) {
-              return response(
-                JSON.stringify({
-                  defaultBranchRef: { name: 'main' },
-                  nameWithOwner: RELEASE_CONFIG.repository,
-                }),
-              );
-            }
-            if (invocation === 'gh api repos/privatopia/map-your-sats/branches/main --method GET') {
-              return response(JSON.stringify({ protected: true }));
-            }
-            if (invocation.startsWith('gh pr list ')) {
-              return response(
-                JSON.stringify([
-                  {
-                    baseRefName: 'main',
-                    headRefName: branch,
-                    headRefOid: pullHead,
-                    isDraft: false,
-                    mergeCommit: { oid: mergeCommit },
-                    mergedAt: '2026-09-22T10:00:00Z',
-                    number: 42,
-                    state: 'MERGED',
-                    url: 'https://github.com/privatopia/map-your-sats/pull/42',
-                  },
-                ]),
-              );
-            }
-            if (invocation === 'gh pr diff 42 --name-only --repo privatopia/map-your-sats') {
-              return response('CHANGELOG.md\npackage.json\npackage-lock.json\n');
-            }
-            if (invocation === `git show ${pullHead}:package.json`) {
-              return response(JSON.stringify({ version: '0.2.0' }));
-            }
-            if (invocation === `git show ${pullHead}:package-lock.json`) {
-              return response(
-                JSON.stringify({ packages: { '': { version: '0.2.0' } }, version: '0.2.0' }),
-              );
-            }
-            if (invocation === `git show ${pullHead}:CHANGELOG.md`) return response(changelog);
-            if (invocation === 'git show-ref --verify --quiet refs/tags/v0.2.0') {
-              return response();
-            }
-            if (invocation === 'git ls-remote origin refs/tags/v0.2.0') {
-              return response(`${remoteTagOid}\trefs/tags/v0.2.0\n`);
-            }
-            if (invocation === 'git verify-tag --raw v0.2.0') {
-              return response(`[GNUPG:] VALIDSIG ${'A'.repeat(40)}\n`);
-            }
-            if (invocation === 'git rev-parse v0.2.0^{commit}') return response(mergeCommit);
-            if (invocation === 'git rev-parse refs/tags/v0.2.0') return response(localTagOid);
-            throw new Error(`Unexpected command: ${invocation}`);
-          },
-        },
+        now: () => new Date('2026-09-22T12:00:00.000Z'),
+        runner,
         write: () => {},
-      }),
-    ).rejects.toThrow('No release signing key is configured.');
+      });
+
+      expect(exitCode).toBe(0);
+      const status = JSON.parse(
+        await readFile(join(directory, 'artifacts', 'releases', 'v0.2.0', 'status.json'), 'utf8'),
+      );
+      // Publication waits for a human only after every file and the image index were verified.
+      expect(status.status).toBe('awaiting-publication');
+      const verified = commands
+        .filter((invocation) => invocation.startsWith('gh attestation verify '))
+        .map((invocation) => invocation.split(' ')[3]);
+      expect(verified).toEqual([
+        join(directory, 'artifacts', 'releases', 'v0.2.0', assets.names.mapping),
+        join(directory, 'artifacts', 'releases', 'v0.2.0', assets.names.sourceArchive),
+        join(directory, 'artifacts', 'releases', 'v0.2.0', assets.names.checksums),
+        `oci://${RELEASE_CONFIG.image}@${assets.indexDigest}`,
+      ]);
+      for (const invocation of commands.filter((item) => item.startsWith('gh attestation'))) {
+        expect(invocation).toMatch(
+          ` --signer-workflow ${RELEASE_CONFIG.signerWorkflow} --repo ${RELEASE_CONFIG.repository}`,
+        );
+      }
+      expect(commands.some((invocation) => /^gpg\b|git verify-tag/.test(invocation))).toBe(false);
+      expect(commands).not.toContain(
+        'gh release edit v0.2.0 --draft=false --repo privatopia/map-your-sats',
+      );
+    } finally {
+      await rm(directory, { force: true, recursive: true });
+    }
+  });
+
+  it('stops before attestation checks or publication when a release file differs from SHA256SUMS', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'chaingraph-release-tamper-test-'));
+    try {
+      const assets = releaseFixture();
+      assets.contents[assets.names.sourceArchive] = 'substituted archive';
+      const { commands, runner } = resumeAfterMerge(directory, finishedRelease(assets));
+
+      await expect(
+        runReleaseCli(['0.2.0'], {
+          cwd: directory,
+          isTTY: true,
+          now: () => new Date('2026-09-22T12:00:00.000Z'),
+          prompt: async () => 'y',
+          runner,
+          write: () => {},
+        }),
+      ).rejects.toThrow(`Checksum mismatch for ${assets.names.sourceArchive}.`);
+      expect(commands.some((invocation) => invocation.startsWith('gh attestation'))).toBe(false);
+      expect(commands.some((invocation) => invocation.startsWith('gh release edit'))).toBe(false);
+    } finally {
+      await rm(directory, { force: true, recursive: true });
+    }
+  });
+
+  it('refuses to publish when a GitHub attestation does not verify', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'chaingraph-release-attest-test-'));
+    try {
+      const assets = releaseFixture();
+      const finish = finishedRelease(assets);
+      const { commands, runner } = resumeAfterMerge(directory, (invocation, args) => {
+        if (invocation.startsWith('gh attestation verify oci://')) {
+          return response('', 1, 'no matching attestations found\n');
+        }
+        return finish(invocation, args);
+      });
+
+      await expect(
+        runReleaseCli(['0.2.0'], {
+          cwd: directory,
+          isTTY: true,
+          now: () => new Date('2026-09-22T12:00:00.000Z'),
+          prompt: async () => 'y',
+          runner,
+          write: () => {},
+        }),
+      ).rejects.toThrow(/GitHub attestation for oci:\/\/.+ could not be verified/);
+      expect(commands.some((invocation) => invocation.startsWith('gh release edit'))).toBe(false);
+    } finally {
+      await rm(directory, { force: true, recursive: true });
+    }
   });
 
   it('keeps preparation dry-runs read-only through the command seam', async () => {

@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { constants as fsConstants } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -8,9 +7,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 export const RELEASE_CONFIG = Object.freeze({
   repository: 'privatopia/map-your-sats',
   image: 'ghcr.io/privatopia/map-your-sats',
-  // TODO: maintainer signing key. Set the full 40-character primary key fingerprint here and in
-  // .github/workflows/release.yml. Signing and verification refuse to run until it is set.
-  signingFingerprint: 'TODO: maintainer signing key',
+  // Release files and the container image are signed by GitHub artifact attestations from this
+  // workflow. There is no maintainer signing key.
+  signerWorkflow: 'privatopia/map-your-sats/.github/workflows/release.yml',
   checkWorkflow: 'check.yml',
   releaseWorkflow: 'release.yml',
   branchPrefix: 'release/',
@@ -36,8 +35,8 @@ export const RELEASE_HELP = `Usage:
   npm run release -- <X.Y.Z> [--dry-run] [--json]
   npm run release -- abort <X.Y.Z> [--dry-run] [--json]
 
-Prepare a draft release PR, resume after merge, push the signed tag, and finish
-the signed GitHub Release. Use abort only for an unmerged preparation.`;
+Prepare a draft release PR, resume after merge, push the release tag, and
+publish the attested GitHub Release. Use abort only for an unmerged preparation.`;
 
 export function parseReleaseArgs(args) {
   const positionals = [];
@@ -192,6 +191,40 @@ export function validateIndex(raw, mapping) {
   }
 }
 
+/** The files the Release workflow attaches to a GitHub Release. Every file is covered by a GitHub
+ * artifact attestation, and SHA256SUMS lists the other two. */
+export function releaseAssetNames(tag) {
+  return {
+    mapping: `chaingraph-${tag}.release.json`,
+    sourceArchive: `chaingraph-${tag}-source.tar.gz`,
+    checksums: 'SHA256SUMS',
+  };
+}
+
+/** Checks a sha256sum-format manifest against downloaded file contents. The manifest must list
+ * exactly the given files, each once, with matching digests. */
+export function validateChecksums(manifest, files) {
+  const listed = new Map();
+  for (const line of manifest.split('\n')) {
+    if (!line.trim()) continue;
+    const match = /^([a-f0-9]{64}) [ *](.+)$/.exec(line);
+    if (!match || listed.has(match[2])) {
+      throw new Error('SHA256SUMS is malformed.');
+    }
+    listed.set(match[2], match[1]);
+  }
+  const expected = Object.keys(files).sort();
+  if ([...listed.keys()].sort().join('\n') !== expected.join('\n')) {
+    throw new Error(`SHA256SUMS must list exactly: ${expected.join(', ')}.`);
+  }
+  for (const name of expected) {
+    const observed = createHash('sha256').update(files[name]).digest('hex');
+    if (observed !== listed.get(name)) {
+      throw new Error(`Checksum mismatch for ${name}.`);
+    }
+  }
+}
+
 function parseJson(value, description) {
   try {
     return JSON.parse(value);
@@ -220,25 +253,6 @@ function assertAllowedPaths(paths) {
     throw new Error(
       `Release preparation changed files outside the allowlist:\n${unexpected.join('\n')}`,
     );
-  }
-}
-
-function signaturePrimaryFingerprints(output) {
-  return output
-    .split('\n')
-    .filter((line) => line.includes('[GNUPG:] VALIDSIG '))
-    .map((line) => {
-      const fields = line.trim().split(/\s+/);
-      return fields.length >= 12 ? fields[fields.length - 1] : fields[2];
-    });
-}
-
-async function exists(path) {
-  try {
-    await access(path, fsConstants.F_OK);
-    return true;
-  } catch {
-    return false;
   }
 }
 
@@ -751,31 +765,11 @@ async function requireSuccessfulCheck(runtime, options, reporter, commit, defaul
   return true;
 }
 
-const FINGERPRINT = /^[A-F0-9]{40}$/;
-
-/** The pinned release key, from the runtime for tests or RELEASE_CONFIG. Fails closed while the
- * configured value is not a full primary key fingerprint. */
-function pinnedFingerprint(runtime) {
-  const fingerprint = runtime?.signingFingerprint ?? RELEASE_CONFIG.signingFingerprint;
-  if (!FINGERPRINT.test(fingerprint)) {
-    throw new Error(
-      'No release signing key is configured. Set the maintainer signing key fingerprint in scripts/release/release.lib.mjs and .github/workflows/release.yml.',
-    );
-  }
-  return fingerprint;
-}
-
-function verifyTagSignature(runtime, tag) {
-  const result = run(runtime, 'git', ['verify-tag', '--raw', tag], {
-    allowFailure: true,
-  });
-  if (result.status !== 0) {
-    throw new Error(`The tag signature is invalid:\n${result.stderr || result.stdout}`);
-  }
-  const fingerprints = signaturePrimaryFingerprints(`${result.stdout}\n${result.stderr}`);
-  if (fingerprints.length !== 1 || fingerprints[0] !== pinnedFingerprint(runtime)) {
-    throw new Error('The tag signature does not match the pinned release key.');
-  }
+/** Release tags are annotated so the tag object records who tagged and when. Authenticity of the
+ * published files comes from GitHub artifact attestations, not from a tag signature. */
+function verifyAnnotatedTag(runtime, tag) {
+  const type = output(runtime, 'git', ['cat-file', '-t', `refs/tags/${tag}`]);
+  if (type !== 'tag') throw new Error(`Release tag ${tag} must be an annotated tag.`);
 }
 
 function verifyRemoteTagMatchesLocal(runtime, tag) {
@@ -794,7 +788,7 @@ async function createOrPushTag(runtime, options, reporter, commit) {
     run(runtime, 'git', ['fetch', 'origin', `refs/tags/${options.tag}:refs/tags/${options.tag}`]);
   }
   if (localTag || remoteTag) {
-    verifyTagSignature(runtime, options.tag);
+    verifyAnnotatedTag(runtime, options.tag);
     const taggedCommit = output(runtime, 'git', ['rev-parse', `${options.tag}^{commit}`]);
     if (taggedCommit !== commit)
       throw new Error('The existing release tag targets another commit.');
@@ -806,32 +800,20 @@ async function createOrPushTag(runtime, options, reporter, commit) {
 
   reporter.add(
     'plan',
-    `${localTag ? 'Push existing' : 'Create and push'} signed tag ${options.tag} for ${commit}.`,
+    `${localTag ? 'Push existing' : 'Create and push'} tag ${options.tag} for ${commit}.`,
   );
   const approved = await yesNo(
     runtime,
     options,
     reporter,
-    `${localTag ? 'Push the existing' : 'Create and push the'} signed tag ${options.tag}? This starts the publication workflow and cannot be undone by this tool.`,
+    `${localTag ? 'Push the existing' : 'Create and push the'} tag ${options.tag}? This starts the publication workflow and cannot be undone by this tool.`,
   );
   if (approved !== true) return false;
   if (!localTag) {
-    run(
-      runtime,
-      'git',
-      [
-        'tag',
-        '-s',
-        '-u',
-        pinnedFingerprint(runtime),
-        '-m',
-        `Chaingraph ${options.tag}`,
-        options.tag,
-        commit,
-      ],
-      { inherit: !options.json },
-    );
-    verifyTagSignature(runtime, options.tag);
+    run(runtime, 'git', ['tag', '-a', '-m', `Chaingraph ${options.tag}`, options.tag, commit], {
+      inherit: !options.json,
+    });
+    verifyAnnotatedTag(runtime, options.tag);
   }
   run(runtime, 'git', ['push', 'origin', `refs/tags/${options.tag}`], {
     inherit: !options.json,
@@ -928,27 +910,34 @@ export async function waitForReleaseDraft(runtime, options, reporter, commit) {
   return release;
 }
 
-async function verifyMappingAndImage(runtime, options, commit, release) {
-  const mappingName = `chaingraph-${options.tag}.release.json`;
-  const signatureName = `${mappingName}.asc`;
+async function verifyReleaseFiles(runtime, options, commit, release) {
+  const names = releaseAssetNames(options.tag);
   const assetNames = new Set((release.assets ?? []).map((asset) => asset.name));
-  if (!assetNames.has(mappingName)) {
-    throw new Error(`GitHub Release is missing ${mappingName}.`);
+  for (const name of Object.values(names)) {
+    if (!assetNames.has(name)) throw new Error(`GitHub Release is missing ${name}.`);
   }
   const directory = join(runtime.cwd, 'artifacts', 'releases', options.tag);
   await mkdir(directory, { recursive: true });
-  runGh(runtime, [
-    'release',
-    'download',
-    options.tag,
-    '--pattern',
-    mappingName,
-    '--dir',
-    directory,
-    '--clobber',
-  ]);
-  const mappingPath = join(directory, mappingName);
-  const mapping = parseJson(await readFile(mappingPath, 'utf8'), mappingName);
+  for (const name of Object.values(names)) {
+    runGh(runtime, [
+      'release',
+      'download',
+      options.tag,
+      '--pattern',
+      name,
+      '--dir',
+      directory,
+      '--clobber',
+    ]);
+  }
+  const paths = Object.fromEntries(
+    Object.entries(names).map(([key, name]) => [key, join(directory, name)]),
+  );
+  validateChecksums(await readFile(paths.checksums, 'utf8'), {
+    [names.mapping]: await readFile(paths.mapping),
+    [names.sourceArchive]: await readFile(paths.sourceArchive),
+  });
+  const mapping = parseJson(await readFile(paths.mapping, 'utf8'), names.mapping);
   validateReleaseMapping(mapping, {
     commit,
     image: RELEASE_CONFIG.image,
@@ -962,73 +951,30 @@ async function verifyMappingAndImage(runtime, options, commit, release) {
     '--raw',
   ]);
   validateIndex(raw, mapping);
-  return {
-    assetNames,
-    directory,
-    mapping,
-    mappingName,
-    mappingPath,
-    signatureName,
-    signaturePath: join(directory, signatureName),
-  };
+  return { mapping, paths };
 }
 
-function verifyDetachedSignature(runtime, signaturePath, mappingPath) {
-  const result = run(
-    runtime,
-    'gpg',
-    ['--batch', '--status-fd', '1', '--verify', signaturePath, mappingPath],
-    { allowFailure: true },
-  );
-  if (result.status !== 0) {
-    throw new Error(
-      `The detached release signature is invalid:\n${result.stderr || result.stdout}`,
-    );
-  }
-  const fingerprints = signaturePrimaryFingerprints(`${result.stdout}\n${result.stderr}`);
-  if (fingerprints.length !== 1 || fingerprints[0] !== pinnedFingerprint(runtime)) {
-    throw new Error('The detached signature does not match the pinned release key.');
-  }
-}
-
-async function ensureDetachedSignature(runtime, options, reporter, files) {
-  if (files.assetNames.has(files.signatureName)) {
-    runGh(runtime, [
-      'release',
-      'download',
-      options.tag,
-      '--pattern',
-      files.signatureName,
-      '--dir',
-      files.directory,
-      '--clobber',
-    ]);
-    verifyDetachedSignature(runtime, files.signaturePath, files.mappingPath);
-    return true;
-  }
-  reporter.add('plan', `Sign and upload ${files.mappingName} with the pinned OpenPGP key.`);
-  const approved = await yesNo(
-    runtime,
-    options,
-    reporter,
-    `Sign and upload ${files.mappingName}? GPG may prompt for the private-key PIN.`,
-  );
-  if (approved !== true) return false;
-  if (await exists(files.signaturePath)) {
-    verifyDetachedSignature(runtime, files.signaturePath, files.mappingPath);
-  } else {
-    run(
+/** Verifies the GitHub artifact attestations of every release file and the image index. `gh`
+ * checks the Sigstore bundle, the repository and the signing workflow. */
+function verifyAttestations(runtime, files) {
+  const subjects = [
+    files.paths.mapping,
+    files.paths.sourceArchive,
+    files.paths.checksums,
+    `oci://${RELEASE_CONFIG.image}@${files.mapping.image.indexDigest}`,
+  ];
+  for (const subject of subjects) {
+    const result = runGh(
       runtime,
-      'gpg',
-      ['--local-user', pinnedFingerprint(runtime), '--armor', '--detach-sign', files.mappingPath],
-      { inherit: !options.json },
+      ['attestation', 'verify', subject, '--signer-workflow', RELEASE_CONFIG.signerWorkflow],
+      { allowFailure: true },
     );
-    verifyDetachedSignature(runtime, files.signaturePath, files.mappingPath);
+    if (result.status !== 0) {
+      throw new Error(
+        `The GitHub attestation for ${subject} could not be verified:\n${result.stderr || result.stdout}`,
+      );
+    }
   }
-  runGh(runtime, ['release', 'upload', options.tag, files.signaturePath], {
-    inherit: !options.json,
-  });
-  return true;
 }
 
 async function verifyPublishedTags(runtime, options, mapping) {
@@ -1045,7 +991,7 @@ async function verifyPublishedTags(runtime, options, mapping) {
     ]);
     const digest = `sha256:${createHash('sha256').update(raw).digest('hex')}`;
     if (digest !== mapping.image.indexDigest) {
-      throw new Error(`Container tag ${tag} does not resolve to the signed index.`);
+      throw new Error(`Container tag ${tag} does not resolve to the attested index.`);
     }
   }
 }
@@ -1056,10 +1002,10 @@ async function finishRelease(runtime, options, reporter, commit) {
   if (release.isPrerelease !== options.prerelease) {
     throw new Error('GitHub Release prerelease status does not match the version.');
   }
-  const files = await verifyMappingAndImage(runtime, options, commit, release);
-  verifyTagSignature(runtime, options.tag);
-  const signed = await ensureDetachedSignature(runtime, options, reporter, files);
-  if (!signed) return 'awaiting-signature';
+  verifyAnnotatedTag(runtime, options.tag);
+  const files = await verifyReleaseFiles(runtime, options, commit, release);
+  verifyAttestations(runtime, files);
+  reporter.add('validation', `Checksums and GitHub attestations verified for ${options.tag}.`);
 
   if (release.isDraft) {
     reporter.add('plan', `Publish the verified GitHub Release ${options.tag}.`);
@@ -1067,7 +1013,7 @@ async function finishRelease(runtime, options, reporter, commit) {
       runtime,
       options,
       reporter,
-      `Publish GitHub Release ${options.tag}? This makes the signed release visible to users.`,
+      `Publish GitHub Release ${options.tag}? This makes the attested release visible to users.`,
     );
     if (approved !== true) return 'awaiting-publication';
     runGh(runtime, ['release', 'edit', options.tag, '--draft=false'], {
@@ -1079,7 +1025,7 @@ async function finishRelease(runtime, options, reporter, commit) {
     throw new Error('GitHub Release publication could not be verified.');
   }
   await verifyPublishedTags(runtime, options, files.mapping);
-  reporter.add('complete', `${options.tag} is published and matches its signed mapping.`);
+  reporter.add('complete', `${options.tag} is published and matches its attested mapping.`);
   return 'complete';
 }
 
@@ -1117,7 +1063,7 @@ async function resumeRelease(runtime, options, reporter, repository, pull) {
     run(runtime, 'git', ['fetch', 'origin', `refs/tags/${options.tag}:refs/tags/${options.tag}`]);
   }
   if (remoteTag) {
-    verifyTagSignature(runtime, options.tag);
+    verifyAnnotatedTag(runtime, options.tag);
     const commit = output(runtime, 'git', ['rev-parse', `${options.tag}^{commit}`]);
     if (pull.mergeCommit?.oid !== commit) {
       throw new Error('The release tag does not target the release PR merge commit.');
@@ -1138,7 +1084,7 @@ async function resumeRelease(runtime, options, reporter, repository, pull) {
 
   if (localTag) {
     assertClean(runtime);
-    verifyTagSignature(runtime, options.tag);
+    verifyAnnotatedTag(runtime, options.tag);
     const commit = output(runtime, 'git', ['rev-parse', `${options.tag}^{commit}`]);
     if (pull.mergeCommit?.oid !== commit) {
       throw new Error('The local release tag does not target the release PR merge commit.');

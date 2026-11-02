@@ -23,51 +23,15 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.ref_name }}
       - id: source
-        name: Verify signed source tag
+        name: Resolve the release tag
         shell: bash
         env:
-          # Keep this in sync with scripts/release/release.lib.mjs. Key rotation is a reviewed
-          # source change. TODO: maintainer signing key (full 40-character primary fingerprint).
-          RELEASE_PRIMARY_FINGERPRINT: 'TODO: maintainer signing key'
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if ! [[ "$RELEASE_PRIMARY_FINGERPRINT" =~ ^[A-F0-9]{40}$ ]]; then
-            echo "No release signing key is configured." >&2
-            exit 1
-          fi
-          test "$(git cat-file -t "$RELEASE_TAG")" = tag
-          key_home=$(mktemp -d)
-          trap 'rm -rf "$key_home"' EXIT
-          chmod 700 "$key_home"
-          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
-            "https://github.com/${GITHUB_REPOSITORY_OWNER}.gpg" \
-            --output "$RUNNER_TEMP/release-owner-keys.asc"
-          gpg --batch --homedir "$key_home" --import "$RUNNER_TEMP/release-owner-keys.asc"
-          mapfile -t primary_fingerprints < <(
-            gpg --batch --homedir "$key_home" --with-colons --fingerprint |
-              awk -F: '$1 == "pub" { want_fingerprint = 1; next }
-                want_fingerprint && $1 == "fpr" { print $10; want_fingerprint = 0 }'
-          )
-          if [ "${#primary_fingerprints[@]}" -ne 1 ] ||
-            [ "${primary_fingerprints[0]:-}" != "$RELEASE_PRIMARY_FINGERPRINT" ]; then
-            echo "The repository owner key set does not match the pinned release key." >&2
-            exit 1
-          fi
-          if ! verification=$(GNUPGHOME="$key_home" git verify-tag --raw "$RELEASE_TAG" 2>&1); then
-            printf '%s\n' "$verification" >&2
-            exit 1
-          fi
-          printf '%s\n' "$verification"
-          mapfile -t valid_primary_fingerprints < <(
-            awk '$1 == "[GNUPG:]" && $2 == "VALIDSIG" { print (NF >= 12 ? $12 : $3) }' \
-              <<< "$verification"
-          )
-          if [ "${#valid_primary_fingerprints[@]}" -ne 1 ] ||
-            [ "${valid_primary_fingerprints[0]:-}" != "$RELEASE_PRIMARY_FINGERPRINT" ]; then
-            echo "The tag signature does not match the pinned release key." >&2
-            exit 1
-          fi
+          # Release tags are annotated. Authenticity comes from the artifact attestations
+          # this workflow creates, not from a maintainer key.
+          test "$(git cat-file -t "refs/tags/$RELEASE_TAG")" = tag
           commit=$(git rev-parse "$RELEASE_TAG^{commit}")
           test "$(git rev-parse HEAD)" = "$commit"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
@@ -290,7 +254,9 @@ jobs:
           docker buildx imagetools inspect "$IMAGE:$VERSION" --raw > "$index_file"
           digest="sha256:$(sha256sum "$index_file" | cut -d ' ' -f 1)"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - name: Attach supplementary GitHub OIDC provenance
+      # actions/attest generates the same Sigstore-backed SLSA build provenance as
+      # actions/attest-build-provenance, which is a thin wrapper around it.
+      - name: Attest the container image
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-name: ${{ steps.image.outputs.name }}
@@ -358,9 +324,11 @@ jobs:
   release:
     needs: [verify, publish]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
+      attestations: write
       contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -372,17 +340,45 @@ jobs:
         with:
           name: release-mapping-${{ github.run_id }}
           path: ${{ runner.temp }}/release-mapping
-      - name: Create draft release for local signing
+      - name: Assemble the release files
+        shell: bash
+        env:
+          OUTPUT_DIR: ${{ runner.temp }}/release-files
+          RELEASE_COMMIT: ${{ needs.verify.outputs.commit }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUTPUT_DIR"
+          mapping="chaingraph-$RELEASE_TAG.release.json"
+          archive="chaingraph-$RELEASE_TAG-source.tar.gz"
+          cp "$RUNNER_TEMP/release-mapping/$mapping" "$OUTPUT_DIR/$mapping"
+          # git archive of a commit is deterministic; gzip -n omits the name and timestamp.
+          git archive --format=tar --prefix="map-your-sats-${RELEASE_TAG#v}/" "$RELEASE_COMMIT" |
+            gzip -n -9 > "$OUTPUT_DIR/$archive"
+          (cd "$OUTPUT_DIR" && sha256sum "$mapping" "$archive" > SHA256SUMS)
+          cat "$OUTPUT_DIR/SHA256SUMS"
+      - name: Attest the release files
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: |
+            ${{ runner.temp }}/release-files/chaingraph-${{ github.ref_name }}.release.json
+            ${{ runner.temp }}/release-files/chaingraph-${{ github.ref_name }}-source.tar.gz
+            ${{ runner.temp }}/release-files/SHA256SUMS
+      - name: Create the draft release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FILES_DIR: ${{ runner.temp }}/release-files
           IMAGE: ${{ needs.publish.outputs.image }}
           IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          mapping="$RUNNER_TEMP/release-mapping/chaingraph-$RELEASE_TAG.release.json"
+          mapping="$FILES_DIR/chaingraph-$RELEASE_TAG.release.json"
+          archive="$FILES_DIR/chaingraph-$RELEASE_TAG-source.tar.gz"
           test -f "$mapping"
+          test -f "$archive"
+          test -f "$FILES_DIR/SHA256SUMS"
           version=${RELEASE_TAG#v}
           notes="$RUNNER_TEMP/changelog-notes.md"
           awk -v heading="## [$version]" '
@@ -395,11 +391,11 @@ jobs:
             cat "$notes"
             printf '\nContainer: `%s:%s`\n\n' "$IMAGE" "$version"
             printf 'Immutable image: `%s@%s`\n\n' "$IMAGE" "$IMAGE_DIGEST"
-            printf 'Platforms: linux/amd64 and linux/arm64. Verify `%s` with its detached `%s.asc` OpenPGP signature before trusting the image digest. GitHub OIDC provenance is supplementary.\n' "$(basename "$mapping")" "$(basename "$mapping")"
+            printf 'Platforms: linux/amd64 and linux/arm64. Every release file and the image are signed by GitHub artifact attestations from the Release workflow. Verify them with `gh attestation verify <file> --repo %s` and `gh attestation verify oci://%s:%s --repo %s`, and compare the files against `SHA256SUMS`.\n' "$GITHUB_REPOSITORY" "$IMAGE" "$version" "$GITHUB_REPOSITORY"
           } > "$RUNNER_TEMP/chaingraph-release-notes.md"
           options=(--draft)
           if [[ "$RELEASE_TAG" == *-* ]]; then options+=(--prerelease); fi
-          gh release create "$RELEASE_TAG" "$mapping" \
+          gh release create "$RELEASE_TAG" "$mapping" "$archive" "$FILES_DIR/SHA256SUMS" \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
             --title "Chaingraph $RELEASE_TAG" \
