@@ -349,7 +349,7 @@
 }
 .trade-table th,
 .trade-table td {
-  padding: 5px 8px;
+  padding: 5px 6px;
   white-space: nowrap;
   border-bottom: 1px solid var(--color-rule);
   text-align: left;
@@ -370,6 +370,42 @@
 }
 .trade-table .nowrap {
   white-space: nowrap;
+}
+/* Narrow screens scroll the table sideways; status and date stay in view. */
+.trade-table > * > tr:not(.trade-editor-row-host) > :nth-child(1),
+.trade-table > * > tr:not(.trade-editor-row-host) > :nth-child(2) {
+  position: sticky;
+  z-index: 1;
+  background: var(--color-surface);
+}
+.trade-table > * > tr:not(.trade-editor-row-host) > :nth-child(1) {
+  left: 0;
+  width: 54px;
+  min-width: 54px;
+}
+.trade-table > * > tr:not(.trade-editor-row-host) > :nth-child(2) {
+  left: 54px;
+  box-shadow: inset -1px 0 0 var(--color-rule);
+}
+.trade-table tbody tr:not(.trade-editor-row-host):hover > td:nth-child(-n + 2) {
+  background: linear-gradient(var(--color-hover), var(--color-hover)), var(--color-surface);
+}
+.trade-table tbody tr.is-selected > td:nth-child(-n + 2) {
+  background: linear-gradient(var(--color-tint), var(--color-tint)), var(--color-surface);
+}
+.trade-table thead > tr > :nth-child(1),
+.trade-table thead > tr > :nth-child(2) {
+  z-index: 2;
+}
+.trade-table td.trade-stacked {
+  line-height: 1.25;
+}
+.trade-table td.trade-stacked > * {
+  display: block;
+  white-space: nowrap;
+}
+.trade-table td.trade-stacked > small {
+  font-size: var(--text-xs);
 }
 .trade-table tbody tr {
   cursor: pointer;
@@ -406,8 +442,26 @@
   gap: 4px;
   white-space: nowrap;
 }
+.trade-ref-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.trade-evidence {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+.trade-holder,
+.trade-table td.trade-stacked > * {
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .trade-ref {
-  max-width: 150px;
+  max-width: 92px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
