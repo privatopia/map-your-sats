@@ -63,6 +63,12 @@ for (const theme of ['light', 'dark'] as const) {
     await workbench(page, 'Graph');
     await expect(page.getByTestId('flow-view')).toBeVisible();
     await shot(page, `${theme}-02-flow`);
+    // Fit shows every lane of the timeline at once; the legend is folded away for it
+    const flow = page.getByTestId('flow-view');
+    const legend = flow.locator('button[aria-expanded="true"]', { hasText: 'Legend' });
+    if (await legend.count()) await legend.click();
+    await flow.getByRole('button', { name: 'Fit', exact: true }).click();
+    await shot(page, `${theme}-02-flow-fit`);
 
     await workbench(page, 'Analysis');
     await shot(page, `${theme}-03-analysis`);

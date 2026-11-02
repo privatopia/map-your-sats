@@ -600,6 +600,17 @@ Flow is the 2D transaction explorer from am-i-exposed (MIT), vendored under
   handoff) centres the explorer on it once laid out; a focus request on the
   current selection reaches the explorer as `rootRequest`, and a single root
   rebuilt by such a request opens in the sidebar.
+- **Timeline by default.** Flow lays transactions out as a time graph: block
+  order from left to right, one lane per workspace wallet, outside bands above
+  and below, sub-rows instead of overlapping boxes and edges routed between
+  boxes. Lane membership is workspace knowledge, so the host supplies it
+  through the style provider (`lanes`, `laneOf`): the adapter puts a
+  transaction in the lane of the wallet whose coins it spends (most own
+  inputs), a pure inflow in the receiving wallet's lane, and gives each
+  confirmed unknown wallet a lane after the wallets. The explorer stays
+  generic: it only places the ids it is given and works out the outside bands
+  from the graph. The upstream column layout remains as **Compact**; the
+  choice is remembered host-side, since the explorer uses no storage.
 - **Picking.** While connection scan targets are being picked, a Flow click on
   a workspace transaction goes through the selection's pick handler, like an
   Entities row.

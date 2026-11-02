@@ -229,15 +229,30 @@ Each box is a transaction with its inputs on the left and outputs on the right.
 Its headline is your label for the transaction, with the txid beneath; without
 a label it shows the sender or recipient name, or the txid. The bottom row names
 the counterparty under a label, and carries the **IN**, **OUT** and **MIX**
-badges. When Flow starts from several transactions it lays them out on a time
-axis, oldest on the left, and opens on the newest ones at a readable zoom; **0**
-or **Fit** shows all of them. Expand an input or output to fetch the next transaction from your own node.
+badges. Expand an input or output to fetch the next transaction from your own node.
 What Flow reads is kept only for the session; browsing never adds it to the
 workspace. Clicking a transaction that the workspace holds selects it for the
 Inspector without moving the view. A transaction your node returned but the
 workspace does not hold opens with **Add to workspace** in its details, which
 saves it and lists it in **Entities**; Undo takes it out of the list again
 while the loaded transaction stays available.
+
+**Timeline**, the default layout, is a time graph. Time runs from left to right
+under a header of dates and block heights that stays at the top while you pan;
+long stretches without shown transactions shrink to a marker such as "… 1,785
+blocks", and transactions close in time may share a column, each one slightly
+right of the one before. Every wallet with a shown transaction has its own lane,
+named on the left. A transaction sits in the lane of the wallet whose coins it
+spends, and an incoming payment in the lane of the wallet that receives it. A
+confirmed unknown wallet gets a lane of its own. Transactions outside your
+wallets, fetched by expanding, sit in an outside band: senders above the lanes,
+recipients and later spends below. Transactions of one lane in the same block
+stack inside the lane, boxes never overlap, and lines pass between boxes rather
+than across them. Flow opens on the newest transactions at a readable zoom,
+with every lane when they fit; **0** or **Fit** shows every lane. **Compact**
+at the end of the Flow toolbar switches to the earlier column layout without
+lanes, where the clock button orders columns by block instead of by expansion
+step; Flow remembers the choice in this browser.
 
 Selecting something in **Entities**, the Inspector or the lookup, or using
 **Show on graph** from another workbench, moves Flow to it and centres it. A
