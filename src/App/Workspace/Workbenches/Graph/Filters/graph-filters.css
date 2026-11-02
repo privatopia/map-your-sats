@@ -37,7 +37,7 @@
   line-height: 1.5;
 }
 .filter-field-error {
-  color: var(--color-warn, #e4af67);
+  color: var(--color-warning);
 }
 .filter-popover-actions {
   display: flex;
