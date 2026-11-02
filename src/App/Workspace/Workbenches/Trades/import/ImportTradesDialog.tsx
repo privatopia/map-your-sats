@@ -1,22 +1,39 @@
 import { useRef, useState } from 'react';
-import { formatBitcoinAmount, formatSats } from '../../../../../Core/Formatting';
-import type {
-  FiatCurrency,
-  TradeDraft,
-  TradeDraftKind,
-} from '../../../../../Core/Workspace/Trades/tradeDraft';
+import type { TradeDraft } from '../../../../../Core/Workspace/Trades/tradeDraft';
 import { MAX_TRADE_IMPORT_BYTES } from '../../../../../Core/Workspace/Trades/import/csv';
+import { detectDateOrder } from '../../../../../Core/Workspace/Trades/import/dates';
+import type {
+  ImportLinks,
+  KnownEntities,
+} from '../../../../../Core/Workspace/Trades/import/entityLinks';
 import {
-  csvHeaders,
-  suggestMapping,
+  distinctValues,
   type ColumnMapping,
+  type KindChoice,
 } from '../../../../../Core/Workspace/Trades/import/mapped';
 import {
-  detectImporter,
   TRADE_IMPORTERS,
   type TradeDraftIdentity,
 } from '../../../../../Core/Workspace/Trades/import/registry';
+import type { TradeImportTemplate } from '../../../../../Core/Workspace/Trades/import/templateRecords';
+import type { ImportTemplateInput } from '../../../../../Core/Workspace/Trades/import/templates';
 import { Modal } from '../../../../Dialogs/Modal';
+import { ImportColumnsTable, ImportFormatFields, ImportTypeValues } from './ImportColumnMapping';
+import { ImportLinkTable, LINK_FIELD_LABELS } from './ImportLinkFields';
+import { ImportPreviewTable, previewSummary } from './ImportPreviewTable';
+import { ImportTemplateBar, ImportTemplateList } from './ImportTemplates';
+import {
+  effectiveLinks,
+  initialSetup,
+  linkColumn,
+  linkFields,
+  loadFile,
+  MAPPED,
+  templateNameFor,
+  unnamedLinks,
+  type ImportSetup,
+  type LoadedFile,
+} from './importSetup';
 import {
   previewTradeImport,
   selectedDrafts,
@@ -27,43 +44,35 @@ import './trade-import.css';
 
 export type { TradeImportTarget } from './tradeImportPreview';
 
-const MAPPED = 'mapped';
-const PREVIEW_ROWS = 500;
-const KIND_LABELS: Record<TradeDraftKind, string> = {
-  buy: 'Buy',
-  sell: 'Sell',
-  withdrawal: 'Withdrawal',
-  deposit: 'Deposit',
-  fee: 'Fee',
-};
-const CURRENCIES: FiatCurrency[] = ['EUR', 'USD', 'CHF', 'GBP'];
-
-interface LoadedFile {
-  name: string;
-  text: string;
-  headers: string[];
-  detected?: string;
+/** What the dialog hands over besides the drafts and the default target. */
+export interface TradeImportExtras {
+  links: ImportLinks;
+  /** Save the setup as a template for files with the same header row. */
+  template?: Omit<ImportTemplateInput, 'links'>;
 }
 
-const rows = (count: number) => `${count} ${count === 1 ? 'row' : 'rows'}`;
-const formatTime = (iso: string) => iso.slice(0, 16).replace('T', ' ');
-const formatFiat = (draft: TradeDraft) =>
-  draft.fiatAmount === undefined ? '' : `${draft.fiatAmount.toFixed(2)} ${draft.fiatCurrency}`;
-const formatFee = (draft: TradeDraft) =>
-  draft.feeAmount === undefined
-    ? ''
-    : draft.feeCurrency === 'BTC'
-      ? formatSats(draft.feeAmount)
-      : `${draft.feeAmount.toFixed(2)} ${draft.feeCurrency}`;
+const NO_ENTITIES: KnownEntities = {
+  counterparties: [],
+  paymentAccounts: [],
+  wallets: [],
+  venueAccounts: [],
+};
 
 /**
- * Reads an exchange CSV export into trade drafts: detects the venue (or lets the user pick one
- * or map columns), previews drafts, skipped rows and duplicates, and hands the chosen drafts and
- * target to `onConfirm`. The dialog closes after `onConfirm` resolves; a rejection keeps it open.
+ * Reads an exchange CSV export into trade drafts. A recognised venue is read by its importer;
+ * any other file is mapped column by column, with its type values, number and date formats and
+ * the names it holds linked to known counterparties, payment accounts and accounts. A saved
+ * template for the same header row applies itself. The preview shows each row's status, and the
+ * chosen drafts, target, links and template go to `onConfirm`. The dialog closes after
+ * `onConfirm` resolves; a rejection keeps it open.
  */
 export function ImportTradesDialog({
   targets,
   existing = [],
+  known = NO_ENTITIES,
+  templates = [],
+  onRenameTemplate,
+  onRemoveTemplate,
   onConfirm,
   onClose,
 }: {
@@ -71,68 +80,111 @@ export function ImportTradesDialog({
   targets: readonly TradeImportTarget[];
   /** Trades already in the ledger, for duplicate flags. */
   existing?: readonly TradeDraftIdentity[];
-  onConfirm: (drafts: TradeDraft[], target: TradeImportTarget) => void | Promise<void>;
+  /** Counterparties, payment accounts, wallets and venue accounts values can link to. */
+  known?: KnownEntities;
+  templates?: readonly TradeImportTemplate[];
+  onRenameTemplate?: (id: string, name: string) => void;
+  onRemoveTemplate?: (id: string) => void;
+  onConfirm: (
+    drafts: TradeDraft[],
+    target: TradeImportTarget,
+    extras: TradeImportExtras,
+  ) => void | Promise<void>;
   onClose: () => void;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<LoadedFile>();
-  const [formatId, setFormatId] = useState(MAPPED);
-  const [mapping, setMapping] = useState<ColumnMapping>();
-  const [targetId, setTargetId] = useState(targets[0]?.id ?? '');
+  const [setup, setSetup] = useState<ImportSetup>();
   const [overrides, setOverrides] = useState<ReadonlyMap<number, boolean>>(new Map());
+  const [showLinks, setShowLinks] = useState(false);
+  const [saveTemplate, setSaveTemplate] = useState(false);
+  const [templateName, setTemplateName] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  async function loadFile(chosen: File) {
+  async function chooseFile(chosen: File) {
     setError('');
     if (chosen.size > MAX_TRADE_IMPORT_BYTES) {
       setError('The file exceeds 5 MB.');
       return;
     }
-    let text: string;
-    try {
-      text = await chosen.text();
-    } catch {
+    const text = await chosen.text().catch(() => undefined);
+    if (text === undefined) {
       setError('Could not read the file.');
       return;
     }
-    const headers = csvHeaders(text);
-    const detected = detectImporter(text)?.id;
-    setFile({ name: chosen.name, text, headers, detected });
-    setFormatId(detected ?? MAPPED);
-    setMapping(suggestMapping(headers));
+    const loaded = loadFile(chosen.name, text);
+    const next = initialSetup(loaded, templates, targets);
+    setFile(loaded);
+    setSetup(next);
     setOverrides(new Map());
+    setShowLinks(!!next.template?.links && next.formatId !== MAPPED);
+    setSaveTemplate(next.template ? true : next.formatId === MAPPED);
+    setTemplateName(next.template?.name ?? templateNameFor(loaded.name));
   }
 
+  const mapped = setup?.formatId === MAPPED;
+  const mapping = setup?.mapping;
   const format: TradeImportFormat | undefined =
-    formatId === MAPPED ? mapping && { mapping } : { id: formatId };
-  const mappingReady = formatId !== MAPPED || (!!mapping?.date && !!mapping.btc);
+    setup && (mapped ? { mapping: setup.mapping } : { id: setup.formatId });
+  const mappingReady = !mapped || (!!mapping?.date && !!mapping.btc);
   const preview =
     file && format && mappingReady ? previewTradeImport(file.text, format, existing) : undefined;
+  const drafts = preview?.result.drafts ?? [];
   const included = (index: number) => overrides.get(index) ?? !preview?.duplicates[index];
   const chosen = preview ? selectedDrafts(preview, included) : [];
-  const duplicateCount = preview?.duplicates.filter(Boolean).length ?? 0;
-  const target = targets.find((item) => item.id === targetId);
+  const target = targets.find((item) => item.id === setup?.targetId);
+  const resolved = setup ? effectiveLinks(setup, drafts, known) : undefined;
+  const typeValues = file && mapped && mapping?.kind ? distinctValues(file.text, mapping.kind) : [];
+  const dateValues = file && mapped && mapping?.date ? distinctValues(file.text, mapping.date) : [];
+  const editing = !!setup && (setup.editing || !setup.template);
+  const missingName = !!resolved && unnamedLinks(resolved.links);
 
-  function changeFormat(id: string) {
-    setFormatId(id);
+  function update(change: Partial<ImportSetup>) {
+    setSetup((current) => current && { ...current, ...change });
     setOverrides(new Map());
   }
-  function changeMapping(change: Partial<ColumnMapping>) {
-    setMapping((current) => current && { ...current, ...change });
-    setOverrides(new Map());
+  function changeMapping(next: ColumnMapping) {
+    update({ mapping: next });
   }
-  function toggle(index: number, value: boolean) {
-    setOverrides((current) => new Map(current).set(index, value));
+  function changeLink(field: keyof ImportLinks, key: string, link: unknown) {
+    setSetup(
+      (current) =>
+        current && {
+          ...current,
+          links: { ...current.links, [field]: { ...current.links[field], [key]: link } },
+        },
+    );
+  }
+  function forgetTemplate() {
+    if (!file || !setup?.template) return;
+    onRemoveTemplate?.(setup.template.id);
+    const next = initialSetup(file, templates, targets, true);
+    setSetup(next);
+    setOverrides(new Map());
+    setSaveTemplate(next.formatId === MAPPED);
+    setTemplateName(templateNameFor(file.name));
   }
 
   function confirm() {
-    if (!target || !chosen.length) return;
+    if (!target || !chosen.length || !setup || !file || !resolved) return;
     setBusy(true);
     setError('');
+    const extras: TradeImportExtras = {
+      links: resolved.links,
+      ...(saveTemplate && {
+        template: {
+          id: setup.template?.id,
+          name: templateName || templateNameFor(file.name),
+          headers: file.headers,
+          format: mapped ? { mapping: setup.mapping } : { importer: setup.formatId },
+          targetId: target.id,
+        },
+      }),
+    };
     // A promise chain rather than try/finally, which React Compiler cannot optimize yet.
     Promise.resolve()
-      .then(() => onConfirm(chosen, target))
+      .then(() => onConfirm(chosen, target, extras))
       .then(onClose, (cause: unknown) =>
         setError(cause instanceof Error ? `Import failed: ${cause.message}` : 'Import failed.'),
       )
@@ -150,7 +202,7 @@ export function ImportTradesDialog({
         onChange={async (event) => {
           const picked = event.target.files?.[0];
           event.target.value = '';
-          if (picked) await loadFile(picked);
+          if (picked) await chooseFile(picked);
         }}
       />
       <button
@@ -164,23 +216,44 @@ export function ImportTradesDialog({
     </>
   );
 
+  const linkSections =
+    setup && resolved
+      ? linkFields(setup).map((field) => (
+          <ImportLinkTable
+            key={field}
+            field={field}
+            column={linkColumn(setup, field)}
+            values={resolved.values[field]}
+            links={(resolved.links[field] ?? {}) as Record<string, never>}
+            known={known}
+            onChange={(key, link) => changeLink(field, key, link)}
+          />
+        ))
+      : null;
+
   return (
     <Modal title="Import CSV" onClose={onClose} className="trade-import-dialog">
       <div className="stack">
         {!file && (
           <p className="muted small">
             Exports from {TRADE_IMPORTERS.map((importer) => importer.label).join(', ')} are
-            recognised. Other files can be mapped column by column.
+            recognised. Any other CSV can be mapped column by column, and the mapping is kept for
+            the next file with the same columns.
           </p>
         )}
-        {file && (
+        {file && setup && (
           <div className="trade-import-source">
             <span className="trade-import-file mono" title={file.name}>
               {file.name}
             </span>
             <label>
               Format
-              <select value={formatId} onChange={(event) => changeFormat(event.target.value)}>
+              <select
+                value={setup.formatId}
+                onChange={(event) =>
+                  update({ formatId: event.target.value, editing: event.target.value === MAPPED })
+                }
+              >
                 {TRADE_IMPORTERS.map((importer) => (
                   <option key={importer.id} value={importer.id}>
                     {importer.label}
@@ -193,9 +266,9 @@ export function ImportTradesDialog({
             <label>
               Add to
               <select
-                value={targetId}
+                value={setup.targetId}
                 disabled={!targets.length}
-                onChange={(event) => setTargetId(event.target.value)}
+                onChange={(event) => update({ targetId: event.target.value })}
               >
                 {!targets.length && <option value="">No venue accounts or wallets</option>}
                 {targets.map((item) => (
@@ -207,98 +280,124 @@ export function ImportTradesDialog({
             </label>
           </div>
         )}
-        {file && !file.detected && formatId === MAPPED && (
+        {setup?.template && (
+          <ImportTemplateBar
+            template={setup.template}
+            editing={editing}
+            onEdit={() => {
+              update({ editing: true });
+              setShowLinks(true);
+            }}
+            onForget={forgetTemplate}
+          />
+        )}
+        {file && setup && !file.detected && mapped && !setup.template && (
           <p className="small">Format not recognised. Map its columns to import it.</p>
         )}
-        {file && formatId === MAPPED && mapping && (
-          <ColumnMappingFields headers={file.headers} mapping={mapping} onChange={changeMapping} />
+        {file && setup && mapping && mapped && editing && (
+          <section className="trade-import-step" aria-label="Columns">
+            <h3>Columns</h3>
+            <div className="trade-import-mapping-grid">
+              <ImportColumnsTable
+                columns={file.columns}
+                mapping={mapping}
+                onChange={changeMapping}
+              />
+              <ImportFormatFields
+                mapping={mapping}
+                detectedDateOrder={detectDateOrder(dateValues.map((entry) => entry.value))}
+                onChange={(change) => changeMapping({ ...mapping, ...change })}
+              />
+            </div>
+          </section>
+        )}
+        {file && setup && mapped && editing && mappingReady && (
+          <section className="trade-import-step" aria-label="Values">
+            <h3>Values</h3>
+            <div className="trade-import-values-grid">
+              {mapping?.kind && typeValues.length > 0 && (
+                <ImportTypeValues
+                  values={typeValues}
+                  mapping={mapping}
+                  onChange={(kindValues: Record<string, KindChoice>) =>
+                    changeMapping({ ...mapping, kindValues })
+                  }
+                />
+              )}
+              {linkSections}
+            </div>
+          </section>
+        )}
+        {file && setup && !mapped && (
+          <div className="trade-import-adjust">
+            <button
+              type="button"
+              className="text-button"
+              aria-expanded={showLinks}
+              onClick={() => setShowLinks(!showLinks)}
+            >
+              {LINK_FIELD_LABELS.counterparty} and payment account
+            </button>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => update({ formatId: MAPPED, editing: true })}
+            >
+              Map columns instead
+            </button>
+          </div>
+        )}
+        {file && setup && !mapped && showLinks && (
+          <div className="trade-import-values-grid">{linkSections}</div>
+        )}
+        {file && mapped && !mappingReady && (
+          <p className="small warning">Map a column to Date and time and one to BTC amount.</p>
         )}
         {preview && (
           <>
             <p className="small trade-import-summary" aria-live="polite">
-              {rows(preview.result.drafts.length)} read
-              {duplicateCount ? ` · ${duplicateCount} already imported or repeated` : ''}
-              {preview.result.skipped.length ? ` · ${preview.result.skipped.length} skipped` : ''}
+              {previewSummary(preview, chosen.length)}
             </p>
-            {preview.result.drafts.length > 0 && (
-              <div className="trade-import-table-wrap">
-                <table className="trade-import-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">
-                        <span className="visually-hidden">Import</span>
-                      </th>
-                      <th scope="col">Time (UTC)</th>
-                      <th scope="col">Type</th>
-                      <th scope="col" className="numeric">
-                        Bitcoin
-                      </th>
-                      <th scope="col" className="numeric">
-                        Fiat
-                      </th>
-                      <th scope="col" className="numeric">
-                        Fee
-                      </th>
-                      <th scope="col">Reference</th>
-                      <th scope="col">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {preview.result.drafts.slice(0, PREVIEW_ROWS).map((draft, index) => {
-                      const duplicate = preview.duplicates[index];
-                      const label = `${KIND_LABELS[draft.kind]} ${formatTime(draft.occurredAt)}`;
-                      return (
-                        <tr key={index} className={included(index) ? undefined : 'is-excluded'}>
-                          <td>
-                            <input
-                              type="checkbox"
-                              aria-label={`Import ${label}`}
-                              checked={included(index)}
-                              onChange={(event) => toggle(index, event.target.checked)}
-                            />
-                          </td>
-                          <td className="mono">{formatTime(draft.occurredAt)}</td>
-                          <td>{KIND_LABELS[draft.kind]}</td>
-                          <td className="mono numeric">{formatBitcoinAmount(draft.sats)}</td>
-                          <td className="mono numeric">{formatFiat(draft)}</td>
-                          <td className="mono numeric">{formatFee(draft)}</td>
-                          <td className="mono trade-import-ref" title={draft.note}>
-                            {draft.externalRef}
-                          </td>
-                          <td>{duplicate ? 'Duplicate' : ''}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            {preview.result.drafts.length > PREVIEW_ROWS && (
-              <p className="muted small">
-                Showing the first {PREVIEW_ROWS} rows. All {preview.result.drafts.length} rows are
-                imported unless excluded.
-              </p>
-            )}
-            {preview.result.skipped.length > 0 && (
-              <details className="trade-import-skipped">
-                <summary>{rows(preview.result.skipped.length)} skipped</summary>
-                <ul>
-                  {preview.result.skipped.map((row, index) => (
-                    <li key={index}>
-                      Line {row.line}: {row.reason}
-                    </li>
-                  ))}
-                </ul>
-              </details>
+            {preview.rows.length > 0 && (
+              <ImportPreviewTable
+                preview={preview}
+                included={included}
+                onToggle={(index, value) =>
+                  setOverrides((current) => new Map(current).set(index, value))
+                }
+              />
             )}
           </>
+        )}
+        {missingName && (
+          <p className="small warning">Name each new counterparty, payment account or account.</p>
         )}
         {error && (
           <p role="alert" className="error-text">
             {error}
           </p>
         )}
-        <div className="button-row">
+        <div className="button-row trade-import-footer">
+          {file && setup && (
+            <span className="trade-import-save">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={saveTemplate}
+                  onChange={(event) => setSaveTemplate(event.target.checked)}
+                />
+                {setup.template ? 'Update template' : 'Save as template'}
+              </label>
+              {saveTemplate && (
+                <input
+                  aria-label="Template name"
+                  maxLength={100}
+                  value={templateName}
+                  onChange={(event) => setTemplateName(event.target.value)}
+                />
+              )}
+            </span>
+          )}
           {fileControl}
           <button type="button" onClick={onClose}>
             Cancel
@@ -307,173 +406,24 @@ export function ImportTradesDialog({
             <button
               type="button"
               className="primary"
-              disabled={busy || !target || !chosen.length}
+              disabled={busy || !target || !chosen.length || missingName}
               onClick={confirm}
             >
               Import {chosen.length}
             </button>
           )}
         </div>
+        {templates.length > 0 && onRenameTemplate && onRemoveTemplate && (
+          <ImportTemplateList
+            templates={templates}
+            onRename={onRenameTemplate}
+            onRemove={(id) => {
+              onRemoveTemplate(id);
+              if (setup?.template?.id === id) update({ template: undefined, editing: true });
+            }}
+          />
+        )}
       </div>
     </Modal>
-  );
-}
-
-const KIND_CHOICES: { value: NonNullable<ColumnMapping['fixedKind']>; label: string }[] = [
-  { value: 'buy', label: 'Every row is a buy' },
-  { value: 'sell', label: 'Every row is a sell' },
-  { value: 'sign', label: 'Positive is a buy, negative a sell' },
-  { value: 'withdrawal', label: 'Every row is a withdrawal' },
-  { value: 'deposit', label: 'Every row is a deposit' },
-];
-
-function ColumnMappingFields({
-  headers,
-  mapping,
-  onChange,
-}: {
-  headers: string[];
-  mapping: ColumnMapping;
-  onChange: (change: Partial<ColumnMapping>) => void;
-}) {
-  const column = (
-    label: string,
-    field: 'date' | 'btc' | 'fiat' | 'fee' | 'reference' | 'txid' | 'address' | 'note',
-    required = false,
-  ) => (
-    <label>
-      {label}
-      <select
-        value={mapping[field] ?? ''}
-        required={required}
-        onChange={(event) => onChange({ [field]: event.target.value || undefined })}
-      >
-        <option value="">{required ? 'Choose a column' : 'None'}</option>
-        {headers.map((header) => (
-          <option key={header} value={header}>
-            {header}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-  return (
-    <fieldset className="trade-import-mapping">
-      <legend>Columns</legend>
-      {column('Date', 'date', true)}
-      {column('Bitcoin amount (BTC)', 'btc', true)}
-      <label>
-        Type
-        <select
-          value={mapping.kind ? `column:${mapping.kind}` : `fixed:${mapping.fixedKind ?? 'buy'}`}
-          onChange={(event) => {
-            const [mode, value] = [
-              event.target.value.slice(0, event.target.value.indexOf(':')),
-              event.target.value.slice(event.target.value.indexOf(':') + 1),
-            ];
-            onChange(
-              mode === 'column'
-                ? { kind: value, fixedKind: undefined }
-                : { kind: undefined, fixedKind: value as ColumnMapping['fixedKind'] },
-            );
-          }}
-        >
-          {headers.map((header) => (
-            <option key={header} value={`column:${header}`}>
-              {header}
-            </option>
-          ))}
-          {KIND_CHOICES.map((choice) => (
-            <option key={choice.value} value={`fixed:${choice.value}`}>
-              {choice.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      {column('Fiat amount', 'fiat')}
-      <label>
-        Currency
-        <select
-          value={mapping.currency ? `column:${mapping.currency}` : `fixed:${mapping.fixedCurrency}`}
-          onChange={(event) => {
-            const value = event.target.value;
-            onChange(
-              value.startsWith('column:')
-                ? { currency: value.slice(7), fixedCurrency: undefined }
-                : { currency: undefined, fixedCurrency: value.slice(6) as FiatCurrency },
-            );
-          }}
-        >
-          {CURRENCIES.map((code) => (
-            <option key={code} value={`fixed:${code}`}>
-              {code}
-            </option>
-          ))}
-          {headers.map((header) => (
-            <option key={header} value={`column:${header}`}>
-              Column {header}
-            </option>
-          ))}
-        </select>
-      </label>
-      {column('Fee', 'fee')}
-      <label>
-        Fee currency
-        <select
-          value={
-            mapping.feeCurrency
-              ? `column:${mapping.feeCurrency}`
-              : `fixed:${mapping.fixedFeeCurrency ?? ''}`
-          }
-          onChange={(event) => {
-            const value = event.target.value;
-            onChange(
-              value.startsWith('column:')
-                ? { feeCurrency: value.slice(7), fixedFeeCurrency: undefined }
-                : {
-                    feeCurrency: undefined,
-                    fixedFeeCurrency: (value.slice(6) || undefined) as
-                      ColumnMapping['fixedFeeCurrency'] | undefined,
-                  },
-            );
-          }}
-        >
-          <option value="fixed:">Same as fiat</option>
-          <option value="fixed:BTC">BTC</option>
-          {headers.map((header) => (
-            <option key={header} value={`column:${header}`}>
-              Column {header}
-            </option>
-          ))}
-        </select>
-      </label>
-      {column('Reference', 'reference')}
-      {column('Transaction ID', 'txid')}
-      {column('Address', 'address')}
-      {column('Note', 'note')}
-      <label>
-        Decimal separator
-        <select
-          value={mapping.decimal}
-          onChange={(event) =>
-            onChange({ decimal: event.target.value as ColumnMapping['decimal'] })
-          }
-        >
-          <option value="auto">Detect</option>
-          <option value=".">Point (1,234.56)</option>
-          <option value=",">Comma (1.234,56)</option>
-        </select>
-      </label>
-      <label>
-        Dates
-        <select
-          value={mapping.monthFirst ? 'month' : 'day'}
-          onChange={(event) => onChange({ monthFirst: event.target.value === 'month' })}
-        >
-          <option value="day">Day first (31.01.2024)</option>
-          <option value="month">Month first (01/31/2024)</option>
-        </select>
-      </label>
-    </fieldset>
   );
 }

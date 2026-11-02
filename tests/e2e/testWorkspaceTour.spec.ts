@@ -158,7 +158,39 @@ for (const theme of ['light', 'dark'] as const) {
     });
     await expect(page.getByRole('button', { name: /^Import 2$/ })).toBeVisible();
     await shot(page, `${theme}-33-trades-import`);
+    // A made-up bank export no importer knows: columns, type values and names are mapped.
+    await page.getByTestId('trade-import-file').setInputFiles({
+      name: 'test-bank-export.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(
+        [
+          'Buchungsdatum;Vorgang;Menge (mBTC);Betrag;Währung;Gebühr;Gegenpartei;Bezahlt mit;Referenz',
+          '03.10.2026 18:30;Kauf;2,5;"237,50";EUR;0,50;Erika Muster;Bargeld;T-100',
+          '12.10.2026 09:15;Kauf;1,2;"113,90";EUR;0,25;Bitcoin Laden;N26 Konto;T-101',
+          '15.10.2026 12:00;Verkauf;-0,8;"79,10";EUR;0,20;Erika Muster;Bargeld;T-102',
+          '20.10.2026 08:00;Auszahlung;-1,5;;EUR;;;;T-103',
+          '31.10.2026 23:59;Zinsen;0,01;;EUR;;;;T-104',
+          '01.11.2026 10:00;Sparplan;1;"96,00";EUR;0,30;Bitcoin Laden;N26 Konto;T-105',
+        ].join('\n'),
+      ),
+    });
+    const dialog = page.getByRole('dialog', { name: 'Import CSV' });
+    await expect(dialog.getByRole('combobox', { name: 'Field for column Vorgang' })).toBeVisible();
+    await dialog.getByRole('combobox', { name: 'Type for Sparplan' }).selectOption('buy');
+    await shot(page, `${theme}-34-trades-import-mapping`);
+    await dialog.getByRole('table').last().scrollIntoViewIfNeeded();
+    await shot(page, `${theme}-35-trades-import-preview`);
     await page.keyboard.press('Escape');
+    // The ledger fits the page: its last column is reachable at this width.
+    await expect(trades.getByRole('columnheader', { name: 'Reference' })).toBeInViewport();
+    const ledger = trades.locator('.trade-table-scroll').first();
+    await trades
+      .getByRole('heading', { name: 'Trades' })
+      .evaluate((heading) => heading.scrollIntoView({ block: 'start' }));
+    await shot(page, `${theme}-36-trades-ledger`);
+    expect(
+      await ledger.evaluate((wrap) => wrap.scrollWidth - wrap.clientWidth),
+    ).toBeLessThanOrEqual(0);
 
     expect(errors, errors.join('\n')).toEqual([]);
     expect([...requests], 'requests outside 127.0.0.1').toEqual([]);

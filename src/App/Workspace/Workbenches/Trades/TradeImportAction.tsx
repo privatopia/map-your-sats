@@ -1,18 +1,42 @@
 import { useId, useState } from 'react';
 import { Upload } from 'lucide-react';
 import {
-  addTradeDrafts,
+  importTradeDrafts,
   ledgerTradeIdentities,
   type TradeDraftResult,
 } from '../../../../Core/Workspace/Trades/addTradeDrafts';
+import { knownEntities } from '../../../../Core/Workspace/Trades/import/entityLinks';
+import {
+  removeImportTemplate,
+  renameImportTemplate,
+} from '../../../../Core/Workspace/Trades/import/templates';
 import type { TradeDraft } from '../../../../Core/Workspace/Trades/tradeDraft';
 import { tradeNames } from '../../../../Core/Workspace/Trades/tradeExports';
 import type { Workspace } from '../../../../Core/Workspace/workspace';
 import { AnchoredPopover } from '../../../Controls/AnchoredPopover';
-import { ImportTradesDialog, type TradeImportTarget } from './import/ImportTradesDialog';
+import { PROVENANCE_CLASS_COLORS } from '../../../Controls/Display/provenanceStatus';
+import {
+  ImportTradesDialog,
+  type TradeImportExtras,
+  type TradeImportTarget,
+} from './import/ImportTradesDialog';
 
-/** The Import CSV button of Buys & sells and its dialog. Reviewed drafts become trades in one
- * undoable edit through `addTradeDrafts`; rows the ledger rejects are listed afterwards. */
+/** IDs drawn once and handed out again in the same order on each replay, so a dry run and the
+ * applied edit create the same records. */
+function replayableIds() {
+  const ids: string[] = [];
+  return () => {
+    let position = 0;
+    return () => {
+      if (position === ids.length) ids.push(crypto.randomUUID());
+      return ids[position++];
+    };
+  };
+}
+
+/** The Import CSV button of Buys & sells and its dialog. Reviewed drafts, the entities their
+ * links create and a saved template become one undoable edit through `importTradeDrafts`;
+ * rows the ledger rejects are listed afterwards. */
 export function TradeImportAction({
   workspace,
   active,
@@ -45,19 +69,22 @@ export function TradeImportAction({
       kind: 'wallet' as const,
     })),
   ];
-  const confirm = (drafts: TradeDraft[], target: TradeImportTarget) => {
-    // Fixed IDs, so the preview below and the applied edit create the same trades.
-    const ids = drafts.map(() => crypto.randomUUID());
-    const run = (current: Workspace) => {
-      const queue = ids.values();
-      return addTradeDrafts(
+  const confirm = (drafts: TradeDraft[], target: TradeImportTarget, extras: TradeImportExtras) => {
+    // Fixed IDs, so the dry run below and the applied edit create the same records.
+    const sequence = replayableIds();
+    const now = new Date();
+    const run = (current: Workspace) =>
+      importTradeDrafts(
         current,
-        drafts,
-        target.kind === 'venue' ? { accountId: target.id } : { walletId: target.id },
+        {
+          drafts,
+          target: target.kind === 'venue' ? { accountId: target.id } : { walletId: target.id },
+          links: extras.links,
+          template: extras.template,
+        },
         // The dialog flagged duplicates; rows still chosen were kept on purpose.
-        { keepDuplicates: true, createId: () => queue.next().value ?? crypto.randomUUID() },
+        { colors: PROVENANCE_CLASS_COLORS, createId: sequence(), keepDuplicates: true, now },
       );
-    };
     const result = run(workspace);
     if (!result.added.length)
       throw new Error(
@@ -88,6 +115,12 @@ export function TradeImportAction({
         <ImportTradesDialog
           targets={targets}
           existing={ledgerTradeIdentities(workspace)}
+          known={knownEntities(workspace)}
+          templates={workspace.trades?.importTemplates ?? []}
+          onRenameTemplate={(id, name) =>
+            onChange((current) => renameImportTemplate(current, id, name))
+          }
+          onRemoveTemplate={(id) => onChange((current) => removeImportTemplate(current, id))}
           onConfirm={confirm}
           onClose={() => setOpen(false)}
         />

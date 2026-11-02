@@ -10,6 +10,7 @@ import type { Workspace } from '../../../../Core/Workspace/workspace';
 import { transactionFiat } from '../../../../Core/Workspace/Trades/transactionTrade';
 import { TradesWorkbenchView } from './TradesWorkbench';
 import { TradeImportAction } from './TradeImportAction';
+import { tradeNames } from '../../../../Core/Workspace/Trades/tradeExports';
 
 let story: TestWorkspaceStory;
 beforeAll(() => {
@@ -136,6 +137,63 @@ describe('Buys & sells workbench', () => {
     const boxes = within(
       within(screen.getByRole('dialog', { name: 'Import CSV' })).getByRole('table'),
     ).getAllByRole('checkbox');
+    expect(boxes.map((box) => (box as HTMLInputElement).checked)).toEqual([false, false]);
+  });
+
+  it('links mapped names to new counterparties and payment accounts in the same undo step and reuses the template', async () => {
+    const state = mount(story.workspace);
+    const before = state.current.trades!.entries.length;
+    const parties = state.current.counterparties?.definitions.length ?? 0;
+    const csv = [
+      'Datum;Art;BTC;Betrag;Verkäufer;Bezahlt mit',
+      '01.10.2026 18:00;Kauf;0,001;95,00;Erika Muster;Bargeld Umschlag',
+      '08.10.2026 18:00;Kauf;0,002;190,00;Erika Muster;Bargeld Umschlag',
+    ].join('\n');
+    const upload = () =>
+      fireEvent.change(screen.getByTestId('trade-import-file'), {
+        target: { files: [new File([csv], 'meetups.csv', { type: 'text/csv' })] },
+      });
+    fireEvent.click(screen.getByRole('button', { name: 'Import CSV' }));
+    upload();
+    const dialog = await screen.findByRole('dialog', { name: 'Import CSV' });
+    await within(dialog).findByLabelText('Format');
+    // Unknown names are suggested as new entities; give the counterparty its ramp kind.
+    const ramp = within(dialog).getByRole('combobox', { name: 'Ramp kind' });
+    fireEvent.change(ramp, { target: { value: 'p2p-cash' } });
+    fireEvent.change(within(dialog).getByLabelText('Add to'), {
+      target: { value: story.scenarios.trades.krakenAccountId },
+    });
+    const steps = state.undoSteps;
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Import 2$/ }));
+    await waitFor(() => expect(state.current.trades!.entries).toHaveLength(before + 2));
+    expect(state.undoSteps).toBe(steps + 1);
+    const names = tradeNames(state.current);
+    const added = state.current.trades!.entries.slice(-2);
+    expect(added.map((trade) => names.counterparty(trade.counterpartyId))).toEqual([
+      'Erika Muster',
+      'Erika Muster',
+    ]);
+    expect(added.map((trade) => names.paymentAccount(trade.paymentAccountId))).toEqual([
+      'Bargeld Umschlag',
+      'Bargeld Umschlag',
+    ]);
+    expect(state.current.counterparties!.definitions).toHaveLength(parties + 1);
+    expect(state.current.counterparties!.definitions.at(-1)?.rampKind).toBe('p2p-cash');
+    expect(state.current.trades!.paymentAccounts!.at(-1)?.type).toBe('cash');
+    expect(state.current.trades!.importTemplates).toEqual([
+      expect.objectContaining({ name: 'meetups' }),
+    ]);
+
+    // The next file with the same columns uses the template and the entities it created.
+    fireEvent.click(screen.getByRole('button', { name: 'Import CSV' }));
+    upload();
+    const again = await screen.findByRole('dialog', { name: 'Import CSV' });
+    expect((await within(again).findByRole('status')).textContent).toContain('meetups');
+    expect((within(again).getByLabelText('Add to') as HTMLSelectElement).value).toBe(
+      story.scenarios.trades.krakenAccountId,
+    );
+    // Both rows are already imported now.
+    const boxes = within(within(again).getAllByRole('table').at(-1)!).getAllByRole('checkbox');
     expect(boxes.map((box) => (box as HTMLInputElement).checked)).toEqual([false, false]);
   });
 
