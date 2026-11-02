@@ -12,7 +12,7 @@ export class WorkspaceSchemaVersionError extends Error {
 
 /**
  * Migrate decoded JSON before domain validation, without mutating the original.
- * Versionless and version 1 workspaces predate explicit canvas membership.
+ * Versionless and version 1 workspaces predate explicit graph membership.
  * parseWorkspace seeds their membership from validated graph observations once;
  * raw observations must never reach graph construction before validation.
  * This boundary does not persist anything or change the encrypted envelope.

@@ -90,7 +90,7 @@ export function prepareScanPath(
     blockedByConflict = true;
   }
   // Adding complete transaction observations must not introduce a contradictory
-  // input outside the selected canvas prefix either.
+  // input outside the selected path prefix either.
   blockedByConflict ||= Object.values(transactions).some((tx) =>
     tx.vin.some((input) => {
       if (input.txid === undefined || input.vout === undefined) return false;

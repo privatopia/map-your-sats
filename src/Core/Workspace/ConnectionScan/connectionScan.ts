@@ -63,7 +63,7 @@ export interface ConnectionScanOptions {
   source: string;
   targetIds: readonly string[];
   displayedNodeIds: readonly string[];
-  /** Loaded graph context at scan start, independent of canvas visibility. */
+  /** Loaded graph context at scan start, independent of hiding and filters. */
   knownNodeIds?: readonly string[];
   /** Frozen loaded creates/spends links, never extended by fetched evidence. */
   knownLinks?: readonly (readonly [string, string])[];
@@ -106,8 +106,8 @@ export async function runConnectionScan(options: ConnectionScanOptions): Promise
   }
   if (options.targetIds.length > SCAN_LIMITS.maxTargets) throw new Error('Too many scan targets.');
   const targets = new Set(options.targetIds.filter((id) => id !== options.source).sort());
-  // Automatic scopes search for new relationships, not nodes hidden by the
-  // canvas. Keep this initial context fixed as new scan evidence arrives.
+  // Automatic scopes search for new relationships, not entities that are merely
+  // hidden or filtered. Keep this initial context fixed as new scan evidence arrives.
   const known = new Set(options.knownNodeIds ?? options.displayedNodeIds);
   const contextual = settings.targetScope !== 'custom' && options.knownLinks !== undefined;
   let contextIndex: ScanContextIndex | undefined;

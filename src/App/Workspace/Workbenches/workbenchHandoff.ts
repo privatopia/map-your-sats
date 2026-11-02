@@ -11,9 +11,9 @@ import type { Transaction } from '../../../Core/ChainData';
  * of a reach into another workbench's implementation.
  */
 export interface GraphHandoff {
-  /** Admits and centres the given nodes. False when they are not resolvable. */
+  /** Admits the given entities and opens them in Flow. False when they are not resolvable. */
   showOnGraph: (ids: readonly string[], options?: GraphNavigationOptions) => boolean;
-  /** Admits nodes to the canvas without moving the camera. */
+  /** Admits entities to the workspace without moving Flow. */
   revealGraphNodes: (ids: string[]) => void;
   updateFilters: (filters: GraphFilters) => void;
   /** Loads the transactions behind a handoff selection that are not cached yet. */

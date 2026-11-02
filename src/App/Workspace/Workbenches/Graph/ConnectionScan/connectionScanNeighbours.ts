@@ -3,7 +3,7 @@ import { SCAN_LIMITS } from '../../../../../Core/Workspace/ConnectionScan/scanPa
 
 import type { GraphData } from '../../../GraphState/types';
 
-/** Index loaded observed links once, independently of canvas membership and visibility. */
+/** Index loaded observed links once, independently of workspace entity membership and visibility. */
 export function indexScanNeighbours(
   graph: Pick<GraphData, 'nodes' | 'links'>,
 ): ReadonlyMap<string, readonly string[]> {

@@ -158,8 +158,8 @@ Routine push and pull-request checks launch no browser. The release workflow
 installs Chromium only for `npm run test:production`; it does not run the full
 E2E suite. That command first runs `npm run test:production:http` for built
 assets, production CSP and security headers, and configured-network discovery.
-It then checks real bundled encryption-worker execution under CSP, WebGL context
-initialization, and encrypted workspace save, reload, unlock and export. The
+It then checks real bundled encryption-worker execution under CSP, that the Flow
+view renders, and encrypted workspace save, reload, unlock and export. The
 container check uses public synthetic network configuration and mocked browser
 upstream responses. It does not establish live upstream health, full worker
 coverage, panel usability or mobile behavior.

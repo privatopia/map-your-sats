@@ -10,7 +10,7 @@ import {
 import type { Workspace } from '../workspace';
 
 /** Explicit batch edits over supplied entity identifiers.
- * Nothing here reads the canvas, infers membership or touches chain observations.
+ * Nothing here reads the view, infers membership or touches chain observations.
  * Every function returns the same workspace object when it changes nothing, so a
  * no-op batch never consumes an undo step.
  */

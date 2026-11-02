@@ -9,9 +9,10 @@ workspaces.
 
 ### Explore and review
 
-- **Follow transactions.** Look up a transaction, address or output in a
-  chronologically ordered 3D or flat graph. Follow funding and spending links,
-  filter or isolate branches, and inspect address history. The transaction view
+- **Follow transactions.** Look up a transaction, address or output and follow
+  it input by input and output by output in a 2D flow explorer fed by your own
+  node. Keep what matters as workspace entities, filter or isolate them, and
+  inspect address history. The transaction view
   connects inputs and outputs to their transaction, with navigation to exact
   outputs.
 - **Understand your wallets.** Import account-level extended public keys for
@@ -58,8 +59,8 @@ workspaces.
 Run Chaingraph from source or with Docker Compose against your Bitcoin Core node
 and Electrum server. Mainnet and testnet4 are supported, separately or together,
 with an isolated node/server pair for each network. Native installs require
-Node.js 24 or newer; the browser needs WebGL and a secure context such as
-localhost or HTTPS for encrypted storage.
+Node.js 24 or newer; the browser needs a secure context such as localhost or
+HTTPS for encrypted storage.
 
 ### Privacy and evidence limits
 

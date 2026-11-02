@@ -101,4 +101,5 @@ information. A wallet refresh includes analysis when material inputs change.
 
 **Presentation**:
 The saved choices for viewing a Workspace, including graph membership,
-visibility, selection and panels. Loaded data can exist outside the shown graph.
+visibility, selection and panels. Loaded data can exist outside the workspace
+entities that Entities lists and Flow starts from.

@@ -57,8 +57,8 @@ topic. The tour only previews panels and never changes your data.
 **Export workspace** in the header writes an encrypted file. Import it in another
 browser and enter the password to reopen it. If that backend does not serve the
 workspace's network, it still opens for offline inspection and editing with live
-lookups disabled. Exports carry the whole workspace including camera and layout;
-they do not carry a blockchain connection. There is no password recovery.
+lookups disabled. Exports carry the whole workspace including its entities,
+filters and annotations; they do not carry a blockchain connection. There is no password recovery.
 
 Browser storage is per origin: the development server on port 3001 and a
 production build on port 3000 have separate workspace lists. Small saves live
@@ -168,8 +168,8 @@ The import dialog offers these downloads when that public wallet is loaded.
 ## Look up activity
 
 Type a transaction ID, an address or an outpoint (`txid:index`) in the quick
-input (Ctrl/Cmd+K). An entity that is already loaded is selected and centered
-immediately, even offline. The **Previous** selector beside the input loads one
+input (Ctrl/Cmd+K). An entity that is already loaded is selected and opened in
+Flow immediately, even offline. The **Previous** selector beside the input loads one
 or two levels of earlier transactions along with the lookup; it defaults to off
 and both levels share a 500-transaction budget.
 
@@ -200,7 +200,7 @@ under **More details** for the current selection.
 ### The transaction view
 
 Selecting a transaction or output opens a collapsible inputs/outputs view above
-the graph. Inputs and outputs sit around the central transaction; long lists
+Flow. Inputs and outputs sit around the central transaction; long lists
 start collapsed. Curved arrows connect visible rows to the transaction, with
 emphasis on selected rows. They do not allocate inputs to specific outputs.
 Select an input to follow its previous output while keeping the
@@ -214,55 +214,80 @@ the view more height.
 
 ## The graph
 
-Transactions are cubes, outputs are spheres, and optional addresses are
-diamonds. Drag the background to orbit, scroll or pinch to zoom, and use two
-fingers or the camera controls to pan. **Flat** disables rotation. Both modes
-need WebGL; the entity list offers the same actions without it. Individual nodes
-cannot be dragged.
+The **Graph** workbench puts **Flow**, a 2D transaction explorer, in the centre.
+**Entities**, **Tags** and **Wallets** sit on the left; the Inspector and
+**Scan** on the right. **Hide panels** in the Flow toolbar gives Flow the whole
+width.
 
-The graph contains only what you add. Clicking a transaction, input or output in
-the transaction view adds that node; **Load previous**, **Open creating tx** and
-**Find spending txs** add what they find. Inputs and outputs form rounded groups
-on opposite sides of their transaction, and shared outputs connect transaction
-branches. In 3D, substantial downstream groups receive distinct spatial branch
-directions while transaction order always advances along the graph's X axis.
-Each transaction's input and output groups stay on its X-facing sides; a shared
-output between visible transactions follows their connecting edge. Each
-transaction and its unconnected input/output group gets enough X space to form
-one readable event band. Block height orders compact sibling bands without
-turning block gaps into empty distance. Mempool transactions and transactions
-whose order is unknown use the most recent available band. New nodes extend the
-established branch without moving existing ones; **Repack** rearranges everything
-visible and applies newly observed ordering to all bands. By default, three or
-more outputs that connect the same creating and spending transactions appear as
-one **Multiple outputs** symbol and one connection path. Hover the symbol to see
-its output count, or select it to create a multiple selection containing those
-outputs. The orbit-style graph control turns this compaction on or off; its
-legend key is shown only while compaction is enabled. **Size by** treats the
-symbol as the combined group: every output is sized under the active mode, then
-the group preserves their combined rendered volume. This also preserves the
-effect of per-output presentation scaling. The sparse four-circle glyph receives
-an additional shape compensation so its visible material does not look smaller
-than the solid output spheres it replaces.
+### Workspace entities
 
-The transaction flow panel has collapsed, normal and full-height views. Its two
-floating arrow buttons collapse, expand or restore its height; double arrows
-move directly between collapsed and full height. Clicking the title collapses
-an open panel or reopens it at normal height. With no applicable node selected,
-the panel keeps its height and title, clears its content and disables its controls.
+The workspace keeps the transactions, outputs and addresses you added: what you
+looked up, selected, loaded with **Load previous**, **Open creating tx** or
+**Find spending txs**, or added from Flow or a scan. **Entities** lists them,
+and they are where Flow starts when nothing is selected. Loaded evidence that
+you never added stays available to analysis and scans without being listed.
+
+### Flow
+
+Flow starts from the selection: a selected transaction, the transactions that
+create and spend a selected output, or the loaded transactions that pay or
+spend a selected address. Without a selection it starts from the transactions
+listed in **Entities**, wallet transactions first and then newest first, up to
+25; a note says when more are listed. Filters and hiding therefore also change
+where Flow starts.
+
+Each box is a transaction with its inputs on the left and outputs on the right.
+Expand an input or output to fetch the next transaction from your own node.
+What Flow reads is kept only for the session; browsing never adds it to the
+workspace. Clicking a transaction that the workspace holds selects it for the
+Inspector without moving the view. A transaction your node returned but the
+workspace does not hold opens with **Add to workspace** in its details, which
+saves it and lists it in **Entities**; Undo takes it out of the list again
+while the loaded transaction stays available.
+
+Selecting something in **Entities**, the Inspector or the lookup, or using
+**Show on graph** from another workbench, moves Flow to it and centres it. A
+transaction handed over from another workbench opens with its details shown.
+When a scan path is added, or another workbench shows several transactions at
+once, Flow starts from all of them until you select something else; **Back to
+selection** returns earlier.
+
+Edges are coloured by inherited provenance (KYC, noKYC, mixed, partial or
+outside), as described in the Flow legend; the toolbar switches back to script
+colours. An output is shown as unspent only when the node confirms it is in the
+UTXO set; otherwise it is marked spent with an unknown spender, or its spender
+is unknown.
+
+Drag to pan, scroll to zoom, and press **0** to fit. With focus in Flow, the
+arrow keys move between transactions and **Enter** opens one. Ctrl/Cmd
+shortcuts such as quick lookup keep working there. Flow's own select, hide,
+isolate, labels and connection search act only on the explorer for this
+session; workspace labels and tags are edited in the Inspector.
+
+**Previous selection** and **Next selection** in the Flow toolbar step through
+the entities you visited.
+
+### The transaction flow panel
+
+The transaction flow panel above Flow has collapsed, normal and full-height
+views. Its two floating arrow buttons collapse, expand or restore its height;
+double arrows move directly between collapsed and full height. Clicking the
+title collapses an open panel or reopens it at normal height. With no applicable
+entity selected, the panel keeps its height and title, clears its content and
+disables its controls.
 
 Selecting an address replaces the transaction lanes with a small Transactions /
 UTXOs view. The address is admitted and selected immediately; history and
 transaction details load in the background, so the panel can show progress and
 partial rows while a long history is being fetched. Transactions show the
-recorded block or mempool observation, loaded details, and amounts. Select a transaction row
-to load it when needed, add or show it on the graph, and open it in the flow.
-UTXOs are the unspent outputs observed for the address at the last check;
-selecting one opens its creating transaction and output in the graph when
-needed. Balance and check times are shown when available. A history bound,
-unloaded detail, or missing balance is shown as partial or unknown; it does not
-mean the address has no other activity, owns the transaction, or has an
-unspent output beyond the observation.
+recorded block or mempool observation, loaded details, and amounts. Select a
+transaction row to load it when needed, add it to the workspace, and open it in
+the panel. UTXOs are the unspent outputs observed for the address at the last
+check; selecting one opens its creating transaction and output when needed.
+Balance and check times are shown when available. A history bound, unloaded
+detail, or missing balance is shown as partial or unknown; it does not mean the
+address has no other activity, owns the transaction, or has an unspent output
+beyond the observation.
 
 The Transactions tab groups observed history into clickable, collapsible Pending
 and Confirmed sections, with pending transactions first. The UTXOs tab is
@@ -278,114 +303,39 @@ unknown. Blockchain block timestamps use UTC `YYYY-MM-DD HH:mm:ss` without a
 timezone suffix. Other stored timestamps are kept as canonical UTC instants and
 shown in the user's local time using the same format.
 
-The icon toolbar on the right adds, hides or removes a transaction's inputs and
-outputs, or whole branches. **Hide** is temporary and reversible from the hidden
-chip; **Remove from graph** keeps evidence and annotations in the workspace.
-Removing a transaction from the workspace itself is a separate action in the
-Inspector or entity list (see below).
-
-The address button beside **Show all loaded inputs/outputs** opens the history
-for a valid address carried by the selected input or output. It loads the
-bounded address history and balance when no observation is available, then
-selects the address so its transaction and UTXO tabs are available in the flow
-panel. UTXOs and balance are fetched only when that tab or an explicit refresh
-requires them, and each observation includes its last-checked time.
-
-When an address is selected, two adjacent icon-and-count toolbar buttons reveal
-outputs and the last five transactions. The output action adds or reveals every
-loaded output whose script directly matches the address, including outputs that
-were later spent. The transaction action uses cached observations, fetches only
-missing details for that bounded set, then adds or reveals five or fewer
-transaction nodes without changing the current selection. The output total is
-limited to loaded address-history detail; an incomplete address history remains
-incomplete evidence. The address-history button remains available for selected
-inputs and outputs.
-
-Floating controls over the canvas provide **Fit**, zoom, **Center** on the
-selection, **Lock** (keep the selection centered as it changes), selection
-history, **Isolate**, filters and **Repack**. **Motion** toggles flow dots and
-camera inertia; the dots show transaction direction along the paths connected to
-your selection. **Show labels**, **Show tags** and **Show icons** control captions
-without touching annotations. **Size by** switches between uniform, value-based
-and degree-based node sizes. Value sizing emphasizes differences in amount while
-keeping individual nodes within a bounded size range. Sizes stay stable when
-filtering, and selection does not enlarge their bodies in Value mode. Address
-nodes use their observed balance. A small **?** marks an unavailable amount,
-including groups with an unavailable member value; a known zero uses the
-smallest size. Changing sizing preserves positions and the camera; use
-**Repack** if larger nodes need more space. Perspective still affects apparent
-size in 3D. On desktop, **Hide panels** collapses both side panels to give the
-canvas more room.
-
-Hover a node for a card with identifiers, value, and compact actions. Connection
-lines do not open cards. The Inspector and the entity list provide the same
-actions with the keyboard.
-
-### Flow view
-
-**Graph** and **Flow** at the start of the graph controls switch between the
-canvas and a 2D transaction explorer. The choice lasts for the session and
-returns to **Graph** when another workspace opens.
-
-Flow starts from the selection: a selected transaction, the transactions that
-create and spend a selected output, or the loaded transactions that pay or
-spend a selected address. Without a selection it starts from the wallet
-transactions on the graph, newest first, up to 25; a note says when more are
-on the graph. Selecting something else, or **Show on graph** from another
-workbench, moves Flow to it. Expand inputs and outputs to follow funds through
-transactions you have not loaded. Those transactions come from your own node
-and are kept only for the session; browsing never adds them to the workspace.
-
-Edges are coloured by inherited provenance (KYC, noKYC, mixed, partial or
-outside), as described in the Flow legend; the toolbar switches back to script
-colours. Opening a transaction that the workspace holds shows it in the
-Inspector. An output is shown as unspent only when the node confirms it is in
-the UTXO set; otherwise it is marked spent with an unknown spender, or its
-spender is unknown.
-
 ### Filters
 
-The **Filters** popover (also **More filters** in **Entities**) restricts the
-canvas and the list by entity type, label or tag state, wallet membership,
-satoshi bounds, loaded funding or spending evidence, and bookmarks. Active
-graph filters appear as removable chips under the graph controls; **More
-filters** in **Entities** shows the active count. **Reset filters** clears all of
-them but never restores manually hidden entities, which have their own chip.
+**More filters** in **Entities** restricts the list by entity type, label or tag
+state, wallet membership, satoshi bounds, loaded funding or spending evidence,
+and bookmarks. Active filters appear as removable chips; **Reset filters** clears
+all of them but never restores manually hidden entities. **Show connections
+(+N)** also lists loaded one-hop neighbours of the current matches without
+fetching anything; **Hide connections** returns to the matches. A tag's **Show on
+graph** and a wallet's **Show wallet** set the matching filter. The transaction
+flow panel has its own amount threshold; the selected output and unknown values
+always stay visible.
 
-The link icon in **Entities** is enabled by default, so its filters also change
-the graph. Turn it off to keep filters local to the panel; the graph keeps its
-current filters and selection, and **Select** is disabled until the link is
-restored. Restoring the link makes the panel follow the graph's current filters
-and selection.
-
-**Isolate** limits the view to one or two hops around the current selection and
-follows it as you navigate. **Show connections (+N)** adds loaded one-hop
-neighbours of the current filter matches without fetching anything; **Hide
-connections** returns to the matches. **All amounts** in the graph toolbar hides
-outputs at or below a satoshi threshold; the transaction view has an
-independent threshold, and the selected output and unknown values always stay
-visible.
-
-**Entities** lists and paginates every loaded item. **Match graph** keeps the
-list aligned with the canvas; **Not hidden**, **Hidden** and **All** let you
-find items that filters or hiding have removed from view.
+The eye control in **Entities** cycles between **Shown**, **Hidden** and **All**,
+so you can find items that hiding has removed from the list.
 
 ### Select several items
 
-**Select** in the graph controls or in **Entities** turns on selection mode:
-checkboxes appear on rows, and Ctrl/Cmd+click toggles a node on the canvas, in
-the list or in the transaction view. The **Entities** link icon must be enabled
-for panel selection. **Select all (N)** takes the current filter results. The
-floating toolbar shows the count, how many selected items are not on the canvas,
+**Select** in the Flow toolbar or in **Entities** turns on selection mode:
+checkboxes appear on rows, and Ctrl/Cmd+click toggles an item in the list or in
+the transaction flow panel. **Select all (N)** takes the current filter results.
+The floating toolbar shows the count, how many selected items are not listed,
 and offers **Label**, **Tags**, **Icon**, **Hide**, **Isolate** and **Clear**.
+**Isolate** lists only the selection and starts Flow from its transactions.
 Batch labels and icons keep existing values unless you tick Replace. Every batch
 is one autosave and one Undo step. Selections are cleared when you switch
 workspaces.
 
 ### Hide, restore and remove
 
-Eye buttons in **Entities**, the Inspector and hover cards hide an entity while
-keeping its annotations; **Show all hidden** restores everything. The remove
+Eye buttons in **Entities**, the Inspector and the transaction flow panel hide
+an entity from the list while keeping its annotations; **Show all hidden**
+restores everything. **Show in Flow** in the Inspector opens the selection in
+Flow and adds it back to the workspace if it was hidden or removed. The remove
 button deletes a loaded transaction from the workspace, including its
 input/output annotations, or stops watching an address while keeping shared
 transactions. Annotated data asks for confirmation, and Undo restores either
@@ -407,9 +357,7 @@ counterparties.
 
 The **Wallet** section below Annotations lists imported wallets whose derived
 addresses match the selected item. For a transaction this means a matching
-input or output, not ownership of the whole transaction. The graph highlight
-selector shows wallet matches, tags, both or neither; tag colors win when both
-are shown.
+input or output, not ownership of the whole transaction.
 
 **Undo** and **Redo** in the header keep up to 15 steps for the current session.
 Hover either for the next action. Chain refreshes preserve this history: Undo
@@ -677,8 +625,9 @@ through **Show all**.
 
 Findings open in review-priority order with their tips, affected entities and
 supporting transactions linked individually. **Show on graph** selects the
-evidence; **Isolate** additionally filters the graph to it, with a removable
-chip. Both offer **Back to Analysis**. **Exclude** removes a finding's overlay
+evidence and opens it in Flow, starting from all supporting transactions when
+there are several; **Isolate** additionally filters **Entities** to it, with a
+removable chip. Both offer **Back to Analysis**. **Exclude** removes a finding's overlay
 until you restore it. Changes to the inputs a finding depends on mark it
 stale. Another confirmation alone does not invalidate a structure-only finding;
 new input amounts can require a fee analysis to be rerun. Refreshing data is not
@@ -720,9 +669,8 @@ transaction is not loaded, so more sources may apply. **Mixing** lists the
 transactions that first combined KYC and noKYC coins. **Sources** shows each
 sender with its tags, the value it still holds in current coins and the
 recipients its value reached. The arrow on any row opens the record in the
-inspector, and the graph button shows it on the graph without adding anything
-else. In Graph, **Highlight → KYC provenance** colors wallet outputs by status
-for the current session.
+inspector, and the graph button opens it in Flow without adding anything else.
+Flow colours edges by this status.
 
 In Wallet review, moves between your wallets no longer ask who sent or
 received them; the record shows the inherited senders instead. Transactions
@@ -753,12 +701,14 @@ you set there.
 Select a transaction or output and open **Scan** in the Graph inspector. Choose
 a direction (**Both**, **Sources**, **Destinations**) and a target scope:
 
-- **Neighbours** (default): the nearest 1,000 loaded nodes, chosen without
+- **Neighbours** (default): the nearest 1,000 loaded entities, chosen without
   direction bias and without fetching anything.
-- **Visible graph** or **All added nodes**: everything currently shown, or
-  everything added including hidden and filtered nodes (up to 1,000).
-- **Custom targets**: **Pick target(s)** and click transactions or outputs in
-  the graph; **Done** applies, **Esc** cancels.
+- **Listed entities** or **All workspace entities**: what **Entities** lists
+  with its current filters, or every workspace entity including hidden and
+  filtered ones (up to 1,000).
+- **Custom targets**: **Pick target(s)**, then choose transactions or outputs in
+  **Entities** or click saved transactions in Flow; **Done** applies, **Esc**
+  cancels.
 
 The scan summary shows transactions checked and the deepest hop reached from
 either search side. Open its details for the number of connections found in that
@@ -779,10 +729,12 @@ Findings stream into cards while the scan runs:
 | Unspent output, Coinbase origin, Unspendable output                                | Natural path endings, listed under **Endpoints**.                           |
 | Transaction unavailable, Lookup failed, Spend status unknown, Conflicting evidence | Evidence problems; **Recheck endpoint** retries one.                        |
 
-**Add (+N)** adds a path and its connecting links as one Undo step. Clicking a
-node in a path adds just that node. Conflicting evidence allows only **Add
+**Add (+N)** adds a path and its connecting links as one Undo step and starts
+Flow from the path's transactions. Clicking a node in a path adds just that node
+and opens it in Flow. Conflicting evidence allows only **Add
 prefix**. Dismissed findings stay hidden if rediscovered; new scans keep earlier
-results, and **Clear all results** removes them without touching the graph.
+results, and **Clear all results** removes them without touching the workspace
+entities.
 Results are encrypted with the workspace, bounded to 20 scans and 50 findings
 each. Leaving Scan, switching workspaces or locking stops a running scan.
 
