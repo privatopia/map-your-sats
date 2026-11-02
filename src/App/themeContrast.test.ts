@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PROVENANCE_STATUS_COLORS } from './Controls/Display/provenanceStatus';
+import {
+  DARK_COLORS,
+  LIGHT_COLORS,
+} from './Workspace/Workbenches/Graph/Explorer/vendor/lib/palette';
 
 const tokens = readFileSync(new URL('../../tokens.css', import.meta.url), 'utf8');
 
@@ -79,5 +83,17 @@ describe.each(Object.entries(themes))('%s theme tokens', (theme, values) => {
     const drawn = PROVENANCE_STATUS_COLORS[theme as keyof typeof PROVENANCE_STATUS_COLORS];
     for (const status of ['kyc', 'nokyc', 'mixed', 'unknown'] as const)
       expect(values[`color-provenance-${status}`]).toBe(drawn[status]);
+  });
+
+  it('match the neutrals drawn in Flow', () => {
+    const drawn = theme === 'dark' ? DARK_COLORS : LIGHT_COLORS;
+    expect(drawn.foreground).toBe(values['color-ink']);
+    expect(drawn.muted).toBe(values['color-muted']);
+    expect(drawn.faint).toBe(values['color-faint']);
+  });
+
+  it('keep a disabled primary action readable', () => {
+    // button.primary:disabled draws faint text on the raised surface
+    expect(contrast(values['color-faint'], values['color-raised'])).toBeGreaterThanOrEqual(4.5);
   });
 });

@@ -36,8 +36,8 @@ export const COLORS = {
 export const DARK_COLORS = {
   background: '#001a3a',
   foreground: '#e8f1fa',
-  muted: '#b4c6da',
-  faint: '#97aeca',
+  muted: '#c0d1e3',
+  faint: '#a9bed7',
   surface1: '#002655',
   surface2: '#0b3366',
   cardBg: '#002655',

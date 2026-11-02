@@ -88,11 +88,11 @@
   --color-surface: #002655;
   --color-raised: #0b3366;
   --color-hover: #144078;
-  --color-tint: #062d5e;
+  --color-tint: #0a3264;
   --color-heading: #f4fafe;
   --color-ink: #e8f1fa;
-  --color-muted: #b4c6da;
-  --color-faint: #97aeca;
+  --color-muted: #c0d1e3;
+  --color-faint: #a9bed7;
   --color-rule: #1f477a;
   --color-rule-strong: #2f5a92;
   --color-chip-ink: #bcdff7;
@@ -119,7 +119,7 @@
   --shadow-soft: 0 10px 24px rgb(0 8 24 / 45%);
   --shadow-ambient: 0 12px 18px -6px rgb(0 8 24 / 35%);
   --shadow-raised: 0 1px 2px rgb(0 8 24 / 40%);
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23b4c6da' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23c0d1e3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 /* Accent choices. Blue is the Privatopia default and needs no attribute. Light accents carry

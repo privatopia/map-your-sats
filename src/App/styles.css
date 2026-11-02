@@ -105,8 +105,12 @@ button.primary:active {
   background: var(--color-accent-pressed);
   border-color: var(--color-accent-pressed);
 }
+/* A faded accent is hard to read; a disabled primary action keeps solid, quiet colours. */
 button.primary:disabled {
-  opacity: 0.4;
+  opacity: 1;
+  color: var(--color-faint);
+  background: var(--color-raised);
+  border-color: var(--color-rule-strong);
 }
 input,
 textarea,
