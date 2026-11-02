@@ -24,8 +24,7 @@ npm run dev                          # http://127.0.0.1:3001
 ```
 
 Never commit environment files, wallet exports, credentials or personal browser
-artifacts. Use public key vectors or synthetic data in tests; example workspaces
-bundle verified real-chain snapshots.
+artifacts. Use public key vectors or synthetic data in tests.
 
 ## Check
 
@@ -68,15 +67,6 @@ npm test                      # vitest domain/backend suites
 npx vitest run src/Core/Workspace/ConnectionScan tests/integration/connection-scan
 npm run test:live             # read-only smoke against configured real networks
 ```
-
-### Static demo build
-
-`npm run build:demo` writes the backend-free demo to `dist-demo/` using the
-`/chaingraph/` project base by default. `npm run check:demo` checks that emitted
-artifact without a server or browser. Use `CHAINGRAPH_BASE_PATH=/` for root
-hosting. Normal builds still use `dist/`. The
-[static demo guide](docs/static-demo.md) covers Pages setup and publication;
-local builds do not deploy.
 
 ### Production and browser checks
 

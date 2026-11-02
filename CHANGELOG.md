@@ -48,10 +48,7 @@ workspaces.
   to reopen in another browser. Saved records remain available without a chain
   connection for inspection, annotation, local analysis and connection scans
   within the loaded data.
-- **Start with public examples.** Nine bundled mainnet and testnet4 workspaces
-  include transaction snapshots and starter annotations. A separate static demo
-  build offers three prepared investigations without a chain backend. A guided
-  tour introduces the workbench controls.
+- **Take the guided tour.** A guided tour introduces the workbench controls.
 
 ### Run on your own nodes
 

@@ -71,7 +71,7 @@ test locations. Source is grouped by product ownership.
 | `src/Core/Workspace/transactionContext.ts`                     | Context retention, promotion and compact saved input scope                          |
 | `src/App/Workspace/Annotations/`, `GraphState/`, `Selection/`  | Editing hooks, Graph projection/actions and transient selection                     |
 | `src/App/Workspace/Workbenches/Graph/`, `Wallet/`, `Analysis/` | Each workbench composes its own views and binds shared Workspace state              |
-| `src/App/FrontPage/`, `Examples/`, `Help/`                     | Workspace entry, example creation and help                                          |
+| `src/App/FrontPage/`, `Help/`                                  | Workspace entry and help                                                            |
 | `src/App/Workspace/Dialogs/`, `Wallets/Dialogs/`               | Workspace lifecycle and wallet dialogs                                              |
 | `src/Core/Workspace/Session/`                                  | Unlocked sessions, undo/redo and save lifecycle                                     |
 | `src/App/Workspace/`                                           | React workspace subscriptions, autosave timer and fetch-scope context               |
@@ -101,7 +101,7 @@ share `workspacePersistence.ts`; there are no files distinguished only by case.
 
 The facade exposes list/load/save/remove and encrypted file read/export. A
 standalone `parseWorkspace` is the shared full-cycle parser for decrypted saved
-documents, including examples that may use historical formats. It migrates,
+documents, including backups that may use historical formats. It migrates,
 validates through the canonical workspace rules and applies reopening transitions. Save/export reuse
 the same document decoding and validation without interrupting live scans.
 File operations and parser use do not initialize browser storage; a denied or
@@ -151,9 +151,6 @@ Graph ancestry can reveal only saved parents while offline, without trying
 missing transactions. Inspector navigation checks saved parents and exact spend
 links across all saved transactions, independently of canvas membership; live
 refresh and UTXO checks still require network admission.
-The demo build omits discovery and polling and the live
-ChainData HTTP entries reject requests before transport. This policy is not
-persisted on captured documents. See [static demo](static-demo.md).
 
 Request order comes from the existing fetch scope, not persisted sequence
 numbers. A late older result cannot overwrite a newer accepted observation;
@@ -409,9 +406,7 @@ request on lock. There is no resolved-transaction cache or TTL.
 
 The graph shows only explicitly added nodes. Schema v2+ stores
 `view.graphNodeIds`; selection admits the clicked node, tracing admits requested
-transactions and connecting outpoints, and new examples seed a curated canvas
-(all I/O for small roots, up to 20 per side for dense ones). Later selection
-does not expand I/O. Address nodes enter only through explicit selection or
+transactions and connecting outpoints. Later selection does not expand I/O. Address nodes enter only through explicit selection or
 lookup.
 
 Manual hiding (`visibility.ts`) stores canonical IDs in the encrypted view and is
@@ -988,15 +983,9 @@ to workspace, network and outpoint; results are timestamped, cleared on
 selection change and never written to the workspace. See
 [spender-index.md](spender-index.md).
 
-**Examples.** `workspaceTemplates.ts` filters a nine-entry catalog by configured
-networks; `templateWorkspace.worker.ts` loads the bundled snapshot, adds starter
-annotations and validates off the UI thread. Copies get fresh IDs and behave as
-ordinary workspaces. A legacy `demo` flag only stops previously saved synthetic
-IDs from reaching upstreams. See
-[example-workspaces.md](example-workspaces.md).
-The separate compile-time demo build exposes three dedicated captured
-investigations, including canonical dated address-UTXO observations. They use
-the same worker, parser and encrypted lifecycle and remain `demo: false`.
+**Legacy synthetic workspaces.** A persisted legacy `demo` flag only stops
+previously saved synthetic IDs from reaching upstreams. New workspaces are
+created empty with `demo: false`.
 
 **Guided tour.** `src/App/Help/steps.tsx` lists steps with stable IDs,
 copy, target selectors, fallbacks and optional `when` predicates; order is the
@@ -1024,11 +1013,10 @@ browser is launched.
 
 `tests/integration/devWorkers.test.ts` also exercises the real Vite development
 transforms without a browser. It checks every worker's transitive source imports
-for React instrumentation and evaluates the example tag palette without window
-globals. React Compiler and Fast Refresh target JSX and `use*.ts` hook modules,
+for React instrumentation. React Compiler and Fast Refresh target JSX and `use*.ts` hook modules,
 not all of `App`: pure App-owned helpers can also run in workers. The test guards
 hook compilation coverage so the narrower filter cannot silently drop existing
-memoization. Production builds and SSR example tests alone do not cover this
+memoization. Production builds and SSR tests alone do not cover this
 development-only boundary.
 
 The transform checks use a temporary dependency cache separate from development

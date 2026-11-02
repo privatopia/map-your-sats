@@ -6,8 +6,7 @@ review. Research was checked on 2026-10-11 against BIP329 and release-pinned
 BTCPay Server 2.4.5, Sparrow 2.5.5, BlueWallet 8.0.2 and Bitcoin Keeper 2.5.17
 source. No external wallet was launched.
 The agreed behavior below is implemented in the existing Annotations capability,
-with profile-aware dialogs, reviewed application and representative public
-example files. Browser usability and live external-wallet interoperability have
+with profile-aware dialogs and reviewed application. Browser usability and live external-wallet interoperability have
 not been validated in this scope.
 
 ## Completed first fix
@@ -268,8 +267,8 @@ collapse after truncation.
 
 ## Ownership and validation
 
-The user confirmed all product decisions through Q17 and authorized implementation,
-including representative example files. `inspectLabels`, `planLabelImport`,
+The user confirmed all product decisions through Q17 and authorized implementation.
+`inspectLabels`, `planLabelImport`,
 `applyLabelImport` and `planLabelExport` replace the old immediate `importLabels`
 and `exportLabels` interface. Profile/options/plan types deepen the existing
 Annotations capability. `labelRecords.ts` owns bounded record inspection;
@@ -284,13 +283,7 @@ selection, clear/keep/replace behavior, native tag budgets, Unicode length edges
 file/record budgets, shortening collisions, stale review and worker cancellation.
 Session tests verify one Undo/Redo step for multi-record text/wallet and tag imports.
 
-The six [shipped JSONL files](../public/examples/bip329/README.md) are synthetic
-annotations for the bundled public wallet snapshot: five profile files and one
-review-cases file. Tests load those same files into the actual example workspace,
-validate canonical persistence shape and verify profile round trips. The adjacent
-README describes manual testing. Mainnet browser review exercised all five profile
-examples, review cases, import/Undo and actual export downloads. The final pass
-adds regressions for wallet scope on mainnet and testnet4, normalized name collisions,
+The final pass added regressions for wallet scope on mainnet and testnet4, normalized name collisions,
 legacy key annotations, Unicode boundaries, preview retry/lifetime and keyboard
 focus. Tests execute the shipped worker entry point through a real worker-thread
 clone boundary for decoding, cancellation and unchanged source identities.

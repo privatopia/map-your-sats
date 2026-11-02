@@ -16,7 +16,6 @@ src/
     useAppState.ts                  session navigation and feedback
     appServices.ts                  supplies one persistence facade to Core Session
     FrontPage/                      saved workspace list
-    Examples/                       example picker and creation worker
     Help/                           help, about and guided-tour UI
     Controls/                       reusable UI and display helpers
     Dialogs/                        generic modal shell
@@ -177,18 +176,18 @@ tests/
 
 ## Common tasks
 
-| Task                         | Start here                                                                                                      | Tests                                                                       |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Creation, import or unlock   | App workspace dialogs, Core `createWorkspace`, Persistence                                                      | Dialog tests and workspace integration tests                                |
-| Autosave, locking or undo    | Core `Session/`, App `Store/`, Persistence `Browser/`                                                           | Colocated history tests and workspace integration tests                     |
-| Wallet discovery or review   | Core `Wallets/`, App Wallet workbench                                                                           | Colocated rules; Bitcoin/wallet integration tests                           |
-| Connection scanning          | Core `ConnectionScan/`, App Graph `ConnectionScan/`                                                             | Colocated engine tests and connection-scan integration tests                |
-| Analysis algorithms          | Core `Analysis/`                                                                                                | Colocated algorithm/recovery tests; format integration tests                |
-| Metadata and labels          | Core `Annotations/labels.ts`, `labelRecords.ts`, `labelScope.ts`; App metadata controls and label dialog/worker | Colocated mutations, shipped JSONL examples and workspace integration tests |
-| Canvas and flow presentation | App Graph `Renderer/`, `TransactionFlow/`                                                                       | Tests beside their presentation implementation                              |
-| Membership or entity removal | App `GraphState/`, Core and App `entityRemoval.ts`                                                              | Colocated tests and graph integration tests                                 |
-| Provenance and KYC labelling | Core `Workspace/Provenance/`, App Wallet `Provenance/`                                                          | Colocated engine, export and view tests; wallet review integration tests    |
-| Fetch scheduling             | Core `ChainData/`, Core Workspace `Session/`                                                                    | Colocated scheduler tests and Bitcoin integration tests                     |
+| Task                         | Start here                                                                                                      | Tests                                                                    |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Creation, import or unlock   | App workspace dialogs, Core `createWorkspace`, Persistence                                                      | Dialog tests and workspace integration tests                             |
+| Autosave, locking or undo    | Core `Session/`, App `Store/`, Persistence `Browser/`                                                           | Colocated history tests and workspace integration tests                  |
+| Wallet discovery or review   | Core `Wallets/`, App Wallet workbench                                                                           | Colocated rules; Bitcoin/wallet integration tests                        |
+| Connection scanning          | Core `ConnectionScan/`, App Graph `ConnectionScan/`                                                             | Colocated engine tests and connection-scan integration tests             |
+| Analysis algorithms          | Core `Analysis/`                                                                                                | Colocated algorithm/recovery tests; format integration tests             |
+| Metadata and labels          | Core `Annotations/labels.ts`, `labelRecords.ts`, `labelScope.ts`; App metadata controls and label dialog/worker | Colocated mutations and workspace integration tests                      |
+| Canvas and flow presentation | App Graph `Renderer/`, `TransactionFlow/`                                                                       | Tests beside their presentation implementation                           |
+| Membership or entity removal | App `GraphState/`, Core and App `entityRemoval.ts`                                                              | Colocated tests and graph integration tests                              |
+| Provenance and KYC labelling | Core `Workspace/Provenance/`, App Wallet `Provenance/`                                                          | Colocated engine, export and view tests; wallet review integration tests |
+| Fetch scheduling             | Core `ChainData/`, Core Workspace `Session/`                                                                    | Colocated scheduler tests and Bitcoin integration tests                  |
 
 Persistence paths in the table are relative to `src/Core/Workspace/`; App and
 other Core paths are relative to `src/`. Unit tests live beside their

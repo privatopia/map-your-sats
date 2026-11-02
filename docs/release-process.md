@@ -116,22 +116,6 @@ Stable releases verify the full version, minor version and `latest` tags.
 Prereleases verify only their full prerelease version. See
 [REPRODUCIBILITY.md](../REPRODUCIBILITY.md) for independent manual inspection.
 
-## Public demo publication
-
-The separate [Deploy demo workflow](../.github/workflows/demo-pages.yml) builds
-and deploys the captured-data demo on pushes to `main`. The demo previews the
-current product independently of container releases; tag pushes and release
-publication do not update it. The workflow builds the exact triggering commit,
-runs the normal checks and demo artifact checks, and uploads only `dist-demo/`
-to GitHub Pages. Superseded commits are skipped before publication, while an
-active deployment is allowed to finish. Manual deployment rebuilds the current
-`main`; rollback uses a revert on `main`. The workflow does not publish or
-modify a container release.
-
-One-time Pages settings and manual deployment are described in
-[static demo](static-demo.md#github-pages-deployment). `npm run build:demo` is a
-local build command and does not deploy anything.
-
 ## Abort an unmerged preparation
 
 To remove an abandoned, unmerged preparation, run:

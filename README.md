@@ -6,9 +6,7 @@ Chaingraph is a self-hosted, watch-only Bitcoin workbench for people who want to
 
 It runs against your Bitcoin Core node and Electrum server. Workspace contents
 are saved encrypted in your browser; workspace names remain public.
-Saved records also work without a chain connection. A separate
-[static demo build](docs/static-demo.md) provides three prepared public-data
-examples without a backend.
+Saved records also work without a chain connection.
 
 > Chaingraph is not a custodial wallet or a public service. It never touches private keys, cannot sign or spend, and does not identify people.
 
@@ -36,8 +34,7 @@ examples without a backend.
   and inspect exports as a table or exact JSONL, with
   profiles for Sparrow, BTCPay Server, BlueWallet, Bitcoin Keeper and generic
   files. Labels support 255 characters; profiles preserve tags or transaction
-  notes where the destination supports them. Try the
-  [example exchange files](public/examples/bip329/README.md) with the public demo wallet.
+  notes where the destination supports them.
 
 - **Run analysis.** Use seven local tools to find patterns in outputs, inputs,
   address reuse, value flow, scripts and wallet overlap. Findings link to
@@ -46,10 +43,6 @@ examples without a backend.
 - **Scan connections.** Search loaded graph data for funding and spending paths,
   shared ancestors and descendants, and loops. Results are bounded observations
   you can add to the graph.
-
-- **Start from examples.** Open nine bundled mainnet and testnet4 workspaces with
-  public transaction snapshots and starter annotations. They require no
-  downloads and appear only for configured networks.
 
 ## Requirements
 
@@ -187,8 +180,7 @@ automatically and can be exported as encrypted files for backup or transfer.
   to preserve the complete workspace.
 - The backend has no login and binds to loopback by default. It is meant for one
   trusted user on a trusted machine or behind your own authenticated HTTPS proxy.
-  Public or shared backend hosting is not supported. The static demo serves
-  captured public data and has no chain backend.
+  Public or shared backend hosting is not supported.
 
 ## Limits
 
@@ -214,9 +206,8 @@ automatically and can be exported as encrypted files for backup or transfer.
 - [Source map](docs/source-map.md)
 - [Contributing](CONTRIBUTING.md) and [security policy](SECURITY.md)
 - [References and attribution](docs/references.md), plus notes on
-  [encryption and storage](docs/encryption-and-storage.md),
-  [analysis heuristics](docs/analysis-heuristics.md) and
-  [example workspaces](docs/example-workspaces.md)
+  [encryption and storage](docs/encryption-and-storage.md) and
+  [analysis heuristics](docs/analysis-heuristics.md)
 
 ## License
 

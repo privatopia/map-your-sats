@@ -25,28 +25,12 @@ page locks every workspace because the password is never stored. Reopen a saved
 workspace from the Workspaces screen to unlock it, or delete a locked browser
 copy there.
 
-**Examples.** Choose an example on the welcome screen or under
-**Help → Example workspaces**. Each contains real mainnet or
-testnet4 transactions with starter labels, tags, icons and bookmarks. Only
-networks configured on your backend appear. Set a password to create your own
-editable copy; no chain download is needed. Start from a bookmark and follow its
-notes. The wallet example uses a deliberately published test `zpub`; never send
-funds to its addresses.
-
-**Static demo.** The demo offers three prepared investigations: the public BIP84
-test wallet, a branching transaction path and five equal outputs. **New workspace**
-directs you to these examples, then the usual name and password dialog. Import,
-autosave, lock, undo/redo and encrypted export work as usual. Wallet-key entry and
-live discovery are unavailable. Export a workspace and open it on a self-hosted
-installation with the matching network to extend it.
-
 **Without a chain connection.** Inspect saved transactions and flows, reveal
 saved neighbors, edit annotations, use bookmarks, run local analysis and scan
 connections between selected loaded records. A missing transaction stays
 incomplete. Coins show the dates and coverage of retained address checks;
 no saved check means unknown, while a dated empty check means no coins were
-observed for those addresses at that time. The demo wallet's coverage ends at
-receive and change indexes 0 to 9, rather than establishing a full wallet balance.
+observed for those addresses at that time.
 
 **Guided tour.** The first-use tour covers the main controls. Restart it any time
 from **Help → Show guided tour**; use **Tour contents** to jump to a
@@ -160,10 +144,7 @@ an unknown master fingerprint or derivation path.
 
 BIP329 files do not preserve icons, bookmarks, tag colors/descriptions, layout,
 findings or the complete native metadata. Use encrypted workspace export for a
-full backup. The [representative example files](../public/examples/bip329/README.md)
-work with **Explore a public demo wallet** and include manual testing instructions
-and a file with recoverable errors, conflicts, length boundaries and clears.
-The import dialog offers these downloads when that public wallet is loaded.
+full backup.
 
 ## Look up activity
 
