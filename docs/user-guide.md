@@ -10,6 +10,15 @@ Choose a light or dark theme and an accent color in **Help**. The light
 Privatopia theme with Privatopia blue is the default; both choices are
 remembered in this browser.
 
+**Browser-only version.** At <https://map.privatopia.de> Map Your Sats runs with
+no backend. **Open the demo workspace** on the start page opens made-up
+testnet4 data without asking for its public password; your edits are kept in
+this browser until **Reset demo** restores the original. Keep your own wallets
+in a new workspace. Wallets you add get their first receive and change
+addresses derived in the browser, but lookups, wallet refreshes and price
+refreshes are off; import a price file instead. The banner can be dismissed;
+**Help > About Map Your Sats > Connection** explains the mode again.
+
 ## Workspaces
 
 A workspace holds transactions, wallets, annotations, analysis results and your

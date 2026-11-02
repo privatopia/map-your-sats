@@ -1,0 +1,93 @@
+/* Hosted browser-only build: privacy banner, start-page demo entry and quiet status. */
+.hosted-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  padding: 7px 12px 7px 16px;
+  background: var(--color-tint);
+  border-bottom: 1px solid var(--color-rule);
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+.hosted-banner p {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+.hosted-banner strong {
+  color: var(--color-heading);
+}
+.hosted-banner-icon {
+  flex: 0 0 auto;
+  color: var(--color-accent);
+}
+.hosted-banner-links {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 14px;
+}
+.hosted-banner-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.hosted-banner-close {
+  flex: 0 0 auto;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+}
+@media (max-width: 860px) {
+  .hosted-banner {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .hosted-banner p {
+    flex-basis: calc(100% - 70px);
+  }
+  .hosted-banner-links {
+    order: 3;
+    flex-basis: 100%;
+    padding-left: 26px;
+  }
+}
+
+.connection.browser-only .status-dot {
+  background: var(--color-accent);
+  opacity: 0.55;
+}
+
+.welcome-demo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  max-width: 520px;
+  margin-top: 28px;
+  padding: 14px 16px;
+  background: var(--color-tint);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+}
+.welcome-demo > .primary {
+  min-height: 44px;
+  padding: 8px 22px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.welcome-demo > .small {
+  flex: 1 1 180px;
+  line-height: 1.5;
+}
+.welcome-demo-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.welcome-demo + .welcome-actions {
+  margin-top: 16px;
+}

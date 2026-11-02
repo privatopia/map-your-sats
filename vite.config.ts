@@ -2,13 +2,29 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
 import { productEnv } from './server/environmentNames.ts';
+import { hostedPolicy } from './scripts/hostedSite.ts';
+import { parseHostedFlag } from './src/buildMode.ts';
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const defaultSource = 'https://github.com/privatopia/map-your-sats';
 const source = productEnv(process.env, 'SOURCE_URL') ?? defaultSource;
 if (source && !/^https:\/\/github\.com\/[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+\/?$/.test(source))
   throw new Error('MAPYOURSATS_SOURCE_URL must be an HTTPS GitHub repository URL.');
+// MAPYOURSATS_HOSTED=1 builds the static browser-only site (see docs/deployment.md).
+const hosted = parseHostedFlag(productEnv(process.env, 'HOSTED'));
+const apiProxy = hosted
+  ? undefined
+  : {
+      '/api': {
+        target: productEnv(process.env, 'PROXY_TARGET') ?? 'http://127.0.0.1:3000',
+        // Preserve the browser-facing Host so the backend can validate the
+        // same-origin request on a separate local preview port.
+        changeOrigin: false,
+      },
+    };
 export default defineConfig({
+  base: '/',
   plugins: [
+    ...(hosted ? [hostedPolicy()] : []),
     react({
       // React Compiler memoizes components and hooks automatically, which is the
       // safety net for a UI written with almost no hand-rolled useCallback/memo.
@@ -32,6 +48,7 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(version),
     __SOURCE_URL__: JSON.stringify(source.replace(/\/$/, '')),
+    __HOSTED_MODE__: JSON.stringify(hosted),
   },
   server: {
     port: 3001,
@@ -41,17 +58,10 @@ export default defineConfig({
       // for the completed write before invalidating and transforming for HMR.
       awaitWriteFinish: { stabilityThreshold: 200, pollInterval: 25 },
     },
-    proxy: {
-      '/api': {
-        target: productEnv(process.env, 'PROXY_TARGET') ?? 'http://127.0.0.1:3000',
-        // Preserve the browser-facing Host so the backend can validate the
-        // same-origin request on a separate local preview port.
-        changeOrigin: false,
-      },
-    },
+    proxy: apiProxy,
   },
   build: {
-    outDir: 'dist',
+    outDir: hosted ? 'dist-hosted' : 'dist',
     chunkSizeWarningLimit: 1500,
     rolldownOptions: {
       output: {
@@ -81,13 +91,6 @@ export default defineConfig({
   },
   // `vite preview` does not inherit `server.proxy`. Mirror it so a production
   // build can be exercised against a local backend the same way the dev server
-  // is.
-  preview: {
-    proxy: {
-      '/api': {
-        target: productEnv(process.env, 'PROXY_TARGET') ?? 'http://127.0.0.1:3000',
-        changeOrigin: false,
-      },
-    },
-  },
+  // is. The hosted build has no backend and gets no proxy.
+  preview: { proxy: apiProxy },
 });

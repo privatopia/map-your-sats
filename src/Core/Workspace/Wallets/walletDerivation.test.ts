@@ -4,6 +4,7 @@ import { base58check } from '@scure/base';
 import { sha256 } from '@noble/hashes/sha2.js';
 import {
   deriveAddresses,
+  deriveUncheckedWalletAddresses,
   deriveWalletAddresses,
   inspectExtendedPublicKey,
   LND_HYBRID_NESTED,
@@ -347,5 +348,22 @@ describe("LND hybrid m/49' accounts", () => {
         { key: zpub, scriptType: 'p2wpkh', changeScriptType: undefined },
       ),
     ).toBe(true);
+  });
+});
+
+describe('deriveUncheckedWalletAddresses', () => {
+  it('derives the gap limit on both branches, raised to the scan floor', () => {
+    const wallet = { key: zpub, scriptType: 'p2wpkh' as const };
+    const addresses = deriveUncheckedWalletAddresses(wallet, 'mainnet', 20);
+    expect(addresses.filter((entry) => entry.branch === 0)).toHaveLength(20);
+    expect(addresses.filter((entry) => entry.branch === 1)).toHaveLength(20);
+    expect(addresses[0]).toEqual(deriveAddresses(zpub, 'mainnet', 'p2wpkh', 0, 0, 1)[0]);
+    const floored = deriveUncheckedWalletAddresses(
+      { ...wallet, scanFloor: { receive: 126, change: 101 } },
+      'mainnet',
+      20,
+    );
+    expect(floored.filter((entry) => entry.branch === 0)).toHaveLength(126);
+    expect(floored.filter((entry) => entry.branch === 1)).toHaveLength(101);
   });
 });

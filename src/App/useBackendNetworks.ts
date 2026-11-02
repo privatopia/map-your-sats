@@ -1,13 +1,18 @@
 import { useEffect, useState } from 'react';
 import type { Network } from '../Core/Bitcoin';
+import { HOSTED_MODE } from '../buildMode';
 import { backendNetworks, backendStatus, type BackendStatus } from '../Core/ChainData/api';
 
-/** Discovery is independent of upstream health. Each poll owns its network and cancellation. */
+/**
+ * Discovery is independent of upstream health. Each poll owns its network and cancellation.
+ * The hosted build has no backend and never polls.
+ */
 export function useBackendNetworks(refreshToken: number) {
   const [networks, setNetworks] = useState<Network[]>();
   const [statuses, setStatuses] = useState<Partial<Record<Network, BackendStatus>>>({});
   const [discoveryError, setDiscoveryError] = useState('');
   useEffect(() => {
+    if (HOSTED_MODE) return;
     const lifetime = new AbortController();
     const pending = new Map<Network, AbortController>();
     let supported = new Set<Network>();

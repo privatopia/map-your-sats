@@ -300,6 +300,27 @@ API responses use `no-store`. Asset recognition follows Vite's default
 eight-character filename hash and uses the served file rather than the request
 path, preventing an HTML fallback from inheriting immutable caching.
 
+### Decision: a hosted browser-only build
+
+`MAPYOURSATS_HOSTED=1` produces a static site (`dist-hosted/`) for the public at
+`map.privatopia.de`. It is a compile-time mode in `src/buildMode.ts`, not a
+workspace setting, so nothing about it is saved or exported. Vite replaces
+`__HOSTED_MODE__` with a literal; the guards in `Core/ChainData/api.ts` and the
+price API then drop every `/api` request from the bundle, which
+`npm run check:hosted` verifies. Network discovery never polls, every network
+can hold an offline workspace, and `chainDataDisabledReason` reports the
+browser-only reason instead of an offline backend. Because no scan runs, adding
+a wallet derives the gap limit of each branch up front
+(`deriveUncheckedWalletAddresses`); those addresses carry no history, so the
+wallet stays unchecked. The demo is the generated test workspace, served as a
+same-origin file and unlocked with its public password.
+
+`BuildMode.chainAccess` (`self-hosted-backend` or `none`) is kept apart from
+`hosted` so a later build can add consented access to a public Electrum proxy
+without revisiting the callers that only need to know whether chain data can
+load. Deployment, headers and the stage 2 plan are in
+[deployment.md](deployment.md#hosted-browser-only-version).
+
 ### Optional exact-output spender lookup
 
 `MAPYOURSATS_USE_TXOSPENDERINDEX=true` in a network file lets the server pass

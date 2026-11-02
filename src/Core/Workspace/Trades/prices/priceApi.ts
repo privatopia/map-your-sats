@@ -5,6 +5,7 @@
 import type { Network } from '../../../Bitcoin/index';
 import type { FiatCurrency } from '../tradeDraft';
 import { parseMempoolPrices, type PriceSeries } from './priceSeries';
+import { HOSTED_MODE } from '../../../../buildMode';
 
 export class PriceHistoryError extends Error {
   constructor(
@@ -21,6 +22,12 @@ export async function fetchPriceHistory(
   currency: FiatCurrency,
   options: { signal?: AbortSignal; fetch?: typeof fetch; now?: () => Date } = {},
 ): Promise<PriceSeries> {
+  // The hosted build has no backend to proxy a mempool instance; price files still import.
+  if (HOSTED_MODE)
+    throw new PriceHistoryError(
+      'unavailable',
+      'Browser-only mode cannot refresh prices. Import a price file instead.',
+    );
   const query = new URLSearchParams({ network, currency });
   let response: Response;
   try {

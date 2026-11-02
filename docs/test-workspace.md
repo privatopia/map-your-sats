@@ -19,6 +19,10 @@ Everything in it is invented:
   outputs with matching values and scripts, every transaction pays a fee, and
   all addresses are valid testnet addresses.
 
+The hosted browser-only build (`npm run build:hosted`) generates this
+workspace into `dist-hosted/demo/` as its public demo and opens it with the
+password below, so the demo needs no committed file.
+
 ## Generate it
 
 ```sh

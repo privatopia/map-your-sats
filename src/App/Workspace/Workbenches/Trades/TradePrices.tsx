@@ -14,6 +14,7 @@ import {
 } from '../../../../Core/Workspace/Trades/prices/priceSeries';
 import type { LedgerRow } from '../../../../Core/Workspace/Trades/ledger';
 import type { Workspace } from '../../../../Core/Workspace/workspace';
+import { HOSTED_MODE, SELF_HOSTING_URL } from '../../../../buildMode';
 
 const SOURCE_NAMES: Record<PriceSource, string> = {
   mempool: 'your mempool',
@@ -112,7 +113,12 @@ export function TradePrices({
           'No market prices yet. Premiums and market prices appear once prices are loaded.'
         )}
       </span>
-      <button type="button" disabled={!active || busy} onClick={refresh}>
+      <button
+        type="button"
+        disabled={!active || busy || HOSTED_MODE}
+        title={HOSTED_MODE ? 'Browser-only mode cannot refresh prices.' : undefined}
+        onClick={refresh}
+      >
         <RefreshCw size={13} aria-hidden="true" className={busy ? 'is-spinning' : undefined} />
         {busy ? 'Refreshing prices' : 'Refresh prices'}
       </button>
@@ -131,6 +137,15 @@ export function TradePrices({
           }}
         />
       </label>
+      {HOSTED_MODE && !series && !problem && (
+        <p className="trade-prices-hint small" role="status">
+          Browser-only mode cannot refresh prices. Import a price file, or{' '}
+          <a href={SELF_HOSTING_URL} target="_blank" rel="noreferrer">
+            host Map Your Sats yourself
+          </a>{' '}
+          to load them from your mempool.
+        </p>
+      )}
       {problem?.kind === 'not-configured' && (
         <p className="trade-prices-hint small" role="status">
           Prices from your mempool are not set up for this network.{' '}
