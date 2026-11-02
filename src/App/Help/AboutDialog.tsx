@@ -4,6 +4,7 @@ import { Modal } from '../Dialogs';
 import type { BackendStatus } from '../../Core/ChainData/api';
 import type { Network } from '../../Core/Bitcoin';
 import './product.css';
+import { BrandMark } from '../Brand/BrandMark';
 
 function GitHubMark() {
   return (
@@ -195,7 +196,7 @@ export function AboutDialog({
       ) : (
         <div className="help-content">
           <div className="about-brand">
-            <img src={`${import.meta.env.BASE_URL}brand/privatopia-mark.png`} alt="" />
+            <BrandMark />
             <span>
               <strong>Map Your Sats</strong>
               <small>by Privatopia</small>

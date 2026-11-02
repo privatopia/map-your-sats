@@ -24,6 +24,7 @@ import {
   WorkspaceSettingsDialog,
 } from './Workspace/WorkspaceDialogs';
 import { WorkspaceTour } from './Help/WorkspaceTour';
+import { BrandMark } from './Brand/BrandMark';
 
 export default function App() {
   const app = useAppState();
@@ -51,11 +52,7 @@ export default function App() {
           }}
           aria-label="Map Your Sats home"
         >
-          <img
-            className="wordmark-icon"
-            src={`${import.meta.env.BASE_URL}brand/privatopia-mark.png`}
-            alt=""
-          />
+          <BrandMark className="wordmark-icon" />
           <span className="wordmark-text">
             Map Your Sats
             <small className="wordmark-byline">by Privatopia</small>

@@ -15,6 +15,7 @@ import {
 import type { SavedWorkspace } from '../../Core/Workspace/Persistence';
 import type { UnlockedWorkspace } from '../../Core/Workspace/Session/WorkspaceStore';
 import { formatLocalTimestamp } from '../Controls/Display/transactionTime';
+import { BrandMark } from '../Brand/BrandMark';
 interface Props {
   saved: SavedWorkspace[];
   sessions: UnlockedWorkspace[];
@@ -47,7 +48,7 @@ export function WorkspaceHome({
     <main id="main-workspace" tabIndex={-1} className="welcome">
       <div className="welcome-copy">
         <div className="welcome-brand">
-          <img src={`${import.meta.env.BASE_URL}brand/privatopia-mark.png`} alt="" />
+          <BrandMark />
           <span>
             <strong>Map Your Sats</strong>
             <small>by Privatopia</small>
