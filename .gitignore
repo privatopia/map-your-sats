@@ -8,6 +8,7 @@ test-results/
 playwright-report/
 coverage/
 *.chaingraph
+!tests/fixtures/*.chaingraph
 .DS_Store
 
 # Dedicated runtime network files and optional mounted cookie/CA material.
