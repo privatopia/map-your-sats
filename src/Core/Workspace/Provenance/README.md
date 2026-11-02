@@ -39,10 +39,12 @@ script match used by `buildWalletMatches` / `verifiedWalletAddresses`.
   carries the union of all its wallet inputs' sources and tags. Extra
   pseudo-sources: `Outside inputs <txid>` when non-wallet inputs are co-spent
   (replaced by any sender assigned to that transaction's wallet outputs;
-  `likelyCoinJoin` when there are >= 3 equal-value outputs and >= 2 foreign
-  inputs), and `Unknown (missing data)` (`missing`) when a wallet input's funding
-  output was not derived or an input's previous output is unavailable. Missing
-  data marks the output `incomplete`.
+  `likelyCoinJoin` when the transaction's structure matches a CoinJoin in the
+  shared detector `Core/ChainData/coinJoin.ts`: Whirlpool, Wasabi 1.x, WabiSabi,
+  JoinMarket or generic equal outputs, named by `coinJoinKind`), and
+  `Unknown (missing data)` (`missing`) when a wallet input's funding output was
+  not derived or an input's previous output is unavailable. Missing data marks
+  the output `incomplete`.
 - **Status.** `PROVENANCE_TAG_CLASSES` is the only tag matcher: `/^kyc$/i` and
   `/^(no[-_ ]?kyc|non[-_ ]?kyc)$/i`. Status is `mixed` with both, otherwise
   `kyc` / `nokyc`, with `+unknown` when any upstream contribution had no
@@ -90,7 +92,7 @@ const result = computeProvenance(workspace); // ProvenanceResult
   own input/output IDs, `inputWalletIds` / `outputWalletIds` (the wallet side of
   senders/receivers), `senderSourceIds` (derived senders), `assignedSenderIds`,
   `externalOutputs` with `recipientIds`, `recipientIds`, `likelyCoinJoin`,
-  `incomplete`.
+  `coinJoinKind`, `incomplete`.
 - `recipients: Map<counterpartyId, { name, sourceIds }>`: the reverse closure.
 - `contaminationEvents`, `coins`, `incomplete`.
 - `worklists.inflows` (missing sender and/or KYC classification) and

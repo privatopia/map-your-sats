@@ -50,7 +50,6 @@ const BADGE = {
   in: { label: 'IN', color: TAG_COLOR.teal },
   out: { label: 'OUT', color: TAG_COLOR.orange },
   mix: { label: 'MIX', color: TAG_COLOR.red },
-  coinjoin: { label: 'CJ', color: TAG_COLOR.purple },
 } as const satisfies Record<string, GraphBadge>;
 
 export const PROVENANCE_EXPLORER_LEGEND: readonly GraphLegendEntry[] = Object.freeze([
@@ -228,7 +227,7 @@ export function createProvenanceStyleProvider(
       if (transaction.kind === 'inflow') badges.push(BADGE.in);
       if (transaction.kind === 'outflow') badges.push(BADGE.out);
       if (contaminated.has(id)) badges.push(BADGE.mix);
-      if (transaction.likelyCoinJoin) badges.push(BADGE.coinjoin);
+      // CoinJoin badges come from the explorer's own analysis, which uses the same detector.
       return badges;
     },
     nodeLabel: ({ txid }) => {

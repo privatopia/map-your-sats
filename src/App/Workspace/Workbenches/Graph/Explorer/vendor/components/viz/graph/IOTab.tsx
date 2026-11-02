@@ -27,6 +27,7 @@ const TRACE_REASONS: Record<string, string> = {
   'spender-unknown': 'the spender is unknown',
   ambiguous: 'more than one output could be followed',
   'no-spendable': 'no spendable output',
+  coinjoin: 'the transaction looks like a CoinJoin',
   'single-spendable': 'single spendable output',
   'max-hops': 'hop limit reached',
   'max-nodes': 'node limit reached',

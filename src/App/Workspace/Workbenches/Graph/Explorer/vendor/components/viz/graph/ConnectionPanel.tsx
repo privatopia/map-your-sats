@@ -77,6 +77,7 @@ export function ConnectionPanel(props: ConnectionPanelProps) {
     seconds: BOUNDS.seconds[0],
   });
   const [errors, setErrors] = useState<{ from?: string; to?: string }>({});
+  const [stopAtCoinJoins, setStopAtCoinJoins] = useState(true);
   const running = search.status === 'running';
   const [addAllResult, setAddAllResult] = useState<AddResult | null>(null);
 
@@ -108,8 +109,7 @@ export function ConnectionPanel(props: ConnectionPanelProps) {
       maxHops: b.maxHops,
       maxTxs: b.maxTxs,
       timeoutMs: b.seconds * 1000,
-      // CoinJoin detection is not vendored, so there is nothing to stop at
-      stopAtCoinJoins: false,
+      stopAtCoinJoins,
     });
   };
 
@@ -312,6 +312,15 @@ export function ConnectionPanel(props: ConnectionPanelProps) {
                 'seconds',
                 t('graph.connection.seconds', { defaultValue: 'Time limit (seconds)' }),
               )}
+              <label className="cgx-row cgx-muted">
+                <input
+                  type="checkbox"
+                  checked={stopAtCoinJoins}
+                  onChange={(e) => setStopAtCoinJoins(e.target.checked)}
+                  disabled={running}
+                />
+                {t('graph.connection.stopAtCoinJoins', { defaultValue: 'Stop at CoinJoins' })}
+              </label>
               <p className="cgx-muted cgx-text-xs">
                 {t('graph.connection.requestHint', {
                   defaultValue: 'Each fetched transaction is a lookup on your node.',

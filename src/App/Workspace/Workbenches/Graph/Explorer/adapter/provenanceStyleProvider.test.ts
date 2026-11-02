@@ -16,7 +16,8 @@ import type { Workspace } from '../../../../../../Core/Workspace/workspace';
 import { provenanceStatusColor } from '../../../../../Controls/Display/provenanceStatus';
 import { provenancePerformanceWorkspace } from '../../../../../../../tests/fixtures/provenance-performance';
 import type { GraphTx } from '../explorerContract';
-import { normalizeTransaction } from './normalizeTransaction';
+import { analysis } from '../vendor/analysisStubs';
+import { createPrevoutResolver, normalizeTransaction } from './normalizeTransaction';
 import {
   classifyOutput,
   combineClassifications,
@@ -209,16 +210,36 @@ describe('provenance edge classes', () => {
 describe('provenance node styling', () => {
   const node = (n: number) => ({ txid: id(n), tx: graph(n) });
 
-  it('badges inflows, outflows, the first mixing and likely CoinJoins', () => {
+  it('badges inflows, outflows and the first mixing', () => {
     const labels = (n: number) => provider.nodeBadges!(node(n)).map((badge) => badge.label);
     expect(labels(1)).toEqual(['IN']);
     expect(labels(3)).toEqual(['OUT']);
     expect(labels(4)).toEqual(['MIX']);
     expect(labels(5)).toEqual([]);
-    expect(labels(8)).toEqual(['CJ']);
+    expect(labels(8)).toEqual([]);
     expect(labels(901)).toEqual([]);
-    const all = [1, 3, 4, 8].flatMap((n) => provider.nodeBadges!(node(n)));
+    const all = [1, 3, 4].flatMap((n) => provider.nodeBadges!(node(n)));
     expect(all.every((badge) => /^[A-Z]{2,3}$/.test(badge.label))).toBe(true);
+  });
+
+  it('leaves the CoinJoin badge to the explorer, which agrees with the engine', () => {
+    expect(result.transactions.get(id(8))?.coinJoinKind).toBe('joinmarket');
+    // The fetcher resolves previous outputs from loaded transactions, as here.
+    const resolved = normalizeTransaction(
+      transactions.find((t) => t.txid === id(8))!,
+      {
+        network: 'mainnet',
+        resolvePrevout: createPrevoutResolver({
+          network: 'mainnet',
+          transactions: Object.fromEntries(transactions.map((t) => [t.txid, t])),
+        }),
+      },
+    );
+    expect(analysis.classifyTx(resolved)).toMatchObject({
+      isCoinJoin: true,
+      coinJoinType: 'JoinMarket',
+    });
+    expect(analysis.classifyTx(graph(3)).isCoinJoin).toBe(false);
   });
 
   it('labels inflows by sender and outflows by recipient', () => {
