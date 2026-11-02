@@ -26,6 +26,7 @@ import {
   provenanceExplorerLegend,
   provenanceVersion,
 } from './provenanceStyleProvider';
+import { unknownWalletId } from '../../../../../../Core/Workspace/Annotations/ownWallets';
 
 const id = (n: number) => n.toString(16).padStart(64, '0');
 const uuid = (n: number) => `10000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
@@ -418,5 +419,73 @@ describe('confirmed unknown wallets', () => {
         toTx: graph(7),
       })?.dash,
     ).toBe('4 3');
+  });
+});
+
+describe('timeline lanes', () => {
+  const styled = createProvenanceStyleProvider(result, {
+    version: 1,
+    theme: 'light',
+    wallets: [W1, W2, W3],
+  });
+  const laneOf = (n: number) => styled.laneOf!({ txid: id(n), tx: graph(n) });
+
+  it('gives each wallet a lane in the listed order, named and coloured like the wallet', () => {
+    expect(styled.lanes).toEqual([
+      { id: W1.id, label: 'Savings', color: W1.color },
+      { id: W2.id, label: 'Gifts', color: W2.color },
+      { id: W3.id, label: 'Cold', color: W3.color },
+    ]);
+  });
+
+  it('puts a transaction in the lane of the wallet whose coins it spends', () => {
+    // T3 spends W1's coin; T5 spends the coin T4 sent to W3; T7 spends two W2 coins
+    expect([laneOf(3), laneOf(5), laneOf(7)]).toEqual([W1.id, W3.id, W2.id]);
+  });
+
+  it('puts a pure inflow in the lane of the receiving wallet', () => {
+    expect([laneOf(1), laneOf(2), laneOf(9)]).toEqual([W1.id, W2.id, W1.id]);
+  });
+
+  it('breaks a tie between spending wallets by lane order', () => {
+    // T4 spends one W1 coin and one W2 coin
+    expect(laneOf(4)).toBe(W1.id);
+  });
+
+  it('leaves transactions that touch no wallet outside the lanes', () => {
+    expect(laneOf(901)).toBeUndefined();
+    const noWallets = createProvenanceStyleProvider(result, { version: 1, theme: 'light' });
+    expect(noWallets.lanes).toEqual([]);
+    expect(noWallets.laneOf!({ txid: id(3), tx: graph(3) })).toBeUndefined();
+  });
+
+  it('gives a confirmed unknown wallet its own lane after the wallets', () => {
+    const through = [
+      tx(1, [attached(id(901), EXT + 1, 1.1)], [output(0, 1, 1)], 100),
+      tx(2, [spend(id(1), 0)], [output(0, EXT + 20, 0.7), output(1, 2, 0.29)], 101),
+      tx(3, [spend(id(2), 0)], [output(0, EXT + 21, 0.69)], 102),
+    ];
+    let workspace = createWorkspace('Unknown wallet lanes', 'mainnet');
+    workspace.wallets.definitions = [W1];
+    workspace.chainData.transactions = Object.fromEntries(through.map((t) => [t.txid, t]));
+    workspace = decideOwnWallet(workspace, {
+      addresses: [addressOf(EXT + 20)],
+      status: 'confirmed',
+      name: 'Old phone',
+    });
+    const ownWallets = workspace.annotations.ownWallets!;
+    const withUnknown = createProvenanceStyleProvider(computeProvenance(workspace), {
+      version: 1,
+      theme: 'light',
+      wallets: [W1],
+      ownWallets,
+    });
+    const unknownLane = unknownWalletId(ownWallets[0]!);
+    expect(withUnknown.lanes!.map((lane) => lane.id)).toEqual([W1.id, unknownLane]);
+    // The lane is named as the user's unknown wallet (wording from the acceptance criteria)
+    expect(withUnknown.lanes![1]!.label).toBe('Unknown wallet: Old phone');
+    const graphOf = (n: number) => normalizeTransaction(through[n - 1]!, { network: 'mainnet' });
+    expect(withUnknown.laneOf!({ txid: id(3), tx: graphOf(3) })).toBe(unknownLane);
+    expect(withUnknown.laneOf!({ txid: id(2), tx: graphOf(2) })).toBe(W1.id);
   });
 });

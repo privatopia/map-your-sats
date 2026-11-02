@@ -71,6 +71,9 @@ export function useExplorerDataSources(
   const theme = useColorTheme();
   // Node headlines use the labels of the same shown snapshot as the provenance colours.
   const entityAnnotations = provenanceWorkspace?.annotations.entities;
+  // Timeline lanes follow the wallets and confirmed unknown wallets of the same snapshot.
+  const wallets = provenanceWorkspace?.wallets.definitions;
+  const ownWallets = provenanceWorkspace?.annotations.ownWallets;
   const styleProvider = useMemo(
     () =>
       provenance
@@ -78,9 +81,11 @@ export function useExplorerDataSources(
             version: provenanceVersion(provenance, entityAnnotations),
             theme,
             transactionLabel: (txid) => entityAnnotations?.[`tx:${txid}`]?.label,
+            wallets,
+            ownWallets,
           })
         : undefined,
-    [provenance, theme, entityAnnotations],
+    [provenance, theme, entityAnnotations, wallets, ownWallets],
   );
   // Transactions the explorer has read this session, for adding one to the workspace.
   const cachedTransaction = useMemo(

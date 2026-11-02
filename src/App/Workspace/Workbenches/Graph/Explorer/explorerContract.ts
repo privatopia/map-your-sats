@@ -133,6 +133,16 @@ export interface GraphLegendEntry {
   group?: string;
 }
 
+/** A horizontal lane of the timeline layout, usually one wallet. */
+export interface GraphLane {
+  /** Stable id, as returned by `laneOf`. */
+  id: string;
+  /** Name shown at the lane's left edge. */
+  label: string;
+  /** `#rrggbb` mark colour of the lane. */
+  color: string;
+}
+
 /** Injected styling. Anything returned overrides the explorer's own colouring. */
 export interface GraphStyleProvider {
   edgeStyle?(edge: GraphEdgeStyleInput): Partial<GraphEdgeStyle> | undefined;
@@ -147,6 +157,13 @@ export interface GraphStyleProvider {
   /** The user's own name for the transaction: the node headline, with the txid beneath it. */
   nodeTitle?(node: { txid: string; tx: GraphTx }): string | undefined;
   legend?: GraphLegendEntry[];
+  /** Timeline lanes, top to bottom. Only lanes with a shown transaction are drawn. */
+  lanes?: GraphLane[];
+  /**
+   * The lane of a transaction, one of `lanes`. Undefined places it in an outside band: above the
+   * lanes when its coins flow into a lane, below otherwise.
+   */
+  laneOf?(node: { txid: string; tx: GraphTx }): string | undefined;
   /** Bump to re-render when provenance data changes. */
   version?: number;
 }
