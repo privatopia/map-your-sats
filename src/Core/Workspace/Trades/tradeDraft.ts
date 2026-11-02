@@ -40,13 +40,34 @@ export interface TradeDraft {
   address?: string;
   /** Free text from the export worth keeping (e.g. Coinbase notes). */
   note?: string;
+  /** Premium over the market price in percent, when a mapped column has it. */
+  premiumPercent?: number;
+  /**
+   * Names from mapped columns, linked to a counterparty, payment account, or wallet or venue
+   * account of the workspace before the draft is saved (`import/entityLinks.ts`).
+   */
+  counterpartyName?: string;
+  paymentAccountName?: string;
+  accountName?: string;
+}
+
+/** A row the importer left out: unreadable, or ignored on purpose (`ignored`). */
+export interface SkippedImportRow {
+  line: number;
+  reason: string;
+  /** The user chose to leave rows like this out; not an error. */
+  ignored?: boolean;
 }
 
 /** Result of parsing one file. Unrecognised rows are reported, never dropped silently. */
 export interface TradeImportResult {
   source: string;
   drafts: TradeDraft[];
-  skipped: { line: number; reason: string }[];
+  skipped: SkippedImportRow[];
+  /** File line of each draft, parallel to `drafts`. */
+  lines?: number[];
+  /** Points worth checking per draft index, such as a buy without a fiat amount. */
+  warnings?: Record<number, string[]>;
 }
 
 /** One venue importer. `detect` must be cheap and work on the header line(s) alone. */

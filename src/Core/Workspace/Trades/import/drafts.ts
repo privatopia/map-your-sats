@@ -1,20 +1,23 @@
 // Shared row-to-draft helpers for the venue importers.
 
-import type { TradeDraft, TradeImportResult } from '../tradeDraft';
+import type { SkippedImportRow, TradeDraft, TradeImportResult } from '../tradeDraft';
 import { centsToAmount, fiatCurrency, parseCents, parseSats } from './amounts';
 
 /** Collects drafts and skipped rows for one file. Every row ends up in exactly one list. */
 export class ImportCollector {
   private readonly drafts: TradeDraft[] = [];
-  private readonly skipped: { line: number; reason: string }[] = [];
+  private readonly lines: number[] = [];
+  private readonly warnings: Record<number, string[]> = {};
+  private readonly skipped: SkippedImportRow[] = [];
   constructor(readonly source: string) {}
 
-  skip(line: number, reason: string) {
-    this.skipped.push({ line, reason });
+  skip(line: number, reason: string, ignored = false) {
+    this.skipped.push(ignored ? { line, reason, ignored } : { line, reason });
   }
 
-  /** Adds a draft after checking the invariants of the contract; a broken row is skipped. */
-  add(line: number, draft: Omit<TradeDraft, 'source'>) {
+  /** Adds a draft after checking the invariants of the contract; a broken row is skipped.
+   * `warnings` are points the preview shows beside the row without leaving it out. */
+  add(line: number, draft: Omit<TradeDraft, 'source'>, warnings: readonly string[] = []) {
     if (!Number.isSafeInteger(draft.sats) || draft.sats <= 0) {
       this.skip(line, 'No bitcoin amount');
       return;
@@ -28,7 +31,10 @@ export class ImportCollector {
         ([, value]) => value !== undefined && value !== '',
       ),
     ) as unknown as TradeDraft;
+    const found = [...warnings, ...draftWarnings(clean)];
+    if (found.length) this.warnings[this.drafts.length] = found;
     this.drafts.push(clean);
+    this.lines.push(line);
   }
 
   /** Runs `parse` for one row, turning a thrown error into a skipped row. */
@@ -41,8 +47,26 @@ export class ImportCollector {
   }
 
   result(): TradeImportResult {
-    return { source: this.source, drafts: this.drafts, skipped: this.skipped };
+    return {
+      source: this.source,
+      drafts: this.drafts,
+      skipped: this.skipped,
+      lines: this.lines,
+      warnings: this.warnings,
+    };
   }
+}
+
+/** What a reviewer should check on a draft that is otherwise valid. */
+export function draftWarnings(draft: TradeDraft): string[] {
+  const warnings: string[] = [];
+  if ((draft.kind === 'buy' || draft.kind === 'sell') && draft.fiatAmount === undefined)
+    warnings.push(
+      draft.note && /\d [A-Z?]{1,5}\b/.test(draft.note)
+        ? 'Currency not supported; the amount is kept in the note'
+        : 'No fiat amount',
+    );
+  return warnings;
 }
 
 export const joinNotes = (...notes: (string | undefined)[]) =>

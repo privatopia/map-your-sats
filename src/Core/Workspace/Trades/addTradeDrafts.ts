@@ -1,6 +1,10 @@
+import type { ProvenanceClass } from '../Provenance/provenanceTags';
 import type { Workspace } from '../workspace';
 import type { TradeDraft } from './tradeDraft';
+import { applyImportLinks, type ImportLinks, type TradeDraftTarget } from './import/entityLinks';
 import { findDuplicates, type TradeDraftIdentity } from './import/registry';
+import { saveImportTemplate, type ImportTemplateInput } from './import/templates';
+import { MAX_PREMIUM_PERCENT, MIN_PREMIUM_PERCENT } from '../Annotations/fiat';
 import { parseTradeRecords, withTradeRecords, type Trade } from './tradeRecords';
 
 /**
@@ -11,15 +15,7 @@ import { parseTradeRecords, withTradeRecords, type Trade } from './tradeRecords'
  * reject is reported with the reason instead of failing the whole batch.
  */
 
-/** Where the drafts belong; every field is optional and applies to every draft. */
-export interface TradeDraftTarget {
-  /** Venue account the export comes from (Kraken, Bitpanda, ...). */
-  accountId?: string;
-  /** Own wallet, for drafts that describe on-chain trades without an account. */
-  walletId?: string;
-  counterpartyId?: string;
-  paymentAccountId?: string;
-}
+export type { TradeDraftTarget };
 
 export interface TradeDraftResult<T> {
   workspace: T;
@@ -75,6 +71,10 @@ export function tradeFromDraft(
       fiatCurrency: draft.fiatCurrency ?? 'EUR',
     }),
     ...fee,
+    ...(draft.premiumPercent !== undefined &&
+      draft.fiatAmount !== undefined &&
+      draft.premiumPercent >= MIN_PREMIUM_PERCENT &&
+      draft.premiumPercent <= MAX_PREMIUM_PERCENT && { premiumPercent: draft.premiumPercent }),
     ...(draft.externalRef?.trim() && { externalRef: draft.externalRef.trim().slice(0, 200) }),
     ...(draft.note?.trim() && { note: draft.note.trim().slice(0, 1000) }),
     ...(draft.address?.trim() && { address: draft.address.trim() }),
@@ -97,6 +97,8 @@ export function addTradeDrafts<T extends Pick<Workspace, 'trades'>>(
     /** The user reviewed the drafts and chose flagged duplicates on purpose. */
     keepDuplicates?: boolean;
     createId?: () => string;
+    /** Per-draft targets, parallel to `drafts`, used instead of `target`. */
+    targets?: readonly TradeDraftTarget[];
   } = {},
 ): TradeDraftResult<T> {
   const records = workspace.trades ?? { entries: [] };
@@ -107,9 +109,9 @@ export function addTradeDrafts<T extends Pick<Workspace, 'trades'>>(
   const duplicates = new Set(drafts.filter((_, index) => flagged[index]));
   const added: Trade[] = [];
   const rejected: TradeDraftResult<T>['rejected'] = [];
-  for (const draft of drafts) {
+  for (const [index, draft] of drafts.entries()) {
     if (duplicates.has(draft)) continue;
-    const trade = tradeFromDraft(draft, target, createId());
+    const trade = tradeFromDraft(draft, options.targets?.[index] ?? target, createId());
     try {
       // Each row alone against the record rules; the whole set is checked once when saved.
       parseTradeRecords({ ...records, entries: [trade] });
@@ -131,5 +133,53 @@ export function addTradeDrafts<T extends Pick<Workspace, 'trades'>>(
     added,
     duplicates: drafts.filter((draft) => duplicates.has(draft)),
     rejected,
+  };
+}
+
+/** Everything a reviewed CSV import applies, as one intention. */
+export interface TradeImportPlan {
+  drafts: readonly TradeDraft[];
+  /** Venue account or wallet for rows the links leave without one. */
+  target: TradeDraftTarget;
+  links?: ImportLinks;
+  /** Save (or update) the mapping as a template; created entities are stored as links. */
+  template?: Omit<ImportTemplateInput, 'links'>;
+}
+
+/**
+ * Apply a reviewed import in one update: create the counterparties, payment accounts and venue
+ * accounts its links ask for, add the drafts as trades and save the template. Nothing is created
+ * when no draft is added, so a failed import leaves the workspace as it was.
+ */
+export function importTradeDrafts(
+  workspace: Workspace,
+  plan: TradeImportPlan,
+  options: {
+    colors: Record<ProvenanceClass, string>;
+    createId?: () => string;
+    keepDuplicates?: boolean;
+    now?: Date;
+  },
+): TradeDraftResult<Workspace> {
+  const createId = options.createId ?? (() => crypto.randomUUID());
+  const linked = applyImportLinks(workspace, plan.drafts, plan.links ?? {}, plan.target, {
+    createId,
+    colors: options.colors,
+  });
+  const result = addTradeDrafts(linked.workspace, plan.drafts, plan.target, {
+    keepDuplicates: options.keepDuplicates,
+    createId,
+    targets: linked.targets,
+  });
+  if (!result.added.length) return { ...result, workspace };
+  return {
+    ...result,
+    workspace: plan.template
+      ? saveImportTemplate(
+          result.workspace,
+          { ...plan.template, links: linked.links },
+          { now: options.now, createId },
+        )
+      : result.workspace,
   };
 }
