@@ -3,7 +3,7 @@
   padding: 10px;
   background: var(--color-paper);
   border: 1px solid var(--color-rule);
-  border-radius: 8px;
+  border-radius: var(--radius-card);
   min-width: 0;
 }
 .wallet-flow-columns {
@@ -84,7 +84,7 @@
   white-space: normal;
   background: var(--color-surface);
   border: 1px solid var(--color-rule);
-  border-radius: 7px;
+  border-radius: calc(var(--radius-card) - 1px);
 }
 .wallet-flow-node strong {
   overflow-wrap: anywhere;
@@ -139,10 +139,10 @@
   gap: 3px;
   min-width: 0;
   max-width: 100%;
-  padding: 2px 4px;
+  padding: 2px 6px;
   background: var(--color-raised);
   border: 1px solid var(--color-rule);
-  border-radius: 4px;
+  border-radius: var(--radius-pill);
   font-size: 9px;
   overflow-wrap: anywhere;
 }
@@ -220,8 +220,8 @@
   text-align: left;
   border-color: color-mix(in srgb, var(--color-accent) 38%, var(--color-rule));
   background: color-mix(in srgb, var(--color-accent) 6%, var(--color-paper));
-  border-radius: 9px;
-  box-shadow: 0 2px 5px #00000006;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-ambient);
 }
 .wallet-flow-transaction-icon {
   color: var(--color-accent);
@@ -289,7 +289,7 @@
 }
 .wallet-review-flow button:focus-visible,
 .wallet-review-flow summary:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 .wallet-flow-node .op-return-data {
