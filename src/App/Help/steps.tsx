@@ -110,7 +110,7 @@ export const WORKBENCH_TOUR: readonly TourStep[] = [
     view: { workbench: 'wallet', walletTab: 'transactions' },
     text: (
       <>
-        Try <strong>Labels: Unlabeled</strong>, a tag, or <strong>Search</strong> to narrow things
+        Try <strong>Labels: Unlabelled</strong>, a tag, or <strong>Search</strong> to narrow things
         down. Click a row for one item, tick checkboxes for several, or use{' '}
         <strong>Select all</strong> to grab every match.
       </>
