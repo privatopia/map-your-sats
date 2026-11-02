@@ -27,19 +27,7 @@ import { omitAmountOrphans } from './smallAmounts';
 import type { GraphData } from '../../GraphState/types';
 import { walletEvidenceChanged } from '../../../../Core/Workspace/Wallets/walletActivity';
 import type { Wallet } from '../../../../Core/Workspace/Wallets/wallets';
-
-/**
- * The workspace snapshot the projection reads. While no view shows it, the projection keeps
- * the last shown snapshot of the same workspace instead of rebuilding on every edit; it
- * catches up once when shown again. Pass-through on every call while shown.
- */
-class ShownSnapshot<T extends { id: string } | undefined> {
-  private last: T | undefined;
-  pass(value: T, shown: boolean): T {
-    if (shown || !this.last || this.last.id !== value?.id) this.last = value;
-    return this.last as T;
-  }
-}
+import { ShownSnapshot } from '../../shownSnapshot';
 
 /** The previous definitions while only refresh dates or queues changed, so wallet matching
  * keys on the addresses and names it reads rather than on every refresh. */

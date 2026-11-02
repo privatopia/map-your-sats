@@ -36,3 +36,26 @@ it('changes the style version when provenance recomputes, and only then', () => 
   rerender({ activeWorkspace: labelled });
   expect(result.current.styleProvider?.version).not.toBe(initial);
 });
+
+it('keeps its provenance styles while Graph is hidden and derives once when shown again', () => {
+  const first = createWorkspace('Explorer styles', 'mainnet');
+  const { result, rerender } = renderHook(
+    ({ activeWorkspace, shownWorkbench }: { activeWorkspace: Workspace; shownWorkbench: string }) =>
+      useExplorerDataSources({ activeWorkspace, shownWorkbench }),
+    { initialProps: { activeWorkspace: first, shownWorkbench: 'graph' } },
+  );
+  const initial = result.current.styleProvider;
+  const labelled: Workspace = {
+    ...first,
+    annotations: {
+      ...first.annotations,
+      entities: { ...first.annotations.entities, [`tx:${'1'.repeat(64)}`]: emptyAnnotation },
+    },
+  };
+  // Behind the Wallet workbench, an edit that provenance reads does not derive it again.
+  rerender({ activeWorkspace: first, shownWorkbench: 'wallet' });
+  rerender({ activeWorkspace: labelled, shownWorkbench: 'wallet' });
+  expect(result.current.styleProvider).toBe(initial);
+  rerender({ activeWorkspace: labelled, shownWorkbench: 'graph' });
+  expect(result.current.styleProvider?.version).not.toBe(initial?.version);
+});
