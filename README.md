@@ -191,5 +191,5 @@ automatically and can be exported as encrypted files for backup or transfer.
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The Work Sans font files are
 under the SIL Open Font License 1.1.
 
-The Privatopia name and logo identify the publisher and are not licensed under
-the MIT license.
+The Privatopia name and logo in this repository are also covered by the MIT
+license.
