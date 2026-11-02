@@ -43,14 +43,15 @@ depends on the order transactions or wallets are stored in.
   links on the transaction's non-wallet input outputs or addresses (the same
   "related" evidence Wallet Review uses). Without a sender the fallback is the
   output label, then the transaction label (`label:<text>`, shared by equal
-  text), then `Unlabeled inflow <txid>:<vout>`.
+  text), then `Unlabelled inflow <txid>:<vout>`.
 - **Tags.** Tags on the transaction, the output and the output's address all
   count (address tags never extend to transactions, as in `tagMembership.ts`).
   Tags on a sender counterparty identity are inherited with that source.
   Direct tags on a later transaction or wallet output add to what it inherits.
 - **Propagation (union).** A wallet output of a transaction with wallet inputs
   carries the union of all its wallet inputs' sources and tags. Extra
-  pseudo-sources: `Outside inputs <txid>` when non-wallet inputs are co-spent.
+  pseudo-sources: `Coins from people outside your wallets (<txid>)` when
+  non-wallet inputs are co-spent.
   Named senders are added beside it: entity links on an outside input name
   that input's owner, and a sender assigned to the transaction's wallet outputs
   names the owner of every outside input. The pseudo-source stays, unclassified,
@@ -68,7 +69,9 @@ depends on the order transactions or wallets are stored in.
   `/^(no[-_ ]?kyc|non[-_ ]?kyc)$/i`. Status is `mixed` with both, otherwise
   `kyc` / `nokyc`, with `+unknown` when any upstream contribution had no
   classification (an unclassified inflow, outside inputs or missing data), and
-  `unknown` when nothing is classified.
+  `unknown` when nothing is classified. `transactionProvenanceStatus` combines
+  the statuses of the coins one wallet transaction received or spent the same
+  way, for the class chip on Wallet transactions.
 - **Contamination event.** A transaction with wallet inputs whose input union
   holds both KYC and noKYC while no single input already did. A KYC or noKYC tag
   placed directly on a moved coin (its transaction, output or address) that adds

@@ -215,7 +215,7 @@ describe('Provenance outflows', () => {
     render(createElement(Harness, { initial: classified() }));
     section('Outflows to label');
     const [row] = screen.getAllByRole('listitem');
-    expect(within(row).getByText(/Unlabeled inflow/)).toBeDefined();
+    expect(within(row).getByText(/Unlabelled inflow/)).toBeDefined();
     fireEvent.click(within(row).getByRole('button', { name: /^Edit recipients/ }));
     const dialog = screen.getByRole('dialog', { name: 'Recipients' });
     const search = within(dialog).getByRole('searchbox', { name: 'Search counterparties' });
@@ -643,7 +643,7 @@ describe('Provenance links to outflows', () => {
     const [bridged] = screen.getAllByRole('listitem');
     expect(within(bridged).getByText(/Linked via SideSwap to outflow/)).toBeDefined();
     // Both inflows feeding the outflow (KYC and noKYC) come with it.
-    expect(within(bridged).getByText(/Unlabeled inflow.*\+.*Unlabeled inflow/)).toBeDefined();
+    expect(within(bridged).getByText(/Unlabelled inflow.*\+.*Unlabelled inflow/)).toBeDefined();
     fireEvent.click(within(bridged).getByRole('button', { name: /^Unlink/ }));
     expect(screen.queryAllByRole('listitem')).toHaveLength(0);
     section('Inflows to label');
@@ -656,7 +656,7 @@ describe('Provenance links to outflows', () => {
     section('Bridged');
     const [bridged] = screen.getAllByRole('listitem');
     expect(within(bridged).getByText('Via Phoenix')).toBeDefined();
-    expect(within(bridged).getByText(/^Unlabeled inflow/)).toBeDefined();
+    expect(within(bridged).getByText(/^Unlabelled inflow/)).toBeDefined();
     expect(within(bridged).queryByRole('button', { name: /^Unlink/ })).toBeNull();
   });
 
