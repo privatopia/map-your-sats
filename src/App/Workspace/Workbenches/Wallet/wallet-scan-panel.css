@@ -1,0 +1,76 @@
+.wallet-scan-panel {
+  flex-shrink: 0;
+  max-height: 40vh;
+  overflow: auto;
+  padding: 8px 12px;
+  border-top: 1px solid var(--color-rule);
+  background: var(--color-surface);
+  font-size: 12px;
+}
+.wallet-scan-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.wallet-scan-summary > svg {
+  flex-shrink: 0;
+  color: var(--color-accent);
+}
+.wallet-scan-summary > p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+.wallet-scan-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
+}
+.wallet-scan-actions button,
+.wallet-scan-wallets button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.wallet-scan-note {
+  margin: 4px 0 0;
+  color: var(--color-muted);
+  font-size: 11px;
+}
+.wallet-scan-wallets {
+  margin-top: 6px;
+}
+.wallet-scan-wallets summary {
+  cursor: pointer;
+  color: var(--color-muted);
+  font-size: 11px;
+}
+.wallet-scan-wallets ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.wallet-scan-wallets li {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) minmax(0, 2fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  border-top: 1px solid var(--color-rule);
+}
+.wallet-scan-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wallet-scan-state {
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+.wallet-scan-wallets li.status-failed .wallet-scan-state,
+.wallet-scan-wallets li.status-partial .wallet-scan-state {
+  color: var(--color-warning);
+}

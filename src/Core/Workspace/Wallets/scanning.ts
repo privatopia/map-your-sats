@@ -176,6 +176,7 @@ export async function scanWallet(
       index += size;
       options.onProgress?.({
         done: checked,
+        transactions: progressHistoryIds.size,
         message: `${wallet.name}: checked ${checked} addresses · ${progressHistoryIds.size} transactions`,
       });
     }
@@ -257,6 +258,7 @@ export async function scanWallet(
     const tx = await fetchTransaction(network, id, options.signal, heights.get(id), fetchHints);
     options.onProgress?.({
       done: checked,
+      transactions: historyIds.size,
       message: `${wallet.name}: loading transactions ${++loaded}/${toLoad.length}`,
     });
     return tx;

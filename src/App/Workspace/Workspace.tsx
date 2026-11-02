@@ -9,6 +9,7 @@ import { WorkspaceToolbar } from './WorkspaceToolbar';
 import { WalletWorkbench } from './Workbenches/Wallet/WalletWorkbench';
 import { AnalysisWorkbench } from './Workbenches/Analysis/AnalysisWorkbench';
 import { ProvenanceWorkbench } from './Workbenches/Wallet/Provenance/ProvenanceWorkbench';
+import { WalletScanPanel, showsScanPanel } from './Workbenches/Wallet/WalletScanPanel';
 
 export function Workspace({
   workspace,
@@ -41,6 +42,10 @@ export function Workspace({
     workspace.graph.projection;
   const { backgroundHistoryLoad: backgroundAddressHistoryLoad } = workspace.graph.address;
   const { setEntityHidden, prepareIsolation, updateFilters } = workspace.graph.actions;
+  const { scan, refresh: walletRefresh } = workspace.wallet.discovery;
+  // A single wallet refresh reports in the status bar; larger scans have their own panel.
+  const singleScan =
+    scan.run && !scan.run.finished && !showsScanPanel(scan.run) ? scan.run : undefined;
 
   if (!activeWorkspace) return null;
   return (
@@ -117,6 +122,7 @@ export function Workspace({
           {...connectionScanTargets.preview}
         />
       )}
+      <WalletScanPanel scan={scan} wallets={activeWorkspace.wallets.definitions} />
       <footer className={`statusbar${connectionNotice ? ' has-connection-notice' : ''}`}>
         <span>
           {operation ? (
@@ -124,6 +130,12 @@ export function Workspace({
               <LoaderCircle className="spin" size={13} />
               {operation}
               <button onClick={() => workspaceOperation.cancel()}>Cancel</button>
+            </>
+          ) : singleScan && walletRefresh.loading ? (
+            <>
+              <LoaderCircle className="spin" size={13} />
+              {walletRefresh.message}
+              {singleScan.kind === 'refresh' && <button onClick={scan.cancel}>Cancel</button>}
             </>
           ) : backgroundAddressHistoryLoad ? (
             <>

@@ -541,6 +541,8 @@ export interface ScanProgress {
   done: number;
   total?: number;
   message: string;
+  /** Distinct transactions found so far, when the stage counts them. */
+  transactions?: number;
 }
 export interface AddressHistoryLoadCallbacks {
   onHistory?: (history: HistoryEntry[], detailTotal: number, truncated: boolean) => void;

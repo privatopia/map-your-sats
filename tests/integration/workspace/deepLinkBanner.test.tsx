@@ -245,7 +245,7 @@ it('keeps a cached reference when foreground work declines the lookup, then retr
   expect(screen.queryByTestId('deep-link-banner')).toBeNull();
 });
 
-it('preempts the default automatic wallet refresh and completes the linked lookup', async () => {
+it('completes the linked lookup while the automatic wallet refresh keeps running', async () => {
   const normalFetch = vi.mocked(fetch).getMockImplementation()!;
   let aborted = 0;
   vi.mocked(fetch).mockImplementation((input, init) => {
@@ -276,7 +276,9 @@ it('preempts the default automatic wallet refresh and completes the linked looku
   expect(current.workspace.wallet.discovery.monitorActivity).toBe(true);
   receive(TX_FUNDING);
   await clickReference();
-  expect(aborted).toBeGreaterThan(0);
+  // Foreground work runs beside the scan instead of cancelling it.
+  expect(aborted).toBe(0);
+  expect(current.workspace.wallet.discovery.refresh.loading).toBe(true);
   expectSelection(view.id, transactionReference(TX_FUNDING));
   expect(screen.queryByTestId('deep-link-banner')).toBeNull();
 });
