@@ -93,6 +93,9 @@ function reviewDependencies(workspace: Workspace, wallet: Wallet): Dependencies 
     workspace.wallets.reviews,
     workspace.analysis.findings,
     workspace.counterparties,
+    // Confirmed own wallets and bridge links answer sender questions by inheritance.
+    workspace.annotations.ownWallets,
+    workspace.annotations.bridges,
     ...findingWalletDependencies(workspace),
   ];
 }
