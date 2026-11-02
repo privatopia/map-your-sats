@@ -773,9 +773,10 @@ unclassified value) or **UNKNOWN**. The totals at the top filter by status;
 the wallet menu narrows to one wallet and also lists confirmed unknown
 wallets. **Incomplete** means a funding transaction is not loaded, so more
 sources may apply. **Mixing** lists the transactions that first combined KYC
-and noKYC coins, including merges inside an own account or a link, and below
-them **noKYC coins disclosed to a KYC venue**: payments of noKYC coins to a
-counterparty tagged KYC. **Sources** shows each sender with its tags, the value it still holds in current coins and the
+and noKYC coins, including merges inside an own account or a link and coins
+made mixed by a KYC or noKYC tag you placed on them, and below them **noKYC
+coins disclosed to a KYC venue**: payments of noKYC coins to a counterparty
+tagged KYC or one that sent you an inflow you classified KYC. **Sources** shows each sender with its tags, the value it still holds in current coins and the
 recipients its value reached. Payments into an own account are not recipients:
 they appear separately as **Deposited into own account**. The arrow on any row opens the record in the
 inspector, and the graph button opens it in Flow without adding anything else.
@@ -805,7 +806,8 @@ deposits into the account before this withdrawal. For a swap or peg
 lists outflows from the 48 hours before that paid out about the same amount
 less a 0.1 to 1% fee; tick the ones that belong to this swap, choose the
 service and press **Link**. Nothing is linked automatically. A linked inflow
-inherits exactly those outflows and leaves the list, and the linked payment
+inherits exactly those outflows and leaves the list (unless a linked outflow
+is not loaded and it stays unclassified), and the linked payment
 no longer needs a recipient. **Bridged** lists every inflow explained by an
 own account or a link, with where it came from (such as **Via Kraken**), and
 **Unlink** removes a link. A payment into a wallet you confirmed under
@@ -833,7 +835,8 @@ workspace is opened in upstream Chaingraph, which does not know these fields.
 
 **Export.** **Export inherited labels (BIP329)** downloads an unencrypted JSONL
 file with one `output` record per wallet output, such as
-`[MIXED] Coinbase, Joe`, current coins first, up to 10,000 records. Import it
+`[MIXED] Coinbase, Joe`, current coins first, up to 10,000 records. An
+incomplete output says so, such as `[KYC +unknown] Coinbase, missing data`. Import it
 into Sparrow or another BIP329 wallet for coin control. Your workspace labels
 are not changed; importing the file into another wallet may replace labels
 you set there.
