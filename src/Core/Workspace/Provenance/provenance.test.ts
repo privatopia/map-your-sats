@@ -7,7 +7,11 @@ import type { TxInput, TxOutput } from '../../Bitcoin';
 import { createWorkspace } from '../createWorkspace';
 import { outpointReference } from '../entityReferences';
 import { applyBatchLabel, createBatchTag } from '../Annotations/batchMetadata';
-import { saveCounterparty, setCounterpartySelection } from '../Counterparties/counterparties';
+import {
+  assignCounterparty,
+  saveCounterparty,
+  setCounterpartySelection,
+} from '../Counterparties/counterparties';
 import { setCounterpartyRamp } from '../Counterparties/rampProfiles';
 import { linkInflowToOutflows } from '../Annotations/bridges';
 import { walletTransactionCounterpartySubject } from '../Counterparties/walletCounterpartySubjects';
@@ -447,6 +451,7 @@ describe('computeProvenance', () => {
 });
 
 const KRAKEN = uuid(105);
+const ALICE = uuid(106);
 const mempoolTx = (n: number, vin: TxInput[], vout: TxOutput[]): Transaction => ({
   txid: id(n),
   vin,
@@ -516,6 +521,113 @@ describe('replaced and conflicting spends', () => {
     expect(result.transactions.has(id(12))).toBe(false);
     expect(result.disclosureEvents).toEqual([]);
     expect(result.worklists.outflows).toEqual([]);
+  });
+});
+
+describe('collaborative spends', () => {
+  const coinjoin = tx(
+    31,
+    [spend(id(1), 0), attached(id(931), EXT + 3, 1), attached(id(932), EXT + 4, 1)],
+    [output(0, 2, 0.9), output(1, EXT + 5, 0.9), output(2, EXT + 6, 0.9), output(3, 2, 0.05)],
+    200,
+  );
+  const outsideId = `outside:${id(31)}`;
+
+  it('keeps the unknown CoinJoin part when one outside input is linked to a counterparty', () => {
+    let workspace = classifiedScenario([coinjoin]);
+    workspace = saveCounterparty(workspace, { id: ALICE, name: 'Alice' });
+    workspace = assignCounterparty(workspace, ALICE, {
+      kind: 'entity',
+      subjectId: `addr:${addressOf(EXT + 3)}`,
+    });
+    workspace = tag(workspace, 'KYC', [`party:${ALICE}`]);
+    const result = computeProvenance(workspace);
+    expect(result.transactions.get(id(31))?.assignedSenderIds).toEqual([ALICE]);
+    const joined = result.outputs.get(out(31, 0))!;
+    expect([...joined.sourceIds].sort()).toEqual(
+      [outsideId, `party:${ALICE}`, `party:${COINBASE}`].sort(),
+    );
+    expect(joined).toMatchObject({ status: 'kyc+unknown', unclassified: true });
+
+    // Once every outside input has an owner, nothing is unknown.
+    const named = assignCounterparty(workspace, ALICE, {
+      kind: 'entity',
+      subjectId: `addr:${addressOf(EXT + 4)}`,
+    });
+    const complete = computeProvenance(named).outputs.get(out(31, 0))!;
+    expect(complete.sourceIds).not.toContain(outsideId);
+    expect(complete.status).toBe('kyc');
+  });
+
+  it('keeps the unknown CoinJoin part when the user names a sender for the wallet output', () => {
+    let workspace = classifiedScenario([coinjoin]);
+    workspace = sender(workspace, ALICE, 'Alice', W1, id(31));
+    workspace = tag(workspace, 'KYC', [`party:${ALICE}`]);
+    const joined = computeProvenance(workspace).outputs.get(out(31, 0))!;
+    expect(joined.sourceIds).toContain(outsideId);
+    expect(joined.sourceIds).toContain(`party:${ALICE}`);
+    expect(joined.status).toBe('kyc+unknown');
+  });
+
+  it('lets a sender named for a payjoin cover its outside input', () => {
+    const payjoin = tx(
+      32,
+      [spend(id(1), 0), attached(id(933), EXT + 3, 0.3)],
+      [output(0, 2, 1.25), output(1, EXT + 5, 0.04)],
+      200,
+    );
+    let workspace = classifiedScenario([payjoin]);
+    workspace = sender(workspace, ALICE, 'Alice', W1, id(32));
+    workspace = tag(workspace, 'KYC', [`party:${ALICE}`]);
+    const result = computeProvenance(workspace);
+    expect(result.transactions.get(id(32))?.likelyCoinJoin).toBe(false);
+    expect(result.outputs.get(out(32, 0))).toMatchObject({
+      sourceIds: [`party:${COINBASE}`, `party:${ALICE}`],
+      status: 'kyc',
+    });
+  });
+});
+
+describe('disclosure to KYC venues', () => {
+  it('treats a recipient as a KYC venue when an inflow it sent is classified KYC', () => {
+    // Kraken sent T3, tagged KYC on the transaction; Kraken itself carries no tag.
+    const withdrawal = tx(3, [attached(id(903), EXT + 7, 0.3)], [output(0, 4, 0.2)], 102);
+    const deposit = tx(4, [spend(id(2), 0)], [output(0, EXT + 8, 0.49)], 103);
+    let workspace = classifiedScenario([withdrawal, deposit]);
+    workspace = sender(workspace, KRAKEN, 'Kraken', W2, id(3));
+    workspace = tag(workspace, 'KYC', [`tx:${id(3)}`]);
+    workspace = recipient(workspace, KRAKEN, 'Kraken', W2, id(4));
+    const result = computeProvenance(workspace);
+    expect(result.disclosureEvents).toEqual([
+      expect.objectContaining({
+        transactionId: id(4),
+        counterpartyIds: [KRAKEN],
+        noKycSourceIds: [`party:${PARENTS}`],
+      }),
+    ]);
+
+    // As an own account, the venue's pooled value does not classify it; its own edge does.
+    const pooled = setCounterpartyRamp(workspace, KRAKEN, { rampKind: 'own-account' }, COLORS);
+    expect(computeProvenance(pooled).disclosureEvents).toHaveLength(1);
+  });
+});
+
+describe('direct classification of moved coins', () => {
+  it('reports a contamination event when a tag makes an internal output mixed', () => {
+    const transfer = tx(3, [spend(id(2), 0)], [output(0, 5, 0.49)], 102);
+    let workspace = classifiedScenario([transfer]);
+    workspace = tag(workspace, 'KYC', [out(3, 0)]);
+    const result = computeProvenance(workspace);
+    expect(result.outputs.get(out(3, 0))?.status).toBe('mixed');
+    expect(result.contaminationEvents).toEqual([
+      expect.objectContaining({
+        transactionId: id(3),
+        kycSourceIds: [],
+        noKycSourceIds: [`party:${PARENTS}`],
+        noKycInputIds: [out(2, 0)],
+        taggedOutputIds: [out(3, 0)],
+      }),
+    ]);
   });
 });
 

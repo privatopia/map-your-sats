@@ -158,6 +158,9 @@ export interface ContaminationEvent {
   /** Set when the merge happened inside an own-account pool or a link; the input IDs are
    * then the outflow outputs that carried the value into it. */
   bridge?: { kind: 'own-account' | 'link'; counterpartyIds: readonly string[]; bridgeId?: string };
+  /** Set when a KYC or noKYC tag on the transaction or on these wallet outputs, rather than
+   * the inputs, combined both classes. One side of the sources and inputs may then be empty. */
+  taggedOutputIds?: readonly string[];
 }
 
 /** noKYC value paid to a counterparty tagged KYC: the venue now knows those coins. */
@@ -433,14 +436,13 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     return result;
   };
   // Senders named by entity links on non-wallet input outputs/addresses (Review's "related" sources).
+  const inputEntityIds = (input: Facts['foreignInputs'][number]) => {
+    if (!entityLinks) return [];
+    const address = addressOf(input.output);
+    return [input.id, address ? `addr:${canonicalAddress(address)}` : undefined];
+  };
   const foreignInputParties = (foreignInputs: Facts['foreignInputs']) =>
-    entityParties(
-      foreignInputs.flatMap((input) => {
-        if (!entityLinks) return [];
-        const address = addressOf(input.output);
-        return [input.id, address ? `addr:${canonicalAddress(address)}` : undefined];
-      }),
-    );
+    entityParties(foreignInputs.flatMap(inputEntityIds));
   const receivedPartiesOf = (txid: string, output: OwnOutput) => [
     ...counterparties
       .forRelationship({
@@ -471,8 +473,6 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
         ]),
       ]);
   };
-  const partyIsKyc = (id: string) =>
-    (tagIndex.get(`party:${id}`) ?? []).some((name) => classifyProvenanceTag(name) === 'kyc');
 
   // Sources registry. Internally sources are integer indexes in order of first appearance,
   // which keeps the set unions of large consolidation histories cheap.
@@ -724,6 +724,25 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     incomplete: (previous?.incomplete ?? false) || inherited.incomplete,
     emptyPoolIds: sortedUnique([...(previous?.emptyPoolIds ?? []), ...inherited.emptyPoolIds]),
   });
+  // A recipient is a KYC venue when it is tagged KYC itself, or when an inflow it sent is
+  // classified KYC directly (on the transaction, the received output or its address).
+  const isKycTag = (name: string) => classifyProvenanceTag(name) === 'kyc';
+  const kycVenues = new Set<string>();
+  if (tagIndex.size)
+    for (const fact of facts.values()) {
+      if (fact.ownInputs.length) continue;
+      const txTags = tagIndex.get(`tx:${fact.txid}`) ?? EMPTY;
+      let inputParties: string[] | undefined;
+      for (const output of fact.ownOutputs) {
+        if (!txTags.some(isKycTag) && !outputTags(output.id, output.address).some(isKycTag))
+          continue;
+        inputParties ??= foreignInputParties(fact.foreignInputs);
+        for (const party of [...receivedPartiesOf(fact.txid, output), ...inputParties])
+          kycVenues.add(party);
+      }
+    }
+  const partyIsKyc = (id: string) =>
+    kycVenues.has(id) || (tagIndex.get(`party:${id}`) ?? []).some(isKycTag);
   const parentsOf = (node: Facts): readonly string[] => {
     const parents = node.ownInputs.map((input) => input.parent);
     const extra = bridgePlan.dependencies(node.txid);
@@ -930,24 +949,31 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
         inputProfiles.push({ id: input.id, profile: inherited });
       }
       if (fact.foreignInputs.length) {
-        const parties = [
-          ...new Set([...ownOutputs.flatMap((output) => receivedParties(output)), ...inputParties]),
-        ];
+        const received = ownOutputs.flatMap((output) => receivedParties(output));
+        const parties = [...new Set([...received, ...inputParties])];
         assignedSenderIds = sortedUnique(parties);
-        const sourceIds = parties.length
-          ? parties.map(partySource)
-          : [
-              addSource({
-                id: `outside:${txid}`,
-                kind: 'outside-inputs',
-                name: `Outside inputs ${shortTransaction(txid)}`,
-                transactionId: txid,
-                likelyCoinJoin,
-                tags: EMPTY,
-              }),
-            ];
-        const tags = tagsOfSources(sourceIds);
-        parts.push(profile(sourceIds, tags, !isClassified(tags), false));
+        // Entity links name the owner of one outside input each. A sender assigned to the
+        // wallet side covers every outside input, except in a likely CoinJoin, where the other
+        // participants stay unknown whatever the user calls the transaction.
+        const covered =
+          (!likelyCoinJoin && received.length > 0) ||
+          fact.foreignInputs.every((input) => entityParties(inputEntityIds(input)).length > 0);
+        if (parties.length) {
+          const sourceIds = parties.map(partySource);
+          const tags = tagsOfSources(sourceIds);
+          parts.push(profile(sourceIds, tags, !isClassified(tags), false));
+        }
+        if (!covered) {
+          const outsideId = addSource({
+            id: `outside:${txid}`,
+            kind: 'outside-inputs',
+            name: `Outside inputs ${shortTransaction(txid)}`,
+            transactionId: txid,
+            likelyCoinJoin,
+            tags: EMPTY,
+          });
+          parts.push(profile([outsideId], EMPTY, true, false));
+        }
       }
       if (fact.unknownInputCount) parts.push(profile([missingSource()], EMPTY, true, true));
       inputUnion = union(parts);
@@ -976,6 +1002,28 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
           kycInputIds: kycInputs.map((entry) => entry.id),
           noKycInputIds: noKycInputs.map((entry) => entry.id),
         });
+      } else if (!(inputUnion.kyc && inputUnion.noKyc)) {
+        // A KYC or noKYC tag on this transaction or on one of its wallet outputs adds the
+        // other class to coins that carried only one: the merge happens here, by the tag.
+        const tagged = ownOutputs.filter((output) => {
+          const derived = outputProfiles.get(output.id)!;
+          return derived.kyc && derived.noKyc;
+        });
+        if (tagged.length)
+          contaminationEvents.push({
+            transactionId: txid,
+            height: where.height,
+            walletIds: sortedUnique([...inputWalletIds, ...outputWalletIds]),
+            kycSourceIds: idsOfIndexes(
+              sortedIndexes(parts.filter((part) => part.kyc).flatMap((part) => part.sources)),
+            ),
+            noKycSourceIds: idsOfIndexes(
+              sortedIndexes(parts.filter((part) => part.noKyc).flatMap((part) => part.sources)),
+            ),
+            kycInputIds: inputProfiles.filter((entry) => entry.profile.kyc).map((e) => e.id),
+            noKycInputIds: inputProfiles.filter((entry) => entry.profile.noKyc).map((e) => e.id),
+            taggedOutputIds: tagged.map((output) => output.id),
+          });
       }
     }
 
