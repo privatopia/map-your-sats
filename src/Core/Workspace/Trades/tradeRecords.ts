@@ -68,6 +68,8 @@ export interface Trade {
   source?: string;
   /** Destination or source address from an import, used to suggest a transaction. */
   address?: string;
+  /** Transaction ID an import reported: a suggestion until the user links it. */
+  reportedTxid?: string;
 }
 
 /** A custodial account at an exchange or service: the user's own account, not their wallet.
@@ -149,6 +151,7 @@ const tradeSchema = z
     paymentAccountId: uuid.optional(),
     source: z.string().trim().min(1).max(60).optional(),
     address: z.string().trim().min(1).max(120).optional(),
+    reportedTxid: txid.optional(),
   })
   .refine(
     (trade) => trade.kind !== undefined || trade.txid !== undefined,

@@ -11,7 +11,17 @@ import {
 } from '../../src/Core/Workspace/Annotations/batchMetadata';
 import { linkInflowToOutflows } from '../../src/Core/Workspace/Annotations/bridges';
 import type { FiatChange } from '../../src/Core/Workspace/Annotations/fiat';
-import { setTransactionFiat } from '../../src/Core/Workspace/Trades/transactionTrade';
+import {
+  setTransactionFiat,
+  transactionTrade,
+} from '../../src/Core/Workspace/Trades/transactionTrade';
+import {
+  createVenueAccount,
+  linkTradeToTransaction,
+  savePaymentAccount,
+  saveTrade,
+} from '../../src/Core/Workspace/Trades/tradeEdits';
+import type { Trade } from '../../src/Core/Workspace/Trades/tradeRecords';
 import { decideOwnWallet } from '../../src/Core/Workspace/Annotations/ownWallets';
 import {
   saveCounterparty,
@@ -548,6 +558,22 @@ export interface TestWorkspaceScenarios {
     round: { address: string; transactions: string[] };
   };
   whirlpool: { transaction: string; postMixCoin: string };
+  /** Buys & sells: a Kraken venue account, payment accounts and an unlinked trade. */
+  trades: {
+    krakenAccountId: string;
+    /** Buys booked on the Kraken account, oldest first (trade IDs). */
+    krakenBuys: string[];
+    /** Withdrawal trades linked to two of the account's on-chain withdrawals. */
+    krakenWithdrawals: { tradeId: string; txid: string; feeSats: number }[];
+    paymentAccounts: { cash: string; n26: string; sparkasse: string; revolut: string };
+    /** Purchases and sales on chain that name a payment account (transaction IDs). */
+    bitpandaBuy: string;
+    cashBuy: string;
+    bisqBuy: string;
+    sale: string;
+    /** A cash meetup recorded by hand, not linked to any transaction yet. */
+    unlinked: string;
+  };
   umbrel: {
     /** Receive index past the gap limit of 20. */
     farReceive: { index: number; address: string; transaction: string };
@@ -781,6 +807,7 @@ export function buildTestWorkspace(): TestWorkspaceStory {
     'Move to a fresh address',
   );
   const bisq2 = cashBuy('bisq', 9, 14, 1_100, 5);
+  inflows.at(-1)!.details = { method: 'sepa' };
 
   const savingsConsolidated = move(
     'consolidate dca 2',
@@ -919,6 +946,7 @@ export function buildTestWorkspace(): TestWorkspaceStory {
     { recipient: 'anna', eur: 488.5, premiumPercent: 6 },
     'Cash sale to Anna',
   );
+  outflows.at(-1)!.details = { method: 'cash' };
   // A late Coinbase purchase that is still unspent in Spending.
   exchangeBuy('coinbase', 'spending', 21, 10, 700);
   move(
@@ -1452,6 +1480,110 @@ export function buildTestWorkspace(): TestWorkspaceStory {
     provider: 'sideswap',
   });
 
+  // Buys & sells. Payment accounts as the user keeps them (made-up IBAN endings), a Kraken
+  // venue account on the Kraken account counterparty with three buys and two of its
+  // withdrawals linked, payment accounts on chain trades, and a hand-recorded cash meetup.
+  const paymentAccounts = {
+    cash: fixedUuid(411),
+    n26: fixedUuid(412),
+    sparkasse: fixedUuid(413),
+    revolut: fixedUuid(414),
+  };
+  workspace = savePaymentAccount(workspace, {
+    id: paymentAccounts.cash,
+    name: 'Cash',
+    type: 'cash',
+  });
+  workspace = savePaymentAccount(workspace, {
+    id: paymentAccounts.n26,
+    name: 'N26 current account',
+    type: 'bank',
+    ibanLast4: '0042',
+  });
+  workspace = savePaymentAccount(workspace, {
+    id: paymentAccounts.sparkasse,
+    name: 'Sparkasse',
+    type: 'bank',
+    ibanLast4: '1337',
+  });
+  workspace = savePaymentAccount(workspace, {
+    id: paymentAccounts.revolut,
+    name: 'Revolut',
+    type: 'card',
+  });
+  const krakenAccountId = fixedUuid(401);
+  workspace = createVenueAccount(workspace, {
+    id: krakenAccountId,
+    counterpartyId: PARTIES.krakenAccount.id,
+    colors: PROVENANCE_CLASS_COLORS,
+  });
+  const isoAt = (height: number) => new Date(timeAt(height) * 1000).toISOString();
+  const krakenBuys = [
+    { day: 1, eur: 1_000, fee: 2.6 },
+    { day: 16, eur: 1_500, fee: 3.9 },
+    { day: 27, eur: 2_000, fee: 5.2 },
+  ].map(({ day, eur, fee }, index) => {
+    const trade: Trade = {
+      id: fixedUuid(421 + index),
+      kind: 'buy',
+      occurredAt: isoAt(heightAt(18, day)),
+      sats: satsForEur(eur, 18),
+      fiatAmount: eur,
+      fiatCurrency: 'EUR',
+      feeAmount: fee,
+      feeCurrency: 'EUR',
+      method: 'sepa',
+      externalRef: `TEST-KRAKEN-B${index + 1}`,
+      source: 'kraken-ledger',
+      accountId: krakenAccountId,
+      paymentAccountId: paymentAccounts.n26,
+    };
+    workspace = saveTrade(workspace, trade);
+    return trade.id;
+  });
+  const krakenWithdrawals = [
+    { txid: krakenBetween.txid, height: at(19, 15), sats: 400_000, feeSats: 1_000 },
+    { txid: krakenAfter.txid, height: at(21, 12), sats: 1_200_000, feeSats: 1_000 },
+  ].map(({ txid, height, sats, feeSats }, index) => {
+    const tradeId = fixedUuid(431 + index);
+    workspace = saveTrade(workspace, {
+      id: tradeId,
+      kind: 'withdrawal',
+      occurredAt: isoAt(height - 2),
+      sats,
+      feeAmount: feeSats,
+      feeCurrency: 'BTC',
+      externalRef: `TEST-KRAKEN-W${index + 1}`,
+      source: 'kraken-ledger',
+      accountId: krakenAccountId,
+    });
+    // Confirmed from the withdrawal's match suggestions.
+    workspace = linkTradeToTransaction(workspace, tradeId, txid);
+    return { tradeId, txid, feeSats };
+  });
+  const detail = (txid: string, fields: Partial<Trade>) => {
+    workspace = saveTrade(workspace, { ...transactionTrade(workspace, txid)!, ...fields });
+  };
+  detail(exchangeBuyTx, { paymentAccountId: paymentAccounts.sparkasse });
+  detail(cashMeetupTx, { paymentAccountId: paymentAccounts.cash });
+  detail(bisq2.txid, { paymentAccountId: paymentAccounts.n26 });
+  detail(bisqSale.txid, { paymentAccountId: paymentAccounts.n26 });
+  detail(anna2.txid, { paymentAccountId: paymentAccounts.cash });
+  const unlinkedTrade = fixedUuid(441);
+  workspace = saveTrade(workspace, {
+    id: unlinkedTrade,
+    kind: 'buy',
+    occurredAt: '2026-09-20',
+    fiatAmount: 500,
+    fiatCurrency: 'EUR',
+    premiumPercent: 7,
+    method: 'cash',
+    counterpartyId: PARTIES.joe.id,
+    walletId: wallets.p2p.id,
+    paymentAccountId: paymentAccounts.cash,
+    note: 'Test data: cash meetup, payout not matched yet.',
+  });
+
   // The old phone wallet is confirmed from its suggestion, exactly as Provenance offers it.
   const phoneCluster = findPossibleOwnWallets(workspace).clusters.find((cluster) =>
     cluster.addresses.includes(phone[0].address),
@@ -1544,6 +1676,17 @@ export function buildTestWorkspace(): TestWorkspaceStory {
         },
       },
       whirlpool: { transaction: whirlpool.txid, postMixCoin: out(whirlpool.coins[2]) },
+      trades: {
+        krakenAccountId,
+        krakenBuys,
+        krakenWithdrawals,
+        paymentAccounts,
+        bitpandaBuy: exchangeBuyTx,
+        cashBuy: cashMeetupTx,
+        bisqBuy: bisq2.txid,
+        sale: bisqSale.txid,
+        unlinked: unlinkedTrade,
+      },
       umbrel: {
         farReceive: { index: 23, address: umbrelFar.address, transaction: krakenAfter.txid },
         nestedChange: { address: channel1.change.address, transaction: channel1.txid },
