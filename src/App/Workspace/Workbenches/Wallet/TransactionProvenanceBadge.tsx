@@ -1,4 +1,6 @@
 import { transactionProvenanceStatus } from '../../../../Core/Workspace/Provenance/provenance';
+import { provenanceAttention } from '../../../../Core/Workspace/Provenance/attention';
+import { AttentionMark } from '../../../Controls/Display/AttentionMark';
 import type { Workspace } from '../../../../Core/Workspace/workspace';
 import { ProvenanceStatusBadge } from '../../../Controls/Display/ProvenanceStatusBadge';
 import {
@@ -28,4 +30,23 @@ export function TransactionProvenanceBadge({
       title={`${direction === 'sent' ? 'Coins spent' : 'Coins received'}: ${PROVENANCE_GROUP_DESCRIPTIONS[provenanceStatusGroup(status)]}`}
     />
   );
+}
+
+/** The "?" and "!" of a wallet transaction, as Flow marks its node. */
+export function TransactionAttentionMarks({
+  workspace,
+  txid,
+}: {
+  workspace: Workspace;
+  txid: string;
+}) {
+  const result = useWorkspaceProvenance(workspace, true);
+  const items = result ? provenanceAttention(result).byTransaction.get(txid) : undefined;
+  if (!items?.length) return null;
+  return (['question', 'warning'] as const).map((kind) => {
+    const labels = items.filter((item) => item.kind === kind).map((item) => item.label);
+    return labels.length ? (
+      <AttentionMark key={kind} kind={kind} label={labels.join('. ')} />
+    ) : null;
+  });
 }

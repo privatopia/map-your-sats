@@ -209,19 +209,22 @@
   align-items: center;
   gap: 4px;
 }
-.provenance-workbench .provenance-class button {
+.provenance-workbench .provenance-class button,
+.provenance-quick-label .provenance-class button {
   min-height: 26px;
   padding: 2px 10px;
   border-radius: var(--radius-pill);
   font-size: var(--text-xs);
 }
-.provenance-workbench .provenance-class button.active {
+.provenance-workbench .provenance-class button.active,
+.provenance-quick-label .provenance-class button.active {
   border-color: var(--color-accent);
   background: var(--color-tint);
   color: var(--color-accent);
   font-weight: 600;
 }
-.provenance-workbench .provenance-class .icon-button {
+.provenance-workbench .provenance-class .icon-button,
+.provenance-quick-label .provenance-class .icon-button {
   padding: 3px;
 }
 .provenance-tags {
@@ -613,4 +616,130 @@
 }
 .provenance-workbench button.provenance-next-step:hover {
   background: var(--color-tint);
+}
+.provenance-next-item {
+  display: inline-flex;
+  gap: 4px;
+}
+.provenance-workbench button.provenance-next-flow {
+  border-color: var(--color-accent);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-weight: 600;
+}
+.provenance-workbench button.provenance-next-flow:hover {
+  background: var(--color-accent-hover);
+}
+
+/* Quick labelling for one transaction, in Flow's sidebar. */
+.provenance-quick-label {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  gap: var(--space-sm);
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-sm) var(--panel-padding-inline) var(--space-md);
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+  background: var(--color-tint);
+}
+.provenance-quick-answers,
+.provenance-quick-warning {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+.provenance-quick-warning + .provenance-quick-warning,
+.provenance-quick-answers + .provenance-quick-warning {
+  padding-top: var(--space-sm);
+  border-top: var(--rule-hair) solid var(--color-rule);
+}
+.provenance-quick-warning p {
+  margin: 0;
+}
+.provenance-quick-warning .text-button {
+  align-self: flex-start;
+}
+.provenance-quick-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0;
+  color: var(--color-heading);
+  font-size: var(--panel-title-size);
+  font-weight: var(--weight-heading);
+  line-height: 1.25;
+}
+.provenance-quick-heading:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.provenance-quick-done {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--color-success);
+  color: var(--color-surface);
+  font-size: 14px;
+  font-weight: 800;
+}
+.provenance-quick-label > .provenance-quick-answers > p {
+  margin: 0;
+}
+.provenance-quick-current {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+}
+.provenance-quick-group {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.provenance-quick-group-label {
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.provenance-quick-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.provenance-quick-label .provenance-quick-choice {
+  min-height: 26px;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+}
+.provenance-quick-label .provenance-quick-choice.active {
+  border-color: var(--color-accent);
+  background: var(--color-surface);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+.provenance-quick-named {
+  display: inline-flex;
+  flex: 1 1 140px;
+  gap: 4px;
+  min-width: 0;
+}
+.provenance-quick-named input {
+  flex: 1;
+  min-width: 0;
+}
+.provenance-quick-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+  padding-top: var(--space-sm);
+  border-top: var(--rule-hair) solid var(--color-rule);
 }

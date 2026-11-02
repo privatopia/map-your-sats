@@ -1,8 +1,10 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   GitBranch,
   PanelLeftClose,
   PanelLeftOpen,
@@ -13,6 +15,12 @@ import { TransactionGraphExplorer, type GraphLayoutChoice } from './vendor';
 import { useExplorerDataSources } from './adapter/useExplorerDataSources';
 import { explorerNetwork } from './explorerNetwork';
 import { flowRoots } from './flowRoots';
+import { useWorkspaceProvenance } from '../../../useWorkspaceProvenance';
+import {
+  adjacentQuestion,
+  provenanceAttention,
+} from '../../../../../Core/Workspace/Provenance/attention';
+import { AttentionMark } from '../../../../Controls/Display/AttentionMark';
 import './explorer-view.css';
 
 const OUTPUT = /^out:([0-9a-f]{64}):\d+$/;
@@ -61,18 +69,47 @@ function focusTxidOf(id: string | undefined): string | undefined {
 }
 
 /**
+ * Host content for the transaction open in Flow's sidebar, such as the quick labels Provenance
+ * supplies. It renders nothing when the transaction needs nothing.
+ */
+export type FlowSidebarPanel = (panel: {
+  txid: string;
+  /** A new value moves focus to the panel, after its marker or Next unknown opened it. */
+  focusKey?: number;
+  next: { count: number; onNext: () => void };
+}) => ReactNode;
+
+/** Typing in a field, or a shortcut with a modifier, is not a Flow shortcut. */
+function isShortcut(event: KeyboardEvent) {
+  const target = event.target as HTMLElement;
+  return (
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !target.isContentEditable &&
+    !['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
+  );
+}
+
+/**
  * The Graph workbench's centre: the vendored transaction explorer rooted on the shared
  * selection, fed from the user's own node and coloured by provenance. Browsing never changes the
  * workspace; opening a transaction the workspace holds selects it for the Inspector, and a
  * transaction read from the node can be added explicitly.
  */
-export default function GraphExplorerView({ workspace }: { workspace: WorkspaceController }) {
-  const { activeWorkspace, operation } = workspace;
+export default function GraphExplorerView({
+  workspace,
+  sidebarPanel,
+}: {
+  workspace: WorkspaceController;
+  sidebarPanel?: FlowSidebarPanel;
+}) {
+  const { activeWorkspace, operation, shownWorkbench } = workspace;
   const { selected, walletMatches, visibleGraph } = workspace.graph.projection;
   const { focusRequest, roots: requestedRoots, showTransactions } = workspace.graph.flow;
   const { scanTargets } = workspace.graph;
   const { select, selectedId, navigation, batch: selection } = workspace.selection;
-  const { navigateSelection, addFetchedTransaction } = workspace.graph.actions;
+  const { navigateSelection, addFetchedTransaction, showInFlow } = workspace.graph.actions;
   const {
     left: { collapsed: leftCollapsed },
     right: { collapsed: rightCollapsed },
@@ -113,6 +150,27 @@ export default function GraphExplorerView({ workspace }: { workspace: WorkspaceC
         key: `${selectedId}:${focusRequest?.id === selectedId ? focusRequest?.token : 0}`,
       }
     : undefined;
+  // What still needs information: the "?" markers, the counter and Next unknown.
+  const provenance = useWorkspaceProvenance(
+    activeWorkspace,
+    (shownWorkbench ?? 'graph') === 'graph' && !!activeWorkspace?.wallets.definitions.length,
+  );
+  const attention = provenance ? provenanceAttention(provenance) : undefined;
+  // The transaction whose quick labels were last opened; a new token focuses its panel.
+  const [quick, setQuick] = useState<{ txid: string; token: number }>();
+  const openQuick = (txid: string) =>
+    setQuick((previous) => ({ txid, token: (previous?.token ?? 0) + 1 }));
+  const unknownCount = attention?.questions.length ?? 0;
+  const goToUnknown = (step: 1 | -1) => {
+    if (!provenance) return;
+    const current = focusTxidOf(selectedId) ?? quick?.txid;
+    const txid = adjacentQuestion(provenance, current, step);
+    if (!txid) return;
+    // Selecting it roots Flow on it when it is not shown, then centres and opens it.
+    setBrowsedId(undefined);
+    showInFlow(`tx:${txid}`);
+    openQuick(txid);
+  };
   const capped = roots && roots.total > roots.txids.length;
   const panelsCollapsed = leftCollapsed && rightCollapsed;
   const addDisabledReason = operation.status
@@ -152,6 +210,16 @@ export default function GraphExplorerView({ workspace }: { workspace: WorkspaceC
           setLayout(next);
           saveLayout(next);
         }}
+        onAttention={openQuick}
+        sidebarPanel={
+          sidebarPanel &&
+          ((txid) =>
+            sidebarPanel({
+              txid,
+              focusKey: quick?.txid === txid ? quick.token : undefined,
+              next: { count: unknownCount, onNext: () => goToUnknown(1) },
+            }))
+        }
         onSelectTx={(txid) => {
           // Only a transaction the workspace holds can be inspected or picked as a scan target;
           // others stay explorer-only until added.
@@ -183,7 +251,15 @@ export default function GraphExplorerView({ workspace }: { workspace: WorkspaceC
     );
 
   return (
-    <div className="graph-explorer-view" data-testid="flow-view">
+    <div
+      className="graph-explorer-view"
+      data-testid="flow-view"
+      onKeyDown={(event) => {
+        if (event.key.toLowerCase() !== 'n' || !isShortcut(event) || !unknownCount) return;
+        event.preventDefault();
+        goToUnknown(event.shiftKey ? -1 : 1);
+      }}
+    >
       <div className="graph-explorer-toolbar">
         <div className="graph-explorer-actions">
           <button
@@ -228,6 +304,40 @@ export default function GraphExplorerView({ workspace }: { workspace: WorkspaceC
             {panelsCollapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
           </button>
         </div>
+        {attention && (
+          <div className="graph-explorer-unknowns" role="group" aria-label="Transactions to label">
+            {unknownCount ? (
+              <>
+                <span className="graph-explorer-unknown-count" role="status">
+                  <AttentionMark kind="question" />
+                  {unknownCount.toLocaleString()} to label
+                </span>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Previous unknown"
+                  title="Previous unknown (Shift+N)"
+                  onClick={() => goToUnknown(-1)}
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="graph-explorer-next-unknown"
+                  title="Next unknown (N)"
+                  aria-keyshortcuts="N"
+                  onClick={() => goToUnknown(1)}
+                >
+                  Next unknown <ChevronRight size={14} aria-hidden />
+                </button>
+              </>
+            ) : (
+              <span className="graph-explorer-note" role="status">
+                Nothing left to label
+              </span>
+            )}
+          </div>
+        )}
         {roots?.source === 'request' && (
           <span className="graph-explorer-note" role="status">
             Showing {roots.total.toLocaleString()} requested{' '}

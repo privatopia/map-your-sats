@@ -776,6 +776,42 @@
 .cgx-bundle-badge:focus-visible > rect:last-of-type {
   stroke-width: 2.5;
 }
+/* Attention markers (GraphStyleProvider.nodeAttention): "?" in the accent, "!" in the mixed
+ * provenance colour; the ring in the surface colour lifts them off the node border. */
+.cgx-attention {
+  --cgx-attention-fill: var(--color-accent);
+  --cgx-attention-ink: var(--color-accent-ink);
+  outline: none;
+}
+.cgx-attention--warning {
+  --cgx-attention-fill: var(--color-provenance-mixed);
+  --cgx-attention-ink: #ffffff;
+}
+:root[data-theme='dark'] .cgx-attention--warning {
+  --cgx-attention-ink: var(--color-paper);
+}
+.cgx-attention[role='button'] {
+  cursor: pointer;
+}
+.cgx-attention__disc {
+  fill: var(--cgx-attention-fill);
+  stroke: var(--color-surface);
+  stroke-width: 2;
+  filter: drop-shadow(0 1px 1.5px var(--color-shadow-strong));
+  transition: transform var(--dur-ui) var(--ease-ui);
+}
+.cgx-attention__glyph {
+  fill: var(--cgx-attention-ink);
+  font-family: var(--font-body);
+  pointer-events: none;
+}
+.cgx-attention[role='button']:hover .cgx-attention__disc {
+  transform: scale(1.12);
+}
+.cgx-attention:focus-visible .cgx-attention__disc {
+  stroke: var(--color-focus);
+  stroke-width: 3;
+}
 .cgx-node-enter {
   animation: cgx-fade-in 0.25s var(--ease-ui);
 }

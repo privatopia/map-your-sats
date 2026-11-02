@@ -179,6 +179,10 @@ export interface GraphCanvasProps {
   provenanceEdges?: boolean;
   /** Injected node and edge styling. */
   styleProvider?: GraphStyleProvider;
+  /** The user started panning or zooming the view (not an automatic framing). */
+  onUserMove?: () => void;
+  /** A node's attention marker (GraphStyleProvider.nodeAttention) was activated. */
+  onAttention?: (txid: string) => void;
   /**
    * GraphStyleProvider.version, passed separately so memoized children see a bump even when the
    * provider object itself is unchanged.

@@ -10,6 +10,7 @@ import { getLockTimeRx, getVersionFill } from './scriptStyles';
 import { ExpandedNode } from './ExpandedNode';
 import { BADGE_H, NodeBadges, badgesWidth, nodeBadgeList } from './NodeBadges';
 import { NodeExpandButtons } from './NodeExpandButtons';
+import { NodeAttention, attentionWidth } from './NodeAttention';
 import { NodeLabelAnnotation, type NodeLabelAnnotationProps } from './NodeLabelAnnotation';
 import type { LayoutNode, LayoutEdge, GraphNode, TooltipData } from './types';
 import type { MempoolOutspend } from '../../../lib/api/types';
@@ -28,7 +29,14 @@ function resolveNodeStyling(
   node: LayoutNode,
 ) {
   if (!provider)
-    return { version, style: undefined, badges: undefined, label: undefined, title: undefined };
+    return {
+      version,
+      style: undefined,
+      badges: undefined,
+      label: undefined,
+      title: undefined,
+      attention: undefined,
+    };
   const ref = { txid: node.txid, tx: node.tx };
   return {
     version,
@@ -36,6 +44,7 @@ function resolveNodeStyling(
     badges: provider.nodeBadges?.(ref),
     label: provider.nodeLabel?.(ref),
     title: provider.nodeTitle?.(ref),
+    attention: provider.nodeAttention?.(ref),
   };
 }
 
@@ -76,6 +85,8 @@ type GraphNodeRendererProps = Omit<NodeLabelAnnotationProps, 'node'> & {
   onExpandOutput: (txid: string, outputIndex: number) => void;
   onCollapse: (txid: string) => void;
   onToggleExpand?: (txid: string) => void;
+  /** A "?" or "!" marker of this node was activated. */
+  onAttention?: (txid: string) => void;
   onExpandPortInput?: (txid: string, inputIndex: number) => void;
   onExpandPortOutput?: (txid: string, outputIndex: number) => void;
   handleNodeClick: (
@@ -123,6 +134,7 @@ export function GraphNodeRenderer({
   onExpandInput,
   onExpandOutput,
   onCollapse,
+  onAttention,
   onExpandPortInput,
   onExpandPortOutput,
   handleNodeClick,
@@ -169,6 +181,7 @@ export function GraphNodeRenderer({
     badges: providerBadges,
     label: providerLabel,
     title: providerTitle,
+    attention,
   } = resolveNodeStyling(styleProvider, styleVersion, node);
   const color = providerStyle?.stroke ?? getNodeColor(node, heatScore);
   const nodeFill = providerStyle?.fill;
@@ -237,6 +250,16 @@ export function GraphNodeRenderer({
     />
   );
 
+  // Drawn last so the markers stay clickable above the card and its click overlay
+  const attentionMarkers = (
+    <NodeAttention
+      x={node.x + node.width}
+      y={node.y}
+      items={attention}
+      onActivate={onAttention ? () => onAttention(node.txid) : undefined}
+    />
+  );
+
   // Render expanded node with UTXO ports (spring morph animation)
   if (isExpandedNode) {
     return (
@@ -271,6 +294,7 @@ export function GraphNodeRenderer({
           atCapacity={atCapacity}
         />
         {selectionOutline}
+        {attentionMarkers}
       </g>
     );
   }
@@ -463,7 +487,7 @@ export function GraphNodeRenderer({
             fontWeight={600}
             data-testid="node-title"
           >
-            {clip(headline, textWidth, 6.9)}
+            {clip(headline, textWidth - attentionWidth(attention), 6.9)}
           </Text>
           <Text
             x={node.x + 10}
@@ -598,6 +622,7 @@ export function GraphNodeRenderer({
       />
 
       <NodeLabelAnnotation node={node} {...labelProps} />
+      {attentionMarkers}
     </g>
   );
 }

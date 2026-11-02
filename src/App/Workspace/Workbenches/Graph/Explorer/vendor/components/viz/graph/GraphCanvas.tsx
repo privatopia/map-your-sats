@@ -30,6 +30,8 @@ export function GraphCanvas({
   onExpandInput,
   onExpandOutput,
   onCollapse,
+  onAttention,
+  onUserMove,
   containerWidth,
   containerHeight,
   tooltip,
@@ -114,14 +116,16 @@ export function GraphCanvas({
 
   // Pan/zoom/pinch interaction (fullscreen transform mode)
   const handlePanStartDismiss = useCallback(() => {
+    onUserMove?.();
     setSelectedNode(null);
     tooltip.hideTooltip();
     setHoveredNode(null);
     setHoveredEdgeKey(null);
-  }, [setSelectedNode, tooltip, setHoveredNode]);
+  }, [setSelectedNode, tooltip, setHoveredNode, onUserMove]);
   const handleWheelDismiss = useCallback(() => {
+    onUserMove?.();
     tooltip.hideTooltip();
-  }, [tooltip]);
+  }, [tooltip, onUserMove]);
   const { svgRef, wrapperRef, isPanning, handlePanStart } = usePanZoom({
     viewTransform,
     onViewTransformChange,
@@ -547,6 +551,7 @@ export function GraphCanvas({
               onExpandInput={onExpandInput}
               onExpandOutput={onExpandOutput}
               onCollapse={onCollapse}
+              onAttention={onAttention}
               onExpandPortInput={onExpandPortInput}
               onExpandPortOutput={onExpandPortOutput}
               handleNodeClick={handleNodeClick}

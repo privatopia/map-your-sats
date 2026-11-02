@@ -245,6 +245,23 @@ const result = computeProvenance(workspace); // ProvenanceResult
 `listOutflowsFundedBy(result, sourceId, { unassignedOnly })` lists the outflow
 outputs a selected source funded.
 
+`provenanceAttention(result)` (`attention.ts`, memoized per result) says what each
+transaction still needs, derived only from the worklists and events:
+
+- a **question** (`?`) for an inflow without a sender (`inflow-sender`), a
+  withdrawal from an own account before anything was paid into it
+  (`empty-pool`), a linked inflow whose linked payment is not loaded
+  (`unresolved-link`), any other inflow without a class (`inflow-class`), and
+  an outflow without a recipient (`outflow-recipient`);
+- a **warning** (`!`) for a contamination event (`contamination`) and a
+  disclosure event (`disclosure`).
+
+Each item has an accessible `label`. `questions` lists the transactions with a
+question in processing (time) order, and `adjacentQuestion(result, txid, ±1)`
+steps through them, wrapping around and continuing from a labelled
+transaction's place in time. `provenanceSubjects` rebuilds a row's subjects
+after it has left the worklist.
+
 ## Editing from the UI
 
 Provenance never writes. All edits go through the existing owners and the
@@ -270,6 +287,11 @@ result is recomputed from the new snapshot.
   documents that described a swap service only by the category "Swap service"
   load unchanged. `createCounterpartyFromTemplate` creates, classifies
   and assigns a template counterparty in one update.
+- **Quick labels (Flow).** `ProvenanceQuickLabel` answers one transaction's
+  question in Flow's sidebar with the same owners: a quick choice assigns the
+  counterparty of that name (or creates it with `createCounterpartyFromTemplate`)
+  to every subject, and it reuses `ClassButtons`, `LinkToOutflow`,
+  `CounterpartyPicker` and `CollapsedFiatFields` from the worklists.
 - **Link (inflow row).** `linkInflowToOutflows` / `unlinkInflow`
   (`Annotations/bridges.ts`) with the outflow outputs the user confirmed.
 - **KYC / noKYC and other tags.** `EntityTagEditor` / `BatchTagEditor`

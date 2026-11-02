@@ -48,6 +48,7 @@ import { useGraphActions } from './Workbenches/Graph/useGraphActions';
 import { createWalletActions } from './Workbenches/Wallet/walletActions';
 import { createAnalysisActions } from './Workbenches/Analysis/analysisActions';
 import { createProvenanceActions } from './Workbenches/Wallet/Provenance/provenanceActions';
+import type { ProvenanceSection } from './Workbenches/Wallet/Provenance/provenanceView';
 
 function resolveWalletUtxoObservationFromEvidence(
   input: WalletUtxoObservationInput | undefined,
@@ -113,6 +114,11 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
   const [lockingWorkspace, setLockingWorkspace] = useState(false);
   const [workbench, setWorkbench] = useState<WorkbenchMode>('graph');
   const [returnWorkbench, setReturnWorkbench] = useState<WorkbenchMode>();
+  // A section another workbench asked Provenance to show; the token repeats a request.
+  const [provenanceSection, setProvenanceSection] = useState<{
+    section: ProvenanceSection;
+    token: number;
+  }>();
   const graphWorkspaceRef = useRef<HTMLElement>(null);
   const analysisWorkspaceRef = useRef<HTMLElement>(null);
   const walletWorkspaceRef = useRef<HTMLElement>(null);
@@ -683,6 +689,11 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
         { switchWorkbench: workbenchActionSwitch('provenance') },
         ...args,
       ),
+    /** Shows a Provenance section, for example the KYC + noKYC events from a Flow warning. */
+    openSection: (section: ProvenanceSection) => {
+      setProvenanceSection((previous) => ({ section, token: (previous?.token ?? 0) + 1 }));
+      workbenchActionSwitch(workbench)('provenance', { interaction: 'handoff' });
+    },
   };
   const analysisActions = {
     showFindingOnGraph: (...args: Tail<Parameters<typeof analysisCommands.showFindingOnGraph>>) =>
@@ -719,6 +730,7 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     provenance: {
       sectionRef: provenanceWorkspaceRef,
       actions: provenanceActions,
+      sectionRequest: provenanceSection,
     },
     selection,
     annotations,

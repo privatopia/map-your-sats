@@ -1,0 +1,28 @@
+/* "?" in the accent, "!" in the mixed provenance colour, as on Flow's node markers. */
+.attention-mark {
+  --attention-size: 18px;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--attention-size);
+  height: var(--attention-size);
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-family: var(--font-body);
+  font-size: calc(var(--attention-size) * 0.66);
+  font-weight: 800;
+  line-height: 1;
+  user-select: none;
+}
+.attention-mark.is-lg {
+  --attention-size: 24px;
+}
+.attention-mark.is-warning {
+  background: var(--color-provenance-mixed);
+  color: #ffffff;
+}
+:root[data-theme='dark'] .attention-mark.is-warning {
+  color: var(--color-paper);
+}

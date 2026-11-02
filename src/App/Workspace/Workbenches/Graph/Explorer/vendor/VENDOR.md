@@ -21,6 +21,8 @@ The Graph workbench mounts it as Flow, its only graph, through `../GraphExplorer
 | `rootRequest`        | Optional; bump to apply `rootTxids` again. A root already in the graph is opened; a single root rebuilt by the request opens in the sidebar. |
 | `focus`              | Optional `{ txid, key }`; a new `key` centres the view on `txid` once laid out and shows the sidebar.                                        |
 | `sidebarActions`     | Optional; renders host actions for the open transaction above the sidebar's graph actions.                                                   |
+| `sidebarPanel`       | Optional; renders host content for the open transaction at the top of the sidebar, above the tabs.                                           |
+| `onAttention`        | Optional; called after a node's attention marker (`styleProvider.nodeAttention`) opened that node in the sidebar.                            |
 | `legendOpen`         | Optional; whether the legend starts open. The host remembers the choice (the explorer uses no storage).                                      |
 | `onLegendOpenChange` | Optional; called when the user opens or closes the legend.                                                                                   |
 | `layout`             | Optional; `'timeline'` (default) or `'compact'`, the starting layout. The host remembers the choice.                                         |
@@ -34,19 +36,20 @@ Paths mirror upstream `src/` so files can be compared one to one:
 `components/viz/GraphExplorer.tsx`, `components/viz/graph/*`, `components/viz/shared/*`,
 `components/ui/CopyButton.tsx`, `hooks/*`, `lib/*`. Files added here:
 
-| File                            | Purpose                                                                                     |
-| ------------------------------- | ------------------------------------------------------------------------------------------- |
-| `TransactionGraphExplorer.tsx`  | Public component: owns `useGraphExpansion(fetcher)`, seeds roots                            |
-| `analysisStubs.ts`              | The one interface every remaining analysis call goes through: CoinJoins, conservative stubs |
-| `explorer.css`                  | `cgx-` prefixed chrome styles on chaingraph tokens, replacing Tailwind                      |
-| `lib/i18n.ts`                   | `useTranslation` shim: renders `defaultValue` (or `defaultValue_other`), interpolates       |
-| `hooks/useTheme.ts`             | Light and dark palettes from `data-theme`; accent read from `--color-accent`                |
-| `lib/network.ts`                | Network type and a prefix/charset address check (replaces descriptor-based validation)      |
-| `lib/api/types.ts`              | `Mempool*` names aliased to the contract's `Graph*` types                                   |
-| `lib/graph/outspends.ts`        | Outspend tri-state helpers: unknown spender, known unspent, one entry per output            |
-| `lib/graph/annotation-types.ts` | In-memory annotation and layout-mode types from `saved-graph-types.ts`                      |
-| `lib/labels/bip329.ts`          | Record type, `cut`, `userPart`, serializer (from `lib/wallet/bip329.ts`)                    |
-| `test/`                         | Fixture factory, render smoke test, network/storage scan                                    |
+| File                                     | Purpose                                                                                     |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `TransactionGraphExplorer.tsx`           | Public component: owns `useGraphExpansion(fetcher)`, seeds roots                            |
+| `analysisStubs.ts`                       | The one interface every remaining analysis call goes through: CoinJoins, conservative stubs |
+| `explorer.css`                           | `cgx-` prefixed chrome styles on chaingraph tokens, replacing Tailwind                      |
+| `lib/i18n.ts`                            | `useTranslation` shim: renders `defaultValue` (or `defaultValue_other`), interpolates       |
+| `hooks/useTheme.ts`                      | Light and dark palettes from `data-theme`; accent read from `--color-accent`                |
+| `lib/network.ts`                         | Network type and a prefix/charset address check (replaces descriptor-based validation)      |
+| `lib/api/types.ts`                       | `Mempool*` names aliased to the contract's `Graph*` types                                   |
+| `lib/graph/outspends.ts`                 | Outspend tri-state helpers: unknown spender, known unspent, one entry per output            |
+| `lib/graph/annotation-types.ts`          | In-memory annotation and layout-mode types from `saved-graph-types.ts`                      |
+| `lib/labels/bip329.ts`                   | Record type, `cut`, `userPart`, serializer (from `lib/wallet/bip329.ts`)                    |
+| `components/viz/graph/NodeAttention.tsx` | Round "?" and "!" markers on a node's top-right corner from `nodeAttention`                 |
+| `test/`                                  | Fixture factory, render smoke test, network/storage scan                                    |
 
 `components/viz/graph/timelineLayout.ts` (timeline placement and edge routing) and
 `TimelineAxis.tsx` beside it (lane bands, gap markers, sticky time header and lane names) are
@@ -144,14 +147,22 @@ Differences from upstream:
   text row.
 - The canvas takes the measured stage width; upstream subtracted the sidebar width again,
   although the sidebar already sits beside the stage.
+- Attention markers: `nodeAttention` returns `{ kind: 'question' | 'warning', label }` items; the
+  node draws one round marker per kind inside its top-right corner (the question in the corner, a
+  warning beside it), in the accent and the mixed provenance colour, with the joined labels as
+  its accessible name. A marker is a button: click, Enter or Space opens the node in the sidebar
+  (never closes it) and calls `onAttention`.
 - Hover: a node that appears or moves under a still pointer gets no hover or tooltip; only pointer
   movement since the last automatic framing (load, fit, zoom buttons, centring) counts.
 - Keyboard shortcuts are handled on the explorer element, not the window, and only while focus is
   inside it. Search, save, load and share shortcuts are gone. Keyboard navigation ignores Ctrl, Cmd
   and Alt combinations so the host's shortcuts keep working.
 - Host seams: `GraphExplorer` takes `centerRequest` (centre a node once laid out, pending until the
-  next layout if needed, and reveal the sidebar) and `sidebarActions`; `GraphSidebar` takes
-  `actions`. `TransactionGraphExplorer` maps `focus` and `sidebarActions` onto them and opens a
+  next layout if needed, and reveal the sidebar; the node stays centred while opening it widens
+  its column or the sidebar narrows the view, until the user pans, zooms, fits or opens another
+  node), `sidebarActions` and `sidebarPanel`; `GraphSidebar` takes
+  `actions` and `panel`. `TransactionGraphExplorer` maps `focus`, `sidebarActions`,
+  `sidebarPanel` and `onAttention` onto them and opens a
   single root rebuilt by a `rootRequest` once it is the graph's root.
 - Labels, annotations and change marks live in memory only. BIP329 export downloads a local file.
 

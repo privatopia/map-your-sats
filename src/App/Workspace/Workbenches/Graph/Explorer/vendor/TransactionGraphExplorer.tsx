@@ -35,6 +35,13 @@ export interface TransactionGraphExplorerProps {
   focus?: { txid: string; key: string };
   /** Extra actions for the open transaction, rendered in the sidebar. */
   sidebarActions?: (txid: string) => ReactNode;
+  /** Host content for the open transaction, shown at the top of the sidebar. */
+  sidebarPanel?: (txid: string) => ReactNode;
+  /**
+   * Called when the user activates a node's attention marker (`styleProvider.nodeAttention`),
+   * after the explorer opened that node in the sidebar.
+   */
+  onAttention?: (txid: string) => void;
   /** Called when the user opens a transaction node. */
   onSelectTx?: (txid: string) => void;
   /** Whether the legend starts open. */
@@ -66,6 +73,8 @@ export function TransactionGraphExplorer({
   rootRequest,
   focus,
   sidebarActions,
+  sidebarPanel,
+  onAttention,
   onSelectTx,
   legendOpen,
   onLegendOpenChange,
@@ -156,6 +165,8 @@ export function TransactionGraphExplorer({
       onSelectTx={onSelectTx}
       centerRequest={focus}
       sidebarActions={sidebarActions}
+      sidebarPanel={sidebarPanel}
+      onAttention={onAttention}
       legendOpen={legendOpen}
       onLegendOpenChange={onLegendOpenChange}
       layout={layout}

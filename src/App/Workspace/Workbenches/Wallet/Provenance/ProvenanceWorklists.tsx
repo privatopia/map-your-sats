@@ -134,7 +134,7 @@ function PartyValue({ names, empty }: { names: string[]; empty: string }) {
   );
 }
 
-function ClassButtons({
+export function ClassButtons({
   editing,
   ids,
   label,

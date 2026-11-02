@@ -121,6 +121,17 @@ export interface GraphBadge {
   color: string;
 }
 
+/**
+ * Something about a transaction the user should look at, drawn as a round marker in the node's
+ * top-right corner. A question is information the user can add ("?"); a warning is something
+ * that happened to the coins ("!").
+ */
+export interface GraphAttention {
+  kind: 'question' | 'warning';
+  /** Accessible name of the marker, e.g. "Needs information: who sent this?". */
+  label: string;
+}
+
 export interface GraphLegendEntry {
   label: string;
   color: string;
@@ -156,6 +167,8 @@ export interface GraphStyleProvider {
   nodeLabel?(node: { txid: string; tx: GraphTx }): string | undefined;
   /** The user's own name for the transaction: the node headline, with the txid beneath it. */
   nodeTitle?(node: { txid: string; tx: GraphTx }): string | undefined;
+  /** Markers on the node: at most one per kind is drawn, questions on the corner. */
+  nodeAttention?(node: { txid: string; tx: GraphTx }): GraphAttention[];
   legend?: GraphLegendEntry[];
   /** Timeline lanes, top to bottom. Only lanes with a shown transaction are drawn. */
   lanes?: GraphLane[];
