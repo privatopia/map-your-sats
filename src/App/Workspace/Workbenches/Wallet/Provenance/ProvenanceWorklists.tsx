@@ -1,10 +1,15 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { ArrowUpRight, Network, Plus, Tags } from 'lucide-react';
+import { ArrowUpRight, Network, Plus, Tags, Unlink } from 'lucide-react';
 import type {
   InflowWorkItem,
   OutflowWorkItem,
-  ProvenanceResult,
+  ProvenanceBridge,
 } from '../../../../../Core/Workspace/Provenance/provenance';
+import {
+  BRIDGE_PROVIDER_NAMES,
+  unlinkInflow,
+} from '../../../../../Core/Workspace/Annotations/bridges';
+import { classifyProvenanceTag } from '../../../../../Core/Workspace/Provenance/provenance';
 import {
   provenanceClassesOf,
   setProvenanceClass,
@@ -18,17 +23,16 @@ import { BatchTagEditor, MetadataPopover } from '../../../../Controls/Metadata/M
 import { FiatFields } from '../../../../Controls/Metadata/FiatFields';
 import { CounterpartyPicker } from '../WalletCounterparties';
 import { PROVENANCE_CLASS_COLORS } from '../../../../Controls/Display/provenanceStatus';
-import { counterpartyName, sourceNames, transactionDate, walletNames } from './provenanceView';
+import {
+  counterpartyName,
+  sourceNames,
+  transactionDate,
+  walletNames,
+  type ProvenanceEditing,
+} from './provenanceView';
+import { LinkToOutflow } from './ProvenanceLinkPicker';
 
-export interface ProvenanceEditing {
-  workspace: Workspace;
-  result: ProvenanceResult;
-  active: boolean;
-  busy: boolean;
-  onChange: (update: (workspace: Workspace) => Workspace, group?: string) => void;
-  onNotice: (message: string) => void;
-  onOpenRecord: (ids: string[], presentation: 'show' | 'inspect') => void;
-}
+export type { ProvenanceEditing } from './provenanceView';
 
 const PAGE = 50;
 
@@ -368,7 +372,13 @@ function InflowRow({
         </span>
         <ClassButtons editing={editing} ids={ids} label={label} />
         <TagList tags={tags} />
+        <LinkToOutflow editing={editing} transactionId={row.transactionId} label={label} />
       </div>
+      {result.bridges.get(row.transactionId) && (
+        <div className="provenance-row-fields">
+          <BridgeVia editing={editing} bridge={result.bridges.get(row.transactionId)!} />
+        </div>
+      )}
       <div className="provenance-row-fields">
         <FiatFields
           workspace={workspace}
@@ -552,5 +562,138 @@ export function Names({ names, max = 3 }: { names: readonly string[]; max?: numb
       {shown.join(', ')}
       {names.length > max && <span className="muted"> +{names.length - max}</span>}
     </span>
+  );
+}
+
+/** Where a bridged inflow's provenance came from: an own account's pool or a confirmed link. */
+export function BridgeVia({
+  editing,
+  bridge,
+}: {
+  editing: Pick<ProvenanceEditing, 'workspace' | 'result'>;
+  bridge: ProvenanceBridge;
+}) {
+  const { workspace, result } = editing;
+  const outputIds = result.transactions.get(bridge.transactionId)?.ownOutputIds ?? [];
+  // The account the inflow came from leads, followed by what was paid into it.
+  const venue = (id: string) =>
+    bridge.counterpartyIds.includes(result.sources.get(id)?.counterpartyId ?? '') ? 0 : 1;
+  const sourceIds = [
+    ...new Set(outputIds.flatMap((id) => result.outputs.get(id)?.sourceIds ?? [])),
+  ].sort((a, b) => venue(a) - venue(b));
+  const labels = sourceIds.map((id) => {
+    const source = result.sources.get(id);
+    const own = source?.tags.map(classifyProvenanceTag).find(Boolean);
+    return `${source?.name ?? id}${own ? ` (${own === 'kyc' ? 'KYC' : 'noKYC'})` : ''}`;
+  });
+  const via =
+    bridge.kind === 'own-account'
+      ? `Via ${bridge.counterpartyIds.map((id) => counterpartyName(workspace, id)).join(', ')}`
+      : `Linked${bridge.provider ? ` via ${BRIDGE_PROVIDER_NAMES[bridge.provider]}` : ''} to ${
+          bridge.fundingTransactionIds.length === 1
+            ? `outflow ${short(bridge.fundingTransactionIds[0])}`
+            : `${bridge.fundingTransactionIds.length} outflows`
+        }`;
+  return (
+    <span className="provenance-field provenance-via">
+      <span className="provenance-field-label">{via}</span>
+      {labels.length ? (
+        <span title={labels.join(' + ')}>{labels.join(' + ')}</span>
+      ) : (
+        <span className="muted">Nothing paid in yet</span>
+      )}
+      {bridge.incomplete && (
+        <span
+          className="provenance-badge warning"
+          title="A linked or pooled outflow is not loaded; more sources may apply"
+        >
+          Incomplete
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Inflows explained by an own-account pool or a confirmed link, with their origin. */
+export function BridgedList({
+  editing,
+  newestFirst,
+  toolbar,
+}: {
+  editing: ProvenanceEditing;
+  newestFirst: boolean;
+  toolbar: ReactNode;
+}) {
+  const { workspace, result } = editing;
+  const [limit, setLimit] = useState(PAGE);
+  const rows = ordered([...result.bridges.values()], newestFirst);
+  const shown = rows.slice(0, limit);
+  return (
+    <section aria-label="Bridged inflows">
+      <div className="provenance-section-heading">
+        <span />
+        {toolbar}
+      </div>
+      {!rows.length ? (
+        <p className="provenance-empty">
+          No inflow comes back from an own account or a linked swap. Mark an exchange account or
+          Lightning wallet as Own account / service, or use Link to outflow on an inflow.
+        </p>
+      ) : (
+        <>
+          <ol className="provenance-list">
+            {shown.map((bridge) => {
+              const transaction = result.transactions.get(bridge.transactionId);
+              const label = `inflow ${short(bridge.transactionId)}`;
+              const valueSats = (transaction?.ownOutputIds ?? []).reduce(
+                (sum, id) => sum + (result.outputs.get(id)?.valueSats ?? 0),
+                0,
+              );
+              return (
+                <li key={bridge.transactionId} className="provenance-row" aria-label={label}>
+                  <div className="provenance-row-summary">
+                    <span className="provenance-date">
+                      {transactionDate(workspace, bridge.transactionId)}
+                    </span>
+                    <Amount value={valueSats} as="strong" />
+                    <span className="muted">
+                      {walletNames(workspace, transaction?.outputWalletIds ?? [])}
+                    </span>
+                    <RecordActions
+                      ids={[`tx:${bridge.transactionId}`]}
+                      label={label}
+                      editing={editing}
+                    />
+                  </div>
+                  <div className="provenance-row-fields">
+                    <BridgeVia editing={editing} bridge={bridge} />
+                    {bridge.kind === 'link' && (
+                      <button
+                        className="text-button"
+                        aria-label={`Unlink ${label}`}
+                        disabled={!editing.active || editing.busy}
+                        onClick={() => {
+                          editing.onChange((current) =>
+                            unlinkInflow(current, bridge.transactionId),
+                          );
+                          editing.onNotice('Link removed.');
+                        }}
+                      >
+                        <Unlink size={13} aria-hidden="true" /> Unlink
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+          <ShowMore
+            shown={shown.length}
+            total={rows.length}
+            onMore={() => setLimit((current) => current + PAGE)}
+          />
+        </>
+      )}
+    </section>
   );
 }

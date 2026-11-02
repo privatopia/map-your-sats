@@ -11,6 +11,17 @@ import {
 import { transactionBlockTime } from '../../../../Controls/Display/transactionTime';
 import { transactionStatus } from '../../../../Controls/Display/transactionStatus';
 
+/** What Provenance rows read and how they hand edits to the workspace owner. */
+export interface ProvenanceEditing {
+  workspace: Workspace;
+  result: ProvenanceResult;
+  active: boolean;
+  busy: boolean;
+  onChange: (update: (workspace: Workspace) => Workspace, group?: string) => void;
+  onNotice: (message: string) => void;
+  onOpenRecord: (ids: string[], presentation: 'show' | 'inspect') => void;
+}
+
 export function transactionDate(workspace: Pick<Workspace, 'chainData'>, txid: string): string {
   const transaction = workspace.chainData.transactions[txid];
   const time = transactionBlockTime(transaction);
@@ -91,6 +102,29 @@ export function fiatPaidBySource(
   if (!records) return sums;
   for (const transaction of result.transactions.values()) {
     if (transaction.kind !== 'inflow') continue;
+    const record = records[`tx:${transaction.transactionId}`];
+    if (record?.amount === undefined || record.currency !== 'EUR') continue;
+    for (const id of transaction.senderSourceIds) {
+      const sum = sums.get(id) ?? { amount: 0, count: 0 };
+      sum.amount = Math.round((sum.amount + record.amount) * 100) / 100;
+      sum.count++;
+      sums.set(id, sum);
+    }
+  }
+  return sums;
+}
+
+/** EUR recorded as received on sales (payments to outside addresses) each source funded. */
+export function fiatReceivedBySource(
+  result: Pick<ProvenanceResult, 'transactions'>,
+  workspace: { annotations: Pick<Workspace['annotations'], 'fiat'> },
+): ReadonlyMap<string, { amount: number; count: number }> {
+  const sums = new Map<string, { amount: number; count: number }>();
+  const records = workspace.annotations.fiat;
+  if (!records) return sums;
+  for (const transaction of result.transactions.values()) {
+    if (!transaction.ownInputIds.length || !transaction.externalOutputs.some((out) => out.payable))
+      continue;
     const record = records[`tx:${transaction.transactionId}`];
     if (record?.amount === undefined || record.currency !== 'EUR') continue;
     for (const id of transaction.senderSourceIds) {

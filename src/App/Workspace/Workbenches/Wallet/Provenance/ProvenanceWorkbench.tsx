@@ -7,14 +7,20 @@ import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import type { WorkspaceController } from '../../../useWorkspace';
 import { useWorkspaceProvenance } from '../../../useWorkspaceProvenance';
 import { CoinList, MixingList, SourceList } from './ProvenanceLists';
-import { InflowWorklist, OutflowWorklist, type ProvenanceEditing } from './ProvenanceWorklists';
+import {
+  BridgedList,
+  InflowWorklist,
+  OutflowWorklist,
+  type ProvenanceEditing,
+} from './ProvenanceWorklists';
 import { worklistProgress } from './provenanceView';
 import './provenance-workbench.css';
 
-export type ProvenanceSection = 'inflows' | 'outflows' | 'coins' | 'mixing' | 'sources';
+export type ProvenanceSection = 'inflows' | 'outflows' | 'bridged' | 'coins' | 'mixing' | 'sources';
 const SECTIONS: { id: ProvenanceSection; label: string }[] = [
   { id: 'inflows', label: 'Inflows to label' },
   { id: 'outflows', label: 'Outflows to label' },
+  { id: 'bridged', label: 'Bridged' },
   { id: 'coins', label: 'Coins' },
   { id: 'mixing', label: 'Mixing' },
   { id: 'sources', label: 'Sources' },
@@ -78,8 +84,9 @@ export function ProvenanceWorkbenchView({
   const counts: Record<ProvenanceSection, number> = {
     inflows: result.worklists.inflows.length,
     outflows: result.worklists.outflows.length,
+    bridged: result.bridges.size,
     coins: result.coins.length,
-    mixing: result.contaminationEvents.length,
+    mixing: result.contaminationEvents.length + result.disclosureEvents.length,
     sources: result.sources.size,
   };
   const order = (
@@ -149,6 +156,8 @@ export function ProvenanceWorkbenchView({
           walletScripthashes={walletScripthashes}
           toolbar={order}
         />
+      ) : section === 'bridged' ? (
+        <BridgedList editing={editing} newestFirst={newestFirst} toolbar={order} />
       ) : section === 'coins' ? (
         <CoinList viewing={editing} />
       ) : section === 'mixing' ? (
