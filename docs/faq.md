@@ -1,0 +1,125 @@
+# Frequently asked questions
+
+## Is Map Your Sats tax software?
+
+No. It shows where your coins came from and keeps a ledger of what you bought
+and sold. **Buys & sells** can work out FIFO or moving-average cost basis as a
+working aid, and it exports files for tax tools such as Kassiber and dali-rp2.
+It does not file anything, does not know your personal tax situation and is not
+tax advice.
+
+## Do I need my own node?
+
+To load your real transactions, yes: Map Your Sats reads the chain from your
+own Bitcoin Core node and Electrum server (such as Fulcrum or electrs), which
+node systems like Umbrel and Start9 provide. Without a node you can still try
+it: the browser-only version at <https://map.privatopia.de> opens a made-up
+demo workspace, and you can record labels and trades there, but it cannot load
+chain data. See [Getting started](getting-started.md).
+
+## Can it see Lightning or Liquid?
+
+Not yet; both are planned. Today Map Your Sats follows on-chain bitcoin only.
+You can still keep their history intact: treat a Lightning wallet such as
+Phoenix as an **Own account**, so coins you withdraw inherit what you paid in,
+and link swaps and pegs (Boltz, SideSwap, Liquid) with **Link to outflow…**.
+The on-chain wallet of an Umbrel or LND node can be imported directly.
+
+## What do KYC, noKYC and Mixed mean?
+
+- **KYC** coins come only from sources that know your identity, such as an
+  exchange where you verified yourself.
+- **noKYC** coins come only from sources that do not, such as a cash meetup, a
+  P2P platform like Bisq, mining or a gift.
+- **Mixed** coins combine both. Once KYC and noKYC coins are spent together,
+  the KYC side can link the noKYC coins to you.
+
+You decide the class of each incoming payment, or of a counterparty, which then
+applies to every payment from it. Map Your Sats carries the class through every
+move between your wallets.
+
+## Why are some coins "partly unknown"?
+
+A coin is **Partly unknown** (shown as **KYC + outside coins** or **noKYC +
+outside coins**) when part of it comes from coins outside your wallets that
+nobody classified. This happens when a transaction spent your coins together
+with someone else's, as in a CoinJoin or payjoin. **Unknown** coins come only
+from inflows you have not classified yet. Labelling those inflows, or naming
+the owner of the outside inputs, removes the unknown part.
+
+## How are CoinJoins handled?
+
+Map Your Sats recognises CoinJoins by their shape (Whirlpool, Wasabi 1.x,
+WabiSabi, JoinMarket, or equal outputs in general) and marks them in Flow and
+the worklists. Your coins keep their class through the mix, plus the
+unclassified coins of the other participants, so a mixed noKYC coin reads
+**noKYC + outside coins**. In **Outflows to label**, a CoinJoin is marked
+**Shared transaction (CoinJoin)** because its other outputs belong to the other
+participants. Possible own wallets and connection searches stop at CoinJoins.
+A CoinJoin improves your privacy on chain; Map Your Sats does not pretend it
+erases the history of the coins you put in.
+
+## Can I use it for clients?
+
+Yes. Advisors can ask a client for watch-only extended public keys, never
+seeds, and build a source-of-funds overview in a separate workspace per client,
+with its own password. Encrypted workspace exports pass the work back and
+forth, and exports of labels and trades can support the documentation. Keep in
+mind that the result rests on the client's own statements about each payment:
+it organises and checks their story against the chain, it is not an
+independent verification. Privatopia also offers help with this; see the
+[project page](https://privatopia.de/map-your-sats).
+
+## How do exchange accounts work?
+
+Bitcoin you send to an exchange or a Lightning wallet and later withdraw is
+still yours, but it no longer moves on chain in between. Set that
+counterparty's **Kind** to **Own account**. Every deposit then counts as paid
+in, and every withdrawal inherits everything you paid in up to that point, plus
+the account's own class: a withdrawal from a KYC exchange is always KYC,
+because the exchange knows the address. In **Buys & sells**, a venue account
+on the same counterparty also adds up the buys made there, its deposits and its
+withdrawals, and warns when more left it than came in.
+
+## What if I made a mistake?
+
+Every edit can be undone with **Undo** in the header, up to 15 steps per
+session. A link or a Possible own wallets decision can be removed later under
+**Accounts and swaps** or **Decided**.
+
+## What about my existing chaingraph data?
+
+Map Your Sats is a fork of chaingraph and uses the same browser storage. If you
+open it at the same address as your old chaingraph install, your saved
+workspaces are listed and open with their passwords. Encrypted `.chaingraph`
+exports open as well. Once Map Your Sats saves a workspace it uses a newer
+format that chaingraph does not know, so keep an export if you might go back.
+Server settings carry over too; see
+[Upgrading from chaingraph](deployment.md#upgrading-from-chaingraph).
+
+## Does anything leave my computer?
+
+Only what your node needs to answer: the addresses (as script hashes) and
+transactions you look up go to your own Bitcoin Core and Electrum server, and
+price requests go to your own mempool instance if you set one up. Your keys,
+labels and trades stay encrypted in your browser. The browser-only version
+sends nothing at all. See [Privacy and threat model](privacy.md).
+
+## What happens if I forget my password?
+
+The workspace cannot be opened, by you or anyone else. There is no recovery.
+Keep your password in a password manager and keep encrypted exports.
+
+## Does it support multisig or descriptors?
+
+Not yet. Map Your Sats imports single-key wallets from an account-level
+extended public key (legacy, nested SegWit, native SegWit or Taproot), several
+at once, and LND's account list.
+
+## Is Map Your Sats proof of where my coins came from?
+
+It is a structured record, not proof. The chain data comes from your node, but
+who sent each payment and its class are your statements, and suggestions such
+as Possible own wallets are hypotheses. What it gives you is a consistent,
+checkable picture with every assumption visible, which is a good basis for
+explaining the source of funds to a bank or an advisor.
