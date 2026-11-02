@@ -43,13 +43,15 @@ gh release download "$TAG" --repo "$REPO"
 sha256sum --check SHA256SUMS
 for file in SHA256SUMS map-your-sats-"$TAG".release.json map-your-sats-"$TAG"-source.tar.gz; do
   gh attestation verify "$file" --repo "$REPO" \
-    --signer-workflow "$REPO/.github/workflows/release.yml"
+    --signer-workflow "$REPO/.github/workflows/release.yml" \
+    --source-ref "refs/tags/$TAG"
 done
 MAPPING="$(pwd)/map-your-sats-$TAG.release.json"
 ```
 
 Reject the release if `SHA256SUMS` lists other files, a checksum differs, or any
-attestation is missing or names another repository or workflow.
+attestation is missing or names another repository, workflow or source ref.
+`--source-ref` needs a current GitHub CLI.
 
 Clone or open the canonical repository and fetch the tag:
 
@@ -102,7 +104,9 @@ that immutable reference and verify its attestation:
 IMAGE=ghcr.io/privatopia/map-your-sats
 INDEX_DIGEST=sha256:replace-with-the-mapping-index-digest
 docker buildx imagetools inspect "$IMAGE@$INDEX_DIGEST"
-gh attestation verify "oci://$IMAGE@$INDEX_DIGEST" --repo "$REPO"
+gh attestation verify "oci://$IMAGE@$INDEX_DIGEST" --repo "$REPO" \
+  --signer-workflow "$REPO/.github/workflows/release.yml" \
+  --source-ref "refs/tags/$TAG"
 ```
 
 Buildx must report the same index digest and exactly the mapped `linux/amd64`

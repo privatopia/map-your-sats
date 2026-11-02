@@ -157,9 +157,34 @@ export function loadConfig(
     rateLimitWindowMs: integer(env, 'RATE_LIMIT_WINDOW_MS', 60000),
   });
 }
+/** Container mount points for network files, current name first. */
+export const CONTAINER_NETWORK_CONFIG_DIRS = ['/run/map-your-sats', '/run/chaingraph'] as const;
+
+function isDirectory(directory: string): boolean {
+  try {
+    return statSync(directory).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The network file directory: MAPYOURSATS_NETWORK_CONFIG_DIR, then CHAINGRAPH_NETWORK_CONFIG_DIR,
+ * then the container mount point that exists (earlier images used /run/chaingraph), and finally
+ * the working directory for native runs.
+ */
+export function networkConfigDirectory(
+  env: NodeJS.ProcessEnv,
+  directoryExists: (directory: string) => boolean = isDirectory,
+): string {
+  const configured = productEnv(env, 'NETWORK_CONFIG_DIR');
+  if (configured) return path.resolve(configured);
+  return CONTAINER_NETWORK_CONFIG_DIRS.find(directoryExists) ?? process.cwd();
+}
+
 /** Runtime-only credential loading. No env-file content enters process.env or diagnostics. */
 export function loadEnvironment(env: NodeJS.ProcessEnv = process.env): ServerConfig {
-  const directory = path.resolve(productEnv(env, 'NETWORK_CONFIG_DIR') ?? process.cwd());
+  const directory = networkConfigDirectory(env);
   const networks: Partial<Record<Network, NetworkConfig>> = {};
   for (const network of NETWORKS) {
     const file = path.join(directory, `.env.${network}`);

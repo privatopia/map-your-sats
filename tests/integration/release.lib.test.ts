@@ -172,6 +172,17 @@ function finishedRelease(assets: ReturnType<typeof releaseFixture>): Handler {
   };
 }
 
+/** The top-level jobs of a workflow file, keyed by job id, each with its indented body. */
+function workflowJobs(workflow: string): Record<string, string> {
+  const section = workflow.slice(workflow.indexOf('\njobs:\n') + '\njobs:\n'.length);
+  const jobs: Record<string, string> = {};
+  for (const part of section.split(/^(?= {2}[a-z][a-z0-9-]*:$)/m)) {
+    const id = /^ {2}([a-z][a-z0-9-]*):$/m.exec(part)?.[1];
+    if (id) jobs[id] = part;
+  }
+  return jobs;
+}
+
 describe('release library', () => {
   it('provides concise command help without repository access', async () => {
     const writes: string[] = [];
@@ -413,6 +424,43 @@ describe('release library', () => {
     expect(RELEASE_CONFIG.signerWorkflow).toBe(
       `${RELEASE_CONFIG.repository}/.github/workflows/${RELEASE_CONFIG.releaseWorkflow}`,
     );
+    // Published verification instructions pin the signer workflow and the release tag.
+    expect(workflow).toContain('--signer-workflow %s --source-ref refs/tags/%s');
+  });
+
+  it('releases only reviewed default-branch commits after environment approval', async () => {
+    const workflow = await readFile('.github/workflows/release.yml', 'utf8');
+    const jobs = workflowJobs(workflow);
+    expect(Object.keys(jobs)).toEqual(['verify', 'build-platform', 'publish', 'release']);
+
+    // The tag must point into the protected default branch, checked against full history.
+    expect(jobs.verify).toMatch(/^ {10}fetch-depth: 0$/m);
+    expect(jobs.verify).toContain(
+      "git fetch --no-tags --prune origin '+refs/heads/main:refs/remotes/origin/main'",
+    );
+    expect(jobs.verify).toContain(
+      'git merge-base --is-ancestor "$commit" refs/remotes/origin/main',
+    );
+
+    // Tagging, attesting and drafting the release wait for the release environment's reviewers.
+    for (const name of ['publish', 'release']) {
+      expect(jobs[name]).toMatch(/^ {4}environment: release$/m);
+    }
+    for (const name of ['verify', 'build-platform']) {
+      expect(jobs[name]).not.toMatch(/^ {4}environment:/m);
+    }
+
+    // Jobs that can write must not leave the checkout token in .git/config.
+    for (const [name, body] of Object.entries(jobs)) {
+      const writes = /^ {6}[a-z-]+: write$/m.test(body);
+      const checkouts = body
+        .split(/(?=^ {6}- uses: )/m)
+        .filter((step) => step.includes('actions/checkout@'));
+      for (const step of checkouts) {
+        if (writes) expect(step, name).toMatch(/^ {10}persist-credentials: false$/m);
+      }
+      if (name === 'build-platform' || name === 'release') expect(checkouts).toHaveLength(1);
+    }
   });
 
   it('waits for the tag workflow, watches it, then returns the draft release', async () => {
@@ -675,7 +723,7 @@ describe('release library', () => {
       ]);
       for (const invocation of commands.filter((item) => item.startsWith('gh attestation'))) {
         expect(invocation).toMatch(
-          ` --signer-workflow ${RELEASE_CONFIG.signerWorkflow} --repo ${RELEASE_CONFIG.repository}`,
+          ` --source-ref refs/tags/v0.2.0 --signer-workflow ${RELEASE_CONFIG.signerWorkflow} --repo ${RELEASE_CONFIG.repository}`,
         );
       }
       expect(commands.some((invocation) => /^gpg\b|git verify-tag/.test(invocation))).toBe(false);
