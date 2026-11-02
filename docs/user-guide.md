@@ -319,7 +319,12 @@ and are kept only for the session; browsing never adds them to the workspace.
 
 Edges are coloured by inherited provenance (KYC, noKYC, mixed, partial or
 outside), as described in the Flow legend; the toolbar switches back to script
-colours. Opening a transaction that the workspace holds shows it in the
+colours. Coins held by a confirmed unknown wallet keep their colour with a
+dotted line, and transactions that touch one carry a **UW** badge. Transactions
+shaped like a CoinJoin carry a badge naming the implementation (Whirlpool,
+Wasabi 1.x, WabiSabi, JoinMarket or CoinJoin); **Find connection** stops at
+them unless **Stop at CoinJoins** is cleared under its budgets, and auto-trace
+stops there too. Opening a transaction that the workspace holds shows it in the
 Inspector. An output is shown as unspent only when the node confirms it is in
 the UTXO set; otherwise it is marked spent with an unknown spender, or its
 spender is unknown.
@@ -693,12 +698,36 @@ output choice separating payments from change; **R** opens it from the
 keyboard. **Collaborative** marks transactions that also spent outside inputs,
 where an output may belong to a co-spender.
 
+**Possible own wallets.** Coins sometimes move between your wallets through an
+address that none of them holds, such as an old phone wallet or a wallet you
+never added. **Possible own wallets** lists outside addresses that received
+coins from one of your wallets and passed them on to another, through up to
+three such addresses, using only transactions already loaded. Addresses spent
+together or forwarded along the same path form one group. Each group shows its
+addresses, the transactions on the path, a score and the reasons behind it:
+coins that come only from your wallets, everything moved on in full, the same
+address type and a quick forward raise it; a round amount paid in or an outside
+input spent along the way lower it. Paths stop at CoinJoins and at transactions
+with more than 20 inputs or 10 outputs. The graph button shows the path
+transactions on the graph.
+
+Press **This is mine** (optionally with a name) to treat the group as your own
+unknown wallet: transfers through it become moves between your wallets, leave
+the worklists and pass their senders and tags on. **Reject** hides the group,
+and it stays hidden when more history is loaded later. Both decisions appear
+under **Decided**, where **Undo** removes them and a confirmed wallet can be
+renamed; they are saved, encrypted, with the workspace. Inflow and outflow rows
+that a suggestion explains say "Possibly a transfer via an unknown own wallet"
+with its score and offer **This is mine** directly. A suggestion is a
+hypothesis, not proof of ownership.
+
 **Read coins, mixing and sources.** **Coins** lists current coins with their
 status: **KYC**, **noKYC**, **MIXED** (both), **+unknown** (one class plus
 unclassified value) or **UNKNOWN**. The totals at the top filter by status;
 the wallet menu narrows to one wallet. **Incomplete** means a funding
 transaction is not loaded, so more sources may apply. **Mixing** lists the
-transactions that first combined KYC and noKYC coins. **Sources** shows each
+transactions that first combined KYC and noKYC coins. The wallet menu also
+lists confirmed unknown wallets. **Sources** shows each
 sender with its tags, the value it still holds in current coins and the
 recipients its value reached. The arrow on any row opens the record in the
 inspector, and the graph button shows it on the graph without adding anything
