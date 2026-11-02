@@ -12,17 +12,19 @@ The Graph workbench mounts it as Flow, its only graph, through `../GraphExplorer
 
 `index.ts` exports `TransactionGraphExplorer` and its props:
 
-| Prop             | Meaning                                                                                                                                      |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fetcher`        | `GraphExpansionFetcher` from `../explorerContract.ts`. The only source of chain data. Keep it stable.                                        |
-| `styleProvider`  | Optional `GraphStyleProvider`: edge and node styles, badges, default node labels, legend, `version`.                                         |
-| `network`        | `'mainnet' \| 'testnet4'`; used only to check addresses typed into Find connection.                                                          |
-| `rootTxids`      | One txid seeds a single root (`setRoot`), several seed a multi-root graph (`setMultiRoot`).                                                  |
-| `rootRequest`    | Optional; bump to apply `rootTxids` again. A root already in the graph is opened; a single root rebuilt by the request opens in the sidebar. |
-| `focus`          | Optional `{ txid, key }`; a new `key` centres the view on `txid` once laid out and shows the sidebar.                                        |
-| `sidebarActions` | Optional; renders host actions for the open transaction above the sidebar's graph actions.                                                   |
-| `onSelectTx`     | Optional; called when the user opens a transaction node.                                                                                     |
-| `className`      | Optional class on the root element. The explorer fills its container's height (min 320px).                                                   |
+| Prop                 | Meaning                                                                                                                                      |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fetcher`            | `GraphExpansionFetcher` from `../explorerContract.ts`. The only source of chain data. Keep it stable.                                        |
+| `styleProvider`      | Optional `GraphStyleProvider`: edge and node styles, badges, default node labels, legend, `version`.                                         |
+| `network`            | `'mainnet' \| 'testnet4'`; used only to check addresses typed into Find connection.                                                          |
+| `rootTxids`          | One txid seeds a single root (`setRoot`), several seed a multi-root graph (`setMultiRoot`).                                                  |
+| `rootRequest`        | Optional; bump to apply `rootTxids` again. A root already in the graph is opened; a single root rebuilt by the request opens in the sidebar. |
+| `focus`              | Optional `{ txid, key }`; a new `key` centres the view on `txid` once laid out and shows the sidebar.                                        |
+| `sidebarActions`     | Optional; renders host actions for the open transaction above the sidebar's graph actions.                                                   |
+| `legendOpen`         | Optional; whether the legend starts open. The host remembers the choice (the explorer uses no storage).                                      |
+| `onLegendOpenChange` | Optional; called when the user opens or closes the legend.                                                                                   |
+| `onSelectTx`         | Optional; called when the user opens a transaction node.                                                                                     |
+| `className`          | Optional class on the root element. The explorer fills its container's height (min 320px).                                                   |
 
 ## Layout
 
@@ -107,9 +109,17 @@ Differences from upstream:
 - Styling seam: `computeEdgeStroke` takes the provider's `edgeStyle` in the new `'provenance'`
   edge mode, which is the initial mode when a provider with `edgeStyle` is given; the toolbar
   toggles it. `nodeStyle` overrides stroke, fill and aura before `getNodeColor`; `nodeBadges`
-  are drawn before the built-in badges; `nodeLabel` is the default node label (muted, dashed)
-  until the user sets one; `legend` appears in the legend while provenance edges are on; edge
-  styles recompute when `version` changes.
+  are drawn before the built-in badges (11px text). Node text sits inside the card: `nodeTitle`
+  (the user's label) is the headline with the txid beneath, else `nodeLabel` (counterparty), else
+  the txid; under a title the bottom row shows `nodeLabel`, otherwise the transaction type. The
+  box under a node holds only labels written in the explorer. `legend` entries, grouped by their
+  `group` heading and drawn as lines or badges, replace the node and script-type sections while
+  provenance edges are on; edge styles recompute when `version` changes.
+- Opening view: a graph built from several roots starts in the time layout and is framed on its
+  newest roots at no less than 0.8 zoom, leaving room for an open legend (`computeNewestFitView`).
+  Node height is 72 for the extra text row.
+- Hover: a node that appears or moves under a still pointer gets no hover or tooltip; only pointer
+  movement since the last automatic framing (load, fit, zoom buttons, centring) counts.
 - Keyboard shortcuts are handled on the explorer element, not the window, and only while focus is
   inside it. Search, save, load and share shortcuts are gone. Keyboard navigation ignores Ctrl, Cmd
   and Alt combinations so the host's shortcuts keep working.

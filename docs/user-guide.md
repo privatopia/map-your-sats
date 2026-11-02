@@ -219,7 +219,12 @@ listed in **Entities**, wallet transactions first and then newest first, up to
 where Flow starts.
 
 Each box is a transaction with its inputs on the left and outputs on the right.
-Expand an input or output to fetch the next transaction from your own node.
+Its headline is your label for the transaction, with the txid beneath; without
+a label it shows the sender or recipient name, or the txid. The bottom row names
+the counterparty under a label, and carries the **IN**, **OUT** and **MIX**
+badges. When Flow starts from several transactions it lays them out on a time
+axis, oldest on the left, and opens on the newest ones at a readable zoom; **0**
+or **Fit** shows all of them. Expand an input or output to fetch the next transaction from your own node.
 What Flow reads is kept only for the session; browsing never adds it to the
 workspace. Clicking a transaction that the workspace holds selects it for the
 Inspector without moving the view. A transaction your node returned but the
@@ -234,9 +239,12 @@ When a scan path is added, or another workbench shows several transactions at
 once, Flow starts from all of them until you select something else; **Back to
 selection** returns earlier.
 
-Edges are coloured by inherited provenance (KYC, noKYC, mixed, partial or
-outside), as described in the Flow legend; the toolbar switches back to script
-colours. Coins held by a confirmed unknown wallet keep their colour with a
+Edges and box borders are coloured by inherited provenance (KYC, noKYC, mixed
+or outside wallets), in the same colours as the Coins chips. A dashed edge has
+coins of partly unknown origin, and a thicker edge carries more bitcoin. The
+legend explains the colours, line styles and badges; it is open the first time
+and remembers in this browser whether you closed it. The toolbar switches edges
+back to script colours. Coins held by a confirmed unknown wallet keep their colour with a
 dotted line, and transactions that touch one carry a **UW** badge. Transactions
 shaped like a CoinJoin carry a badge naming the implementation (Whirlpool,
 Wasabi 1.x, WabiSabi, JoinMarket or CoinJoin); **Find connection** stops at

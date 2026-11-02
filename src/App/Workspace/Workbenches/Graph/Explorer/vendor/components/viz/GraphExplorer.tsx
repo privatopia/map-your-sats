@@ -4,7 +4,9 @@
 // toggle pins that same tree over the page), no motion animations, no search, save, load, share,
 // heat map, Boltzmann or automatic change marking. Keyboard shortcuts are scoped to the explorer
 // element instead of the window. Provenance styling arrives through `styleProvider`. The host can
-// centre a node (`centerRequest`) and add sidebar actions (`sidebarActions`).
+// centre a node (`centerRequest`), add sidebar actions (`sidebarActions`) and choose whether the
+// legend starts open. A graph built from several roots opens on the time axis, framed on its
+// newest transactions, and hover only follows real pointer movement.
 import { useRef, useEffect, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from '../../lib/i18n';
 import { useChartTooltip } from './shared/ChartTooltip';
@@ -18,6 +20,7 @@ import { MAX_ZOOM, MIN_ZOOM } from './graph/constants';
 import {
   computeFitView,
   computeAutoFitView,
+  computeNewestFitView,
   getViewportDims,
   findFreeY,
   SEED_BACKWARD_DX,
@@ -53,8 +56,19 @@ export interface GraphExplorerProps {
   centerRequest?: { txid: string; key: string };
   /** Extra actions for the open transaction, rendered in the sidebar header. */
   sidebarActions?: (txid: string) => ReactNode;
+  /** Whether the legend starts open. */
+  legendOpen?: boolean;
+  /** Called when the user opens or closes the legend. */
+  onLegendOpenChange?: (open: boolean) => void;
   className?: string;
 }
+
+/** Room an open legend takes on the left of the opening view. */
+const LEGEND_INSET = 260;
+
+/** Block height for ordering, unconfirmed newest. */
+const heightOf = (node: { tx: { status?: { confirmed?: boolean; block_height?: number } } }) =>
+  node.tx.status?.confirmed ? (node.tx.status.block_height ?? 0) : Number.POSITIVE_INFINITY;
 
 /** Download the labels as a BIP329 JSON Lines file. Local only: a Blob URL, no request. */
 function downloadText(text: string, filename: string) {
@@ -82,13 +96,36 @@ export function GraphExplorer(props: GraphExplorerProps) {
     onSetAsRoot,
     centerRequest,
     sidebarActions,
+    legendOpen = false,
+    onLegendOpenChange,
     className,
   } = props;
   const { t } = useTranslation();
   // SVG colours resolve from module palettes when drawn; remount the drawing on a theme or
   // accent change so memoized marks pick up the new values.
   const { theme, accentTheme } = useTheme();
-  const tooltip = useChartTooltip<TooltipData>();
+  const chartTooltip = useChartTooltip<TooltipData>();
+  // A node that appears or moves under a still pointer gets no hover: only pointer movement
+  // since the last automatic framing counts.
+  const pointerMovedRef = useRef(false);
+  const { showTooltip, hideTooltip } = chartTooltip;
+  const tooltip = useMemo(
+    () => ({
+      ...chartTooltip,
+      showTooltip: (args: Parameters<typeof showTooltip>[0]) => {
+        if (pointerMovedRef.current) showTooltip(args);
+      },
+    }),
+    [chartTooltip, showTooltip],
+  );
+  const legendOpenRef = useRef(legendOpen);
+  const changeLegendOpen = useCallback(
+    (open: boolean) => {
+      legendOpenRef.current = open;
+      onLegendOpenChange?.(open);
+    },
+    [onLegendOpenChange],
+  );
   const scrollRef = useRef<HTMLDivElement>(null);
   const hasProvenance = !!styleProvider?.edgeStyle;
 
@@ -105,7 +142,21 @@ export function GraphExplorer(props: GraphExplorerProps) {
     handleFullscreenExit,
     nodePositionsRef,
     containerDimsRef,
-  } = useGraphExplorerState(hasProvenance ? 'provenance' : 'default');
+  } = useGraphExplorerState(
+    hasProvenance ? 'provenance' : 'default',
+    graph.rootTxids.size > 1 ? 'time' : 'hops',
+  );
+
+  /** Moves the view without user input: any hover it leaves under the pointer is cleared. */
+  const frame = useCallback(
+    (vt: ViewTransform) => {
+      pointerMovedRef.current = false;
+      hideTooltip();
+      dispatch({ type: 'SET_HOVERED_NODE', txid: null });
+      dispatch({ type: 'SET_VIEW_TRANSFORM', vt });
+    },
+    [dispatch, hideTooltip],
+  );
 
   const {
     hoveredNode,
@@ -321,12 +372,9 @@ export function GraphExplorer(props: GraphExplorerProps) {
       const gx = (cx - viewTransform.x) / viewTransform.scale;
       const gy = (cy - viewTransform.y) / viewTransform.scale;
       const s = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, viewTransform.scale * factor));
-      dispatch({
-        type: 'SET_VIEW_TRANSFORM',
-        vt: { x: cx - gx * s, y: cy - gy * s, scale: s },
-      });
+      frame({ x: cx - gx * s, y: cy - gy * s, scale: s });
     },
-    [viewTransform, dispatch, containerDimsRef],
+    [viewTransform, frame, containerDimsRef],
   );
 
   // ─── Multi-select, hide, isolate ───────────────────────
@@ -407,8 +455,8 @@ export function GraphExplorer(props: GraphExplorerProps) {
   // dragged positions, expanded-node sizes), not a separately recomputed layout.
   const handleFitView = useCallback(() => {
     const vt = computeFitView([...nodePositionsRef.current.values()], fitDims());
-    if (vt) dispatch({ type: 'SET_VIEW_TRANSFORM', vt });
-  }, [dispatch, nodePositionsRef, fitDims]);
+    if (vt) frame(vt);
+  }, [frame, nodePositionsRef, fitDims]);
 
   // A layout switch moves every column: frame all of the result (like Fit)
   const fitAllNextRef = useRef(false);
@@ -445,14 +493,15 @@ export function GraphExplorer(props: GraphExplorerProps) {
     const vt = centerTransform(centerTxid, currentScale);
     if (vt) {
       pendingCenterRef.current = null;
-      dispatch({ type: 'SET_VIEW_TRANSFORM', vt });
+      frame(vt);
     } else pendingCenterRef.current = centerTxid;
-  }, [centerTxid, centerKey, centerTransform, currentScale, dispatch]);
+  }, [centerTxid, centerKey, centerTransform, currentScale, dispatch, frame]);
 
   // Auto-fit only when the set of visible nodes changes (load, expand, collapse,
   // new root) or a new canvas mounts; drags and manual pan/zoom are left alone.
   const fittedKeysRef = useRef<Set<string>>(new Set());
   const { rootTxid, rootTxids } = graph;
+  const graphNodes = graph.nodes;
   const onLayoutComplete = useCallback(
     (info: Parameters<typeof handleLayoutComplete>[0]) => {
       handleLayoutComplete(info);
@@ -472,12 +521,28 @@ export function GraphExplorer(props: GraphExplorerProps) {
       fitAllNextRef.current = false;
       fittedKeysRef.current = keys;
       // rAF: run after GraphCanvas's own first-render root centering
+      // The first framing of this graph opens on its newest roots
+      const opening = prev.size === 0;
       requestAnimationFrame(() => {
         const pos = nodePositionsRef.current;
         const focus = [rootTxid, ...rootTxids, ...added].flatMap((id) => pos.get(id) ?? []);
+        const newestRoots = [...rootTxids]
+          .flatMap((id) => {
+            const node = graphNodes.get(id);
+            return node ? [node] : [];
+          })
+          .sort((a, b) => heightOf(b) - heightOf(a))
+          .flatMap((node) => pos.get(node.txid) ?? []);
         const fitted = fitAll
           ? computeFitView([...pos.values()], fitDims())
-          : computeAutoFitView([...pos.values()], focus, fitDims());
+          : opening
+            ? computeNewestFitView(
+                newestRoots,
+                [...pos.values()],
+                fitDims(),
+                legendOpenRef.current ? LEGEND_INSET : 0,
+              )
+            : computeAutoFitView([...pos.values()], focus, fitDims());
         // A pending centre request keeps the fitted zoom but centres its node
         const center =
           pendingCenter && pos.has(pendingCenter)
@@ -485,17 +550,19 @@ export function GraphExplorer(props: GraphExplorerProps) {
             : undefined;
         if (center) pendingCenterRef.current = null;
         const vt = center ?? fitted;
-        if (vt) dispatch({ type: 'SET_VIEW_TRANSFORM', vt });
+        if (vt) frame(vt);
       });
     },
     [
       handleLayoutComplete,
       rootTxid,
       rootTxids,
+      graphNodes,
       nodePositionsRef,
       fitDims,
       centerTransform,
       dispatch,
+      frame,
     ],
   );
 
@@ -629,7 +696,9 @@ export function GraphExplorer(props: GraphExplorerProps) {
     scrollRef,
     filter,
     hoveredNode,
-    setHoveredNode: (txid: string | null) => dispatch({ type: 'SET_HOVERED_NODE', txid }),
+    setHoveredNode: (txid: string | null) => {
+      if (txid === null || pointerMovedRef.current) dispatch({ type: 'SET_HOVERED_NODE', txid });
+    },
     selectedNode,
     setSelectedNode: (node: { txid: string; x: number; y: number } | null) => {
       if (!node) clearHighlight();
@@ -690,6 +759,8 @@ export function GraphExplorer(props: GraphExplorerProps) {
       fingerprintMode={fingerprintMode}
       changeOutputs={changeOutputs}
       provenanceLegend={provenanceEdges ? styleProvider?.legend : undefined}
+      defaultOpen={legendOpen}
+      onOpenChange={changeLegendOpen}
     />
   );
 
@@ -764,6 +835,9 @@ export function GraphExplorer(props: GraphExplorerProps) {
       aria-modal={isExpanded || undefined}
       aria-label={t('graphExplorer.label', { defaultValue: 'Transaction graph' })}
       onKeyDown={handleKey}
+      onMouseMove={(e) => {
+        if (e.movementX || e.movementY) pointerMovedRef.current = true;
+      }}
     >
       <div className="cgx-explorer__top">
         <GraphToolbar

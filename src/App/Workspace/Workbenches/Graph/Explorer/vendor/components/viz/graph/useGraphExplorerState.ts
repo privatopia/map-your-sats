@@ -282,7 +282,13 @@ export function activePositionOverrides(
 
 // ─── Initial state factory ──────────────────────────────────────────
 
-function createInitialState(initialEdgeMode: EdgeMode): GraphExplorerState {
+function createInitialState({
+  edgeMode: initialEdgeMode,
+  layoutMode: initialLayoutMode,
+}: {
+  edgeMode: EdgeMode;
+  layoutMode: GraphLayoutMode;
+}): GraphExplorerState {
   return {
     hoveredNode: null,
     selectedNode: null,
@@ -291,7 +297,7 @@ function createInitialState(initialEdgeMode: EdgeMode): GraphExplorerState {
     sidebarCollapsed: typeof window !== 'undefined' && window.innerWidth < 640,
     nodePositionOverrides: new Map(),
     timePositionOverrides: new Map(),
-    layoutMode: 'hops',
+    layoutMode: initialLayoutMode,
     unbundledPairs: new Set(),
     annotations: [],
     annotateMode: false,
@@ -314,9 +320,19 @@ function createInitialState(initialEdgeMode: EdgeMode): GraphExplorerState {
 
 // ─── Hook ───────────────────────────────────────────────────────────
 
-/** `initialEdgeMode` is read once: provenance colouring starts on when the host supplies styles. */
-export function useGraphExplorerState(initialEdgeMode: EdgeMode = 'default') {
-  const [state, dispatch] = useReducer(graphExplorerReducer, initialEdgeMode, createInitialState);
+/**
+ * The initial modes are read once: provenance colouring starts on when the host supplies styles,
+ * and a graph built from several roots starts on the time axis.
+ */
+export function useGraphExplorerState(
+  initialEdgeMode: EdgeMode = 'default',
+  initialLayoutMode: GraphLayoutMode = 'hops',
+) {
+  const [state, dispatch] = useReducer(
+    graphExplorerReducer,
+    { edgeMode: initialEdgeMode, layoutMode: initialLayoutMode },
+    createInitialState,
+  );
 
   const toggleChange = useCallback((txid: string, outputIndex: number) => {
     dispatch({ type: 'TOGGLE_CHANGE_OUTPUT', txid, outputIndex });
