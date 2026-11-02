@@ -112,7 +112,7 @@ export function TransactionFiatFields({
   prevouts,
   disabled,
   onChange,
-  frame = (fields) => fields,
+  frame,
 }: {
   workspace: Workspace;
   txid: string;
@@ -148,7 +148,7 @@ export function TransactionFiatFields({
   );
   const recorded = !!transactionFiat(workspace, txid);
   if (!shape || (!recorded && fiatReferenceSats(shape) === undefined)) return null;
-  return frame(
+  const fields = (
     <FiatFields
       workspace={workspace}
       txid={txid}
@@ -156,6 +156,7 @@ export function TransactionFiatFields({
       referenceSats={fiatReferenceSats(shape)}
       disabled={disabled}
       onChange={onChange}
-    />,
+    />
   );
+  return frame ? frame(fields) : fields;
 }
