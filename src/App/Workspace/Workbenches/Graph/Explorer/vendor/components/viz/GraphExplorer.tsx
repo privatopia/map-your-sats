@@ -1,0 +1,763 @@
+// Adapted from am-i-exposed (https://github.com/Copexit/am-i-exposed) @ 39c7992. MIT License, Copyright (c) 2026 Copexit.
+//
+// Differences from upstream: one render path (the explorer fills its container; the fullscreen
+// toggle pins that same tree over the page), no motion animations, no search, save, load, share,
+// heat map, Boltzmann or automatic change marking. Keyboard shortcuts are scoped to the explorer
+// element instead of the window. Provenance styling arrives through `styleProvider`.
+import { useRef, useEffect, useCallback, useMemo } from 'react';
+import { useTranslation } from '../../lib/i18n';
+import { useChartTooltip } from './shared/ChartTooltip';
+import { useFullscreen } from '../../hooks/useFullscreen';
+import { useConnectionSearch, type AddressValidator } from '../../hooks/useConnectionSearch';
+import type { ConnectionPath } from '../../lib/graph/connection-search';
+import { ConnectionPanel, CONNECTION_PANEL_INSET, SM_BREAKPOINT } from './graph/ConnectionPanel';
+import { GraphSidebar } from './graph/GraphSidebar';
+import { MAX_ZOOM, MIN_ZOOM } from './graph/constants';
+import {
+  computeFitView,
+  computeAutoFitView,
+  getViewportDims,
+  findFreeY,
+  SEED_BACKWARD_DX,
+  SEED_FORWARD_GAP,
+} from './graph/layout';
+import { GraphToolbar } from './graph/GraphToolbar';
+import { GraphLegend } from './graph/GraphLegend';
+import { GraphTooltipContent } from './graph/GraphTooltipContent';
+import { GraphViewport } from './graph/GraphViewport';
+import { BatchBar } from './graph/BatchBar';
+import { FilterChips } from './graph/FilterChips';
+import { nodesWithinHops, nextIsolateSeeds } from '../../lib/graph/isolate';
+import { edgesFromNodes, graphLabelsToBip329 } from '../../lib/graph/graph-labels-bip329';
+import { serializeBip329 } from '../../lib/labels/bip329';
+import { useGraphExplorerState, activePositionOverrides } from './graph/useGraphExplorerState';
+import { EMPTY_HEAT_MAP } from '../../analysisStubs';
+import type { GraphExpansion, TooltipData, NodeFilter, ViewTransform } from './graph/types';
+import type { GraphAnnotation } from '../../lib/graph/annotation-types';
+import type { GraphStyleProvider } from '../../../explorerContract';
+
+export interface GraphExplorerProps {
+  /** The expandable graph (state + expand/collapse/undo/reset/auto-trace actions). */
+  graph: GraphExpansion;
+  /** Injected provenance styling. */
+  styleProvider?: GraphStyleProvider;
+  /** Address check for Find connection. */
+  isAddress: AddressValidator;
+  /** Called when the user opens a transaction node. */
+  onSelectTx?: (txid: string) => void;
+  /** Called with "Set as root" from the sidebar. Omit to hide the action. */
+  onSetAsRoot?: (txid: string) => void;
+  className?: string;
+}
+
+/** Download the labels as a BIP329 JSON Lines file. Local only: a Blob URL, no request. */
+function downloadText(text: string, filename: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/jsonl' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * OXT-style interactive graph explorer.
+ *
+ * Renders an expandable transaction DAG where each node represents a transaction.
+ * Users can click inputs (left side) to expand backward or outputs (right side)
+ * to expand forward.
+ */
+export function GraphExplorer(props: GraphExplorerProps) {
+  const { graph, styleProvider, isAddress, onSelectTx, onSetAsRoot, className } = props;
+  const { t } = useTranslation();
+  const tooltip = useChartTooltip<TooltipData>();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const hasProvenance = !!styleProvider?.edgeStyle;
+
+  // ─── Reducer state ──────────────────────────────────────
+  const {
+    state,
+    dispatch,
+    toggleChange,
+    handleNodePositionChange,
+    handleSetNodeLabel,
+    handleSetEdgeLabel,
+    handleToggleFingerprint,
+    handleLayoutComplete,
+    handleFullscreenExit,
+    nodePositionsRef,
+    containerDimsRef,
+  } = useGraphExplorerState(hasProvenance ? 'provenance' : 'default');
+
+  const {
+    hoveredNode,
+    selectedNode,
+    focusedNode,
+    filter,
+    sidebarCollapsed,
+    annotations,
+    annotateMode,
+    nodeLabels,
+    edgeLabels,
+    viewTransform,
+    edgeMode,
+    fingerprintMode,
+    changeOutputs,
+    visibleCount,
+    connection,
+    pickMode,
+    highlightTxids,
+    layoutMode,
+    unbundledPairs,
+    selection,
+    hidden,
+    isolate,
+    selectMode,
+  } = state;
+  const timeMode = layoutMode === 'time';
+  const positionOverrides = activePositionOverrides(state);
+  const provenanceEdges = hasProvenance && edgeMode === 'provenance';
+
+  // Sidebar tx data
+  const sidebarTx = graph.expandedNodeTxid
+    ? graph.nodes.get(graph.expandedNodeTxid)?.tx
+    : undefined;
+  const showSidebar = !!sidebarTx && !sidebarCollapsed;
+
+  // Seed new nodes near their trigger node.
+  const pendingSeedRef = useRef<{
+    triggerTxid: string;
+    direction: 'backward' | 'forward';
+    x: number;
+    y: number;
+  } | null>(null);
+  const prevNodeKeysRef = useRef<Set<string>>(new Set());
+
+  // Free y slot near (x, y), avoiding laid-out nodes and pending drag overrides
+  const freeY = useCallback(
+    (x: number, y: number, excludeTxid?: string) =>
+      findFreeY(x, y, [nodePositionsRef.current, positionOverrides], excludeTxid),
+    [nodePositionsRef, positionOverrides],
+  );
+
+  // When nodes change, detect new nodes and seed their position
+  useEffect(() => {
+    const seed = pendingSeedRef.current;
+    if (!seed) {
+      prevNodeKeysRef.current = new Set(graph.nodes.keys());
+      return;
+    }
+    const prevKeys = prevNodeKeysRef.current;
+    for (const txid of graph.nodes.keys()) {
+      if (!prevKeys.has(txid)) {
+        const y = freeY(seed.x, seed.y, txid);
+        dispatch({ type: 'SET_NODE_POSITION', txid, x: seed.x, y });
+        pendingSeedRef.current = null;
+        break;
+      }
+    }
+    prevNodeKeysRef.current = new Set(graph.nodes.keys());
+  }, [graph.nodes, dispatch, freeY]);
+
+  const { expandInput, expandOutput, expandPortInput, expandPortOutput } = graph;
+
+  // Seed position before any expand (backward or forward, node button or port).
+  // The time layout places new nodes by block height instead.
+  const seedBackward = useCallback(
+    (txid: string) => {
+      if (timeMode) return;
+      const triggerPos = nodePositionsRef.current.get(txid);
+      if (triggerPos) {
+        const targetX = triggerPos.x - SEED_BACKWARD_DX;
+        const y = freeY(targetX, triggerPos.y);
+        pendingSeedRef.current = { triggerTxid: txid, direction: 'backward', x: targetX, y };
+      }
+    },
+    [nodePositionsRef, freeY, timeMode],
+  );
+
+  const seedForward = useCallback(
+    (txid: string) => {
+      if (timeMode) return;
+      const triggerPos = nodePositionsRef.current.get(txid);
+      if (triggerPos) {
+        const targetX = triggerPos.x + triggerPos.w + SEED_FORWARD_GAP;
+        const y = freeY(targetX, triggerPos.y);
+        pendingSeedRef.current = { triggerTxid: txid, direction: 'forward', x: targetX, y };
+      }
+    },
+    [nodePositionsRef, freeY, timeMode],
+  );
+
+  const handleExpandInput = useCallback(
+    (txid: string, inputIndex: number) => {
+      seedBackward(txid);
+      // Fire-and-forget: the callee catches its own errors.
+      void expandInput(txid, inputIndex);
+    },
+    [expandInput, seedBackward],
+  );
+
+  const handleExpandOutput = useCallback(
+    (txid: string, outputIndex: number) => {
+      seedForward(txid);
+      void expandOutput(txid, outputIndex);
+    },
+    [expandOutput, seedForward],
+  );
+
+  const handleExpandPortInput = useCallback(
+    (txid: string, inputIndex: number) => {
+      seedBackward(txid);
+      void expandPortInput(txid, inputIndex);
+    },
+    [expandPortInput, seedBackward],
+  );
+
+  const handleExpandPortOutput = useCallback(
+    (txid: string, outputIndex: number) => {
+      seedForward(txid);
+      void expandPortOutput(txid, outputIndex);
+    },
+    [expandPortOutput, seedForward],
+  );
+
+  // ─── Find connection ───────────────────────────────────
+  const connectionSearch = useConnectionSearch(graph.fetcher);
+  const { addPath } = graph;
+  // Focus returns to whatever opened the panel (toolbar or sidebar button)
+  const connectionTriggerRef = useRef<HTMLElement | null>(null);
+  const openConnection = useCallback(
+    (from?: string) => {
+      connectionTriggerRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      dispatch({
+        type: 'OPEN_CONNECTION',
+        from: from ?? graph.expandedNodeTxid ?? graph.rootTxid,
+      });
+    },
+    [dispatch, graph.expandedNodeTxid, graph.rootTxid],
+  );
+  const { reset: resetConnectionSearch } = connectionSearch;
+  const closeConnection = useCallback(() => {
+    resetConnectionSearch();
+    dispatch({ type: 'CLOSE_CONNECTION' });
+    const trigger = connectionTriggerRef.current;
+    connectionTriggerRef.current = null;
+    if (trigger?.isConnected) trigger.focus();
+  }, [resetConnectionSearch, dispatch]);
+  /** Adds the paths in order; highlights every path tx and returns the totals. */
+  const handleAddPaths = useCallback(
+    async (paths: ConnectionPath[]) => {
+      const total = { added: 0, skipped: 0 };
+      for (const path of paths) {
+        const r = await addPath(path, connectionSearch.txs);
+        total.added += r.added;
+        total.skipped += r.skipped;
+      }
+      dispatch({
+        type: 'SET_HIGHLIGHT',
+        txids: new Set(paths.flatMap((p) => p.hops.map((h) => h.txid))),
+      });
+      return total;
+    },
+    [addPath, connectionSearch.txs, dispatch],
+  );
+
+  // While the desktop panel is open, framing leaves its width free on the right
+  const panelOpen = !!connection;
+  const fitDims = useCallback(() => {
+    const d = containerDimsRef.current;
+    const inset = panelOpen && window.innerWidth >= SM_BREAKPOINT ? CONNECTION_PANEL_INSET : 0;
+    return inset && d.width > inset + 240 ? { ...d, width: d.width - inset } : d;
+  }, [panelOpen, containerDimsRef]);
+
+  const cycleEdgeMode = useCallback(() => {
+    dispatch({ type: 'CYCLE_EDGE_MODE', hasProvenance });
+  }, [hasProvenance, dispatch]);
+
+  // Fullscreen: the same tree is pinned over the page; re-frame once it has its new size
+  const pendingFrameRef = useRef(false);
+  const onFullscreenExit = useCallback(() => {
+    pendingFrameRef.current = true;
+    handleFullscreenExit();
+  }, [handleFullscreenExit]);
+  const {
+    isExpanded,
+    expand: expandFullscreen,
+    collapse: collapseFullscreen,
+  } = useFullscreen(onFullscreenExit);
+  const toggleFullscreen = useCallback(() => {
+    pendingFrameRef.current = true;
+    if (isExpanded) collapseFullscreen();
+    else expandFullscreen();
+  }, [isExpanded, collapseFullscreen, expandFullscreen]);
+
+  // Zoom helper (reads container dims at call time, so a resize is honored)
+  const zoomBy = useCallback(
+    (factor: number) => {
+      if (!viewTransform) return;
+      const { cw, ch } = getViewportDims(containerDimsRef.current);
+      const cx = cw / 2;
+      const cy = ch / 2;
+      const gx = (cx - viewTransform.x) / viewTransform.scale;
+      const gy = (cy - viewTransform.y) / viewTransform.scale;
+      const s = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, viewTransform.scale * factor));
+      dispatch({
+        type: 'SET_VIEW_TRANSFORM',
+        vt: { x: cx - gx * s, y: cy - gy * s, scale: s },
+      });
+    },
+    [viewTransform, dispatch, containerDimsRef],
+  );
+
+  // ─── Multi-select, hide, isolate ───────────────────────
+  // Only seeds still in the graph count; with none left the isolate is off (and ends below)
+  const isolateSeedCount = isolate
+    ? [...isolate.txids].filter((txid) => graph.nodes.has(txid)).length
+    : 0;
+  // Hides and isolate leave nodes out of the layout like the type filters
+  const excludedTxids = useMemo(() => {
+    if (hidden.size === 0 && !isolate) return undefined;
+    const out = new Set(hidden);
+    if (isolate && isolateSeedCount > 0) {
+      const keep = nodesWithinHops(graph.nodes, isolate.txids, isolate.hops);
+      for (const txid of graph.nodes.keys()) if (!keep.has(txid)) out.add(txid);
+    }
+    return out;
+  }, [graph.nodes, hidden, isolate, isolateSeedCount]);
+  // Isolate follows the graph: seeds that left drop out, new nodes join, and with no seed left
+  // the isolate ends
+  const isolateKeysRef = useRef<Set<string>>(new Set(graph.nodes.keys()));
+  useEffect(() => {
+    const prevKeys = isolateKeysRef.current;
+    isolateKeysRef.current = new Set(graph.nodes.keys());
+    if (!isolate) return;
+    const seeds = nextIsolateSeeds(isolate.txids, prevKeys, graph.nodes);
+    if (seeds !== isolate.txids)
+      dispatch({
+        type: 'SET_ISOLATE',
+        isolate: seeds && { txids: new Set(seeds), hops: isolate.hops },
+      });
+  }, [graph.nodes, isolate, dispatch]);
+  // The selection is pruned to laid-out nodes after every layout (onLayoutComplete);
+  // until then, act only on nodes still in the graph
+  const selectedTxids = useMemo(
+    () => [...selection].filter((txid) => graph.nodes.has(txid)),
+    [selection, graph.nodes],
+  );
+  const manualHiddenCount = useMemo(
+    () => [...hidden].filter((txid) => graph.nodes.has(txid) && !graph.rootTxids.has(txid)).length,
+    [hidden, graph.nodes, graph.rootTxids],
+  );
+  const { removeNodes } = graph;
+  const batch = {
+    onLabel: (label: string) => {
+      const next = new Map(nodeLabels);
+      for (const txid of selectedTxids) {
+        if (label) next.set(txid, label);
+        else next.delete(txid);
+      }
+      dispatch({ type: 'SET_NODE_LABELS', labels: next });
+    },
+    // The roots and the open node are never hidden (the layout keeps them anyway)
+    onHide: () =>
+      dispatch({
+        type: 'HIDE_NODES',
+        txids: new Set(
+          selectedTxids.filter(
+            (txid) => !graph.rootTxids.has(txid) && txid !== graph.expandedNodeTxid,
+          ),
+        ),
+      }),
+    onIsolate: (hops: 1 | 2) =>
+      dispatch({ type: 'SET_ISOLATE', isolate: { txids: new Set(selectedTxids), hops } }),
+    onRemove: () => {
+      removeNodes(selectedTxids);
+      dispatch({ type: 'SET_SELECTION', txids: new Set() });
+    },
+    onSelectAll: () =>
+      dispatch({ type: 'SET_SELECTION', txids: new Set(nodePositionsRef.current.keys()) }),
+    onClear: () => dispatch({ type: 'SET_SELECTION', txids: new Set() }),
+  };
+
+  // ─── Layout helpers ────────────────────────────────────
+  // Type filters, manual hides and isolate: everything not laid out
+  const hiddenCount = graph.nodeCount - visibleCount;
+
+  // Fit/auto-fit frame the boxes the canvas actually rendered (seeded and
+  // dragged positions, expanded-node sizes), not a separately recomputed layout.
+  const handleFitView = useCallback(() => {
+    const vt = computeFitView([...nodePositionsRef.current.values()], fitDims());
+    if (vt) dispatch({ type: 'SET_VIEW_TRANSFORM', vt });
+  }, [dispatch, nodePositionsRef, fitDims]);
+
+  // A layout switch moves every column: frame all of the result (like Fit)
+  const fitAllNextRef = useRef(false);
+  const toggleLayoutMode = useCallback(() => {
+    pendingFrameRef.current = true;
+    fitAllNextRef.current = true;
+    dispatch({ type: 'TOGGLE_LAYOUT_MODE' });
+  }, [dispatch]);
+
+  // Auto-fit only when the set of visible nodes changes (load, expand, collapse,
+  // new root) or a new canvas mounts; drags and manual pan/zoom are left alone.
+  const fittedKeysRef = useRef<Set<string>>(new Set());
+  const { rootTxid, rootTxids } = graph;
+  const onLayoutComplete = useCallback(
+    (info: Parameters<typeof handleLayoutComplete>[0]) => {
+      handleLayoutComplete(info);
+      // Batch actions only ever apply to what is on screen
+      dispatch({ type: 'PRUNE_SELECTION', visible: info.nodePositions });
+      if (info.containerHeight <= 0 || info.nodePositions.size === 0) return;
+      // A new node's seed position lands on the next layout: frame that one instead
+      if (pendingSeedRef.current) return;
+      const prev = fittedKeysRef.current;
+      const keys = new Set(info.nodePositions.keys());
+      const added = prev.size > 0 ? [...keys].filter((k) => !prev.has(k)) : [];
+      const changed = keys.size !== prev.size || added.length > 0;
+      if (!changed && !pendingFrameRef.current) return;
+      pendingFrameRef.current = false;
+      const fitAll = fitAllNextRef.current;
+      fitAllNextRef.current = false;
+      fittedKeysRef.current = keys;
+      // rAF: run after GraphCanvas's own first-render root centering
+      requestAnimationFrame(() => {
+        const pos = nodePositionsRef.current;
+        const focus = [rootTxid, ...rootTxids, ...added].flatMap((id) => pos.get(id) ?? []);
+        const vt = fitAll
+          ? computeFitView([...pos.values()], fitDims())
+          : computeAutoFitView([...pos.values()], focus, fitDims());
+        if (vt) dispatch({ type: 'SET_VIEW_TRANSFORM', vt });
+      });
+    },
+    [handleLayoutComplete, rootTxid, rootTxids, nodePositionsRef, fitDims, dispatch],
+  );
+
+  // ─── Stable callbacks ──────────────────────────────────
+  const setViewTransform = useCallback(
+    (vt: ViewTransform | undefined) => {
+      dispatch({ type: 'SET_VIEW_TRANSFORM', vt });
+    },
+    [dispatch],
+  );
+
+  const setAnnotations = useCallback(
+    (a: GraphAnnotation[]) => {
+      dispatch({ type: 'SET_ANNOTATIONS', annotations: a });
+    },
+    [dispatch],
+  );
+
+  const { undo, reset: resetGraph } = graph;
+  const reset = useCallback(() => {
+    resetGraph();
+    dispatch({ type: 'RESET_VIEW' });
+  }, [resetGraph, dispatch]);
+
+  const exportLabels =
+    nodeLabels.size > 0 || edgeLabels.size > 0
+      ? () => {
+          const records = graphLabelsToBip329(nodeLabels, edgeLabels, edgesFromNodes(graph.nodes));
+          downloadText(serializeBip329(records), 'graph-labels.jsonl');
+        }
+      : undefined;
+
+  // ─── Keyboard shortcuts (while focus is inside the explorer) ───
+  const handleKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape' && pickMode) {
+      dispatch({ type: 'SET_PICK_MODE', active: false });
+      return;
+    }
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+      if (e.key === 'Escape') e.target.blur();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    // Escape order (pick mode comes first): panel, selection, select mode
+    if (e.key === 'Escape') {
+      if (connection) {
+        closeConnection();
+        return;
+      }
+      if (selection.size > 0) {
+        dispatch({ type: 'SET_SELECTION', txids: new Set() });
+        return;
+      }
+      if (selectMode) {
+        dispatch({ type: 'SET_SELECT_MODE', active: false });
+        return;
+      }
+    }
+    switch (e.key) {
+      case 'g':
+        handleToggleFingerprint();
+        break;
+      case 'l':
+        cycleEdgeMode();
+        break;
+      case 't':
+        toggleLayoutMode();
+        break;
+      case 'u':
+        undo();
+        break;
+      case 'r':
+        reset();
+        break;
+      case '+':
+      case '=':
+        zoomBy(1.25);
+        break;
+      case '-':
+        zoomBy(1 / 1.25);
+        break;
+      case '0':
+        handleFitView();
+        break;
+      case 'a':
+        dispatch({ type: 'TOGGLE_ANNOTATE_MODE' });
+        break;
+      case 'f':
+        toggleFullscreen();
+        break;
+    }
+  };
+
+  // Any canvas click ends the highlight; in pick mode a node click sets To instead
+  const clearHighlight = () => dispatch({ type: 'SET_HIGHLIGHT', txids: new Set() });
+
+  const canvasProps = {
+    nodes: graph.nodes,
+    rootTxid: graph.rootTxid,
+    rootTxids: graph.rootTxids,
+    loading: graph.loading,
+    nodeCount: graph.nodeCount,
+    maxNodes: graph.maxNodes,
+    onCollapse: graph.collapse,
+    expandedNodeTxid: graph.expandedNodeTxid,
+    onToggleExpand: (txid: string) => {
+      clearHighlight();
+      if (pickMode) {
+        dispatch({ type: 'PICK_NODE', txid });
+        return;
+      }
+      if (graph.expandedNodeTxid !== txid) onSelectTx?.(txid);
+      void graph.toggleExpand(txid);
+    },
+    outspendCache: graph.outspendCache,
+    onExpandInput: handleExpandInput,
+    onExpandOutput: handleExpandOutput,
+    onExpandPortInput: handleExpandPortInput,
+    onExpandPortOutput: handleExpandPortOutput,
+    tooltip,
+    scrollRef,
+    filter,
+    hoveredNode,
+    setHoveredNode: (txid: string | null) => dispatch({ type: 'SET_HOVERED_NODE', txid }),
+    selectedNode,
+    setSelectedNode: (node: { txid: string; x: number; y: number } | null) => {
+      if (!node) clearHighlight();
+      dispatch({ type: 'SET_SELECTED_NODE', node });
+    },
+    focusedNode,
+    highlightTxids,
+    setFocusedNode: (txid: string | null) => dispatch({ type: 'SET_FOCUSED_NODE', txid }),
+    heatMap: EMPTY_HEAT_MAP,
+    heatMapActive: false,
+    provenanceEdges,
+    styleProvider,
+    styleVersion: styleProvider?.version,
+    fingerprintMode,
+    changeOutputs,
+    onLayoutComplete,
+    nodePositionOverrides: positionOverrides,
+    onNodePositionChange: handleNodePositionChange,
+    annotations,
+    annotateMode,
+    onAnnotationsChange: setAnnotations,
+    nodeLabels,
+    onSetNodeLabel: handleSetNodeLabel,
+    edgeLabels,
+    onSetEdgeLabel: handleSetEdgeLabel,
+    layoutMode,
+    unbundledPairs,
+    onToggleBundle: (key: string) => dispatch({ type: 'TOGGLE_BUNDLE', key }),
+    selection,
+    selectMode,
+    excludedTxids,
+    removableRoots: graph.addedRoots,
+    // The explorer's key handler owns Escape while any of these is open
+    escapeTaken: selection.size > 0 || selectMode || pickMode || !!connection,
+    // In pick mode a click (with or without a modifier) sets the connection's To
+    onToggleSelect: pickMode
+      ? undefined
+      : (txid: string) => dispatch({ type: 'TOGGLE_SELECTED', txid }),
+  };
+
+  const chips = (
+    <FilterChips
+      filter={filter}
+      onToggleFilter={(key: keyof NodeFilter) => dispatch({ type: 'TOGGLE_FILTER', key })}
+      hiddenCount={manualHiddenCount}
+      onShowHidden={() => dispatch({ type: 'SET_HIDDEN', txids: new Set() })}
+      isolate={
+        isolate && isolateSeedCount > 0 ? { count: isolateSeedCount, hops: isolate.hops } : null
+      }
+      onClearIsolate={() => dispatch({ type: 'SET_ISOLATE', isolate: null })}
+    />
+  );
+
+  const batchBar = selectedTxids.length > 0 && <BatchBar count={selectedTxids.length} {...batch} />;
+
+  const legend = (
+    <GraphLegend
+      fingerprintMode={fingerprintMode}
+      changeOutputs={changeOutputs}
+      provenanceLegend={provenanceEdges ? styleProvider?.legend : undefined}
+    />
+  );
+
+  const connectionPanel = connection && (
+    <ConnectionPanel
+      from={connection.from}
+      to={connection.to}
+      onFieldChange={(field, value) => dispatch({ type: 'SET_CONNECTION_FIELD', field, value })}
+      pickMode={pickMode}
+      onTogglePick={() => dispatch({ type: 'SET_PICK_MODE', active: !pickMode })}
+      onClose={closeConnection}
+      search={connectionSearch}
+      isAddress={isAddress}
+      onAddPaths={handleAddPaths}
+    />
+  );
+
+  const tooltipContent = <GraphTooltipContent tooltip={tooltip} scrollRef={scrollRef} />;
+
+  const expandedTxid = graph.expandedNodeTxid;
+  const sidebar =
+    !sidebarTx || !expandedTxid ? null : sidebarCollapsed ? (
+      <button
+        type="button"
+        onClick={() => dispatch({ type: 'SET_SIDEBAR_COLLAPSED', collapsed: false })}
+        className="cgx-sidebar-reveal"
+        title={t('graph.showSidebar', { defaultValue: 'Show sidebar' })}
+        aria-label={t('graph.showSidebar', { defaultValue: 'Show sidebar' })}
+      >
+        <svg
+          width="10"
+          height="10"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          aria-hidden
+        >
+          <polyline points="15 18 9 12 15 6" />
+        </svg>
+      </button>
+    ) : (
+      <GraphSidebar
+        key={expandedTxid}
+        tx={sidebarTx}
+        outspends={graph.outspendCache.get(expandedTxid)}
+        onClose={() => void graph.toggleExpand(expandedTxid)}
+        onCollapse={() => dispatch({ type: 'SET_SIDEBAR_COLLAPSED', collapsed: true })}
+        onExpandInput={handleExpandInput}
+        onExpandOutput={handleExpandOutput}
+        changeOutputs={changeOutputs}
+        onToggleChange={toggleChange}
+        onAutoTrace={graph.autoTrace}
+        autoTracing={graph.autoTracing}
+        autoTraceProgress={graph.autoTraceProgress}
+        onCancelAutoTrace={graph.cancelAutoTrace}
+        autoTraceStop={graph.lastAutoTraceStop}
+        onSetAsRoot={onSetAsRoot}
+        onFindConnection={graph.fetcher ? openConnection : undefined}
+      />
+    );
+
+  const lastError =
+    graph.errors.size > 0 && graph.loading.size === 0 ? [...graph.errors.values()].at(-1) : null;
+
+  return (
+    <div
+      className={`cgx-explorer${isExpanded ? ' cgx-explorer--fullscreen' : ''}${className ? ` ${className}` : ''}`}
+      role={isExpanded ? 'dialog' : undefined}
+      aria-modal={isExpanded || undefined}
+      aria-label={t('graphExplorer.label', { defaultValue: 'Transaction graph' })}
+      onKeyDown={handleKey}
+    >
+      <div className="cgx-explorer__top">
+        <GraphToolbar
+          nodeCount={graph.nodeCount}
+          maxNodes={graph.maxNodes}
+          hiddenCount={hiddenCount}
+          canUndo={graph.canUndo}
+          fingerprintMode={fingerprintMode}
+          edgeMode={edgeMode}
+          hasProvenance={hasProvenance}
+          onToggleFingerprint={handleToggleFingerprint}
+          onCycleEdgeMode={cycleEdgeMode}
+          onUndo={undo}
+          onReset={reset}
+          onZoomIn={() => zoomBy(1.25)}
+          onZoomOut={() => zoomBy(1 / 1.25)}
+          onFitView={handleFitView}
+          isFullscreen={isExpanded}
+          onToggleFullscreen={toggleFullscreen}
+          annotateMode={annotateMode}
+          onToggleAnnotateMode={() => dispatch({ type: 'TOGGLE_ANNOTATE_MODE' })}
+          onFindConnection={
+            graph.fetcher ? () => (connection ? closeConnection() : openConnection()) : undefined
+          }
+          findConnectionOpen={!!connection}
+          layoutMode={layoutMode}
+          onToggleLayoutMode={toggleLayoutMode}
+          selectMode={selectMode}
+          onToggleSelectMode={() => dispatch({ type: 'SET_SELECT_MODE', active: !selectMode })}
+          onExportLabels={exportLabels}
+        />
+        {chips}
+      </div>
+      <GraphViewport
+        canvasProps={canvasProps}
+        viewTransform={viewTransform}
+        onViewTransformChange={setViewTransform}
+        showSidebar={showSidebar}
+        scrollRef={scrollRef}
+        legend={
+          <>
+            {legend}
+            {connectionPanel}
+            {batchBar}
+          </>
+        }
+        tooltipContent={tooltipContent}
+        sidebar={sidebar}
+      />
+      <div className="cgx-explorer__status" role="status">
+        {graph.nodeCount >= graph.maxNodes && (
+          <p className="cgx-warn">
+            {t('graphExplorer.maxNodesReached', {
+              max: graph.maxNodes,
+              defaultValue:
+                'Maximum number of nodes reached ({{max}}). Remove some nodes before expanding further.',
+            })}
+          </p>
+        )}
+        {graph.loading.size > 0 && (
+          <p className="cgx-muted">
+            {t('graphExplorer.fetching', { defaultValue: 'Fetching transactions...' })}
+          </p>
+        )}
+        {lastError && (
+          <p className="cgx-warn" data-testid="graph-error">
+            {lastError}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

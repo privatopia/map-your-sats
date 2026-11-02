@@ -39,6 +39,7 @@
     "@noble/hashes": "2.4.0",
     "@scure/base": "2.4.0",
     "@scure/bip32": "2.4.0",
+    "@visx/text": "4.0.0",
     "3d-force-graph": "1.80.1",
     "bitcoinjs-lib": "7.0.2",
     "d3-force-3d": "3.0.6",

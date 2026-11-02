@@ -97,6 +97,11 @@ export default defineConfig({
               test: /[\\/]node_modules[\\/](?:bitcoinjs-lib|bip174|bs58check|bs58|uint8array-tools|varuint-bitcoin|valibot)[\\/]|[\\/]node_modules[\\/]@(?:noble|scure)[\\/]/,
             },
             { name: 'graph-vendor', test: /[\\/]node_modules[\\/]three[\\/]/ },
+            // SVG text layout for the vendored transaction graph explorer and its helpers.
+            {
+              name: 'explorer-vendor',
+              test: /[\\/]node_modules[\\/](?:@visx[\\/]text|classnames|reduce-css-calc|reduce-function-call|math-expression-evaluator|balanced-match)[\\/]/,
+            },
           ],
         },
       },
