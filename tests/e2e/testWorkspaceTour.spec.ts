@@ -134,6 +134,14 @@ for (const theme of ['light', 'dark'] as const) {
       await shot(page, `${theme}-1${index}-provenance-${slug}`);
     }
 
+    // Black boxes: Phoenix with its recorded balances beside the other own accounts.
+    await page.getByRole('button', { name: 'Accounts and swaps', exact: false }).first().click();
+    const phoenix = page.getByRole('listitem', { name: 'Phoenix' });
+    await phoenix.getByRole('button', { name: /^Recorded balances/ }).click();
+    await expect(phoenix.getByText('Phoenix app', { exact: true })).toBeVisible();
+    await page.getByRole('heading', { name: 'Black boxes' }).scrollIntoViewIfNeeded();
+    await shot(page, `${theme}-18-provenance-black-boxes`);
+
     // A combined KYC and noKYC event shown on the graph: its warning explains what happened.
     await page.getByRole('button', { name: 'KYC + noKYC combined', exact: false }).first().click();
     await page

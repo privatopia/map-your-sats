@@ -1,7 +1,7 @@
 import { counterpartyReference } from '../annotationReferences';
-import { assignCounterparty, saveCounterparty } from '../Counterparties/counterparties';
+import { saveCounterparty } from '../Counterparties/counterparties';
+import { assignOwnAccountTransaction } from '../Counterparties/ownAccounts';
 import { counterpartyClass, setCounterpartyRamp } from '../Counterparties/rampProfiles';
-import { walletTransactionCounterpartySubject } from '../Counterparties/walletCounterpartySubjects';
 import { setProvenanceClass, type ProvenanceClass } from '../Provenance/provenanceTags';
 import type { Workspace } from '../workspace';
 import {
@@ -85,10 +85,7 @@ export function linkTradeToTransaction(
     direction &&
     workspace.counterparties?.definitions.some((party) => party.id === account.counterpartyId)
   )
-    for (const wallet of workspace.wallets.definitions) {
-      const subject = walletTransactionCounterpartySubject(next, wallet, txid, direction);
-      if (subject) next = assignCounterparty(next, account.counterpartyId, subject);
-    }
+    next = assignOwnAccountTransaction(next, account.counterpartyId, txid, direction);
   return next;
 }
 

@@ -1,0 +1,476 @@
+import { address as bitcoinAddress } from 'bitcoinjs-lib';
+import { bytesToHex } from '@noble/hashes/utils.js';
+import { describe, expect, it } from 'vitest';
+import { formatBitcoinAmount } from '../../Formatting';
+import { addressToScriptHash, type TxInput, type TxOutput } from '../../Bitcoin';
+import type { Transaction } from '../../ChainData';
+import { linkInflowToOutflows, setBridgeVia } from '../Annotations/bridges';
+import { createWorkspace } from '../createWorkspace';
+import { outpointReference } from '../entityReferences';
+import {
+  removeCounterparty,
+  saveCounterparty,
+  setCounterpartySelection,
+} from '../Counterparties/counterparties';
+import {
+  assignOwnAccountTransaction,
+  recordBalanceCheck,
+  removeBalanceCheck,
+  unassignOwnAccountTransaction,
+} from '../Counterparties/ownAccounts';
+import {
+  createCounterpartyFromTemplate,
+  RAMP_TEMPLATES,
+  setCounterpartyRamp,
+} from '../Counterparties/rampProfiles';
+import { walletTransactionCounterpartySubject } from '../Counterparties/walletCounterpartySubjects';
+import { computeProvenance } from '../Provenance/provenance';
+import { setProvenanceClass } from '../Provenance/provenanceTags';
+import type { Wallet } from '../Wallets/wallets';
+import { validateWorkspace, type Workspace } from '../workspace';
+import { blackBoxes, blackBoxLanes, type BlackBox } from './blackBoxes';
+import { buildTradeLedger } from './ledger';
+import { createVenueAccount, saveTrade } from './tradeEdits';
+
+const txid = (n: number) => n.toString(16).padStart(64, '0');
+const uuid = (n: number) => `20000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
+const addressOf = (n: number) => {
+  const bytes = new Uint8Array(20);
+  bytes[0] = n & 0xff;
+  bytes[2] = 17;
+  return bitcoinAddress.toBech32(bytes, 0, 'bc');
+};
+const output = (n: number, address: number, sats: number): TxOutput => ({
+  n,
+  value: sats / 1e8,
+  scriptPubKey: { hex: bytesToHex(bitcoinAddress.toOutputScript(addressOf(address))) },
+});
+const outside = (n: number, sats: number): TxInput => ({
+  txid: txid(900 + n),
+  vout: 0,
+  prevout: { value: sats / 1e8, scriptPubKey: output(0, 200 + n, sats).scriptPubKey },
+});
+const spend = (n: number, vout = 0): TxInput => ({ txid: txid(n), vout });
+const START = Date.parse('2026-07-01T12:00:00Z') / 1000;
+/** A transaction confirmed at noon on 1 July 2026 plus `day` days. */
+const tx = (n: number, vin: TxInput[], vout: TxOutput[], day: number): Transaction => ({
+  txid: txid(n),
+  vin,
+  vout,
+  status: { kind: 'confirmed', blockHeight: 100 + day, blocktime: START + day * 86_400 },
+});
+
+const HOT: Wallet = {
+  id: uuid(1),
+  name: 'Hot',
+  key: '',
+  color: '#336699',
+  scriptType: 'p2wpkh',
+  addresses: [1, 2, 3, 4, 5, 6].map((address, index) => ({
+    address: addressOf(address),
+    scripthash: addressToScriptHash(addressOf(address), 'mainnet'),
+    path: `account/0/${index}`,
+    branch: 0,
+    index,
+  })),
+};
+const COLORS = { kyc: '#5d83d4', noKyc: '#a4c977' };
+const KIND_COLORS = {
+  exchange: '#111111',
+  lightning: '#222222',
+  liquid: '#333333',
+  ecash: '#444444',
+  custodial: '#555555',
+};
+const COINBASE = uuid(10);
+const PARENTS = uuid(11);
+const PHOENIX = uuid(12);
+const AQUA = uuid(13);
+const SATOSHI = uuid(14);
+const NODE = 60;
+const LOCKUP = 61;
+const CHANNEL = 62;
+const template = (name: string) => RAMP_TEMPLATES.find((entry) => entry.name === name)!;
+
+/**
+ * Coinbase (KYC) and Parents (noKYC) pay Hot. Hot tops up Phoenix with the KYC coin on day 2,
+ * Phoenix pays back 0.05 BTC on day 5. Hot pegs the noKYC coin into Liquid on day 6 and a
+ * peg-out comes back on day 8, linked through Aqua.
+ */
+function scenario(): Workspace {
+  let workspace = createWorkspace('Black boxes', 'mainnet');
+  workspace.wallets.definitions = [HOT];
+  workspace.chainData.transactions = Object.fromEntries(
+    [
+      tx(1, [outside(1, 110_000_000)], [output(0, 1, 100_000_000)], 0),
+      tx(2, [outside(2, 60_000_000)], [output(0, 2, 50_000_000)], 0),
+      tx(3, [spend(1)], [output(0, NODE, 20_000_000), output(1, 3, 79_990_000)], 2),
+      tx(4, [outside(4, 6_000_000)], [output(0, 4, 5_000_000)], 5),
+      tx(5, [spend(2)], [output(0, LOCKUP, 30_000_000), output(1, 5, 19_990_000)], 6),
+      tx(6, [outside(6, 30_000_000)], [output(0, 6, 29_900_000)], 8),
+    ].map((entry) => [entry.txid, entry]),
+  );
+  const received = (current: Workspace, n: number) =>
+    walletTransactionCounterpartySubject(current, HOT, txid(n), 'received')!;
+  const sent = (current: Workspace, n: number) =>
+    walletTransactionCounterpartySubject(current, HOT, txid(n), 'sent')!;
+  workspace = saveCounterparty(
+    workspace,
+    { id: COINBASE, name: 'Coinbase' },
+    received(workspace, 1),
+  );
+  workspace = setProvenanceClass(workspace, [`party:${COINBASE}`], 'kyc', COLORS);
+  workspace = saveCounterparty(workspace, { id: PARENTS, name: 'Parents' }, received(workspace, 2));
+  workspace = setProvenanceClass(workspace, [`tx:${txid(2)}`], 'noKyc', COLORS);
+  workspace = createCounterpartyFromTemplate(workspace, template('Phoenix'), PHOENIX, COLORS);
+  workspace = setCounterpartySelection(workspace, PHOENIX, sent(workspace, 3), 'all');
+  workspace = setCounterpartySelection(workspace, PHOENIX, received(workspace, 4), 'all');
+  workspace = createCounterpartyFromTemplate(workspace, template('Aqua'), AQUA, COLORS);
+  workspace = linkInflowToOutflows(workspace, {
+    id: uuid(30),
+    inflowTransactionId: txid(6),
+    outflowOutputIds: [outpointReference(txid(5), 0)],
+    provider: 'peg',
+  });
+  return setBridgeVia(workspace, uuid(30), AQUA);
+}
+
+function boxes(workspace: Workspace): BlackBox[] {
+  const provenance = computeProvenance(workspace);
+  return blackBoxes(workspace, buildTradeLedger(workspace, provenance).rows, provenance);
+}
+const boxOf = (workspace: Workspace, id: string) =>
+  boxes(workspace).find((box) => box.counterpartyId === id)!;
+/** The test wallet has no real key; validation of the other records does not need it. */
+const withoutWallets = (workspace: Workspace): Workspace => ({
+  ...workspace,
+  wallets: { definitions: [] },
+});
+const day = (n: number) => (START + n * 86_400) * 1000;
+const endOf = (date: string) => Date.parse(`${date}T23:59:59.999Z`);
+
+describe('black box kinds', () => {
+  it('defaults the kind from the template a name starts with, or from a venue account', () => {
+    let workspace = scenario();
+    const ownAccount = (current: Workspace, n: number, name: string) =>
+      setCounterpartyRamp(
+        saveCounterparty(current, { id: uuid(n), name }),
+        uuid(n),
+        { rampKind: 'own-account' },
+        COLORS,
+      );
+    workspace = ownAccount(workspace, 40, 'Wallet of Satoshi');
+    workspace = ownAccount(workspace, 41, 'Bitpanda account');
+    workspace = ownAccount(workspace, 42, 'Blockstream Green');
+    workspace = ownAccount(workspace, 43, 'My other wallet');
+    workspace = createVenueAccount(workspace, {
+      id: uuid(50),
+      counterpartyId: uuid(44),
+      name: 'Local broker',
+      colors: COLORS,
+    });
+    const kinds = Object.fromEntries(
+      boxes(workspace).map((box) => [box.name, [box.kind, box.kindChosen]]),
+    );
+    expect(kinds).toEqual({
+      Aqua: ['liquid', true],
+      'Bitpanda account': ['exchange', false],
+      'Blockstream Green': ['liquid', false],
+      'Local broker': ['exchange', false],
+      'My other wallet': ['custodial', false],
+      Phoenix: ['lightning', true],
+      'Wallet of Satoshi': ['lightning', false],
+    });
+  });
+
+  it('loads documents without kinds and keeps kind and balances through ramp edits', () => {
+    const workspace = scenario();
+    // An older document: no kind, no balances.
+    const older = structuredClone(workspace);
+    older.counterparties!.definitions = older.counterparties!.definitions.map(
+      ({ boxKind: _kind, ...rest }) => rest,
+    );
+    const loaded = validateWorkspace(withoutWallets(older), false);
+    expect(boxOf({ ...workspace, counterparties: loaded.counterparties }, PHOENIX)).toMatchObject({
+      kind: 'lightning',
+      kindChosen: false,
+    });
+    let edited = recordBalanceCheck(workspace, PHOENIX, { date: '2026-07-04', sats: 100 });
+    edited = setCounterpartyRamp(edited, PHOENIX, { rampKind: 'person' }, COLORS);
+    expect(boxes(edited).map((box) => box.name)).toEqual(['Aqua']);
+    edited = setCounterpartyRamp(edited, PHOENIX, { rampKind: 'own-account' }, COLORS);
+    edited = saveCounterparty(edited, { id: PHOENIX, name: 'Phoenix wallet' });
+    const party = edited.counterparties!.definitions.find((entry) => entry.id === PHOENIX);
+    expect(party).toMatchObject({
+      boxKind: 'lightning',
+      balanceChecks: [{ date: '2026-07-04', sats: 100 }],
+    });
+    expect(validateWorkspace(withoutWallets(edited), false).counterparties).toEqual(
+      edited.counterparties,
+    );
+  });
+
+  it('rejects invalid balances and a link through an unknown account', () => {
+    const workspace = scenario();
+    expect(() => recordBalanceCheck(workspace, PHOENIX, { date: '2026-02-30', sats: 1 })).toThrow(
+      'Enter a date',
+    );
+    expect(() => recordBalanceCheck(workspace, PHOENIX, { date: '2026-07-04', sats: -1 })).toThrow(
+      'zero or more',
+    );
+    const broken = structuredClone(workspace);
+    broken.annotations.bridges![0].viaCounterpartyId = uuid(99);
+    expect(() => validateWorkspace(withoutWallets(broken), false)).toThrow('names an account');
+    // Removing the account keeps the link, without the account.
+    const removed = removeCounterparty(workspace, AQUA);
+    expect(removed.annotations.bridges![0]).not.toHaveProperty('viaCounterpartyId');
+    expect(validateWorkspace(withoutWallets(removed), false).annotations.bridges).toHaveLength(1);
+  });
+});
+
+describe('black box derivation', () => {
+  it('follows deposits and withdrawals into a running balance with in, out and net', () => {
+    const phoenix = boxOf(scenario(), PHOENIX);
+    expect(phoenix.movements.map((entry) => [entry.kind, entry.sats, entry.txid])).toEqual([
+      ['deposit', 20_000_000, txid(3)],
+      ['withdrawal', -5_000_000, txid(4)],
+    ]);
+    expect(phoenix.series).toEqual([
+      { time: day(2), balanceSats: 20_000_000 },
+      { time: day(5), balanceSats: 15_000_000 },
+    ]);
+    expect(phoenix).toMatchObject({
+      inSats: 20_000_000,
+      outSats: 5_000_000,
+      netSats: 15_000_000,
+      balanceSats: 15_000_000,
+      status: 'kyc',
+      incomplete: false,
+      issues: [],
+    });
+  });
+
+  it('counts a linked peg-in and peg-out through a Liquid box, without changing provenance', () => {
+    const workspace = scenario();
+    const aqua = boxOf(workspace, AQUA);
+    expect(aqua.movements).toMatchObject([
+      { kind: 'deposit', sats: 30_000_000, txid: txid(5), bridgeId: uuid(30), provider: 'peg' },
+      { kind: 'withdrawal', sats: -29_900_000, txid: txid(6), bridgeId: uuid(30) },
+    ]);
+    expect(aqua).toMatchObject({ kind: 'liquid', balanceSats: 100_000, status: 'nokyc' });
+    // The peg-out still inherits the link exactly, not a pool.
+    const provenance = computeProvenance(workspace);
+    expect(provenance.bridges.get(txid(6))).toMatchObject({ kind: 'link', bridgeId: uuid(30) });
+    const unlinked = computeProvenance(setBridgeVia(workspace, uuid(30), undefined));
+    expect(unlinked.outputs).toEqual(provenance.outputs);
+    expect(boxOf(setBridgeVia(workspace, uuid(30), undefined), AQUA).movements).toEqual([]);
+  });
+
+  it('turns recorded balances into spent and received inside, never below zero', () => {
+    let workspace = scenario();
+    // 0.2 deposited on day 2, the app showed 0.15 on day 3: 0.05 spent over Lightning.
+    workspace = recordBalanceCheck(workspace, PHOENIX, {
+      date: '2026-07-04',
+      sats: 15_000_000,
+      note: 'Phoenix app',
+    });
+    // After the 0.05 withdrawal on day 5 the derived balance is 0.1; the app showed 0.12.
+    workspace = recordBalanceCheck(workspace, PHOENIX, { date: '2026-07-11', sats: 12_000_000 });
+    const phoenix = boxOf(workspace, PHOENIX);
+    expect(phoenix.checks).toEqual([
+      {
+        check: { date: '2026-07-04', sats: 15_000_000, note: 'Phoenix app' },
+        time: endOf('2026-07-04'),
+        derivedSats: 20_000_000,
+        spentInsideSats: 5_000_000,
+        receivedInsideSats: 0,
+        overdrawnAfter: false,
+      },
+      {
+        check: { date: '2026-07-11', sats: 12_000_000 },
+        time: endOf('2026-07-11'),
+        derivedSats: 10_000_000,
+        spentInsideSats: 0,
+        receivedInsideSats: 2_000_000,
+        overdrawnAfter: false,
+      },
+    ]);
+    // A receipt inside is placed at the start of its stretch, a payment inside at its end.
+    expect(phoenix.movements.map((entry) => [entry.kind, entry.sats, entry.time])).toEqual([
+      ['deposit', 20_000_000, day(2)],
+      ['spent-inside', -5_000_000, endOf('2026-07-04')],
+      ['received-inside', 2_000_000, endOf('2026-07-04')],
+      ['withdrawal', -5_000_000, day(5)],
+    ]);
+    expect(phoenix.series.map((point) => point.balanceSats)).toEqual([
+      20_000_000, 15_000_000, 17_000_000, 12_000_000,
+    ]);
+    expect(phoenix).toMatchObject({
+      spentInsideSats: 5_000_000,
+      receivedInsideSats: 2_000_000,
+      netSats: 15_000_000,
+      balanceSats: 12_000_000,
+      incomplete: false,
+    });
+    // Removing a balance recomputes from the rest.
+    const fewer = boxOf(removeBalanceCheck(workspace, PHOENIX, '2026-07-04'), PHOENIX);
+    expect(fewer.checks.map((check) => check.derivedSats)).toEqual([15_000_000]);
+  });
+
+  it('flags a recorded balance that later withdrawals exceed', () => {
+    // The app showed 0.01 on day 3, yet 0.05 left on day 5 with nothing deposited between.
+    const workspace = recordBalanceCheck(scenario(), PHOENIX, {
+      date: '2026-07-04',
+      sats: 1_000_000,
+    });
+    const phoenix = boxOf(workspace, PHOENIX);
+    expect(phoenix.checks[0]).toMatchObject({ spentInsideSats: 19_000_000, overdrawnAfter: true });
+    expect(phoenix).toMatchObject({
+      overdrawn: true,
+      incomplete: true,
+      issues: ['inconsistent-balance'],
+      balanceSats: -4_000_000,
+    });
+  });
+
+  it('marks a withdrawal before any deposit, unless a recorded balance covers it', () => {
+    let workspace = scenario();
+    workspace = createCounterpartyFromTemplate(
+      workspace,
+      template('Wallet of Satoshi'),
+      SATOSHI,
+      COLORS,
+    );
+    workspace = setCounterpartySelection(
+      workspace,
+      PHOENIX,
+      walletTransactionCounterpartySubject(workspace, HOT, txid(4), 'received')!,
+      'none',
+    );
+    workspace = assignOwnAccountTransaction(workspace, SATOSHI, txid(4), 'received');
+    expect(boxOf(workspace, SATOSHI)).toMatchObject({
+      kind: 'lightning',
+      balanceSats: -5_000_000,
+      status: 'unknown',
+      incomplete: true,
+      issues: ['withdrawal-before-deposit'],
+    });
+    const covered = recordBalanceCheck(workspace, SATOSHI, { date: '2026-07-06', sats: 0 });
+    expect(boxOf(covered, SATOSHI)).toMatchObject({
+      receivedInsideSats: 5_000_000,
+      balanceSats: 0,
+      incomplete: false,
+      issues: [],
+    });
+  });
+
+  it('carries the union of deposit classes, or the venue class for every withdrawal', () => {
+    let workspace = scenario();
+    // A second deposit with the noKYC change makes Phoenix mixed.
+    workspace = assignOwnAccountTransaction(workspace, PHOENIX, txid(5), 'sent');
+    expect(boxOf(workspace, PHOENIX).status).toBe('mixed');
+    // A KYC venue with no deposits still makes what comes out KYC.
+    workspace = createVenueAccount(workspace, {
+      id: uuid(50),
+      counterpartyId: uuid(45),
+      name: 'Kraken account',
+      kycClass: 'kyc',
+      colors: COLORS,
+    });
+    workspace = saveTrade(workspace, {
+      id: uuid(60),
+      kind: 'buy',
+      occurredAt: '2026-07-02',
+      sats: 1_000_000,
+      accountId: uuid(50),
+    });
+    workspace = saveTrade(workspace, {
+      id: uuid(61),
+      kind: 'sell',
+      occurredAt: '2026-07-03',
+      accountId: uuid(50),
+    });
+    expect(boxOf(workspace, uuid(45))).toMatchObject({
+      kind: 'exchange',
+      status: 'kyc',
+      boughtSats: 1_000_000,
+      inSats: 1_000_000,
+      unknownAmounts: 1,
+      issues: ['unknown-amounts'],
+      incomplete: true,
+    });
+  });
+
+  it('assigns a channel open and a cooperative close to a Lightning box and back', () => {
+    let workspace = scenario();
+    workspace.chainData.transactions[txid(7)] = tx(
+      7,
+      [spend(3, 1)],
+      [output(0, CHANNEL, 40_000_000), output(1, 3, 39_980_000)],
+      9,
+    );
+    workspace.chainData.transactions[txid(8)] = tx(
+      8,
+      [outside(8, 40_000_000)],
+      [output(0, 4, 39_990_000)],
+      12,
+    );
+    workspace = assignOwnAccountTransaction(workspace, PHOENIX, txid(7), 'sent');
+    workspace = assignOwnAccountTransaction(workspace, PHOENIX, txid(8), 'received');
+    const phoenix = boxOf(workspace, PHOENIX);
+    expect(phoenix.movements.slice(-2).map((entry) => [entry.kind, entry.sats])).toEqual([
+      ['deposit', 40_000_000],
+      ['withdrawal', -39_990_000],
+    ]);
+    // The close inherits the pool like any withdrawal from the account.
+    expect(computeProvenance(workspace).bridges.get(txid(8))?.counterpartyIds).toEqual([PHOENIX]);
+    workspace = unassignOwnAccountTransaction(workspace, PHOENIX, txid(8), 'received');
+    expect(boxOf(workspace, PHOENIX).movements.at(-1)).toMatchObject({ txid: txid(7) });
+  });
+});
+
+describe('black box lanes', () => {
+  it('exports lanes with placed events, balances and a summary for the Flow graph', () => {
+    const workspace = recordBalanceCheck(scenario(), PHOENIX, {
+      date: '2026-07-04',
+      sats: 15_000_000,
+    });
+    const lanes = blackBoxLanes(boxes(workspace), KIND_COLORS);
+    expect(lanes.map((lane) => [lane.id, lane.label, lane.kind, lane.colour])).toEqual([
+      [`box:${AQUA}`, 'Aqua', 'liquid', '#333333'],
+      [`box:${PHOENIX}`, 'Phoenix', 'lightning', '#222222'],
+    ]);
+    expect(lanes[1].events).toEqual([
+      {
+        id: `tx:${txid(3)}`,
+        time: day(2),
+        direction: 'in',
+        kind: 'deposit',
+        sats: 20_000_000,
+        balanceSats: 20_000_000,
+        txid: txid(3),
+      },
+      {
+        id: 'check:2026-07-04',
+        time: endOf('2026-07-04'),
+        direction: 'inside',
+        kind: 'spent-inside',
+        sats: -5_000_000,
+        balanceSats: 15_000_000,
+      },
+      {
+        id: `tx:${txid(4)}`,
+        time: day(5),
+        direction: 'out',
+        kind: 'withdrawal',
+        sats: -5_000_000,
+        balanceSats: 10_000_000,
+        txid: txid(4),
+      },
+    ]);
+    const btc = formatBitcoinAmount;
+    expect(lanes[1].summary).toBe(
+      `Phoenix, lightning wallet: ${btc(20_000_000)} in, ${btc(5_000_000)} out, ${btc(5_000_000)} spent inside, balance ${btc(10_000_000)}`,
+    );
+  });
+});

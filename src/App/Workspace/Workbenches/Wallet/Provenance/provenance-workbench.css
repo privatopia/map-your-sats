@@ -743,3 +743,228 @@
   padding-top: var(--space-sm);
   border-top: var(--rule-hair) solid var(--color-rule);
 }
+.provenance-deep-search {
+  margin-top: 8px;
+}
+.provenance-deep-search p {
+  margin: 4px 0;
+}
+.provenance-deep-search-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 8px 0 4px;
+  font-size: var(--text-sm);
+}
+.provenance-deep-search-controls select {
+  width: auto;
+  padding: 5px 30px 5px 8px;
+}
+.provenance-deep-search-controls input {
+  width: 96px;
+  padding: 5px 8px;
+}
+.provenance-deep-search-actions {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: 4px;
+}
+.provenance-deep-search-progress {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Black boxes: own accounts outside the wallets, one card each. */
+.provenance-section-heading h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+.black-boxes {
+  margin-bottom: 12px;
+}
+.black-box-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
+  align-items: start;
+  gap: 10px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.black-box {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 14px 10px 12px;
+  border: 1px solid var(--color-rule);
+  border-left: 3px solid var(--box-color, var(--color-rule-strong));
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-ambient);
+  font-size: var(--text-sm);
+}
+.black-box-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.black-box-header h3 {
+  margin: 0;
+  font-size: var(--text-base);
+  overflow-wrap: anywhere;
+}
+.black-box-icon {
+  display: inline-flex;
+  color: var(--box-color);
+}
+.black-box-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.provenance-workbench .black-box-header-actions select {
+  width: auto;
+  padding: 3px 28px 3px 8px;
+  font-size: var(--text-xs);
+}
+.provenance-workbench .black-box-header-actions .icon-button {
+  padding: 4px;
+}
+.black-box-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.black-box-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, auto));
+  gap: 4px 16px;
+  margin: 0;
+  flex: 1 1 220px;
+}
+.black-box-figure dt {
+  color: var(--color-faint);
+  font-size: var(--text-xs);
+}
+.black-box-figure dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.black-box-figure.is-balance dd {
+  font-weight: 600;
+  color: var(--color-heading);
+}
+.black-box-chart {
+  flex: 0 1 240px;
+  width: 240px;
+  max-width: 100%;
+  height: auto;
+}
+.black-box-chart-zero {
+  stroke: var(--color-rule-strong);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.black-box-chart-line {
+  fill: none;
+  stroke: var(--box-color, var(--color-accent));
+  stroke-width: 2;
+}
+.black-box-chart-mark {
+  fill: var(--box-color, var(--color-accent));
+  stroke: var(--color-surface);
+  stroke-width: 1;
+}
+.black-box-issue {
+  margin: 0;
+  color: var(--color-warning);
+}
+.black-box-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.provenance-workbench .black-box-toggles .text-button {
+  padding: 0;
+}
+.provenance-workbench .black-box-toggles .text-button[aria-expanded='true'] {
+  color: var(--color-accent);
+  font-weight: 600;
+}
+.black-box-movements {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--color-rule);
+}
+.black-box-movements li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--color-rule);
+  font-variant-numeric: tabular-nums;
+}
+.black-box-movements li.is-warning {
+  border-left: 2px solid var(--color-warning);
+  padding-left: 6px;
+}
+.black-box-movement-kind {
+  min-width: 96px;
+}
+.black-box-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.provenance-workbench .black-box-form input,
+.provenance-workbench .black-box-form select,
+.black-box-add .black-box-form input,
+.black-box-add .black-box-form select {
+  width: auto;
+  flex: 1 1 120px;
+  min-width: 0;
+}
+.black-box-form .black-box-issue {
+  flex-basis: 100%;
+}
+.black-box-add {
+  display: grid;
+  gap: 10px;
+}
+.black-box-add label {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 100%;
+  font-size: var(--text-xs);
+  color: var(--color-faint);
+}
+.black-box-templates {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.black-box-templates button {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+}
+.black-box-templates button:hover {
+  background: var(--color-hover);
+}

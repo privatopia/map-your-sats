@@ -28,6 +28,11 @@ import type { PriceCache } from './Trades/prices/priceCache';
 import { tradeRecordsSchema, validateTradeRecords, type TradeRecords } from './Trades/tradeRecords';
 import { parseOwnWalletDecisions, type OwnWalletDecision } from './Annotations/ownWallets';
 import { validateBridges, type BridgeLink } from './Annotations/bridges';
+import {
+  deepSearchRecordsSchema,
+  validateDeepSearchRecords,
+  type DeepSearchRecords,
+} from './Provenance/possibleOwnWalletsDeepSearchRecords';
 
 import { addressToScriptHash, type Network } from '../Bitcoin/index';
 import { inspectExtendedPublicKey, verifyDerivedAddresses } from './Wallets/walletDerivation';
@@ -78,6 +83,9 @@ export interface WorkspaceDocument {
   trades?: TradeRecords;
   /** Compact scan records and retained path evidence, encrypted with this workspace. */
   connectionScans?: ConnectionScanRecords;
+  /** Possible own wallets deep search: kept transactions, last run and checkpoint. Not
+   * workspace evidence; separate from `chainData` and bounded on its own. */
+  deepSearch?: DeepSearchRecords;
   demo: boolean;
   view: {
     /** Automatically fetched input parents show only these outputs until explicitly opened. */
@@ -113,6 +121,7 @@ const workspaceSchema: z.ZodType<Workspace> = z.object({
   createdAt: timestamp,
   demo: z.boolean(),
   connectionScans: connectionScansSchema.optional(),
+  deepSearch: deepSearchRecordsSchema.optional(),
   view: viewSchema,
   chainData: chainDataSchema,
   wallets: walletsSchema,
@@ -140,6 +149,14 @@ export function validateWorkspace(data: unknown, verifyDerivation = true): Works
   if (parsed.trades) parsed.trades = validateTradeRecords(parsed.trades);
   if (parsed.counterparties) parsed.counterparties = validateCounterparties(parsed);
   else validateCounterparties(parsed);
+  if (
+    parsed.annotations.bridges?.some(
+      (bridge) =>
+        bridge.viaCounterpartyId &&
+        !parsed.counterparties?.definitions.some((party) => party.id === bridge.viaCounterpartyId),
+    )
+  )
+    throw new Error('A link names an account that is not part of this workspace.');
   for (const finding of parsed.analysis.findings) {
     if (!finding.subjects) continue;
     const subjects = finding.subjects.map((id) => canonicalEntityReference(id, parsed.network));
@@ -179,6 +196,7 @@ export function validateWorkspace(data: unknown, verifyDerivation = true): Works
     ].some((resolution) => resolution.status === 'conflict')
   )
     throw new Error('Workspace contains conflicting previous-output observations.');
+  if (parsed.deepSearch) validateDeepSearchRecords(parsed.deepSearch, parsed.network);
   if (parsed.connectionScans) {
     for (const transaction of Object.values(parsed.connectionScans.evidence))
       validateTransactionAddresses(transaction, parsed.network);

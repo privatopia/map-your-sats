@@ -11,9 +11,11 @@ import {
   fetchAddressBalance,
   fetchAddressUtxos,
   fetchHistory,
+  fetchIndexedSpenders,
   loadAddress,
   loadSpending,
   type ScanProgress,
+  type SpendingOutpoint,
 } from '../../ChainData/api';
 import { addressToScriptHash } from '../../Bitcoin/scripts';
 import {
@@ -50,6 +52,11 @@ export interface RecordTransactionOptions {
   contextIds?: string[];
   /** Reject a late result when the action's source no longer exists. */
   accept?: (workspace: Workspace) => boolean;
+  /**
+   * A human edit made together with admitting the transactions, such as confirming the
+   * suggestion they explain. The admission and the edit are then one Undo step.
+   */
+  edit?: (workspace: Workspace) => Workspace;
 }
 
 /** Session-bound reads and accepted observations. Reads alone never change the document. */
@@ -75,6 +82,16 @@ export interface ChainDataAcquisition {
     ) => ReturnType<typeof fetchAddressBalance>;
     addressUtxos: (address: string, signal?: AbortSignal) => ReturnType<typeof fetchAddressUtxos>;
     addressHistory: (address: string, signal?: AbortSignal) => Promise<AddressHistoryObservation>;
+    /**
+     * Spending transactions through the node's spender index only, never the Electrum history
+     * fallback. Only spenders `wanted` accepts are downloaded. `available` is false when the
+     * node has no spender index or it could not answer.
+     */
+    indexedSpenders: (
+      points: SpendingOutpoint[],
+      signal: AbortSignal | undefined,
+      wanted: (txid: string) => boolean,
+    ) => Promise<{ available: boolean; transactions: Transaction[] }>;
   };
   observe: {
     /** One refresh intention: accepted discovery, bounded coin batches, then changed-evidence analysis. */
@@ -418,7 +435,8 @@ export function createChainDataAcquisition({
     currentSession(id)?.edit((current) => {
       if (options.accept && !options.accept(current)) return current;
       accepted = true;
-      if (!transactions.length && !promotionIds.length) return current;
+      if (!transactions.length && !promotionIds.length)
+        return options.edit ? options.edit(current) : current;
       const promoted = options.contextIds
         ? promoteInputContext(current, promotionIds)
         : clearContextProvenance(current, promotionIds);
@@ -443,8 +461,11 @@ export function createChainDataAcquisition({
               },
             },
           };
-      return options.contextIds ? markContextTransactions(merged, options.contextIds) : merged;
-    }, false);
+      const admitted = options.contextIds
+        ? markContextTransactions(merged, options.contextIds)
+        : merged;
+      return options.edit ? options.edit(admitted) : admitted;
+    }, !!options.edit);
     return accepted;
   };
   const refreshTransaction = async (id: string, signal?: AbortSignal) => {
@@ -510,6 +531,28 @@ export function createChainDataAcquisition({
       addressBalance: getAddressBalance,
       addressUtxos: getAddressUtxos,
       addressHistory: getAddressHistory,
+      indexedSpenders: async (points, signal, wanted) => {
+        const session = requireSession(signal);
+        if (!allowNetwork || activeWorkspace?.demo) return { available: false, transactions: [] };
+        // The index answered when a spender was offered or every point was resolved.
+        let answered = false;
+        const result = await fetchIndexedSpenders(
+          session.data.network,
+          points,
+          {},
+          requestSignal(signal),
+          { scope: fetchScope, priority: 'background' },
+          (txid) => {
+            answered = true;
+            return wanted(txid);
+          },
+        );
+        requireSession(signal);
+        return {
+          available: !!result && (answered || result.exact === 'complete'),
+          transactions: result?.transactions ?? [],
+        };
+      },
     },
     observe: {
       walletRefresh: async (wallet, options) => {

@@ -17,15 +17,19 @@ import { Amount } from '../../../../Controls/Display/Amount';
 import { Names, type ProvenanceEditing } from './ProvenanceWorklists';
 import { transactionDate, walletNames } from './provenanceView';
 import { ConfidenceBadge, confirmOwnWallet, ownWalletConfidence } from '../../ownWalletSuggestions';
+import { DeepSearchPanel } from './PossibleOwnWalletsDeepSearch';
+import type { PossibleOwnWalletDeepSearchController } from '../../../usePossibleOwnWalletsDeepSearch';
 
 const PAGE = 50;
 
 export function PossibleOwnWalletList({
   editing,
   possible,
+  deepSearch,
 }: {
   editing: ProvenanceEditing;
   possible: PossibleOwnWalletResult;
+  deepSearch?: PossibleOwnWalletDeepSearchController;
 }) {
   const [limit, setLimit] = useState(PAGE);
   const decisions = editing.workspace.annotations.ownWallets ?? [];
@@ -49,6 +53,13 @@ export function PossibleOwnWalletList({
             </button>
           )}
         </>
+      )}
+      {deepSearch && (
+        <DeepSearchPanel
+          search={deepSearch}
+          records={editing.workspace.deepSearch}
+          active={editing.active}
+        />
       )}
       {decisions.length > 0 && <DecisionList decisions={decisions} editing={editing} />}
     </section>
@@ -82,6 +93,9 @@ function ClusterRow({
           {walletNames(workspace, cluster.destinationWalletIds)}
         </span>
         {cluster.mixed && <span className="provenance-badge warning">Outside input</span>}
+        {cluster.foundByDeepSearch && (
+          <span className="provenance-badge">Found by deep search</span>
+        )}
         <span className="provenance-actions">
           <button
             className="icon-button"
@@ -90,7 +104,10 @@ function ClusterRow({
             disabled={!editing.active}
             onClick={() =>
               editing.onOpenRecord(
-                cluster.transactionIds.map((id) => `tx:${id}`),
+                // Deep search transactions are not loaded until the suggestion is confirmed.
+                cluster.transactionIds
+                  .filter((id) => workspace.chainData.transactions[id])
+                  .map((id) => `tx:${id}`),
                 'show',
               )
             }
@@ -121,6 +138,12 @@ function ClusterRow({
                     <code title={`${transactionDate(workspace, txid)} ${txid}`}>{short(txid)}</code>
                   </span>
                 ))}
+                {cluster.foundByDeepSearch && (
+                  <span className="muted">
+                    {' '}
+                    ({path.hops.length} {path.hops.length === 1 ? 'hop' : 'hops'})
+                  </span>
+                )}
               </span>
             ))}
             {cluster.paths.length > 3 && (

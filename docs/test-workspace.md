@@ -1,11 +1,12 @@
 # Test workspace with made-up data
 
 A ready-made encrypted workspace for trying Map Your Sats without a node and
-without real wallets. It holds nine wallets, 83 transactions over about two
+without real wallets. It holds nine wallets, 84 transactions over about two
 years and the labels a careful user would have recorded, so Provenance, the
 Flow view and the KYC/noKYC colours have something to show straight away. Its
 later part has a scenario for each newer feature: ramp kinds and trade
-details, own accounts at Kraken and Phoenix, Boltz and SideSwap links,
+details, own accounts at Kraken, Phoenix, Aqua and Wallet of Satoshi (black
+boxes with a recorded balance), Boltz and SideSwap links,
 possible own wallets, a Whirlpool mix and an Umbrel LND node.
 
 Everything in it is invented:
@@ -177,21 +178,32 @@ sale N26 and the second sale to Anna Cash. A EUR 500 cash meetup with Joe on
 amount, so it is the one row marked **?**.
 
 **Phoenix (own Lightning wallet, no class).** Created from the Phoenix
-template. A 0.0015 BTC withdrawal to Spending on 10 Jun 2026 comes before any
-deposit, so it stays **Unknown** and keeps asking for a class. Spending tops
-Phoenix up with a KYC coin (9 Jul), P2P stack with a noKYC coin (14 Jul), and
-the 0.003 BTC withdrawal of 19 Jul is **Mixed**: the merge happened inside
-Phoenix.
+template, so its kind is **Lightning wallet**. A 0.0015 BTC withdrawal to
+Spending on 10 Jun 2026 comes before any deposit, so it stays **Unknown** and
+keeps asking for a class. Spending tops Phoenix up with a KYC coin (9 Jul),
+P2P stack with a noKYC coin (14 Jul), and the 0.003 BTC withdrawal of 19 Jul
+is **Mixed**: the merge happened inside Phoenix. Two balances read in the
+Phoenix app are recorded: 0.002 BTC on 9 Jun, the day before the first
+withdrawal (received inside, over Lightning), and 0.0002 BTC on 22 Jul, when
+the chain alone gives 0.002 BTC, so 0.0018 BTC was spent inside.
+
+**Wallet of Satoshi (own Lightning wallet).** Created from its template.
+Spending tops it up with 0.001 BTC from the mixed Phoenix withdrawal on
+26 Oct 2026; nothing comes back, so its balance is that deposit and its class
+**Mixed**.
 
 **Boltz.** Two separate swaps, each linked 1:1: Spending pays 0.002 BTC KYC
 out on 23 Jul and 0.001989 BTC comes back into Savings the same day; P2P stack
 pays 0.0015 BTC noKYC out on 7 Aug and 0.001491 BTC comes back into P2P stack.
 The first payout stays **KYC** and the second **noKYC**; the swaps never pool.
 
-**SideSwap.** On 20 Aug 2026 Savings (KYC, Bitpanda) pays 0.005 BTC and P2P
-stack (noKYC, Joe) pays 0.003 BTC to SideSwap; two payouts of 0.006 and
+**SideSwap and Aqua.** On 20 Aug 2026 Savings (KYC, Bitpanda) pays 0.005 BTC
+and P2P stack (noKYC, Joe) pays 0.003 BTC to SideSwap; two payouts of 0.006 and
 0.001955 BTC return to Spending. One link holds both payments and both payouts
-(N:M), so both payouts are **Mixed** and the first records the merge.
+(N:M), so both payouts are **Mixed** and the first records the merge. The
+coins sat in **Aqua**, a Liquid wallet created from its template, between the
+swaps, so the link names Aqua: its black box shows two swaps in and two out
+and 0.000045 BTC left.
 
 **Umbrel LND.** Spending's Boltz change funds receive index 0 of
 **Umbrel LND · nested** (a nested SegWit address starting with `2`). A
@@ -252,8 +264,9 @@ hint. The Boltz and SideSwap payments need no recipient.
 **4. Coins.** Cold storage and the late Coinbase purchase are **KYC**; P2P
 stack and Parents' gift are **noKYC**, while Parents also holds a **KYC** coin
 from Coinbase that came through the old phone wallet. **Mixed**: Spending's
-change from the Laptop payment, the second Phoenix withdrawal, both SideSwap
-payouts and the Umbrel taproot change. The CoinJoin and Whirlpool outputs in
+change from the Laptop payment, the change of the Wallet of Satoshi top-up
+(from the second Phoenix withdrawal), both SideSwap payouts and the Umbrel
+taproot change. The CoinJoin and Whirlpool outputs in
 Post-mix are **noKYC + outside coins**. **Unknown**: the change of the unlabelled
 payment, the early Phoenix withdrawal and the arrivals of paths A, C and D.
 The wallet menu also lists "Old phone wallet".
@@ -272,11 +285,17 @@ The wallet menu also lists "Old phone wallet".
 Below them, **noKYC coins revealed to a KYC service** lists one payment:
 "Deposit cash coins to Kraken" on 27 Jun 2026, with Joe (P2P) as the source.
 
-**6. Accounts and swaps.** Every inflow explained by an own account or a link:
-the three Kraken withdrawals (**From Kraken account**, the first one with no
-deposits before it), the two Phoenix withdrawals, the two Boltz payouts each with
-its own payment, and the two SideSwap payouts sharing both payments.
-**Unlink** removes a link; Undo restores it.
+**6. Accounts and swaps.** **Black boxes** shows four accounts: Aqua (Liquid,
+two swaps in and out), Kraken account (exchange, buys, deposits and
+withdrawals), Phoenix (Lightning) and Wallet of Satoshi (Lightning, one
+deposit). Open Phoenix's **Recorded balances**: 0.002 BTC received inside
+before the first withdrawal, 0.0018 BTC spent inside by 22 Jul, a balance of
+0.0002 BTC. Record another balance and Undo removes it again. Below,
+**Coins that came back** lists every inflow explained by an own account or a
+link: the three Kraken withdrawals (**From Kraken account**, the first one with
+no deposits before it), the two Phoenix withdrawals, the two Boltz payouts each
+with its own payment, and the two SideSwap payouts sharing both payments,
+**Through** Aqua. **Unlink** removes a link; Undo restores it.
 
 **7. Possible own wallets.** Three suggestions, most likely first: path A
 (every input from your wallets, moved on in full, same address type, within 6
@@ -295,11 +314,12 @@ recipients it reached:
   Lightning channels.
 - Coinbase reached the Hardware shop.
 - Joe (P2P) reached the Hardware shop (through the contamination event),
-  Anna, the sale on Bisq, the Kraken account, Phoenix and Lightning channels.
+  Anna, the sale on Bisq, the Kraken account, Phoenix, Wallet of Satoshi and
+  Lightning channels.
 - Bisq trade reached Anna and the sale on Bisq. It also counts eight outflows
   without recipient: the other participants' CoinJoin outputs.
 - Parents reached the Friend loan.
-- Kraken account reached Phoenix and Lightning channels.
+- Kraken account reached Phoenix, Wallet of Satoshi and Lightning channels.
 - The unlabelled inflow shows as its own source with one unlabelled payment.
 
 **9. Flow view.** Open **Graph**. Without a selection, Flow starts from the
@@ -369,6 +389,21 @@ the import, open **Add wallet**, switch to **LND / Umbrel** and load
 `test-data/umbrel-lnd-accounts.json`. In this workspace the review marks the
 three accounts as already present and lists the channel key family as left
 out; in a new testnet4 workspace it creates the same three wallets.
+
+## Checking the deep search by hand
+
+The test workspace has no backend, so **Search deeper** in **Possible own
+wallets** is disabled there; the e2e browser tests do not cover it either. The
+search is covered by unit tests against a synthetic chain
+(`tests/fixtures/deep-search-chain.ts`) and through the session read path with
+a fake proxy (`usePossibleOwnWalletsDeepSearch.test.tsx`). To check it by hand
+against your own testnet4 node: add two wallets, send from the first to an
+address of a third wallet you do not add, forward from there to a second
+address of that wallet and on to the second wallet, then refresh both wallets without opening their transactions in Flow, which
+would load the middle transaction as input context.
+**Possible own wallets** shows nothing; **Start** with depth 2 finds one
+suggestion marked **Found by deep search** (2 hops), and **This is mine** loads
+the middle transaction. **Undo** removes it again.
 
 ## Changing the story
 

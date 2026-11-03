@@ -1,0 +1,476 @@
+import { formatBitcoinAmount } from '../../Formatting';
+import type { BridgeProvider } from '../Annotations/bridges';
+import type { BalanceCheck } from '../Counterparties/counterpartyRecords';
+import {
+  BLACK_BOX_KIND_NAMES,
+  blackBoxKind,
+  type BlackBoxKind,
+} from '../Counterparties/ownAccounts';
+import { counterpartyClass } from '../Counterparties/rampProfiles';
+import {
+  provenanceStatus,
+  transactionProvenanceStatus,
+  type ProvenanceResult,
+  type ProvenanceStatus,
+} from '../Provenance/provenance';
+import type { Workspace } from '../workspace';
+import { counterpartyLabel, receivedSats, type LedgerRow } from './ledger';
+import type { VenueAccount } from './tradeRecords';
+
+/**
+ * Black boxes: the user's own accounts outside their on-chain wallets (exchange accounts,
+ * Lightning, Liquid, ecash and other custodial wallets). Each is an `own-account` counterparty,
+ * optionally with a venue account in Trades. Only what crosses the chain is seen: deposits
+ * from the wallets, withdrawals into them, swaps and pegs linked through the account, and
+ * trades booked on its venue account. Balances the user read in the account explain the rest
+ * as spent or received inside. Pure: derived from the workspace, the ledger and provenance.
+ */
+
+export type AccountMovementKind =
+  'buy' | 'sell' | 'fee' | 'deposit' | 'withdrawal' | 'spent-inside' | 'received-inside';
+
+export interface AccountMovement {
+  /** Trade ID, `tx:<txid>` for an on-chain movement no trade describes, or `check:<date>`
+   * for what a recorded balance says happened inside. */
+  id: string;
+  kind: AccountMovementKind;
+  /** Milliseconds since the epoch; absent for an unconfirmed or unplaced transaction. */
+  time?: number;
+  /** Signed change of the account balance in sats. */
+  sats: number;
+  /** BTC fee charged on top, in sats (already included in `sats`). */
+  feeSats?: number;
+  txid?: string;
+  tradeId?: string;
+  /** Moved through a confirmed link (a swap or peg) that names this account. */
+  bridgeId?: string;
+  provider?: BridgeProvider;
+  /** The recorded balance an inside movement comes from. */
+  checkDate?: string;
+}
+
+export interface BalanceCheckResult {
+  check: BalanceCheck;
+  /** End of the recorded day, in milliseconds. */
+  time: number;
+  /** Balance the movements give at that time, from the previous recorded balance on. */
+  derivedSats: number;
+  /** Recorded less derived when negative: paid from the account without crossing the chain. */
+  spentInsideSats: number;
+  /** Recorded less derived when positive: received inside, such as Lightning payments. */
+  receivedInsideSats: number;
+  /** After this balance, more left the account than it and later deposits explain. */
+  overdrawnAfter: boolean;
+}
+
+export type BlackBoxIssue =
+  /** A withdrawal came before enough was deposited or recorded. */
+  | 'withdrawal-before-deposit'
+  /** Trades without a BTC amount: the balance is incomplete. */
+  | 'unknown-amounts'
+  /** A link through the account names a payment that is not loaded. */
+  | 'unloaded-link'
+  /** A recorded balance is followed by more withdrawals than it covers. */
+  | 'inconsistent-balance';
+
+export interface BlackBox {
+  /** The account's own-account counterparty. */
+  counterpartyId: string;
+  /** Venue account in Trades, when trades are booked on the account. */
+  account?: VenueAccount;
+  name: string;
+  kind: BlackBoxKind;
+  /** The user chose the kind; otherwise it is derived from the name. */
+  kindChosen: boolean;
+  /** Every movement in time order, with inside movements from recorded balances. */
+  movements: AccountMovement[];
+  /** Balance after each placed movement, for a chart. */
+  series: { time: number; balanceSats: number }[];
+  boughtSats: number;
+  soldSats: number;
+  depositedSats: number;
+  /** Including BTC withdrawal fees. */
+  withdrawnSats: number;
+  /** BTC fees the records name. */
+  feeSats: number;
+  /** Deposits and buys. */
+  inSats: number;
+  /** Withdrawals (with their fees), sells and fee charges. */
+  outSats: number;
+  /** In less out, from on-chain movements and trades alone. */
+  netSats: number;
+  spentInsideSats: number;
+  receivedInsideSats: number;
+  /** Current balance: the latest recorded balance plus what moved after it. */
+  balanceSats: number;
+  checks: BalanceCheckResult[];
+  /** Class of what comes out: the venue's own class combined with every deposit's. */
+  status: ProvenanceStatus;
+  /** More left than the records explain at some point. */
+  overdrawn: boolean;
+  unknownAmounts: number;
+  issues: BlackBoxIssue[];
+  /** Some movement is missing or unknown, so the balance may be wrong. */
+  incomplete: boolean;
+}
+
+type BoxWorkspace = Pick<Workspace, 'annotations' | 'counterparties' | 'trades' | 'chainData'>;
+
+const blockTime = (workspace: BoxWorkspace, txid: string) => {
+  const time = workspace.chainData.transactions[txid]?.status?.blocktime;
+  return time === undefined ? undefined : time * 1000;
+};
+const endOfDay = (date: string) => Date.parse(`${date}T23:59:59.999Z`);
+const byTime = (a: AccountMovement, b: AccountMovement) =>
+  (a.time ?? Number.POSITIVE_INFINITY) - (b.time ?? Number.POSITIVE_INFINITY) ||
+  a.id.localeCompare(b.id);
+
+/** Movements of one account from trades, pooled payments and receipts, and links through it. */
+function chainAndTradeMovements(
+  workspace: BoxWorkspace,
+  counterpartyId: string,
+  account: VenueAccount | undefined,
+  rows: readonly LedgerRow[],
+  provenance: ProvenanceResult | undefined,
+): { movements: AccountMovement[]; unknownAmounts: number; unloadedLink: boolean } {
+  const movements: AccountMovement[] = [];
+  const tradeTxids = new Set<string>();
+  let unknownAmounts = 0;
+  for (const row of account ? rows : []) {
+    if (row.accountId !== account!.id || !row.kind) continue;
+    if (row.trade.txid) tradeTxids.add(row.trade.txid);
+    const fee = row.feeSats ?? 0;
+    if (row.kind !== 'fee' && row.sats === undefined) {
+      unknownAmounts++;
+      continue;
+    }
+    const sats = row.sats ?? 0;
+    // Buys and deposits credit the BTC amount; sells and withdrawals debit it plus a BTC fee.
+    const change =
+      row.kind === 'buy' || row.kind === 'deposit'
+        ? sats
+        : row.kind === 'fee'
+          ? -fee
+          : -(sats + fee);
+    movements.push({
+      id: row.id,
+      kind: row.kind,
+      time: row.time,
+      sats: change,
+      ...(fee ? { feeSats: fee } : {}),
+      ...(row.trade.txid ? { txid: row.trade.txid } : {}),
+      tradeId: row.id,
+    });
+  }
+  if (!provenance) return { movements, unknownAmounts, unloadedLink: false };
+  // Links through this account: their payments are deposits, their inflows withdrawals.
+  const linkedOutputs = new Map<string, { bridgeId: string; provider: BridgeProvider }>();
+  const linkedInflows = new Map<string, { bridgeId: string; provider: BridgeProvider }>();
+  for (const bridge of workspace.annotations.bridges ?? []) {
+    if (bridge.viaCounterpartyId !== counterpartyId) continue;
+    const via = { bridgeId: bridge.id, provider: bridge.provider };
+    for (const id of bridge.outflowOutputIds) linkedOutputs.set(id, via);
+    for (const id of bridge.inflowTransactionIds) linkedInflows.set(id, via);
+  }
+  const seenOutputs = new Set<string>();
+  for (const transaction of provenance.transactions.values()) {
+    const txid = transaction.transactionId;
+    if (tradeTxids.has(txid)) continue;
+    const time = blockTime(workspace, txid);
+    let deposited = 0;
+    let via: { bridgeId: string; provider: BridgeProvider } | undefined;
+    for (const output of transaction.externalOutputs) {
+      const link = linkedOutputs.get(output.outputId);
+      if (link) {
+        seenOutputs.add(output.outputId);
+        via ??= link;
+      }
+      if (link || (output.payable && output.recipientIds.includes(counterpartyId)))
+        deposited += output.valueSats;
+    }
+    if (deposited)
+      movements.push({
+        id: `tx:${txid}`,
+        kind: 'deposit',
+        time,
+        sats: deposited,
+        txid,
+        ...via,
+      });
+    const linkIn = linkedInflows.get(txid);
+    if (
+      transaction.kind === 'inflow' &&
+      (linkIn || transaction.assignedSenderIds.includes(counterpartyId))
+    )
+      movements.push({
+        id: `tx:${txid}`,
+        kind: 'withdrawal',
+        time,
+        sats: -receivedSats(provenance, transaction),
+        txid,
+        ...linkIn,
+      });
+  }
+  return {
+    movements,
+    unknownAmounts,
+    unloadedLink: [...linkedOutputs.keys()].some((id) => !seenOutputs.has(id)),
+  };
+}
+
+/**
+ * Apply recorded balances. Between two recorded balances the movements run from the first;
+ * the difference to the second happened inside. A receipt inside is placed at the start of its
+ * stretch and a payment inside at its end, the order that keeps the balance from going below
+ * zero; when it still does, more left than the records explain and the stretch is flagged.
+ */
+function reconcile(movements: AccountMovement[], checks: readonly BalanceCheck[]) {
+  const placed = movements.filter((entry) => entry.time !== undefined).sort(byTime);
+  const unplaced = movements.filter((entry) => entry.time === undefined).sort(byTime);
+  const sorted = [...checks].sort((a, b) => a.date.localeCompare(b.date));
+  const results: BalanceCheckResult[] = [];
+  const out: AccountMovement[] = [];
+  const series: { time: number; balanceSats: number }[] = [];
+  let beforeDeposit = false;
+  let overdrawn = false;
+  let start = 0;
+  let index = 0;
+  for (let stretch = 0; stretch <= sorted.length; stretch++) {
+    const check = sorted[stretch];
+    const until = check ? endOfDay(check.date) : Number.POSITIVE_INFINITY;
+    const members: AccountMovement[] = [];
+    while (index < placed.length && placed[index].time! <= until) members.push(placed[index++]);
+    if (!check) members.push(...unplaced);
+    const derived = members.reduce((sum, entry) => sum + entry.sats, start);
+    const difference = check ? check.sats - derived : 0;
+    let balance = start;
+    if (difference > 0) {
+      // Received inside: at the start of the stretch.
+      const time = stretch ? endOfDay(sorted[stretch - 1].date) : (members[0]?.time ?? until);
+      balance += difference;
+      out.push({
+        id: `check:${check.date}`,
+        kind: 'received-inside',
+        time,
+        sats: difference,
+        checkDate: check.date,
+      });
+      series.push({ time, balanceSats: balance });
+    }
+    let dipped = false;
+    for (const entry of members) {
+      balance += entry.sats;
+      dipped ||= balance < 0;
+      out.push(entry);
+      if (entry.time !== undefined) series.push({ time: entry.time, balanceSats: balance });
+    }
+    if (difference < 0) {
+      out.push({
+        id: `check:${check.date}`,
+        kind: 'spent-inside',
+        time: until,
+        sats: difference,
+        checkDate: check.date,
+      });
+      balance += difference;
+      series.push({ time: until, balanceSats: balance });
+    }
+    overdrawn ||= dipped;
+    if (dipped) {
+      if (stretch === 0) beforeDeposit = true;
+      else results[stretch - 1].overdrawnAfter = true;
+    }
+    if (check)
+      results.push({
+        check,
+        time: until,
+        derivedSats: derived,
+        spentInsideSats: Math.max(0, -difference),
+        receivedInsideSats: Math.max(0, difference),
+        overdrawnAfter: false,
+      });
+    start = check ? check.sats : balance;
+  }
+  return { movements: out, series, checks: results, balanceSats: start, beforeDeposit, overdrawn };
+}
+
+/** Every own account (an `own-account` counterparty, or one with a venue account), in name
+ * order. `rows` are the trade ledger's rows; without provenance only trades count. */
+export function blackBoxes(
+  workspace: BoxWorkspace,
+  rows: readonly LedgerRow[],
+  provenance: ProvenanceResult | undefined,
+): BlackBox[] {
+  const accounts = new Map(
+    (workspace.trades?.venueAccounts ?? []).map((account) => [account.counterpartyId, account]),
+  );
+  const ids = [
+    ...new Set([
+      ...(workspace.counterparties?.definitions ?? [])
+        .filter((party) => party.rampKind === 'own-account')
+        .map((party) => party.id),
+      ...accounts.keys(),
+    ]),
+  ];
+  return ids
+    .map((counterpartyId) =>
+      blackBox(workspace, counterpartyId, accounts.get(counterpartyId), rows, provenance),
+    )
+    .sort(
+      (a, b) => a.name.localeCompare(b.name) || a.counterpartyId.localeCompare(b.counterpartyId),
+    );
+}
+
+function blackBox(
+  workspace: BoxWorkspace,
+  counterpartyId: string,
+  account: VenueAccount | undefined,
+  rows: readonly LedgerRow[],
+  provenance: ProvenanceResult | undefined,
+): BlackBox {
+  const party = workspace.counterparties?.definitions.find((entry) => entry.id === counterpartyId);
+  const raw = chainAndTradeMovements(workspace, counterpartyId, account, rows, provenance);
+  const reconciled = reconcile(raw.movements, party?.balanceChecks ?? []);
+  const total = (...kinds: AccountMovementKind[]) =>
+    reconciled.movements.reduce(
+      (sum, entry) => sum + (kinds.includes(entry.kind) ? Math.abs(entry.sats) : 0),
+      0,
+    );
+  const boughtSats = total('buy');
+  const soldSats = total('sell');
+  const depositedSats = total('deposit');
+  const withdrawnSats = total('withdrawal');
+  const inSats = boughtSats + depositedSats;
+  const outSats = soldSats + withdrawnSats + total('fee');
+  // The venue's class (KYC venue: every withdrawal is KYC) plus what was deposited.
+  const venue = counterpartyClass(workspace, counterpartyId);
+  // An untagged account passes deposits through; what was bought there has no class.
+  const combined = {
+    kyc: venue === 'kyc',
+    noKyc: venue === 'noKyc',
+    unclassified: !venue && boughtSats > 0,
+  };
+  for (const entry of reconciled.movements) {
+    if (entry.kind !== 'deposit' || !entry.txid || !provenance) continue;
+    const status = transactionProvenanceStatus(provenance, entry.txid, 'sent');
+    combined.kyc ||= status === 'kyc' || status === 'kyc+unknown' || status === 'mixed';
+    combined.noKyc ||= status === 'nokyc' || status === 'nokyc+unknown' || status === 'mixed';
+    combined.unclassified ||= !status || status === 'unknown' || status.endsWith('+unknown');
+  }
+  if (venue) combined.unclassified = false;
+  const issues: BlackBoxIssue[] = [];
+  if (reconciled.beforeDeposit) issues.push('withdrawal-before-deposit');
+  if (raw.unknownAmounts) issues.push('unknown-amounts');
+  if (raw.unloadedLink) issues.push('unloaded-link');
+  if (reconciled.checks.some((check) => check.overdrawnAfter)) issues.push('inconsistent-balance');
+  const { kind, chosen } = blackBoxKind(workspace, counterpartyId);
+  return {
+    counterpartyId,
+    ...(account ? { account } : {}),
+    name: counterpartyLabel(workspace, counterpartyId) ?? 'Unnamed account',
+    kind,
+    kindChosen: chosen,
+    movements: reconciled.movements,
+    series: reconciled.series,
+    boughtSats,
+    soldSats,
+    depositedSats,
+    withdrawnSats,
+    feeSats: reconciled.movements.reduce((sum, entry) => sum + (entry.feeSats ?? 0), 0),
+    inSats,
+    outSats,
+    netSats: inSats - outSats,
+    spentInsideSats: total('spent-inside'),
+    receivedInsideSats: total('received-inside'),
+    balanceSats: reconciled.balanceSats,
+    checks: reconciled.checks,
+    status: provenanceStatus(combined),
+    overdrawn: reconciled.overdrawn,
+    unknownAmounts: raw.unknownAmounts,
+    issues,
+    incomplete: issues.length > 0,
+  };
+}
+
+// ---- Interface for the Flow graph ----------------------------------------------------------
+
+/** One lane per black box, for a graph that draws each account beside the wallets. */
+export interface BlackBoxLane {
+  /** Stable lane ID: `box:<counterpartyId>`. */
+  id: string;
+  counterpartyId: string;
+  label: string;
+  kind: BlackBoxKind;
+  colour: string;
+  status: ProvenanceStatus;
+  incomplete: boolean;
+  /** Placed movements in time order; unplaced ones come last without a time. */
+  events: BlackBoxLaneEvent[];
+  /** One line: kind, in, out, inside and balance. */
+  summary: string;
+}
+
+export interface BlackBoxLaneEvent {
+  id: string;
+  time?: number;
+  /** `in` crosses into the account, `out` leaves it, `inside` stays inside it. */
+  direction: 'in' | 'out' | 'inside';
+  kind: AccountMovementKind;
+  /** Signed change of the balance in sats. */
+  sats: number;
+  /** Balance right after the event. */
+  balanceSats: number;
+  /** The on-chain transaction, for edges to the wallet lanes. */
+  txid?: string;
+  bridgeId?: string;
+}
+
+const btc = (sats: number) => formatBitcoinAmount(sats);
+
+/** A one-line description of a box. */
+export function blackBoxSummary(box: BlackBox): string {
+  const parts = [`${btc(box.inSats)} in`, `${btc(box.outSats)} out`];
+  if (box.spentInsideSats) parts.push(`${btc(box.spentInsideSats)} spent inside`);
+  if (box.receivedInsideSats) parts.push(`${btc(box.receivedInsideSats)} received inside`);
+  parts.push(`balance ${btc(box.balanceSats)}${box.incomplete ? ' (incomplete)' : ''}`);
+  return `${box.name}, ${BLACK_BOX_KIND_NAMES[box.kind].toLowerCase()}: ${parts.join(', ')}`;
+}
+
+/** Lanes for the Flow graph. `colors` maps each kind to the colour the renderer uses. */
+export function blackBoxLanes(
+  boxes: readonly BlackBox[],
+  colors: Readonly<Record<BlackBoxKind, string>>,
+): BlackBoxLane[] {
+  return boxes.map((box) => {
+    let balance = 0;
+    const events = box.movements.map((entry): BlackBoxLaneEvent => {
+      balance += entry.sats;
+      return {
+        id: entry.id,
+        ...(entry.time !== undefined ? { time: entry.time } : {}),
+        direction:
+          entry.kind === 'spent-inside' || entry.kind === 'received-inside'
+            ? 'inside'
+            : entry.sats >= 0
+              ? 'in'
+              : 'out',
+        kind: entry.kind,
+        sats: entry.sats,
+        balanceSats: balance,
+        ...(entry.txid ? { txid: entry.txid } : {}),
+        ...(entry.bridgeId ? { bridgeId: entry.bridgeId } : {}),
+      };
+    });
+    return {
+      id: `box:${box.counterpartyId}`,
+      counterpartyId: box.counterpartyId,
+      label: box.name,
+      kind: box.kind,
+      colour: colors[box.kind],
+      status: box.status,
+      incomplete: box.incomplete,
+      events,
+      summary: blackBoxSummary(box),
+    };
+  });
+}

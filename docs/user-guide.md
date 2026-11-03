@@ -308,7 +308,36 @@ choose the service and press **Link**. Nothing is linked automatically. A
 linked inflow inherits exactly those outflows and leaves the list, and the
 linked payment no longer needs a recipient.
 
-**Accounts and swaps** lists every inflow explained by an own account or a
+**Black boxes.** The top of **Accounts and swaps** has one card per own
+account: exchange accounts, Lightning wallets (Phoenix, Wallet of Satoshi,
+Breez, Zeus, Strike), Liquid wallets (Aqua, Blockstream Green, SideSwap),
+ecash (a Cashu mint, Fedimint) and other custodial wallets. Map Your Sats
+only sees what crosses the chain, so each account is a black box: deposits
+from your wallets, withdrawals into them, swaps and pegs linked through it and,
+for an exchange account with trades, the buys and sells booked there. Payments
+inside the account, such as Lightning or Liquid payments, stay out of sight.
+
+Each card shows the kind, the class of what comes out, what went in and out,
+the net, the balance and a small balance chart. **Deposits and withdrawals**
+lists the movements; **Add** there assigns a payment from your wallets as a
+deposit or a receipt as a withdrawal, for example a Lightning channel open as
+a deposit and a cooperative close as a withdrawal. **Recorded balances** takes
+the balance the account itself showed on a day (**Record balance**, with an
+optional note). The difference to what went in and out on chain counts as
+**Spent inside** (paid over Lightning, for example) or **Received inside**.
+When more left after a recorded balance than it and later deposits explain,
+that balance is marked; record another balance or add the missing deposit.
+**Add account** creates an account from a template or by name, the kind menu
+on a card changes its kind, and the graph button opens its transactions in
+Flow. Every change is one Undo step.
+
+For a swap or peg whose value sat in one of your accounts between the payment
+and the payout, such as L-BTC in Aqua between a peg-in and a peg-out, choose
+the account under **Through** on the linked inflow. The account then counts
+the linked payments as deposits and the payouts as withdrawals; the payouts
+still inherit exactly what the link says.
+
+**Coins that came back** lists every inflow explained by an own account or a
 link, with where it came from (such as **From Kraken**) and what was paid in,
 or **No deposits before this withdrawal** or **Source unknown**. **Unlink**
 removes a link.
@@ -360,6 +389,28 @@ later. Both decisions appear under **Decided**, where **Undo** removes them and
 the pencil renames a confirmed wallet. Inflow and outflow rows that a
 suggestion explains offer **This is mine** directly. A suggestion is a
 hypothesis, not proof of ownership.
+
+**Search deeper (uses your node)** finds transfers whose middle transactions
+are not loaded, for example wallet 1 to an old phone wallet and on to wallet 3
+when only wallets 1 and 3 are added. It follows the outside inputs of the
+payments your wallets received back through earlier transactions, asking only
+your own node, and stops at the same CoinJoins and large transactions. Choose
+how many levels to go back (1 to 4, 3 by default) and how many transactions it
+may fetch (3,000 by default), then press **Start**. It runs in the background
+while you keep working; **Pause** keeps its progress, also across locking and
+reopening the workspace, **Resume** continues and **Cancel** discards the run.
+The panel shows the depth, the transactions fetched and the connections found
+so far, and afterwards when the last search ran and how many suggestions it
+found. When your node has a spender index, the search also looks one step
+forward from your payments. Suggestions it found are marked **Found by deep
+search** with the number of hops on each path and are scored the same way as
+the others. **This is mine** on such a suggestion also loads its path
+transactions into the workspace; **Undo** reverses both. Fetched transactions
+that can no longer change are kept, encrypted with the workspace, so a second
+search is faster. The browser-only version has no node, so the panel is
+disabled there.
+
+![Possible own wallets with the Search deeper panel](screenshots/possible-own-wallets-deep-search.png)
 
 ### Trade details
 
@@ -592,7 +643,8 @@ its balance; withdrawals subtract their amount and fee. Linking a withdrawal to
 its inflow also names the account as the inflow's sender, so Provenance carries
 the account's class to the coins. **!** on an account means more left it than
 its recorded buys and deposits explain. Click an account to filter the table to
-it.
+it. **All black boxes** opens every own account, with recorded balances, in
+Provenance.
 
 **Payment accounts.** **Payment accounts** keeps a list of how you paid or were
 paid, such as cash, a bank account or a card. For a bank account only the last

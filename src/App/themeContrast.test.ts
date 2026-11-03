@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { BLACK_BOX_KIND_COLORS } from './Controls/Display/blackBoxKind';
 import { PROVENANCE_STATUS_COLORS } from './Controls/Display/provenanceStatus';
 import {
   DARK_COLORS,
@@ -52,6 +53,11 @@ const text = [
   'color-provenance-nokyc',
   'color-provenance-mixed',
   'color-provenance-unknown',
+  'color-box-exchange',
+  'color-box-lightning',
+  'color-box-liquid',
+  'color-box-ecash',
+  'color-box-custodial',
   'color-chip-ink',
 ];
 
@@ -83,6 +89,12 @@ describe.each(Object.entries(themes))('%s theme tokens', (theme, values) => {
     const drawn = PROVENANCE_STATUS_COLORS[theme as keyof typeof PROVENANCE_STATUS_COLORS];
     for (const status of ['kyc', 'nokyc', 'mixed', 'unknown'] as const)
       expect(values[`color-provenance-${status}`]).toBe(drawn[status]);
+  });
+
+  it('match the own-account kind colours handed to Flow', () => {
+    const drawn = BLACK_BOX_KIND_COLORS[theme as keyof typeof BLACK_BOX_KIND_COLORS];
+    for (const [kind, color] of Object.entries(drawn))
+      expect(values[`color-box-${kind}`]).toBe(color);
   });
 
   it('match the neutrals drawn in Flow', () => {

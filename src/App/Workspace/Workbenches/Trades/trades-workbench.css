@@ -714,3 +714,7 @@
 .trade-rejected li {
   display: grid;
 }
+.trades-workbench .trades-section-link {
+  margin-right: auto;
+  padding: 0;
+}

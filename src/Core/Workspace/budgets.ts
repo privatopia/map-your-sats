@@ -3,6 +3,7 @@ import { assertConnectionScanBudget } from './ConnectionScan/records';
 import { assertCounterpartyBudget } from './Counterparties/counterpartyRecords';
 import { assertTradeBudget } from './Trades/tradeRecords';
 import { assertGraphNodeBudget, assertHiddenNodeBudget } from './view';
+import { assertDeepSearchBudget } from './Provenance/possibleOwnWalletsDeepSearchRecords';
 
 import {
   assertWalletHistoryBudget,
@@ -141,6 +142,7 @@ export function assertWorkspaceBudget(data: unknown, validateScanBytes = false) 
     (data as { connectionScans?: unknown }).connectionScans,
     validateScanBytes,
   );
+  assertDeepSearchBudget((data as { deepSearch?: unknown }).deepSearch);
   assertTagBudget(raw.tags);
   assertCounterpartyBudget(document.counterparties);
   assertTradeBudget(document.trades);

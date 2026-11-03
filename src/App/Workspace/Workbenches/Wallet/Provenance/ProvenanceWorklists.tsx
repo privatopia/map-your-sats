@@ -15,6 +15,7 @@ import type {
 } from '../../../../../Core/Workspace/Provenance/provenance';
 import {
   BRIDGE_PROVIDER_NAMES,
+  setBridgeVia,
   unlinkInflow,
 } from '../../../../../Core/Workspace/Annotations/bridges';
 import { classifyProvenanceTag } from '../../../../../Core/Workspace/Provenance/provenance';
@@ -40,6 +41,7 @@ import {
 } from './provenanceView';
 import { LinkToOutflow } from './ProvenanceLinkPicker';
 import { OwnWalletHint } from './OwnWalletHint';
+import { BlackBoxList } from './BlackBoxes';
 
 export type { ProvenanceEditing } from './provenanceView';
 
@@ -748,12 +750,17 @@ export function BridgedList({
 }) {
   const { workspace, result } = editing;
   const [limit, setLimit] = useState(PAGE);
+  const headingId = useId();
   const rows = ordered([...result.bridges.values()], newestFirst);
   const shown = rows.slice(0, limit);
+  const ownAccounts = (workspace.counterparties?.definitions ?? []).filter(
+    (party) => party.rampKind === 'own-account',
+  );
   return (
     <section aria-label="Accounts and swaps">
+      <BlackBoxList editing={editing} />
       <div className="provenance-section-heading">
-        <span />
+        <h2 id={headingId}>Coins that came back</h2>
         {toolbar}
       </div>
       {!rows.length ? (
@@ -763,7 +770,7 @@ export function BridgedList({
         </p>
       ) : (
         <>
-          <ol className="provenance-list">
+          <ol className="provenance-list" aria-labelledby={headingId}>
             {shown.map((bridge) => {
               const transaction = result.transactions.get(bridge.transactionId);
               const label = `inflow ${short(bridge.transactionId)}`;
@@ -789,6 +796,33 @@ export function BridgedList({
                   </div>
                   <div className="provenance-row-fields">
                     <BridgeVia editing={editing} bridge={bridge} />
+                    {bridge.kind === 'link' && ownAccounts.length > 0 && (
+                      <label className="provenance-field provenance-via">
+                        <span className="provenance-field-label">Through</span>
+                        <select
+                          aria-label={`Own account between the payment and ${label}`}
+                          value={
+                            workspace.annotations.bridges?.find(
+                              (entry) => entry.id === bridge.bridgeId,
+                            )?.viaCounterpartyId ?? ''
+                          }
+                          disabled={!editing.active || editing.busy}
+                          onChange={(event) => {
+                            const via = event.target.value || undefined;
+                            editing.onChange((current) =>
+                              setBridgeVia(current, bridge.bridgeId!, via),
+                            );
+                          }}
+                        >
+                          <option value="">No own account</option>
+                          {ownAccounts.map((party) => (
+                            <option key={party.id} value={party.id}>
+                              {counterpartyName(workspace, party.id)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     {bridge.kind === 'link' && (
                       <button
                         className="text-button"

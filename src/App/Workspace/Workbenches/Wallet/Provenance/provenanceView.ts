@@ -4,7 +4,10 @@ import type {
 } from '../../../../../Core/Workspace/Provenance/provenance';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import type { FiatRecords } from '../../../../../Core/Workspace/Annotations/fiat';
-import type { PossibleOwnWalletResult } from '../../../../../Core/Workspace/Provenance/possibleOwnWallets';
+import type {
+  PossibleOwnWallet,
+  PossibleOwnWalletResult,
+} from '../../../../../Core/Workspace/Provenance/possibleOwnWallets';
 import {
   unknownWalletId,
   unknownWalletName,
@@ -32,6 +35,8 @@ export interface ProvenanceEditing {
   onOpenRecord: (ids: string[], presentation: 'show' | 'inspect') => void;
   /** Suggested possible own wallets, for worklist hints. */
   possible?: PossibleOwnWalletResult;
+  /** Confirms a deep search suggestion and loads its path transactions in one Undo step. */
+  confirmWithPath?: (cluster: PossibleOwnWallet, name?: string) => boolean;
 }
 
 export function transactionDate(workspace: Pick<Workspace, 'chainData'>, txid: string): string {
