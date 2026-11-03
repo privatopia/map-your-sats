@@ -6,7 +6,7 @@ import {
   recentAddressUtxos,
   shouldLoadAddressHistory,
 } from './addressHistory';
-import { paginateAddressHistorySections } from '../TransactionFlow/addressHistorySections';
+import { paginateAddressHistorySections } from './addressHistorySections';
 import { addressToScriptHash } from '../../../../../Core/Bitcoin';
 import { createWorkspace } from '../../../../../Core/Workspace/createWorkspace';
 import type { Transaction } from '../../../../../Core/ChainData';

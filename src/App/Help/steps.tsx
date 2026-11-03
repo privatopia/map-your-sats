@@ -41,7 +41,6 @@ export interface TourStep {
     panel?: GraphMobilePanel;
     leftTab?: GraphLeftTab;
     rightTab?: 'inspect';
-    flowOpen?: boolean;
   };
 }
 
@@ -198,15 +197,12 @@ export const WORKBENCH_TOUR: readonly TourStep[] = [
   },
   {
     id: 'flow',
-    label: 'Transaction flow',
+    label: 'Following coins',
     title: 'Follow an output into its next transaction',
     icon: GitBranch,
-    target: '[data-tour="transaction-flow"]',
-    fallbackTarget: '[data-tour="graph-stage"]',
-    view: { panel: 'graph', flowOpen: true },
-    missingTargetText:
-      'Select a loaded transaction or output after the tour to open its transaction flow panel.',
-    text: 'The transaction flow panel lines up inputs and outputs next to their transaction. Select an output and follow its spending arrow, or select an input to jump to the transaction that created it.',
+    target: '[data-tour="graph-stage"]',
+    view: { panel: 'graph' },
+    text: 'Click a transaction in Flow to open its box with its inputs and outputs. The arrow beside an output follows those coins into the transaction that spent them; the one beside an input goes back to the transaction that created it.',
     tip: 'A spending link points to an exact outpoint, so it is solid. Working out which other output carries the same funds onward is an inference though, especially through a CoinJoin.',
   },
   {
@@ -220,7 +216,7 @@ export const WORKBENCH_TOUR: readonly TourStep[] = [
     view: { panel: 'right', rightTab: 'inspect' },
     missingTargetText:
       'Select an entity after the tour to see its label, notes and icon controls in the Inspector.',
-    text: 'Give any selected address, output or transaction a label, a note and an icon. The pencils in the transaction flow panel open the same editor.',
+    text: 'Give any selected address, output or transaction a label, a note and an icon.',
     tip: 'Use the note to say where a claim came from. Keep a guess like “possible exchange deposit” clearly separate from a verified transaction fact. Everything saves automatically as you go.',
   },
   {

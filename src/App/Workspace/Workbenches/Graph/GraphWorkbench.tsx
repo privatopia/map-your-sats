@@ -1,7 +1,5 @@
 import { lazy, Suspense, useLayoutEffect, useRef } from 'react';
 import { GitBranch, LoaderCircle, Plus } from 'lucide-react';
-import { FlowPanel } from './TransactionFlow/FlowPanel';
-import { applyBatchIcon } from '../../../../Core/Workspace/Annotations/batchMetadata';
 import type { WorkspaceController } from '../../useWorkspace';
 import { InspectorPanel } from './InspectorPanel';
 import { EntitiesPanel } from './EntitiesPanel';
@@ -20,19 +18,13 @@ export function GraphWorkbench({
 }) {
   const {
     activeWorkspace,
-    edit,
-    operation: workspaceOperation,
     viewOwner,
-    tour,
-    annotations,
-    chainDataDisabledReason,
     dialogs,
     connected,
     shownWorkbench,
     graphWorkspaceRef,
     workbenchEntry,
   } = workspace;
-  const operation = workspaceOperation.status;
   const graphStageRef = useRef<HTMLElement>(null);
   const inspectorRef = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -52,26 +44,8 @@ export function GraphWorkbench({
     mobile: shownMobilePanel,
     left: { collapsed: leftPanelCollapsed },
     right: { collapsed: rightPanelCollapsed },
-    flow: shownFlowPanel,
-    setFlowPanel,
   } = workspace.graph.panels;
-  const { flowInputs, scanTargets: connectionScanTargets } = workspace.graph;
-  const { utxoObservation: walletUtxoObservation, selected: selectedWallet } = workspace.wallet;
-  const { batch: selection, select } = workspace.selection;
-  const { selected, renderEntityMetadata } = workspace.graph.projection;
-  const {
-    history: addressHistory,
-    balance: addressBalance,
-    utxos: addressUtxos,
-    historyLoad: addressHistoryLoad,
-    actions: {
-      openHistory: openAddressHistory,
-      loadUtxos: loadAddressUtxos,
-      openHistoryTransaction: openAddressHistoryTransaction,
-    },
-  } = workspace.graph.address;
-  const { expand } = workspace.graph.navigation;
-  const { setEntityHidden, editNode } = workspace.graph.actions;
+  const { selected } = workspace.graph.projection;
   const emptyWorkspace =
     !!activeWorkspace && !selected && !Object.keys(activeWorkspace.chainData.transactions).length;
   if (!activeWorkspace) return null;
@@ -92,47 +66,6 @@ export function GraphWorkbench({
         tabIndex={-1}
       >
         <div className="graph-stage-content">
-          {viewOwner === activeWorkspace.id && (
-            <FlowPanel
-              walletUtxoObservation={walletUtxoObservation}
-              key={activeWorkspace.id}
-              state={shownFlowPanel}
-              onStateChange={(transactionFlow) => !tour.step && setFlowPanel(transactionFlow)}
-              renderMetadata={renderEntityMetadata}
-              onSmallAmountThresholdChange={(flowAmountThreshold) =>
-                edit(
-                  (current) => ({
-                    ...current,
-                    view: { ...current.view, flowAmountThreshold },
-                  }),
-                  false,
-                )
-              }
-              workspace={activeWorkspace}
-              selectedWallet={selectedWallet}
-              addressHistory={addressHistory}
-              addressHistoryLoad={addressHistoryLoad}
-              addressBalance={addressBalance}
-              addressUtxos={addressUtxos}
-              onLoadAddressHistory={openAddressHistory}
-              onLoadAddressUtxos={loadAddressUtxos}
-              onOpenAddressHistoryTransaction={openAddressHistoryTransaction}
-              selected={selected}
-              selection={connectionScanTargets.picking ? undefined : selection}
-              hiddenNodeIds={activeWorkspace.view.hiddenNodeIds}
-              graphNodeIds={activeWorkspace.view.graphNodeIds}
-              onSetHidden={setEntityHidden}
-              {...flowInputs}
-              onSelect={select}
-              onEdit={editNode}
-              onApplyTags={annotations.changeTags}
-              onSetIcon={(id, icon) => edit((current) => applyBatchIcon(current, [id], icon, true))}
-              onTrace={(direction, id) => void expand(direction, id)}
-              disabledReason={
-                operation ? 'Wait for the current operation to finish.' : chainDataDisabledReason
-              }
-            />
-          )}
           <div className="graph-renderer-region">
             {emptyWorkspace ? (
               <div className="graph-empty">

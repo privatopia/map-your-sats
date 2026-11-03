@@ -786,6 +786,19 @@ small,
 .show-right .graph-stage {
   display: none;
 }
+.graph-stage-content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.graph-renderer-region {
+  position: relative;
+  flex: 1;
+  min-height: 150px;
+  overflow: hidden;
+}
 .panel-tabs {
   position: relative;
   display: flex;
@@ -2023,30 +2036,6 @@ small,
     gap: 5px;
   }
 }
-
-/* Amount filtering in the transaction flow panel. */
-.small-amount-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-.small-amount-control select {
-  width: auto;
-  min-width: 108px;
-  min-height: 32px;
-  padding: 4px 23px 4px 7px;
-  font-size: 11px;
-}
-.small-amount-control.is-active select {
-  color: var(--color-accent);
-  border-color: var(--color-accent);
-}
-.small-amount-restore {
-  min-height: 32px;
-  padding: 3px;
-  font-size: 11px;
-}
 .entity-browser .entity-row small {
   font-size: 11px;
   line-height: 1.45;
@@ -2074,22 +2063,6 @@ small,
   float: none;
   font-size: 11px;
   text-align: right;
-}
-.transaction-flow-amounts .small-amount-control select {
-  min-width: 100px;
-  min-height: 32px;
-  font-size: 11px;
-}
-.transaction-amount-recovery {
-  min-height: 26px;
-  width: auto;
-  white-space: nowrap;
-  padding: 2px 1px;
-}
-.amount-selection-badge {
-  color: var(--color-accent);
-  font-size: 11px;
-  white-space: normal;
 }
 
 /* The spotlight is a separate overlay, so targets keep their own stacking and layout. */

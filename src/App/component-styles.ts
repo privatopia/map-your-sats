@@ -8,7 +8,7 @@ import './dialogs.css';
 import './Controls/Metadata/metadata-editors.css';
 import './Workspace/Workbenches/Graph/TagsPanel/tags.css';
 import './Controls/Display/op-return-data.css';
-import './Workspace/Workbenches/Graph/TransactionFlow/flow-panel.css';
+import './Workspace/Workbenches/Graph/Address/address-history.css';
 import './Workspace/Selection/visibility.css';
 import './Controls/Metadata/icon-picker.css';
 import './Workspace/Selection/selection-toolbar.css';

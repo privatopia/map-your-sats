@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSmallAmount, omitAmountOrphans } from './smallAmounts';
+import { omitAmountOrphans } from './smallAmounts';
 import { filterGraph } from './Filters/graphFilters';
 import { createWorkspace } from '../../../../Core/Workspace/createWorkspace';
 import { parseWorkspace } from '../../../../Core/Workspace/Persistence';
@@ -22,13 +22,6 @@ const graph: GraphData = {
 const ids = (value: GraphData) => value.nodes.map((node) => node.id);
 
 describe('amount presentation', () => {
-  it('treats amounts at or below the threshold as small and keeps unknown values', () => {
-    expect(isSmallAmount(546, 546)).toBe(true);
-    expect(isSmallAmount(547, 546)).toBe(false);
-    expect(isSmallAmount(undefined, 546)).toBe(false);
-    expect(isSmallAmount(0, 0)).toBe(false);
-  });
-
   it('drops orphan scaffolding after an amount filter but keeps outputs and the selection', () => {
     const filtered = filterGraph(graph, { minSats: 100 });
     expect(ids(filtered)).not.toContain('out:a:0');

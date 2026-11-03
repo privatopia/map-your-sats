@@ -7,7 +7,6 @@ import type {
   GraphRightTab,
   TransactionFlowState,
 } from '../../../../Core/Workspace/view';
-import { openFlowPanel } from '../../GraphState/panelState';
 
 import type { WorkspaceOperations } from '../../../../Core/Workspace/Session/WorkspaceStore';
 
@@ -22,7 +21,6 @@ export interface GraphPanelPreview {
   panel?: GraphMobilePanel;
   leftTab?: GraphLeftTab;
   rightTab?: 'inspect';
-  flowOpen?: boolean;
 }
 
 /** Fully resolved panel state used while a workspace is open. */
@@ -42,7 +40,6 @@ export interface GraphPanels extends GraphPanelState {
   setLeftTab: (tab: GraphLeftTab) => void;
   setRightTab: (tab: GraphRightTab) => void;
   setMobilePanel: (panel: GraphMobilePanel) => void;
-  setFlowPanel: (state: TransactionFlowState) => void;
   toggleLeftPanel: () => void;
   toggleRightPanel: () => void;
   toggleSidePanels: () => void;
@@ -100,7 +97,7 @@ export function graphPanelsInView(
           : saved.right.tab),
       collapsed: previewing ? false : saved.right.collapsed,
     },
-    flow: preview?.flowOpen ? openFlowPanel(saved.flow) : saved.flow,
+    flow: saved.flow,
     mobile: preview?.panel ?? saved.mobile,
   };
 }
@@ -139,7 +136,6 @@ export function useGraphPanels({
         setPanels((current) => ({ ...current, right: { ...current.right, tab } })),
       setMobilePanel: (mobile: GraphMobilePanel) =>
         setPanels((current) => ({ ...current, mobile })),
-      setFlowPanel: (flow: TransactionFlowState) => setPanels((current) => ({ ...current, flow })),
       toggleLeftPanel: () =>
         setPanels((current) => ({
           ...current,

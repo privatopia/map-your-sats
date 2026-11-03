@@ -76,7 +76,6 @@ for (const theme of ['light', 'dark'] as const) {
     await unknowns.getByRole('button', { name: 'Next unknown' }).click();
     const quickLabel = page.getByTestId('quick-label');
     await expect(quickLabel).toBeVisible();
-    await page.getByRole('button', { name: 'Collapse flow panel' }).click();
     // A closed legend leaves the centred transaction in full view
     await page.getByRole('button', { name: 'Legend', expanded: true }).click();
     await expect(page.getByTestId('node-attention').first()).toBeVisible();

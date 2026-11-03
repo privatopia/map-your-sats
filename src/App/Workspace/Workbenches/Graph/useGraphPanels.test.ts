@@ -27,14 +27,14 @@ describe('graph panel state', () => {
 
     expect(
       graphPanelsInView(saved, {
-        preview: { panel: 'graph', leftTab: 'entities', flowOpen: true },
+        preview: { panel: 'graph', leftTab: 'entities' },
         previewing: true,
         hasSelectedWallet: true,
       }),
     ).toEqual({
       left: { tab: 'entities', collapsed: false },
       right: { tab: 'scan', collapsed: false },
-      flow: { height: 'expanded', transactionId: 'txid' },
+      flow: { height: 'collapsed', transactionId: 'txid' },
       mobile: 'graph',
     });
     expect(saved).toEqual({

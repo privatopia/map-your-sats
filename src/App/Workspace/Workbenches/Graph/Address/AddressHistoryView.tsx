@@ -1,5 +1,5 @@
 import { useState, useRef, type ReactNode, type RefObject } from 'react';
-import { Box, Bookmark, Layers } from 'lucide-react';
+import { Box, Bookmark } from 'lucide-react';
 import { Amount } from '../../../../Controls/Display/Amount';
 import { ResponsiveIdentifier } from '../../../../Controls/Display/ResponsiveIdentifier';
 import {
@@ -7,20 +7,16 @@ import {
   TransactionTimestampWithFee,
 } from '../../../../Controls/Display/TransactionBlockTime';
 import { transactionStatus } from '../../../../Controls/Display/transactionStatus';
-import { type AddressHistory } from '../Address/addressHistory';
-import { addressBalanceSats } from '../../../../../Core/ChainData/observations';
+import { type AddressHistory } from './addressHistory';
 import { paginateAddressHistorySections } from './addressHistorySections';
 import { formatLocalTimestamp } from '../../../../Controls/Display/transactionTime';
 import { transactionReference } from '../../../../../Core/Workspace/entityReferences';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
-import type {
-  AddressBalanceObservation,
-  AddressUtxoObservation,
-} from '../../../../../Core/ChainData';
+import type { AddressUtxoObservation } from '../../../../../Core/ChainData';
 import type { GraphNode } from '../../../GraphState/types';
 import type { Feedback } from '../../../../feedback';
 
-export interface FlowPanelAddressViewProps {
+export interface AddressHistoryViewProps {
   workspace: Workspace;
   selected?: GraphNode;
   disabledReason?: string;
@@ -32,7 +28,6 @@ export interface FlowPanelAddressViewProps {
     total: number;
     error?: Feedback;
   };
-  addressBalance?: AddressBalanceObservation;
   addressUtxos?: AddressUtxoObservation;
   onLoadAddressHistory?: (force?: boolean) => void;
   onLoadAddressUtxos?: (force?: boolean) => void;
@@ -88,64 +83,29 @@ function AddressHistorySection<T>({
   );
 }
 
-/** The address view's title bar contribution. */
-/** The address view's title bar, which it owns end to end. */
-/** The address view's header, which it owns end to end. */
-export function AddressFlowHeader({
-  nodeId,
-  annotation,
-  addressHistory,
-  addressHistoryLoad: load,
-  addressBalance,
-}: Pick<FlowPanelAddressViewProps, 'addressHistory' | 'addressHistoryLoad' | 'addressBalance'> & {
-  nodeId: string;
-  annotation?: { icon?: string; bookmarked?: boolean };
-}) {
-  return (
-    <span className="flow-panel-header">
-      <span className="flow-panel-title">
-        <Layers size={16} aria-hidden="true" />
-        {annotation?.icon && (
-          <span
-            className="flow-panel-title-annotation"
-            role="img"
-            aria-label={`Annotation icon: ${annotation.icon}`}
-          >
-            {annotation.icon}
-          </span>
-        )}
-        {annotation?.bookmarked && (
-          <Bookmark size={14} className="flow-panel-title-bookmark" aria-label="Bookmarked" />
-        )}
-        <span>Address</span>
-        <code title={nodeId.replace(/^addr:/, '')}>
-          <ResponsiveIdentifier value={nodeId} preferFull />
-        </code>
-      </span>
-      <small>
-        {load?.error
-          ? 'Address history unavailable'
-          : load?.phase === 'history'
-            ? 'Checking address history…'
-            : load?.phase === 'details'
-              ? `Loading history ${load.done}/${load.total}`
-              : load?.phase === 'balance'
-                ? 'Checking address balance…'
-                : addressHistory
-                  ? `${addressHistory.knownCount} known transactions`
-                  : 'History not loaded'}
-        {addressHistory && (
-          <>
-            {' · Balance '}
-            <Amount value={addressBalanceSats(addressBalance)} unknown="Unknown" />
-          </>
-        )}
-      </small>
-    </span>
-  );
+/** How far the address history has loaded, in one line. */
+function historyStatus(
+  history: AddressHistoryViewProps['addressHistory'],
+  load: AddressHistoryViewProps['addressHistoryLoad'],
+) {
+  return load?.error
+    ? 'Address history unavailable'
+    : load?.phase === 'history'
+      ? 'Checking address history…'
+      : load?.phase === 'details'
+        ? `Loading history ${load.done}/${load.total}`
+        : load?.phase === 'balance'
+          ? 'Checking address balance…'
+          : history
+            ? `${history.knownCount} known transactions`
+            : 'History not loaded';
 }
 
-export function FlowPanelAddressView({ panel }: { panel: FlowPanelAddressViewProps }) {
+/**
+ * The selected address's transactions and unspent outputs, loaded from the node on request.
+ * Shown in the Inspector under the address details.
+ */
+export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }) {
   const {
     workspace,
     selected,
@@ -424,7 +384,10 @@ export function FlowPanelAddressView({ panel }: { panel: FlowPanelAddressViewPro
     );
   };
   return (
-    <div className="flow-panel-body">
+    <div className="address-history-panel">
+      <p className="address-history-status small muted" role="status">
+        {historyStatus(panel.addressHistory, loading)}
+      </p>
       <div className="address-history-view" aria-label="Address history">
         <div className="address-history-sticky">
           <div className="address-history-header">
