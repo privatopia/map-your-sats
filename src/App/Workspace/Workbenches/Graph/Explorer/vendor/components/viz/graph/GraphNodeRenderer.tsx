@@ -112,11 +112,14 @@ type GraphNodeRendererProps = Omit<NodeLabelAnnotationProps, 'node'> & {
   /** Ports the open node lists, and a callback that lists all of them. */
   openPorts?: PortView;
   onShowAllPorts?: (txid: string) => void;
+  /** Why an input or output cannot be followed now, e.g. it needs the node. */
+  followBlocked?: (txid: string, side: 'input' | 'output', index: number) => string | undefined;
 };
 
 export function GraphNodeRenderer({
   openPorts,
   onShowAllPorts,
+  followBlocked,
   node,
   graphNodes,
   edges,
@@ -299,6 +302,7 @@ export function GraphNodeRenderer({
           }
           atCapacity={atCapacity}
           ports={openPorts}
+          followBlocked={followBlocked}
           onShowAllPorts={onShowAllPorts ? () => onShowAllPorts(node.txid) : undefined}
         />
         {selectionOutline}
@@ -627,6 +631,7 @@ export function GraphNodeRenderer({
         onExpandOutput={onExpandOutput}
         onCollapse={onCollapse}
         canCollapse={canCollapse}
+        followBlocked={followBlocked}
       />
 
       <NodeLabelAnnotation node={node} {...labelProps} />

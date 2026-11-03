@@ -18,6 +18,8 @@ interface PortRowProps {
   onHover: (key: string | null) => void;
   onClick: () => void;
   canExpand: boolean;
+  /** Why the port cannot be followed now (it needs the node); shown on a dimmed arrow. */
+  followBlocked?: string;
 }
 
 export function PortRow({
@@ -30,6 +32,7 @@ export function PortRow({
   onHover,
   onClick,
   canExpand,
+  followBlocked,
 }: PortRowProps) {
   const { t } = useTranslation();
   const portX = side === 'input' ? x + 2 : x + nodeWidth - PORT_COL_W - 2;
@@ -131,23 +134,45 @@ export function PortRow({
         </g>
       )}
 
-      {/* Expand indicator dot */}
-      {canExpand && (
-        <circle
-          cx={side === 'input' ? portX - 5 : portX + PORT_COL_W + 5}
-          cy={port.y}
-          r={4}
-          fill={isHovered ? typeColor : SVG_COLORS.surfaceElevated}
-          stroke={typeColor}
-          strokeWidth={1}
-          strokeOpacity={isHovered ? 1 : 0.5}
-        />
+      {/* Follow arrow: the whole row follows these coins; a 24px target around the arrow */}
+      {(canExpand || (followBlocked && port.isExpandable)) && (
+        <g
+          data-testid="port-follow"
+          data-blocked={canExpand ? undefined : 'true'}
+          opacity={canExpand ? 1 : 0.45}
+          transform={`translate(${side === 'input' ? portX - 9 : portX + PORT_COL_W + 9}, ${port.y})`}
+        >
+          <title>
+            {canExpand
+              ? side === 'input'
+                ? 'Follow these coins back'
+                : 'Follow these coins'
+              : followBlocked}
+          </title>
+          <circle r={12} fill="transparent" />
+          <circle
+            r={7}
+            fill={canExpand && isHovered ? typeColor : SVG_COLORS.surfaceElevated}
+            stroke={typeColor}
+            strokeWidth={1}
+            strokeDasharray={canExpand ? undefined : '2 2'}
+          />
+          <text
+            textAnchor="middle"
+            y={3.5}
+            fontSize={10}
+            fontWeight={700}
+            fill={canExpand && isHovered ? SVG_COLORS.surfaceElevated : typeColor}
+          >
+            {side === 'input' ? '←' : '→'}
+          </text>
+        </g>
       )}
 
       {/* Already-expanded indicator (small check) */}
       {port.isExpanded && (
         <circle
-          cx={side === 'input' ? portX - 5 : portX + PORT_COL_W + 5}
+          cx={side === 'input' ? portX - 9 : portX + PORT_COL_W + 9}
           cy={port.y}
           r={3}
           fill={typeColor}

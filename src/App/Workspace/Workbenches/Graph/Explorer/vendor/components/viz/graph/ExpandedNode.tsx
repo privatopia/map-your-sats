@@ -40,6 +40,8 @@ interface ExpandedNodeProps {
   ports?: PortView;
   /** Lists every port; the "+N more" rows call it. */
   onShowAllPorts?: () => void;
+  /** Why a port cannot be followed now, e.g. it needs the node. */
+  followBlocked?: (txid: string, side: 'input' | 'output', index: number) => string | undefined;
 }
 
 export const ExpandedNode = memo(function ExpandedNode({
@@ -60,6 +62,7 @@ export const ExpandedNode = memo(function ExpandedNode({
   atCapacity,
   ports,
   onShowAllPorts,
+  followBlocked,
 }: ExpandedNodeProps) {
   const { t } = useTranslation();
   const color = strokeColor ?? getNodeColor(node, heatScore);
@@ -106,6 +109,7 @@ export const ExpandedNode = memo(function ExpandedNode({
           if (active && (event.key === 'Enter' || event.key === ' ')) show(event);
         }}
       >
+        <title>{active ? `Show all ${kind}s` : `${side.hidden} more ${kind}s not listed`}</title>
         <rect
           x={x}
           y={cy - PORT_H / 2}
@@ -136,6 +140,7 @@ export const ExpandedNode = memo(function ExpandedNode({
     ports.map((port, pi) => {
       const portKey = `${node.txid}:${side}:${port.index}`;
       const onExpand = side === 'input' ? onExpandInput : onExpandOutput;
+      const blocked = port.isExpandable ? followBlocked?.(node.txid, side, port.index) : undefined;
       return (
         <g key={portKey} className="cgx-port-enter" style={{ animationDelay: `${pi * 30}ms` }}>
           <PortRow
@@ -147,7 +152,8 @@ export const ExpandedNode = memo(function ExpandedNode({
             portKey={portKey}
             onHover={onHoverPort}
             onClick={() => onExpand(node.txid, port.index)}
-            canExpand={port.isExpandable && !atCapacity}
+            canExpand={port.isExpandable && !atCapacity && !blocked}
+            followBlocked={blocked}
           />
         </g>
       );

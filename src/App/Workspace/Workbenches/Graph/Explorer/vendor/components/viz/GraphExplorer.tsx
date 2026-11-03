@@ -197,22 +197,84 @@ export function GraphExplorer(props: GraphExplorerProps) {
 
   const { expandInput, expandOutput, expandPortInput, expandPortOutput } = graph;
 
+  // ─── Following coins ───────────────────────────────────
+  // Offline only neighbours known locally can be followed; the buttons say so before a click.
+  const { fetcher: expansionFetcher, outspendCache, nodes: shownNodes } = graph;
+  const followBlocked = useCallback(
+    (txid: string, side: 'input' | 'output', index: number): string | undefined => {
+      if (!expansionFetcher || expansionFetcher.online !== false) return undefined;
+      const reason = t('graph.needsNode', { defaultValue: 'Needs a connection to your node' });
+      const node = shownNodes.get(txid);
+      if (!node) return reason;
+      const local = (id: string | undefined) =>
+        !!id && (shownNodes.has(id) || !!expansionFetcher.hasLocal?.(id));
+      if (side === 'input') return local(node.tx.vin[index]?.txid) ? undefined : reason;
+      const spender =
+        outspendCache.get(txid)?.[index]?.txid ?? expansionFetcher.localSpender?.(txid, index);
+      return local(spender) ? undefined : reason;
+    },
+    [expansionFetcher, shownNodes, outspendCache, t],
+  );
+  // A follow that fails says why beside the box it started from
+  const [nodeNotice, setNodeNotice] = useState<{
+    txid: string;
+    side: 'input' | 'output';
+    message: string;
+  }>();
+  const lastFollowRef = useRef<{ txid: string; side: 'input' | 'output' } | null>(null);
+  const seenErrorsRef = useRef(graph.errors);
+  useEffect(() => {
+    const previous = seenErrorsRef.current;
+    seenErrorsRef.current = graph.errors;
+    const follow = lastFollowRef.current;
+    if (!follow) return;
+    const added = [...graph.errors].filter(([key, value]) => previous.get(key) !== value);
+    if (!added.length) return;
+    const raw = added.at(-1)![1];
+    const message = /connect|unavailable|backend|network/i.test(raw)
+      ? t('graph.followNoNode', { defaultValue: 'Could not load: no node connection' })
+      : /spender unknown|not yet spent|already in graph|maximum/i.test(raw)
+        ? raw
+        : t('graph.followFailed', { defaultValue: 'Could not load this transaction' });
+    // oxlint-disable-next-line react/set-state-in-effect -- Reports the outcome of a follow.
+    setNodeNotice({ ...follow, message });
+    lastFollowRef.current = null;
+    const timer = setTimeout(() => setNodeNotice(undefined), 5000);
+    return () => clearTimeout(timer);
+  }, [graph.errors, t]);
+  const follow = useCallback((txid: string, side: 'input' | 'output') => {
+    lastFollowRef.current = { txid, side };
+    setNodeNotice(undefined);
+  }, []);
+
   // Fire-and-forget: the callees catch their own errors.
   const handleExpandInput = useCallback(
-    (txid: string, inputIndex: number) => void expandInput(txid, inputIndex),
-    [expandInput],
+    (txid: string, inputIndex: number) => {
+      follow(txid, 'input');
+      void expandInput(txid, inputIndex);
+    },
+    [expandInput, follow],
   );
   const handleExpandOutput = useCallback(
-    (txid: string, outputIndex: number) => void expandOutput(txid, outputIndex),
-    [expandOutput],
+    (txid: string, outputIndex: number) => {
+      follow(txid, 'output');
+      void expandOutput(txid, outputIndex);
+    },
+    [expandOutput, follow],
   );
   const handleExpandPortInput = useCallback(
-    (txid: string, inputIndex: number) => void expandPortInput(txid, inputIndex),
-    [expandPortInput],
+    (txid: string, inputIndex: number) => {
+      follow(txid, 'input');
+      void expandPortInput(txid, inputIndex);
+    },
+    [expandPortInput, follow],
   );
   const handleExpandPortOutput = useCallback(
-    (txid: string, outputIndex: number) => void expandPortOutput(txid, outputIndex),
-    [expandPortOutput],
+    (txid: string, outputIndex: number) => {
+      follow(txid, 'output');
+      void expandPortOutput(txid, outputIndex);
+    },
+    [expandPortOutput, follow],
   );
 
   // ─── Find connection ───────────────────────────────────
@@ -627,6 +689,8 @@ export function GraphExplorer(props: GraphExplorerProps) {
 
   const canvasProps = {
     minimapHost,
+    followBlocked,
+    nodeNotice,
     nodes: graph.nodes,
     rootTxid: graph.rootTxid,
     rootTxids: graph.rootTxids,

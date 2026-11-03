@@ -18,6 +18,8 @@ interface NodeExpandButtonsProps {
   onCollapse: (txid: string) => void;
   /** Shows the collapse button (every node but a root the graph was built from). */
   canCollapse: boolean;
+  /** Why following an input or output is not possible now, e.g. it needs the node. */
+  followBlocked?: (txid: string, side: 'input' | 'output', index: number) => string | undefined;
 }
 
 export function NodeExpandButtons({
@@ -30,32 +32,49 @@ export function NodeExpandButtons({
   onExpandOutput,
   onCollapse,
   canCollapse,
+  followBlocked,
 }: NodeExpandButtonsProps) {
   const { t } = useTranslation();
+  // Follow buttons point the way the coins go: back to where they came from, or on
   const expandProps = {
     r: 11,
     fill: SVG_COLORS.surfaceElevated,
     stroke: color,
     strokeWidth: 1.5,
-    glyph: '+',
     glyphColor: color,
-    fontSize: 16,
+    fontSize: 14,
+  };
+  /** The first index of `candidates` that can be followed now, else the first with its reason. */
+  const pick = (side: 'input' | 'output', candidates: number[]) => {
+    const open = candidates.find((i) => !followBlocked?.(node.txid, side, i));
+    if (open !== undefined) return { index: open, blocked: undefined };
+    const first = candidates[0];
+    return first === undefined
+      ? undefined
+      : { index: first, blocked: followBlocked?.(node.txid, side, first) };
   };
   return (
     <>
       {/* Expand left button (backward) */}
       {!atCapacity &&
         (() => {
-          const idx = node.tx.vin.findIndex((v) => !v.is_coinbase && !graphNodes.has(v.txid));
-          return idx >= 0 ? (
+          const choice = pick(
+            'input',
+            node.tx.vin.flatMap((v, i) => (!v.is_coinbase && !graphNodes.has(v.txid) ? [i] : [])),
+          );
+          if (!choice) return null;
+          const label = choice.blocked ?? 'Follow these coins back';
+          return (
             <SvgCircleButton
               {...expandProps}
+              glyph="←"
               cx={node.x - 6}
               cy={node.y + node.height / 2}
-              label={t('graph.expandInputs', { defaultValue: 'Expand inputs' })}
-              onActivate={() => onExpandInput(node.txid, idx)}
+              label={label}
+              disabled={!!choice.blocked}
+              onActivate={() => onExpandInput(node.txid, choice.index)}
             />
-          ) : null;
+          );
         })()}
 
       {/* Expand right button (forward) - hidden when all spent outputs are already shown */}
@@ -82,16 +101,23 @@ export function NodeExpandButtons({
             }
           }
           if (nonExpandable.size >= node.tx.vout.length) return null;
-          const idx = node.tx.vout.findIndex((_, i) => !nonExpandable.has(i));
-          return idx >= 0 ? (
+          const choice = pick(
+            'output',
+            node.tx.vout.flatMap((_, i) => (nonExpandable.has(i) ? [] : [i])),
+          );
+          if (!choice) return null;
+          const label = choice.blocked ?? 'Follow these coins';
+          return (
             <SvgCircleButton
               {...expandProps}
+              glyph="→"
               cx={node.x + node.width + 6}
               cy={node.y + node.height / 2}
-              label={t('graph.expandOutputs', { defaultValue: 'Expand outputs' })}
-              onActivate={() => onExpandOutput(node.txid, idx)}
+              label={label}
+              disabled={!!choice.blocked}
+              onActivate={() => onExpandOutput(node.txid, choice.index)}
             />
-          ) : null;
+          );
         })()}
 
       {/* Collapse button: non-root nodes and roots added by a connection path */}

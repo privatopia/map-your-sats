@@ -195,6 +195,10 @@ export interface GraphCanvasProps {
   timelineLabelInset?: number;
   /** Amount text for edges, chips, open ends and lane balances; sats by default. */
   formatAmount?: (sats: number) => string;
+  /** Why an input or output cannot be followed now, e.g. it needs the node. */
+  followBlocked?: (txid: string, side: 'input' | 'output', index: number) => string | undefined;
+  /** A failed follow, shown beside the box it started from. */
+  nodeNotice?: { txid: string; side: 'input' | 'output'; message: string };
   /** Element outside the canvas the minimap renders into; no minimap without one. */
   minimapHost?: HTMLElement | null;
   onLayoutComplete?: (info: {

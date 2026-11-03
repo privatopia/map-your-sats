@@ -14,7 +14,14 @@ interface SvgCircleButtonProps {
   glyphColor: string;
   fontSize: number;
   onActivate: () => void;
+  /** Shown on hover; defaults to the label. */
+  title?: string;
+  /** Drawn dimmed, announced as unavailable and never activated. */
+  disabled?: boolean;
 }
+
+/** Smallest hit radius: a 24px target at zoom 1 even when the drawn glyph is smaller. */
+const MIN_HIT_R = 12;
 
 /** Round SVG button (graph "+" expand, "x" collapse/delete): clickable and keyboard-activatable. */
 export function SvgCircleButton({
@@ -29,26 +36,41 @@ export function SvgCircleButton({
   glyphColor,
   fontSize,
   onActivate,
+  title,
+  disabled = false,
 }: SvgCircleButtonProps) {
   return (
     <g
       role="button"
       tabIndex={0}
       aria-label={label}
-      className="graph-btn"
-      style={{ cursor: 'pointer' }}
+      aria-disabled={disabled || undefined}
+      className={`graph-btn${disabled ? ' is-disabled' : ''}`}
+      style={{ cursor: disabled ? 'not-allowed' : 'pointer' }}
+      opacity={disabled ? 0.45 : undefined}
+      onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => {
         e.stopPropagation();
-        onActivate();
+        if (!disabled) onActivate();
       }}
       onKeyDown={(e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return;
         e.preventDefault();
         e.stopPropagation();
-        onActivate();
+        if (!disabled) onActivate();
       }}
     >
-      <circle cx={cx} cy={cy} r={r} fill={fill} stroke={stroke} strokeWidth={strokeWidth} />
+      <title>{title ?? label}</title>
+      <circle cx={cx} cy={cy} r={Math.max(r, MIN_HIT_R)} fill="transparent" />
+      <circle
+        cx={cx}
+        cy={cy}
+        r={r}
+        fill={fill}
+        stroke={stroke}
+        strokeWidth={strokeWidth}
+        strokeDasharray={disabled ? '2 2' : undefined}
+      />
       <Text
         x={cx}
         y={cy + Math.round(fontSize / 3)}

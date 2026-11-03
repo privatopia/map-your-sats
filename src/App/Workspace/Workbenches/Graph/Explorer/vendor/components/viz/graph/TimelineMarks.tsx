@@ -326,3 +326,40 @@ export function TimelineEdgeAmounts({
     </g>
   );
 }
+
+/**
+ * Why following coins from a box failed, beside the side it was started from, so the answer
+ * appears where the user clicked rather than only in the status line.
+ */
+export function NodeNotice({
+  notice,
+  box,
+}: {
+  notice: { side: 'input' | 'output'; message: string };
+  box: { x: number; y: number; w: number; h: number };
+}) {
+  const w = Math.min(260, textWidth(notice.message, 10) + 18);
+  const x = notice.side === 'input' ? box.x - 20 - w : box.x + box.w + 20;
+  const y = box.y + box.h / 2 + 14;
+  return (
+    <g
+      data-testid="node-notice"
+      role="status"
+      transform={`translate(${x},${y})`}
+      style={{ pointerEvents: 'none' }}
+    >
+      <rect
+        width={w}
+        height={22}
+        rx={6}
+        fill={SVG_COLORS.surfaceElevated}
+        stroke={SVG_COLORS.medium}
+        strokeWidth={1.2}
+        filter="url(#glow-medium)"
+      />
+      <text x={9} y={14.5} fontSize={10} fontWeight={600} fill={SVG_COLORS.foreground}>
+        {fit(notice.message, 10, w - 14)}
+      </text>
+    </g>
+  );
+}

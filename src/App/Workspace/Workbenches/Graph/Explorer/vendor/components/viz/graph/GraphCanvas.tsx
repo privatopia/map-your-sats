@@ -15,7 +15,7 @@ import { useGraphLayout } from './useGraphLayout';
 import { GraphAnnotations } from './GraphAnnotations';
 import { GraphNodeRenderer } from './GraphNodeRenderer';
 import { TimelineBackground, TimelineOverlay } from './TimelineAxis';
-import { TimelineChipLines, TimelineChips, TimelineEdgeAmounts } from './TimelineMarks';
+import { NodeNotice, TimelineChipLines, TimelineChips, TimelineEdgeAmounts } from './TimelineMarks';
 import { formatSats } from '../../../lib/format';
 import { createPortal } from 'react-dom';
 import type { GraphCanvasProps, LayoutNode } from './types';
@@ -83,6 +83,8 @@ export function GraphCanvas({
   timelineLabelInset,
   formatAmount = formatSats,
   minimapHost,
+  followBlocked,
+  nodeNotice,
 }: GraphCanvasProps) {
   // Subscribe to accent changes so SVG_COLORS.bitcoin resolves fresh values on re-render
   useTheme();
@@ -582,6 +584,7 @@ export function GraphCanvas({
               commitLabel={commitLabel}
               openPorts={node.txid === expandedNodeTxid ? openPorts : undefined}
               onShowAllPorts={setAllPortsOf}
+              followBlocked={followBlocked}
             />
           ))}
 
@@ -598,6 +601,9 @@ export function GraphCanvas({
                 onActivate={onAttention}
               />
             </>
+          )}
+          {nodeNotice && nodePositions.get(nodeNotice.txid) && (
+            <NodeNotice notice={nodeNotice} box={nodePositions.get(nodeNotice.txid)!} />
           )}
 
           {/* Edge labels (rendered on top of nodes for clickability) */}

@@ -12,7 +12,12 @@ import { createProvenanceStyleProvider, provenanceVersion } from './provenanceSt
 /** Explorer data from the user's own node and styling from the shared provenance snapshot. */
 export function useExplorerDataSources(
   // Structural, so the workspace controller can compose the explorer without an import cycle.
-  workspaceController: { activeWorkspace?: Workspace; shownWorkbench?: string },
+  workspaceController: {
+    activeWorkspace?: Workspace;
+    shownWorkbench?: string;
+    /** The node can be asked for chain data: connected, this network served, not a demo. */
+    canLoadChainData?: boolean;
+  },
 ) {
   const workspace = workspaceController.activeWorkspace;
   // Flow stays mounted behind other workbenches; its provenance colours keep the last shown
@@ -43,11 +48,14 @@ export function useExplorerDataSources(
     () => (network ? explorerCacheFor(reads, network) : undefined),
     [network, reads],
   );
+  // Only a missing backend counts as offline; an operation in progress does not.
+  const online = workspaceController.canLoadChainData ?? true;
   const fetcher = useMemo(() => {
     if (!network || !hasTransactions || !cache) return undefined;
     return createChaingraphFetcher({
       network,
       cache,
+      online,
       getWorkspace: () => {
         const current = latest.current;
         return current.network && current.transactions
@@ -67,7 +75,7 @@ export function useExplorerDataSources(
           fetchCurrentUtxo(network, txid, vout, expected, signal),
       },
     });
-  }, [network, hasTransactions, cache, reads, visibleTransaction, backgroundTransaction]);
+  }, [network, hasTransactions, cache, reads, visibleTransaction, backgroundTransaction, online]);
   const provenance = useWorkspaceProvenance(provenanceWorkspace, true);
   // Undecided possible own wallets show in the "?" rows of the In and Out bands
   const possible = usePossibleOwnWallets(

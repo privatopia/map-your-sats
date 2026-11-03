@@ -87,6 +87,16 @@ export interface GraphExpansionFetcher {
   getTxOutspends(txid: string, signal?: AbortSignal): Promise<GraphOutspend[]>;
   /** Optional address history, newest first, used as a fallback and for Find connection. */
   getAddressTxs?(address: string, maxPages?: number, signal?: AbortSignal): Promise<GraphTx[]>;
+  /**
+   * False when the node cannot be asked for anything (offline, no backend for this network, a
+   * browser-only build): following coins then works only to transactions known locally.
+   * Undefined counts as true.
+   */
+  readonly online?: boolean;
+  /** Whether `getTransaction(txid)` can answer without the node. */
+  hasLocal?(txid: string): boolean;
+  /** The spender of an output known without the node, if exactly one is. */
+  localSpender?(txid: string, vout: number): string | undefined;
 }
 
 export type ProvenanceEdgeClass =

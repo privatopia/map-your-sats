@@ -50,6 +50,8 @@ export interface ChaingraphFetcherDeps {
   cache: ExplorerTransactionCache;
   /** Explicit graph navigation keeps precedence over explorer browsing. */
   priority?: FetchPriority;
+  /** False when no backend can be reached; reads would only fail. Defaults to true. */
+  online?: boolean;
 }
 
 /** Least-recently-used transaction reads for one network and session. */
@@ -294,7 +296,28 @@ export function createChaingraphFetcher(deps: ChaingraphFetcherDeps): GraphExpan
     return transactions.map((transaction) => normalize(current, transaction));
   };
 
+  const hasLocal = (id: string) => {
+    if (!TXID.test(id)) return false;
+    const txid = id.toLowerCase();
+    const current = deps.getWorkspace();
+    return !!current?.chainData.transactions[txid] || !!cache.peek(txid);
+  };
+  const localSpender = (id: string, vout: number) => {
+    const current = deps.getWorkspace();
+    if (!current || !TXID.test(id)) return undefined;
+    const txid = id.toLowerCase();
+    const candidates = new Map(
+      (
+        workspaceSpends(current.chainData.transactions).get(outpointReference(txid, vout)) ?? []
+      ).map((tx) => [tx.txid, tx]),
+    );
+    for (const tx of cache.values())
+      if (tx.vin.some((input) => input.txid?.toLowerCase() === txid && input.vout === vout))
+        candidates.set(tx.txid, tx);
+    return activeSpender([...candidates.values()])?.txid;
+  };
+  const local = { online: deps.online ?? true, hasLocal, localSpender };
   return reads?.addressHistory
-    ? { getTransaction, getTxOutspends, getAddressTxs }
-    : { getTransaction, getTxOutspends };
+    ? { getTransaction, getTxOutspends, getAddressTxs, ...local }
+    : { getTransaction, getTxOutspends, ...local };
 }
