@@ -4,6 +4,8 @@ import { useChainDataReads, useTransactionFetch } from '../../../../TransactionF
 import type { Workspace } from '../../../../../../Core/Workspace/workspace';
 import { useWorkspaceProvenance } from '../../../../useWorkspaceProvenance';
 import { usePossibleOwnWallets } from '../../../../usePossibleOwnWallets';
+import { blackBoxes } from '../../../../../../Core/Workspace/Trades/blackBoxes';
+import { buildTradeLedger } from '../../../../../../Core/Workspace/Trades/ledger';
 import { useColorTheme } from '../../../../../useColorTheme';
 import { ShownSnapshot } from '../../../../shownSnapshot';
 import { createChaingraphFetcher, explorerCacheFor } from './chaingraphFetcher';
@@ -88,6 +90,18 @@ export function useExplorerDataSources(
   // Timeline lanes follow the wallets and confirmed unknown wallets of the same snapshot.
   const wallets = provenanceWorkspace?.wallets.definitions;
   const ownWallets = provenanceWorkspace?.annotations.ownWallets;
+  // The user's own accounts outside the chain, one black box lane each
+  const boxes = useMemo(
+    () =>
+      provenanceWorkspace && provenance
+        ? blackBoxes(
+            provenanceWorkspace,
+            buildTradeLedger(provenanceWorkspace, provenance).rows,
+            provenance,
+          )
+        : undefined,
+    [provenanceWorkspace, provenance],
+  );
   const styleProvider = useMemo(
     () =>
       provenance
@@ -98,9 +112,10 @@ export function useExplorerDataSources(
             wallets,
             ownWallets,
             possible,
+            boxes,
           })
         : undefined,
-    [provenance, theme, entityAnnotations, wallets, ownWallets, possible],
+    [provenance, theme, entityAnnotations, wallets, ownWallets, possible, boxes],
   );
   // Transactions the explorer has read this session, for adding one to the workspace.
   const cachedTransaction = useMemo(
@@ -108,7 +123,7 @@ export function useExplorerDataSources(
     [cache],
   );
   return useMemo(
-    () => ({ fetcher, styleProvider, cachedTransaction }),
-    [fetcher, styleProvider, cachedTransaction],
+    () => ({ fetcher, styleProvider, cachedTransaction, boxes }),
+    [fetcher, styleProvider, cachedTransaction, boxes],
   );
 }

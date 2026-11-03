@@ -26,6 +26,12 @@ interface EndpointContext {
   /** Colour of coins outside the wallets, or of unknown class. */
   outside: string;
   possible?: PossibleOwnWalletResult;
+  /** Own accounts drawn as lanes, and the transactions that pay into or out of one. */
+  boxes?: {
+    ids: ReadonlySet<string>;
+    deposits: ReadonlySet<string>;
+    withdrawals: ReadonlySet<string>;
+  };
 }
 
 function classColor(status: ProvenanceStatus | undefined, ctx: EndpointContext) {
@@ -209,6 +215,15 @@ export function createEndpointIndex(
         }
       }
     }
+    // An end that is a box lane connects to the lane instead of showing a chip
+    const boxes = ctx.boxes;
+    const inBox = (endpoint: GraphEndpoint) =>
+      endpoint.link?.kind === 'swap' ||
+      (endpoint.counterpartyId !== undefined && !!boxes?.ids.has(endpoint.counterpartyId));
+    if (boxes?.withdrawals.has(txid))
+      sources.splice(0, sources.length, ...sources.filter((e) => !inBox(e)));
+    if (boxes?.deposits.has(txid))
+      destinations.splice(0, destinations.length, ...destinations.filter((e) => !inBox(e)));
     return sources.length || destinations.length ? { sources, destinations } : undefined;
   };
 

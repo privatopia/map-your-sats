@@ -4,12 +4,14 @@ import { layoutGraph } from '../layout';
 import {
   TIMELINE_AMOUNT_FONT,
   TIMELINE_AMOUNT_STEP,
+  TIMELINE_LANE_HEAD,
   type TimelineLanes,
   type TimelineLayout,
 } from '../timelineLayout';
 import { COLLAPSED_PORTS, calcExpandedHeight, portView, type PortView } from '../portLayout';
 import type { GraphNode } from '../../../../lib/graph/graph-reducer';
 import type {
+  GraphBoxEvent,
   GraphEndpoint,
   GraphEndpoints,
   GraphLane,
@@ -480,5 +482,91 @@ describe('no overlaps, ever', () => {
     });
     const median = runs.sort((a, b) => a - b)[2]!;
     expect(median).toBeLessThan(50);
+  });
+});
+
+describe('black box lanes', () => {
+  const box = (events: GraphBoxEvent[]) => ({
+    kind: 'lightning' as const,
+    kindName: 'Lightning wallet',
+    inSats: 100_000,
+    outSats: 40_000,
+    netSats: 60_000,
+    spentInsideSats: 0,
+    receivedInsideSats: 0,
+    balanceSats: 60_000,
+    incomplete: false,
+    events,
+  });
+  const lanes: GraphLane[] = [
+    { id: 'w1', label: 'Savings', color: '#336699', group: 'wallet' },
+    {
+      id: 'box:p',
+      label: 'Phoenix',
+      color: '#7342b8',
+      group: 'account',
+      box: box([
+        {
+          time: 1_700_000_000_000 + 101 * 600_000,
+          direction: 'in',
+          sats: 100_000,
+          balanceSats: 100_000,
+          txid: 'DEP',
+        },
+        {
+          time: 1_700_000_000_000 + 103 * 600_000,
+          direction: 'out',
+          sats: -40_000,
+          balanceSats: 60_000,
+          txid: 'WD',
+        },
+      ]),
+    },
+    { id: 'box:q', label: 'Unused', color: '#3f51b5', group: 'account', box: box([]) },
+  ];
+  const g = graphOf(node('A', 100), node('DEP', 101, ['A']), node('B', 102), node('WD', 103));
+  const layoutWith = () =>
+    layout(
+      g,
+      lanesOf({ A: 'w1', DEP: 'w1', B: 'w1', WD: 'w1' }, { A: { sources: [end()] } }, { lanes }),
+    );
+
+  it('sits between the In band and the wallets, only when one of its movements is shown', () => {
+    const { timeline: t } = layoutWith();
+    expect(t.bands.map((band) => band.id)).toEqual(['in', 'box:p', 'w1']);
+    const lane = t.bands.find((band) => band.id === 'box:p')!;
+    expect(lane.box?.kindName).toBe('Lightning wallet');
+  });
+
+  it('joins deposits into the box and withdrawals out of it at their transactions', () => {
+    const { timeline: t, nodePositions } = layoutWith();
+    const mark = t.boxes.find((entry) => entry.laneId === 'box:p')!;
+    const lane = t.bands.find((band) => band.id === 'box:p')!;
+    expect(mark.edges.map((edge) => [edge.txid, edge.direction])).toEqual([
+      ['DEP', 'in'],
+      ['WD', 'out'],
+    ]);
+    for (const edge of mark.edges) {
+      const tx = nodePositions.get(edge.txid)!;
+      const [txEnd, boxEnd] = edge.direction === 'in' ? [edge.from, edge.to] : [edge.to, edge.from];
+      expect(txEnd).toEqual({ x: tx.x + tx.w / 2, y: tx.y });
+      expect(boxEnd.y).toBe(lane.y + lane.height);
+    }
+    // The balance steps up at the deposit and down at the withdrawal, inside the lane
+    const ys = mark.events.map((event) => event.y);
+    expect(ys[0]!).toBeLessThan(ys[1]!);
+    for (const point of mark.points) {
+      expect(point.y).toBeGreaterThanOrEqual(lane.y + TIMELINE_LANE_HEAD);
+      expect(point.y).toBeLessThanOrEqual(lane.y + lane.height);
+    }
+  });
+
+  it('holds no boxes and overlaps nothing', () => {
+    const { timeline: t, nodePositions } = layoutWith();
+    const lane = t.bands.find((band) => band.id === 'box:p')!;
+    for (const item of drawn(nodePositions, t))
+      expect(overlaps(item.box, { x: t.bounds.x, y: lane.y, w: t.bounds.w, h: lane.height })).toBe(
+        false,
+      );
   });
 });

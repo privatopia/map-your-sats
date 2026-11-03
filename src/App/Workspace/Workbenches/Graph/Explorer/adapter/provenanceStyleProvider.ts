@@ -19,6 +19,9 @@ import {
 } from '../../../../../Controls/Display/provenanceStatus';
 import { currentColorTheme, type ColorTheme } from '../../../../../colorTheme';
 import type { PossibleOwnWalletResult } from '../../../../../../Core/Workspace/Provenance/possibleOwnWallets';
+import { blackBoxLanes, type BlackBox } from '../../../../../../Core/Workspace/Trades/blackBoxes';
+import { BLACK_BOX_KIND_NAMES } from '../../../../../../Core/Workspace/Counterparties/ownAccounts';
+import { blackBoxKindColors } from '../../../../../Controls/Display/blackBoxKind';
 import {
   classifyOutput,
   combineClassifications,
@@ -51,6 +54,8 @@ export interface ProvenanceStyleOptions {
   ownWallets?: readonly OwnWalletDecision[];
   /** Undecided possible own wallets: their ends show in the "?" rows with their suggestion. */
   possible?: PossibleOwnWalletResult;
+  /** The user's own accounts outside the chain: one black box lane each, before the wallets. */
+  boxes?: readonly BlackBox[];
 }
 
 const PARTIAL_DASH = '4 3';
@@ -170,7 +175,7 @@ const shortAddress = (address: string) =>
  * its current balance when every one of its coins has a known spend status.
  */
 export function provenanceLanes(
-  opts: Pick<ProvenanceStyleOptions, 'wallets' | 'ownWallets'>,
+  opts: Pick<ProvenanceStyleOptions, 'wallets' | 'ownWallets' | 'boxes'>,
   theme: ColorTheme,
   balances: ReadonlyMap<string, number | undefined> = new Map(),
 ): GraphLane[] {
@@ -178,13 +183,45 @@ export function provenanceLanes(
     const sats = balances.get(id);
     return sats !== undefined ? { balanceSats: sats } : {};
   };
-  const lanes: GraphLane[] = (opts.wallets ?? []).map((wallet) => ({
-    id: wallet.id,
-    label: wallet.name,
-    color: wallet.color,
-    group: 'wallet',
-    ...balance(wallet.id),
-  }));
+  const boxes = new Map((opts.boxes ?? []).map((box) => [box.counterpartyId, box]));
+  const lanes: GraphLane[] = blackBoxLanes([...boxes.values()], blackBoxKindColors(theme)).map(
+    (lane) => {
+      const box = boxes.get(lane.counterpartyId)!;
+      return {
+        id: lane.id,
+        label: lane.label,
+        color: lane.colour,
+        group: 'account' as const,
+        box: {
+          kind: lane.kind,
+          kindName: BLACK_BOX_KIND_NAMES[lane.kind],
+          inSats: box.inSats,
+          outSats: box.outSats,
+          netSats: box.netSats,
+          spentInsideSats: box.spentInsideSats,
+          receivedInsideSats: box.receivedInsideSats,
+          balanceSats: box.balanceSats,
+          incomplete: box.incomplete,
+          events: lane.events.map(({ time, direction, sats, balanceSats, txid }) => ({
+            ...(time !== undefined ? { time } : {}),
+            direction,
+            sats,
+            balanceSats,
+            ...(txid ? { txid } : {}),
+          })),
+        },
+      };
+    },
+  );
+  lanes.push(
+    ...(opts.wallets ?? []).map((wallet): GraphLane => ({
+      id: wallet.id,
+      label: wallet.name,
+      color: wallet.color,
+      group: 'wallet',
+      ...balance(wallet.id),
+    })),
+  );
   for (const decision of opts.ownWallets ?? [])
     if (decision.status === 'confirmed') {
       const id = unknownWalletId(decision);
@@ -248,10 +285,22 @@ export function createProvenanceStyleProvider(
   const lanes = provenanceLanes(opts, theme, walletBalances(result));
   const laneIndex = new Map(lanes.map((lane, i) => [lane.id, i]));
   const attention = provenanceAttention(result);
+  // Payments into a box and withdrawals from one connect to its lane instead of chips
+  const boxDeposits = new Set<string>();
+  const boxWithdrawals = new Set<string>();
+  for (const lane of lanes)
+    for (const event of lane.box?.events ?? [])
+      if (event.txid)
+        (event.direction === 'in' ? boxDeposits : boxWithdrawals).add(event.txid.toLowerCase());
   const endpoints = createEndpointIndex(result, {
     theme,
     outside: marks.outside,
     possible: opts.possible,
+    boxes: {
+      ids: new Set((opts.boxes ?? []).map((box) => box.counterpartyId)),
+      deposits: boxDeposits,
+      withdrawals: boxWithdrawals,
+    },
   });
   const openEnds = createOpenEndIndex(result, theme);
   return {

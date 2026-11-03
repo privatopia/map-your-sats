@@ -687,6 +687,12 @@ Flow is the 2D transaction explorer from am-i-exposed (MIT), vendored under
   grow to fit their chips, lane groups (`account`, `wallet`,
   `unknown-wallet`) fix the lane order, and the open box lists three ports per
   side (`ownPorts` first) until "+N more" asks for all.
+- **Black box lanes.** Each own account (`Trades/blackBoxes.ts`) becomes a lane in the
+  `account` group with its balance events; Flow draws it hatched, without transactions, with
+  edges to the wallet transactions of its deposits and withdrawals. Endpoints of those
+  transactions that name the account, or a swap through it, are dropped so the payment
+  connects to the lane instead of a chip. Its details open beside Flow (`FlowBoxPanel`) and lead
+  to Provenance's Accounts and swaps, where the account is edited.
 - **Amounts.** Edges show the sum of the outputs they spend, in the column gap
   before the receiving box. Open ends (`openEnds`) and lane balances come only
   from coins a coin check found unspent; a coin with an unknown spend status

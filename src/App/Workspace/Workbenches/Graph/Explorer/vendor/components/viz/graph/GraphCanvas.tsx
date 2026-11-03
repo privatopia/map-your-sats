@@ -15,7 +15,13 @@ import { useGraphLayout } from './useGraphLayout';
 import { GraphAnnotations } from './GraphAnnotations';
 import { GraphNodeRenderer } from './GraphNodeRenderer';
 import { TimelineBackground, TimelineOverlay } from './TimelineAxis';
-import { NodeNotice, TimelineChipLines, TimelineChips, TimelineEdgeAmounts } from './TimelineMarks';
+import {
+  NodeNotice,
+  TimelineBoxLanes,
+  TimelineChipLines,
+  TimelineChips,
+  TimelineEdgeAmounts,
+} from './TimelineMarks';
 import { formatSats } from '../../../lib/format';
 import { createPortal } from 'react-dom';
 import type { GraphCanvasProps, LayoutNode } from './types';
@@ -85,6 +91,7 @@ export function GraphCanvas({
   minimapHost,
   followBlocked,
   nodeNotice,
+  onLaneActivate,
 }: GraphCanvasProps) {
   // Subscribe to accent changes so SVG_COLORS.bitcoin resolves fresh values on re-render
   useTheme();
@@ -195,6 +202,10 @@ export function GraphCanvas({
       containerWidth,
       containerHeight: containerHeight ?? 0,
       timelineBounds: timeline.bounds,
+      timelineMarks: timeline.boxes.flatMap((box) => {
+        const band = timeline.bands.find((entry) => entry.id === box.laneId)!;
+        return box.edges.map((edge) => ({ x: edge.to.x - 2, y: band.y, w: 4, h: band.height }));
+      }),
     });
   }, [
     layoutNodes.length,
@@ -500,6 +511,7 @@ export function GraphCanvas({
             onToggleBundle={onToggleBundle}
           />
 
+          <TimelineBoxLanes timeline={timeline} formatAmount={formatAmount} />
           <TimelineChipLines timeline={timeline} formatAmount={formatAmount} />
 
           {/* Annotations layer (between edges and nodes) */}
@@ -629,6 +641,7 @@ export function GraphCanvas({
             height={viewTransform ? (containerHeight ?? svgHeight) : svgHeight}
             labelInset={timelineLabelInset}
             formatAmount={formatAmount}
+            onLaneActivate={onLaneActivate}
           />
         )}
       </svg>

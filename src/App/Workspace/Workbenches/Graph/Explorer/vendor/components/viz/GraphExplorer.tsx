@@ -65,6 +65,8 @@ export interface GraphExplorerProps {
   onLegendOpenChange?: (open: boolean) => void;
   /** Amount text for edges, chips, open ends and lane balances; sats by default. */
   formatAmount?: (sats: number) => string;
+  /** Called when the user opens a black box lane from its name. */
+  onLaneActivate?: (laneId: string) => void;
   className?: string;
 }
 
@@ -99,6 +101,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
     legendOpen = false,
     onLegendOpenChange,
     formatAmount,
+    onLaneActivate,
     className,
   } = props;
   const { t } = useTranslation();
@@ -562,7 +565,11 @@ export function GraphExplorer(props: GraphExplorerProps) {
         const focus = [rootTxid, ...rootTxids, ...added].flatMap((id) => pos.get(id) ?? []);
         const fitted = belowHeader(
           opening && bounds
-            ? computeTimelineOpeningView(bounds, [...pos.values()], fitDims())
+            ? computeTimelineOpeningView(
+                bounds,
+                [...pos.values(), ...(info.timelineMarks ?? [])],
+                fitDims(),
+              )
             : computeAutoFitView([...pos.values()], focus, fitDims()),
         );
         // A pending or just applied centre request keeps the fitted zoom but centres its node
@@ -688,6 +695,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
   const clearHighlight = () => dispatch({ type: 'SET_HIGHLIGHT', txids: new Set() });
 
   const canvasProps = {
+    onLaneActivate,
     minimapHost,
     followBlocked,
     nodeNotice,

@@ -174,6 +174,44 @@ export interface GraphLane {
   group?: GraphLaneGroup;
   /** Current balance, only when every coin of the lane has a known spend status. */
   balanceSats?: number;
+  /**
+   * An own account the chain cannot see into (exchange, Lightning, Liquid, ecash, custodial):
+   * a "black box" lane. It holds no transactions; it draws its balance over time, and edges
+   * join it to the wallet transactions of its deposits and withdrawals.
+   */
+  box?: GraphBox;
+}
+
+export type GraphBoxKind = 'exchange' | 'lightning' | 'liquid' | 'ecash' | 'custodial';
+
+/** A change of a black box's balance. */
+export interface GraphBoxEvent {
+  /** Milliseconds since the epoch; absent when unplaced (unconfirmed). */
+  time?: number;
+  /** `in` crosses into the account, `out` leaves it, `inside` stays inside it. */
+  direction: 'in' | 'out' | 'inside';
+  /** Signed change of the balance. */
+  sats: number;
+  /** Balance right after the event. */
+  balanceSats: number;
+  /** The wallet transaction that paid in or received the withdrawal. */
+  txid?: string;
+}
+
+export interface GraphBox {
+  kind: GraphBoxKind;
+  /** The kind in words, e.g. "Lightning". */
+  kindName: string;
+  inSats: number;
+  outSats: number;
+  netSats: number;
+  spentInsideSats: number;
+  receivedInsideSats: number;
+  balanceSats: number;
+  /** Some movement is missing or unknown, so the balance may be wrong. */
+  incomplete: boolean;
+  /** In time order; unplaced ones last. */
+  events: readonly GraphBoxEvent[];
 }
 
 /**

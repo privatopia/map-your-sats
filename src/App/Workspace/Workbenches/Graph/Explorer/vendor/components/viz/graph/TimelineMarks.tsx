@@ -363,3 +363,78 @@ export function NodeNotice({
     </g>
   );
 }
+
+/** Black box lanes: the balance as a step line with its events, and the deposit and
+ * withdrawal edges between the box and the wallet transactions. Drawn under the boxes. */
+export function TimelineBoxLanes({
+  timeline,
+  formatAmount,
+}: {
+  timeline: TimelineLayout;
+  formatAmount: (sats: number) => string;
+}) {
+  if (!timeline.boxes.length) return null;
+  return (
+    <g data-testid="timeline-boxes" style={{ pointerEvents: 'none' }}>
+      <defs>
+        {timeline.boxes.map((box, i) => (
+          <marker
+            key={box.laneId}
+            id={`cgx-box-arrow-${i}`}
+            viewBox="0 0 8 8"
+            refX={7}
+            refY={4}
+            markerWidth={7}
+            markerHeight={7}
+            orient="auto-start-reverse"
+          >
+            <path d="M0,0 L8,4 L0,8 z" fill={box.color} />
+          </marker>
+        ))}
+      </defs>
+      {timeline.boxes.map((box, i) => {
+        const line = box.points.map((p) => `${p.x},${p.y}`).join(' L');
+        return (
+          <g key={box.laneId} data-testid="timeline-box" data-lane={box.laneId}>
+            <path
+              d={`M${box.points[0]!.x},${box.baseY} L${line} L${box.points.at(-1)!.x},${box.baseY} Z`}
+              fill={box.color}
+              fillOpacity={0.14}
+            />
+            <path d={`M${line}`} fill="none" stroke={box.color} strokeWidth={2} />
+            {box.events.map((event, j) => (
+              <circle
+                key={j}
+                cx={event.x}
+                cy={event.y}
+                r={event.direction === 'inside' ? 2.5 : 3.5}
+                fill={event.direction === 'inside' ? SVG_COLORS.surfaceElevated : box.color}
+                stroke={box.color}
+              />
+            ))}
+            {box.edges.map((edge) => (
+              <g
+                key={`${edge.txid}:${edge.direction}`}
+                data-testid="timeline-box-edge"
+                data-direction={edge.direction}
+              >
+                <title>
+                  {`${edge.direction === 'in' ? 'Paid in' : 'Withdrawn'} ${formatAmount(edge.sats)}`}
+                </title>
+                <path
+                  d={cubic(edge.from, edge.to, true)}
+                  fill="none"
+                  stroke={box.color}
+                  strokeWidth={1.8}
+                  strokeOpacity={0.85}
+                  strokeDasharray="5 3"
+                  markerEnd={`url(#cgx-box-arrow-${i})`}
+                />
+              </g>
+            ))}
+          </g>
+        );
+      })}
+    </g>
+  );
+}

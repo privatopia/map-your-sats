@@ -3,7 +3,10 @@
 // Drawing of the timeline layout: lane bands and gap markers in graph space, and two sticky
 // overlays in screen space: the time header along the top (scrolls sideways with the graph,
 // stays put vertically) and lane names at the left edge (stay put sideways, scroll vertically).
+import type { KeyboardEvent, MouseEvent } from 'react';
+import { Coins, Droplet, Landmark, Vault, Zap, type LucideIcon } from 'lucide-react';
 import { useTranslation } from '../../../lib/i18n';
+import type { GraphBox, GraphBoxKind } from '../../../../explorerContract';
 import { SVG_COLORS, svgTextColor } from '../shared/svgConstants';
 import { TIMELINE_LANE_HEAD, type TimelineBand, type TimelineLayout } from './timelineLayout';
 import type { ViewTransform } from './types';
@@ -30,19 +33,43 @@ export function TimelineBackground({ timeline }: { timeline: TimelineLayout }) {
   const { bounds, bands, gaps } = timeline;
   return (
     <g data-testid="timeline-background" style={{ pointerEvents: 'none' }}>
-      {bands.map((band) => {
+      {bands.map((band, index) => {
         const color = bandColor(band);
         const outside = band.kind !== 'lane';
+        // A black box lane is hatched: the chain cannot see inside it
+        const hatch = band.box ? `cgx-box-hatch-${index}` : undefined;
         return (
-          <g key={band.id}>
+          <g key={band.id} data-box={band.box ? 'true' : undefined}>
+            {hatch && (
+              <defs>
+                <pattern
+                  id={hatch}
+                  width={8}
+                  height={8}
+                  patternUnits="userSpaceOnUse"
+                  patternTransform="rotate(45)"
+                >
+                  <rect width={8} height={8} fill={SVG_COLORS.foreground} fillOpacity={0.05} />
+                  <line
+                    x1={0}
+                    y1={0}
+                    x2={0}
+                    y2={8}
+                    stroke={color}
+                    strokeOpacity={0.22}
+                    strokeWidth={2}
+                  />
+                </pattern>
+              </defs>
+            )}
             <rect
               x={bounds.x}
               y={band.y}
               width={bounds.w}
               height={band.height}
               rx={6}
-              fill={color}
-              fillOpacity={outside ? 0.03 : 0.06}
+              fill={hatch ? `url(#${hatch})` : color}
+              fillOpacity={hatch ? 1 : outside ? 0.03 : 0.06}
               stroke={color}
               strokeOpacity={outside ? 0.18 : 0.28}
               strokeDasharray={outside ? '4 4' : undefined}
@@ -93,6 +120,8 @@ interface OverlayProps {
   labelInset?: number;
   /** Amount text for lane balances. */
   formatAmount: (sats: number) => string;
+  /** Opens a black box lane's details; its name is a button then. */
+  onLaneActivate?: (laneId: string) => void;
 }
 
 /** Rough label width at a font size, for culling labels that would collide. */
@@ -106,6 +135,7 @@ export function TimelineOverlay({
   height,
   labelInset = 0,
   formatAmount,
+  onLaneActivate,
 }: OverlayProps) {
   const { t, i18n } = useTranslation();
   const s = vt.scale;
@@ -170,7 +200,9 @@ export function TimelineOverlay({
     const text =
       band.kind === 'lane' || band.kind === 'all'
         ? band.label +
-          (band.balanceSats !== undefined ? ` · ${formatAmount(band.balanceSats)}` : '')
+          (band.balanceSats !== undefined && !band.box
+            ? ` · ${formatAmount(band.balanceSats)}`
+            : '')
         : BAND_NAMES[band.kind];
     const y = sy(band.y) + pillY;
     if (!text || y < TIMELINE_HEADER_H || y > height) return [];
@@ -183,6 +215,21 @@ export function TimelineOverlay({
         const color = bandColor(band);
         const dot = band.kind === 'lane';
         const w = textWidth(text, fontSize) + (dot ? pillH + 6 : 12);
+        if (band.box)
+          return (
+            <BoxLaneLabel
+              key={band.id}
+              band={band}
+              box={band.box}
+              x={left}
+              y={y}
+              pillH={pillH}
+              fontSize={fontSize}
+              color={color}
+              formatAmount={formatAmount}
+              onActivate={onLaneActivate}
+            />
+          );
         return (
           <g key={band.id} data-testid="timeline-lane-label" transform={`translate(${left},${y})`}>
             <rect
@@ -240,6 +287,115 @@ export function TimelineOverlay({
           </text>
         ))}
       </g>
+    </g>
+  );
+}
+
+const BOX_ICONS: Record<GraphBoxKind, LucideIcon> = {
+  exchange: Landmark,
+  lightning: Zap,
+  liquid: Droplet,
+  ecash: Coins,
+  custodial: Vault,
+};
+
+/** What moved through a black box, in one line. */
+export function boxSummary(box: GraphBox, formatAmount: (sats: number) => string): string {
+  const parts = [`in ${formatAmount(box.inSats)}`, `out ${formatAmount(box.outSats)}`];
+  parts.push(`net ${box.netSats < 0 ? '−' : ''}${formatAmount(Math.abs(box.netSats))}`);
+  if (box.spentInsideSats) parts.push(`spent inside ${formatAmount(box.spentInsideSats)}`);
+  if (box.receivedInsideSats) parts.push(`received inside ${formatAmount(box.receivedInsideSats)}`);
+  return parts.join(' · ') + (box.incomplete ? ' · incomplete' : '');
+}
+
+/**
+ * A black box lane's name: a dark pill with the kind's icon, then what moved through it. A
+ * button that opens the account's details when the host takes it.
+ */
+function BoxLaneLabel({
+  band,
+  box,
+  x,
+  y,
+  pillH,
+  fontSize,
+  color,
+  formatAmount,
+  onActivate,
+}: {
+  band: TimelineBand;
+  box: GraphBox;
+  x: number;
+  y: number;
+  pillH: number;
+  fontSize: number;
+  color: string;
+  formatAmount: (sats: number) => string;
+  onActivate?: (laneId: string) => void;
+}) {
+  const Icon = BOX_ICONS[box.kind];
+  const w = textWidth(band.label, fontSize) + pillH + 10;
+  const summary = boxSummary(box, formatAmount);
+  const activate = (event: MouseEvent | KeyboardEvent) => {
+    event.stopPropagation();
+    event.preventDefault();
+    onActivate?.(band.id);
+  };
+  return (
+    <g
+      data-testid="timeline-box-label"
+      transform={`translate(${x},${y})`}
+      role={onActivate ? 'button' : undefined}
+      tabIndex={onActivate ? 0 : undefined}
+      aria-label={`${band.label}, ${box.kindName}: ${summary}`}
+      style={{
+        pointerEvents: onActivate ? 'auto' : 'none',
+        cursor: onActivate ? 'pointer' : undefined,
+      }}
+      onMouseDown={(event) => event.stopPropagation()}
+      onClick={onActivate ? activate : undefined}
+      onKeyDown={(event) => {
+        if (onActivate && (event.key === 'Enter' || event.key === ' ')) activate(event);
+      }}
+    >
+      <title>{`${box.kindName}. ${summary}. Open the account's details`}</title>
+      {/* A 24px target around the pill */}
+      <rect
+        y={(pillH - 24) / 2}
+        width={w + textWidth(summary, fontSize * 0.92) + 12}
+        height={24}
+        fill="transparent"
+      />
+      <rect width={w} height={pillH} rx={4} fill={SVG_COLORS.foreground} fillOpacity={0.88} />
+      <Icon
+        x={4}
+        y={(pillH - fontSize * 1.2) / 2}
+        width={fontSize * 1.2}
+        height={fontSize * 1.2}
+        color={color}
+        strokeWidth={2.4}
+        aria-hidden
+      />
+      <text
+        x={pillH + 4}
+        y={pillH / 2 + fontSize * 0.36}
+        fontSize={fontSize}
+        fontWeight={700}
+        fill={SVG_COLORS.background}
+      >
+        {band.label}
+      </text>
+      <text
+        x={w + 8}
+        y={pillH / 2 + fontSize * 0.34}
+        fontSize={fontSize * 0.92}
+        fill={SVG_COLORS.foreground}
+        stroke={SVG_COLORS.background}
+        strokeWidth={3}
+        paintOrder="stroke"
+      >
+        {summary}
+      </text>
     </g>
   );
 }

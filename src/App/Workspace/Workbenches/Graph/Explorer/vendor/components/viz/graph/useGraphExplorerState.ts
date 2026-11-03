@@ -348,6 +348,7 @@ export function useGraphExplorerState(initialEdgeMode: EdgeMode = 'default') {
       containerWidth: number;
       containerHeight: number;
       timelineBounds?: { x: number; y: number; w: number; h: number };
+      timelineMarks?: { x: number; y: number; w: number; h: number }[];
     }) => {
       dispatch({ type: 'SET_VISIBLE_COUNT', count: info.visibleCount });
       nodePositionsRef.current = info.nodePositions;

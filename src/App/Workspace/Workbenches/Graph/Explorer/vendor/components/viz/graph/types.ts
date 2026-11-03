@@ -197,6 +197,8 @@ export interface GraphCanvasProps {
   formatAmount?: (sats: number) => string;
   /** Why an input or output cannot be followed now, e.g. it needs the node. */
   followBlocked?: (txid: string, side: 'input' | 'output', index: number) => string | undefined;
+  /** Opens a black box lane's details from its name. */
+  onLaneActivate?: (laneId: string) => void;
   /** A failed follow, shown beside the box it started from. */
   nodeNotice?: { txid: string; side: 'input' | 'output'; message: string };
   /** Element outside the canvas the minimap renders into; no minimap without one. */
@@ -208,6 +210,8 @@ export interface GraphCanvasProps {
     containerHeight: number;
     /** Timeline layout: everything it draws (lanes, columns, markers), for framing. */
     timelineBounds?: { x: number; y: number; w: number; h: number };
+    /** Black box lane stretches at their events: framing counts them like boxes. */
+    timelineMarks?: { x: number; y: number; w: number; h: number }[];
   }) => void;
   /** Multi-selected txids (drawn with the selection outline). */
   selection?: Set<string>;

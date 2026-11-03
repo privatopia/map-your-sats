@@ -508,6 +508,14 @@ From top to bottom Flow shows:
   time share a chip ("Kraken ×5"). Outside transactions you followed that fed
   your wallets sit here too.
 - **? Unknown source**: payments without a sender, shown as "?" and the amount.
+- Your own accounts outside the chain (exchange accounts, Lightning, Liquid and
+  ecash wallets), one hatched lane each with the kind's icon, its name and what
+  moved through it (in, out, net, spent or received inside). The lane draws the
+  account's balance over time; deposits from your wallets run up into it and
+  withdrawals come down out of it at their transactions, and swaps and pegs
+  through the account pass through it. Payments to and from an account connect
+  to its lane instead of appearing as chips. Click the lane's name for its
+  movements and **Open in Provenance** (**Accounts and swaps**).
 - Your wallets, one lane each: a transaction sits in the lane of the wallet
   whose coins it spends, and an incoming payment in the lane of the wallet that
   receives it. A lane shows the wallet's balance when every coin's spend status

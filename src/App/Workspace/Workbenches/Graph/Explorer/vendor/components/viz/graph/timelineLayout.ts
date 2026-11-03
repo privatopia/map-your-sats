@@ -11,6 +11,7 @@ import { MARGIN } from './constants';
 import type { GraphNode, LayoutEdge } from './types';
 import {
   GRAPH_LANE_GROUPS,
+  type GraphBox,
   type GraphEndpoint,
   type GraphEndpoints,
   type GraphLane,
@@ -136,8 +137,29 @@ export interface TimelineBand {
   color?: string;
   /** The lane's current balance, when known. */
   balanceSats?: number;
+  /** A black box lane: its account, drawn as a balance line instead of transactions. */
+  box?: GraphBox;
   y: number;
   height: number;
+}
+
+/** A black box lane's drawing: its balance line, the events on it and its edges. */
+export interface TimelineBoxMark {
+  laneId: string;
+  color: string;
+  /** The balance as a step line across the lane, left to right. */
+  points: { x: number; y: number }[];
+  /** Bottom of the area under the line. */
+  baseY: number;
+  events: { x: number; y: number; direction: 'in' | 'out' | 'inside'; sats: number }[];
+  /** Deposits run from the wallet transaction into the box, withdrawals out of it. */
+  edges: {
+    txid: string;
+    direction: 'in' | 'out';
+    sats: number;
+    from: { x: number; y: number };
+    to: { x: number; y: number };
+  }[];
 }
 
 export interface TimelineLayout {
@@ -151,6 +173,8 @@ export interface TimelineLayout {
   openEnds: TimelineOpenEnd[];
   /** Filled in by `placeEdgeAmounts`. */
   edgeAmounts: TimelineEdgeAmount[];
+  /** Filled in by `placeBoxLanes`. */
+  boxes: TimelineBoxMark[];
   /** Everything drawn: lanes, columns and markers. Fit frames this. */
   bounds: { x: number; y: number; w: number; h: number };
 }
@@ -175,6 +199,8 @@ const MAX_SLOTS_PER_COLUMN = 4;
 const SLOT_STAGGER = 16;
 /** Band ids the explorer uses for its own bands. */
 const RESERVED = new Set(['in', 'in-unknown', 'out-unknown', 'out', 'all']);
+/** Height of a black box lane's balance chart under its head strip. */
+export const TIMELINE_BOX_H = 46;
 /** Chip size and the gap between stacked chips. */
 export const TIMELINE_CHIP_W = 164;
 export const TIMELINE_CHIP_H = 34;
@@ -291,6 +317,7 @@ export function placeTimeline(
     label: string;
     color?: string;
     balanceSats?: number;
+    box?: GraphBox;
   }[] = [];
   const used = new Set(visible.map((node) => bandOf(node.txid)));
   for (const { sources, destinations } of endpointsOf.values()) {
@@ -306,6 +333,10 @@ export function placeTimeline(
     .map(({ lane }) => lane);
   for (const kind of ['in', 'in-unknown'] as const)
     if (used.has(kind)) order.push({ id: kind, kind, label: '' });
+  // A black box lane shows when one of its deposits or withdrawals is shown
+  for (const lane of laneOrder)
+    if (lane.box?.events.some((event) => event.txid && visibleIds.has(event.txid)))
+      used.add(lane.id);
   for (const lane of laneOrder)
     if (used.has(lane.id) && !RESERVED.has(lane.id))
       order.push({
@@ -314,6 +345,7 @@ export function placeTimeline(
         label: lane.label,
         color: lane.color,
         ...(lane.balanceSats !== undefined ? { balanceSats: lane.balanceSats } : {}),
+        ...(lane.box ? { box: lane.box } : {}),
       });
   for (const kind of ['out-unknown', 'out', 'all'] as const)
     if (used.has(kind)) order.push({ id: kind, kind, label: '' });
@@ -510,6 +542,7 @@ export function placeTimeline(
       y += ROW_TOP + h + ROW_BOTTOM;
     }
     if (band.kind !== 'out') placeChips();
+    if (band.box && !tops.length) y += TIMELINE_BOX_H;
     rowTop.set(band.id, tops);
     bands.push({ ...band, y: top, height: y - top });
     y += LANE_GAP;
@@ -588,6 +621,7 @@ export function placeTimeline(
       links,
       openEnds: [],
       edgeAmounts: [],
+      boxes: [],
       bounds: { x: left, y: TOP, w: right - left, h: Math.max(0, y - LANE_GAP - TOP) },
     },
   };
@@ -897,4 +931,83 @@ export function placeEdgeAmounts(
     });
   }
   return amounts;
+}
+
+// ─── Black box lanes ────────────────────────────────────────────
+
+/** Space above and below a box lane's balance chart. */
+const BOX_PAD = 8;
+
+/**
+ * Draw each shown black box lane: its balance as a step line over time, and an edge between the
+ * box and each shown wallet transaction that paid into it or received from it, at that
+ * transaction. Times between columns are placed by the columns' block times.
+ */
+export function placeBoxLanes(timeline: TimelineLayout, positions: ReadonlyMap<string, Box>): void {
+  const { columns, bounds } = timeline;
+  const left = bounds.x;
+  const right = bounds.x + bounds.w;
+  // Column centres by block time (ms), for events whose transaction is not shown
+  const anchors = columns
+    .filter((col) => col.time !== undefined)
+    .map((col) => ({ t: col.time! * 1000, x: col.x + col.width / 2 }));
+  const timeX = (t: number) => {
+    if (!anchors.length) return right;
+    if (t <= anchors[0]!.t) return Math.max(left, anchors[0]!.x - (anchors[0]!.t - t > 0 ? 40 : 0));
+    for (let i = 1; i < anchors.length; i++) {
+      const [a, b] = [anchors[i - 1]!, anchors[i]!];
+      if (t <= b.t) return b.t === a.t ? b.x : a.x + ((b.x - a.x) * (t - a.t)) / (b.t - a.t);
+    }
+    return Math.min(right, anchors.at(-1)!.x + 40);
+  };
+  timeline.boxes = [];
+  for (const band of timeline.bands) {
+    const box = band.box;
+    if (!box) continue;
+    const top = band.y + TIMELINE_LANE_HEAD + BOX_PAD;
+    const baseY = band.y + band.height - BOX_PAD;
+    const placed = box.events
+      .filter((event) => event.time !== undefined)
+      .map((event) => {
+        const node = event.txid ? positions.get(event.txid) : undefined;
+        return { event, node, x: node ? node.x + node.w / 2 : timeX(event.time!) };
+      })
+      .sort((a, b) => a.x - b.x || a.event.time! - b.event.time!);
+    const max = Math.max(1, ...box.events.map((event) => event.balanceSats));
+    const yOf = (balance: number) => baseY - (Math.max(0, balance) / max) * (baseY - top);
+    const first = placed[0]?.event;
+    let balance = first ? first.balanceSats - first.sats : box.balanceSats;
+    const points = [{ x: left, y: yOf(balance) }];
+    const events: TimelineBoxMark['events'] = [];
+    const edges: TimelineBoxMark['edges'] = [];
+    for (const { event, node, x } of placed) {
+      const at = Math.min(right, Math.max(left, x));
+      points.push({ x: at, y: yOf(balance) });
+      balance = event.balanceSats;
+      points.push({ x: at, y: yOf(balance) });
+      events.push({ x: at, y: yOf(balance), direction: event.direction, sats: event.sats });
+      if (node && event.txid && event.direction !== 'inside') {
+        // From the box's nearer edge to the transaction's nearer edge
+        const below = node.y > band.y;
+        const boxEnd = { x: at, y: below ? band.y + band.height : band.y };
+        const txEnd = { x: at, y: below ? node.y : node.y + node.h };
+        edges.push({
+          txid: event.txid,
+          direction: event.direction,
+          sats: Math.abs(event.sats),
+          from: event.direction === 'in' ? txEnd : boxEnd,
+          to: event.direction === 'in' ? boxEnd : txEnd,
+        });
+      }
+    }
+    points.push({ x: right, y: yOf(balance) });
+    timeline.boxes.push({
+      laneId: band.id,
+      color: band.color ?? '#888888',
+      points,
+      baseY,
+      events,
+      edges,
+    });
+  }
 }

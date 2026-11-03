@@ -17,6 +17,7 @@ import type { GraphNode, LayoutNode, LayoutEdge, NodeFilter, ViewTransform } fro
 import type { MempoolTransaction } from '../../../lib/api/types';
 import {
   placeTimeline,
+  placeBoxLanes,
   placeEdgeAmounts,
   routeChipEdges,
   routeTimelineEdges,
@@ -285,6 +286,7 @@ export function layoutGraph(
       : undefined;
     routeTimelineEdges(edges, nodePositions, timelineCols, timeline.columns, moved, timeline.chips);
     routeChipEdges(timeline, nodePositions, timelineCols, moved, lanes?.openEnds);
+    placeBoxLanes(timeline, nodePositions);
     timeline.edgeAmounts = placeEdgeAmounts(
       edges,
       (txid) => graphNodes.get(txid)?.tx,

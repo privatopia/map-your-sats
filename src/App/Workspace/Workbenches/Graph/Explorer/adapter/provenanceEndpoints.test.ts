@@ -18,6 +18,9 @@ import { provenanceStatusColor } from '../../../../../Controls/Display/provenanc
 import { normalizeTransaction } from './normalizeTransaction';
 import { createProvenanceStyleProvider } from './provenanceStyleProvider';
 import { walletBalances } from './provenanceEndpoints';
+import { buildTestWorkspace } from '../../../../../../../tests/fixtures/test-workspace';
+import { blackBoxes } from '../../../../../../Core/Workspace/Trades/blackBoxes';
+import { buildTradeLedger } from '../../../../../../Core/Workspace/Trades/ledger';
 
 const id = (n: number) => n.toString(16).padStart(64, '0');
 const uuid = (n: number) => `10000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
@@ -259,5 +262,58 @@ describe('coins unspent now', () => {
     };
     const unknownWallet = coins[0]!.walletIds[0]!;
     expect(walletBalances(partly).get(unknownWallet)).toBeUndefined();
+  });
+});
+
+describe('black box lanes', () => {
+  const { workspace: fixture } = buildTestWorkspace();
+  const provenance = computeProvenance(fixture);
+  const boxes = blackBoxes(fixture, buildTradeLedger(fixture, provenance).rows, provenance);
+  const styled = createProvenanceStyleProvider(provenance, {
+    version: 9,
+    theme: 'light',
+    wallets: fixture.wallets.definitions,
+    boxes,
+  });
+  const normalized = (txid: string) =>
+    normalizeTransaction(fixture.chainData.transactions[txid]!, { network: fixture.network });
+
+  it('gives each own account a lane before the wallets, with its movements', () => {
+    const lanes = styled.lanes!;
+    const boxLanes = lanes.filter((lane) => lane.box);
+    expect(boxLanes.length).toBe(boxes.length);
+    expect(boxLanes.length).toBeGreaterThan(0);
+    expect(lanes.slice(0, boxLanes.length).every((lane) => lane.group === 'account')).toBe(true);
+    const kraken = boxLanes.find((lane) => lane.label === 'Kraken account')!;
+    expect(kraken.box!.events.some((event) => event.txid && event.direction === 'in')).toBe(true);
+    // No transaction is ever placed in a box lane
+    for (const txid of Object.keys(fixture.chainData.transactions))
+      expect(styled.laneOf!({ txid, tx: normalized(txid) })?.startsWith('box:') ?? false).toBe(
+        false,
+      );
+  });
+
+  it('connects payments into a box and withdrawals from it to its lane instead of chips', () => {
+    const kraken = styled.lanes!.find((lane) => lane.label === 'Kraken account')!;
+    const deposit = kraken.box!.events.find((event) => event.direction === 'in' && event.txid)!;
+    const withdrawal = kraken.box!.events.find((event) => event.direction === 'out' && event.txid)!;
+    const ends = (txid: string) => styled.endpoints!({ txid, tx: normalized(txid) });
+    expect(
+      ends(deposit.txid!)?.destinations.some((e) => e.label === 'Kraken account') ?? false,
+    ).toBe(false);
+    expect(ends(withdrawal.txid!)?.sources.some((e) => e.label === 'Kraken account') ?? false).toBe(
+      false,
+    );
+    // Without box lanes the same payment is an Out chip
+    const plain = createProvenanceStyleProvider(provenance, {
+      version: 10,
+      theme: 'light',
+      wallets: fixture.wallets.definitions,
+    });
+    expect(
+      plain.endpoints!({ txid: deposit.txid!, tx: normalized(deposit.txid!) })!.destinations.some(
+        (e) => e.label === 'Kraken account',
+      ),
+    ).toBe(true);
   });
 });

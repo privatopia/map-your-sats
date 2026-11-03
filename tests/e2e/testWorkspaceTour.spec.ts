@@ -87,9 +87,15 @@ for (const theme of ['light', 'dark'] as const) {
     await follows.nth(lowest!.index).click({ trial: true });
 
     // A possible own wallet's chip opens its decision in the sidebar
-    await flow.locator('[data-testid="flow-chip"][data-suggestion]').first().click();
+    // (from the keyboard: the chip may sit below the fitted view)
+    await flow.locator('[data-testid="flow-chip"][data-suggestion]').first().press('Enter');
     await expect(page.getByTestId('own-wallet-suggestion')).toBeVisible();
     await shot(page, `${theme}-02-flow-own-wallet`);
+    // A black box lane's name opens the account's movements beside Flow
+    await flow.locator('[data-testid="timeline-box-label"]').first().press('Enter');
+    await expect(page.getByTestId('flow-box-panel')).toBeVisible();
+    await shot(page, `${theme}-02-flow-black-box`);
+    await page.getByRole('button', { name: 'Close account details' }).click();
     // Amounts switch to sats and back
     await flow.getByRole('button', { name: 'sats', exact: true }).click();
     await shot(page, `${theme}-02-flow-sats`);

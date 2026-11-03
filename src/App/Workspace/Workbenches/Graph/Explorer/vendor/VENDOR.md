@@ -25,6 +25,7 @@ The Graph workbench mounts it as Flow, its only graph, through `../GraphExplorer
 | `onAttention`        | Optional; called after a node's attention marker (`styleProvider.nodeAttention`) opened that node in the sidebar.                            |
 | `legendOpen`         | Optional; whether the legend starts open. The host remembers the choice (the explorer uses no storage).                                      |
 | `onLegendOpenChange` | Optional; called when the user opens or closes the legend.                                                                                   |
+| `onLaneActivate`     | Optional; called with a black box lane's id when the user opens it from its name.                                                            |
 | `formatAmount`       | Optional; amount text for edges, chips, open ends and lane balances (sats by default). The host owns the unit.                               |
 | `onSelectTx`         | Optional; called when the user opens a transaction node.                                                                                     |
 | `className`          | Optional class on the root element. The explorer fills its container's height (min 320px).                                                   |
@@ -153,6 +154,12 @@ Differences from upstream:
   gives one. The time header and lane names are screen-space overlays that stay put vertically
   and horizontally and never take pointer events; framing keeps nodes below the header. Drags
   are session-only and leave the dragged node's edges direct.
+- Black box lanes: a lane with `GraphLane.box` holds no transactions. It shows when one of its
+  events' transactions is shown, is hatched, names its kind with an icon and sums what moved
+  (`boxSummary`), and draws the balance as a step line, placing each event at its transaction or
+  by block time between columns. Deposits get an edge from the wallet transaction into the lane,
+  withdrawals one out of it. Its name is a button that calls `onLaneActivate(laneId)`; the host
+  shows the account. Framing counts the lane at its events.
 - Open box ports: the node open in the sidebar lists three inputs and three outputs, the host's
   own ports (`ownPorts`) first, then the largest, and a "+N more" row per side; clicking it lists
   all of them (up to 20) and the layout reflows. Edges to folded ports meet the "+N more" row.

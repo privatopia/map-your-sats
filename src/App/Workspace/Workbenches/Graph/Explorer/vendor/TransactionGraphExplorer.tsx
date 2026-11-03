@@ -50,6 +50,8 @@ export interface TransactionGraphExplorerProps {
   onLegendOpenChange?: (open: boolean) => void;
   /** Amount text for edges, chips, open ends and lane balances; sats by default. */
   formatAmount?: (sats: number) => string;
+  /** Called when the user opens a black box lane (`GraphLane.box`) from its name. */
+  onLaneActivate?: (laneId: string) => void;
   /** Extra class on the explorer's root element. It fills its container's height. */
   className?: string;
 }
@@ -74,6 +76,7 @@ export function TransactionGraphExplorer({
   legendOpen,
   onLegendOpenChange,
   formatAmount,
+  onLaneActivate,
   className,
 }: TransactionGraphExplorerProps) {
   const { t } = useTranslation();
@@ -164,6 +167,7 @@ export function TransactionGraphExplorer({
       legendOpen={legendOpen}
       onLegendOpenChange={onLegendOpenChange}
       formatAmount={formatAmount}
+      onLaneActivate={onLaneActivate}
       onSetAsRoot={(txid) => {
         const node = graph.nodes.get(txid);
         if (node) setRoot(node.tx);

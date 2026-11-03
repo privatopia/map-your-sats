@@ -26,6 +26,7 @@ import { provenanceAttention } from '../../../../../Core/Workspace/Provenance/at
 import { usePossibleOwnWallets } from '../../../usePossibleOwnWallets';
 import { adjacentUnknown, flowUnknowns } from './flowUnknowns';
 import { FlowOwnWalletSuggestion } from './FlowOwnWalletSuggestion';
+import { FlowBoxPanel } from './FlowBoxPanel';
 import { AttentionMark } from '../../../../Controls/Display/AttentionMark';
 import './explorer-view.css';
 
@@ -112,7 +113,11 @@ export default function GraphExplorerView({
     right: { collapsed: rightCollapsed },
     toggleSidePanels,
   } = workspace.graph.panels;
-  const { fetcher, styleProvider, cachedTransaction } = useExplorerDataSources(workspace);
+  const { fetcher, styleProvider, cachedTransaction, boxes } = useExplorerDataSources(workspace);
+  // The black box lane whose details are open beside Flow
+  const [boxLane, setBoxLane] = useState<string>();
+  const openBox = boxes?.find((box) => `box:${box.counterpartyId}` === boxLane);
+  const { openSection } = workspace.provenance.actions;
   const network = explorerNetwork(activeWorkspace?.network);
   const transactions = activeWorkspace?.chainData.transactions;
   // Requested roots apply while the selection is still the one they came with.
@@ -210,6 +215,7 @@ export default function GraphExplorerView({
         legendOpen={legendOpen}
         onLegendOpenChange={saveLegendOpen}
         formatAmount={flowAmountFormatter(unit)}
+        onLaneActivate={setBoxLane}
         onAttention={openQuick}
         sidebarPanel={(txid) => {
           const focusKey = quick?.txid === txid ? quick.token : undefined;
@@ -402,7 +408,22 @@ export default function GraphExplorerView({
           </span>
         )}
       </div>
-      <div className="graph-explorer-body">{body}</div>
+      <div className="graph-explorer-body">
+        {body}
+        {openBox && (
+          <FlowBoxPanel
+            key={openBox.counterpartyId}
+            box={openBox}
+            formatAmount={flowAmountFormatter(unit)}
+            onClose={() => setBoxLane(undefined)}
+            onOpenProvenance={() => openSection('accounts')}
+            onShowTransaction={(txid) => {
+              setBrowsedId(undefined);
+              showInFlow(`tx:${txid}`);
+            }}
+          />
+        )}
+      </div>
     </div>
   );
 }
