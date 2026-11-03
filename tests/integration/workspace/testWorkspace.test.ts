@@ -23,6 +23,8 @@ import {
 import { buildTradeLedger, type TradeLedger } from '../../../src/Core/Workspace/Trades/ledger';
 import { filterLedger, ledgerKpis } from '../../../src/Core/Workspace/Trades/ledgerQuery';
 import { venueAccountSummaries } from '../../../src/Core/Workspace/Trades/venueAccounts';
+import { blackBoxes, blackBoxLanes } from '../../../src/Core/Workspace/Trades/blackBoxes';
+import { blackBoxKindColors } from '../../../src/App/Controls/Display/blackBoxKind';
 import { suggestTradeMatches } from '../../../src/Core/Workspace/Trades/tradeMatching';
 import { computeLedgerLots } from '../../../src/Core/Workspace/Trades/ledgerLots';
 import { linkTradeToTransaction, unlinkTrade } from '../../../src/Core/Workspace/Trades/tradeEdits';
@@ -146,8 +148,10 @@ describe('generated test workspace', () => {
         .map((id) => result.deposits.get(id)?.name)
         .sort();
     expect(depositNames('bitpanda')).toEqual(['Kraken account']);
-    expect(depositNames('joe')).toEqual(['Kraken account', 'Phoenix']);
-    expect(depositNames('krakenAccount')).toEqual(['Phoenix']);
+    // The later Phoenix withdrawal tops up Wallet of Satoshi, so its sources reach it too.
+    expect(depositNames('joe')).toEqual(['Kraken account', 'Phoenix', 'Wallet of Satoshi']);
+    expect(depositNames('krakenAccount')).toEqual(['Phoenix', 'Wallet of Satoshi']);
+    expect(depositNames('phoenix')).toEqual(['Wallet of Satoshi']);
   });
 
   it('leaves the unlabeled flows, the early Phoenix withdrawal and the suggestions in the worklists', () => {
@@ -650,6 +654,116 @@ describe('generated test workspace', () => {
       expect(
         lots.open.some((lot) => lot.pool === `account:${story.scenarios.trades.krakenAccountId}`),
       ).toBe(true);
+    });
+  });
+  describe('black boxes', () => {
+    const boxes = () => {
+      const ledger = buildTradeLedger(imported, result);
+      return blackBoxes(imported, ledger.rows, result);
+    };
+    const box = (key: TestPartyKey) =>
+      boxes().find((entry) => entry.counterpartyId === TEST_PARTIES[key].id)!;
+
+    it('lists every own account with its kind', () => {
+      expect(boxes().map((entry) => [entry.name, entry.kind, entry.kindChosen])).toEqual([
+        ['Aqua', 'liquid', true],
+        ['Kraken account', 'exchange', false],
+        ['Phoenix', 'lightning', true],
+        ['Wallet of Satoshi', 'lightning', true],
+      ]);
+    });
+
+    it('explains Phoenix with two recorded balances: received, then spent over Lightning', () => {
+      const { phoenix } = story.scenarios;
+      const lightning = box('phoenix');
+      expect(lightning.checks.map((check) => check.check)).toEqual(phoenix.checks);
+      expect(
+        lightning.checks.map((check) => [
+          check.derivedSats,
+          check.receivedInsideSats,
+          check.spentInsideSats,
+          check.overdrawnAfter,
+        ]),
+      ).toEqual([
+        [0, 200_000, 0, false],
+        [200_000, 0, 180_000, false],
+      ]);
+      expect(lightning.movements.map((entry) => [entry.kind, entry.txid])).toEqual([
+        ['received-inside', undefined],
+        ['withdrawal', phoenix.earlyWithdrawal],
+        ['deposit', phoenix.kycDeposit],
+        ['deposit', phoenix.noKycDeposit],
+        ['withdrawal', phoenix.withdrawal],
+        ['spent-inside', undefined],
+      ]);
+      // The early withdrawal is covered by the recorded balance, so nothing is incomplete.
+      expect(lightning).toMatchObject({
+        inSats: 450_000,
+        outSats: 450_000,
+        netSats: 0,
+        balanceSats: 20_000,
+        status: 'mixed',
+        incomplete: false,
+      });
+    });
+
+    it('counts the SideSwap link through Aqua as two swaps in and two out', () => {
+      const { sideSwap } = story.scenarios;
+      const liquid = box('aqua');
+      expect(liquid.movements.map((entry) => [entry.kind, entry.provider, entry.txid])).toEqual([
+        ['deposit', 'sideswap', sideSwap.outputIds[0].slice(4, 68)],
+        ['deposit', 'sideswap', sideSwap.outputIds[1].slice(4, 68)],
+        ['withdrawal', 'sideswap', sideSwap.inflows[0]],
+        ['withdrawal', 'sideswap', sideSwap.inflows[1]],
+      ]);
+      expect(liquid).toMatchObject({
+        depositedSats: 800_000,
+        withdrawnSats: 795_500,
+        balanceSats: 4_500,
+        status: 'mixed',
+      });
+      // Provenance still follows the link, not a pool.
+      expect(result.bridges.get(sideSwap.inflows[0])?.kind).toBe('link');
+    });
+
+    it('keeps Wallet of Satoshi at its only deposit and agrees with the venue summary', () => {
+      expect(box('walletOfSatoshi')).toMatchObject({
+        depositedSats: 100_000,
+        withdrawnSats: 0,
+        balanceSats: 100_000,
+        status: 'mixed',
+        incomplete: false,
+      });
+      expect(box('walletOfSatoshi').movements).toMatchObject([
+        { kind: 'deposit', txid: story.scenarios.walletOfSatoshi.deposit },
+      ]);
+      const [summary] = venueAccountSummaries(
+        imported,
+        buildTradeLedger(imported, result).rows,
+        result,
+      );
+      expect(box('krakenAccount')).toEqual(summary);
+    });
+
+    it('hands the Flow graph one lane per box', () => {
+      const lanes = blackBoxLanes(boxes(), blackBoxKindColors('light'));
+      expect(lanes.map((lane) => lane.label)).toEqual([
+        'Aqua',
+        'Kraken account',
+        'Phoenix',
+        'Wallet of Satoshi',
+      ]);
+      const phoenix = lanes[2];
+      expect(phoenix.events.map((event) => event.direction)).toEqual([
+        'inside',
+        'out',
+        'in',
+        'in',
+        'out',
+        'inside',
+      ]);
+      expect(phoenix.events.at(-1)?.balanceSats).toBe(20_000);
+      expect(phoenix.summary).toMatch(/^Phoenix, lightning wallet: /);
     });
   });
 });

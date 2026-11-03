@@ -149,6 +149,14 @@ export function validateWorkspace(data: unknown, verifyDerivation = true): Works
   if (parsed.trades) parsed.trades = validateTradeRecords(parsed.trades);
   if (parsed.counterparties) parsed.counterparties = validateCounterparties(parsed);
   else validateCounterparties(parsed);
+  if (
+    parsed.annotations.bridges?.some(
+      (bridge) =>
+        bridge.viaCounterpartyId &&
+        !parsed.counterparties?.definitions.some((party) => party.id === bridge.viaCounterpartyId),
+    )
+  )
+    throw new Error('A link names an account that is not part of this workspace.');
   for (const finding of parsed.analysis.findings) {
     if (!finding.subjects) continue;
     const subjects = finding.subjects.map((id) => canonicalEntityReference(id, parsed.network));

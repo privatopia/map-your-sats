@@ -1,0 +1,675 @@
+import { useId, useMemo, useState } from 'react';
+import { ArrowUpRight, Network, Plus, Trash2 } from 'lucide-react';
+import { formatBitcoinAmount } from '../../../../../Core/Formatting';
+import { BRIDGE_PROVIDER_NAMES } from '../../../../../Core/Workspace/Annotations/bridges';
+import {
+  BLACK_BOX_KINDS,
+  BLACK_BOX_KIND_NAMES,
+  assignOwnAccountTransaction,
+  recordBalanceCheck,
+  removeBalanceCheck,
+  setBlackBoxKind,
+  unassignOwnAccountTransaction,
+  type BlackBoxKind,
+} from '../../../../../Core/Workspace/Counterparties/ownAccounts';
+import {
+  createCounterpartyFromTemplate,
+  RAMP_TEMPLATES,
+  type RampTemplate,
+} from '../../../../../Core/Workspace/Counterparties/rampProfiles';
+import {
+  blackBoxes,
+  type AccountMovement,
+  type BlackBox,
+  type BlackBoxIssue,
+} from '../../../../../Core/Workspace/Trades/blackBoxes';
+import { buildTradeLedger } from '../../../../../Core/Workspace/Trades/ledger';
+import { AnchoredPopover } from '../../../../Controls/AnchoredPopover';
+import { Amount } from '../../../../Controls/Display/Amount';
+import { BlackBoxKindIcon, blackBoxKindCssColor } from '../../../../Controls/Display/blackBoxKind';
+import { ProvenanceStatusBadge } from '../../../../Controls/Display/ProvenanceStatusBadge';
+import { PROVENANCE_CLASS_COLORS } from '../../../../Controls/Display/provenanceStatus';
+import { parseBtcAmount, todayDate } from '../../Trades/tradesView';
+import { transactionDate, walletNames, type ProvenanceEditing } from './provenanceView';
+
+const OWN_ACCOUNT_TEMPLATES = RAMP_TEMPLATES.filter(
+  (template) => template.rampKind === 'own-account' && template.boxKind,
+);
+
+const ISSUE_TEXT: Record<Exclude<BlackBoxIssue, 'inconsistent-balance'>, string> = {
+  'withdrawal-before-deposit':
+    'More was withdrawn than had been deposited. Record the balance the account showed before, or assign the missing deposit.',
+  'unknown-amounts':
+    'Some trades on this account have no BTC amount, so the balance is incomplete.',
+  'unloaded-link': 'A linked payment is not loaded, so the balance is incomplete.',
+};
+
+function movementName(movement: AccountMovement): string {
+  if (movement.provider && (movement.kind === 'deposit' || movement.kind === 'withdrawal')) {
+    const into = movement.kind === 'deposit';
+    if (movement.provider === 'peg') return into ? 'Peg-in' : 'Peg-out';
+    const provider =
+      movement.provider === 'other' ? '' : `, ${BRIDGE_PROVIDER_NAMES[movement.provider]}`;
+    return `${into ? 'Swap in' : 'Swap out'}${provider}`;
+  }
+  switch (movement.kind) {
+    case 'deposit':
+      return 'Deposit';
+    case 'withdrawal':
+      return 'Withdrawal';
+    case 'buy':
+      return 'Buy';
+    case 'sell':
+      return 'Sell';
+    case 'fee':
+      return 'Fee';
+    case 'spent-inside':
+      return 'Spent inside';
+    case 'received-inside':
+      return 'Received inside';
+  }
+}
+
+const dayOf = (time: number | undefined) =>
+  time === undefined ? 'Unconfirmed' : new Date(time).toISOString().slice(0, 10);
+
+/** A balance typed as BTC; zero is a valid balance. */
+function parseBalance(text: string): number {
+  if (/^\s*0+([.,]0*)?\s*$/.test(text)) return 0;
+  const sats = parseBtcAmount(text);
+  if (sats === undefined) throw new Error('Enter the balance the account showed.');
+  return sats;
+}
+
+/** Wallet transactions that could be assigned to the account in a direction, newest first. */
+function assignable(
+  editing: Pick<ProvenanceEditing, 'workspace' | 'result'>,
+  counterpartyId: string,
+  direction: 'sent' | 'received',
+) {
+  const { workspace, result } = editing;
+  const rows: { txid: string; sats: number; label: string }[] = [];
+  for (const transaction of result.transactions.values()) {
+    if (direction === 'sent') {
+      if (transaction.kind !== 'outflow' && transaction.kind !== 'mixed') continue;
+      const payable = transaction.externalOutputs.filter((output) => output.payable);
+      if (!payable.length || payable.some((output) => output.recipientIds.includes(counterpartyId)))
+        continue;
+      const sats = payable.reduce((sum, output) => sum + output.valueSats, 0);
+      rows.push({
+        txid: transaction.transactionId,
+        sats,
+        label: walletNames(workspace, transaction.inputWalletIds),
+      });
+    } else {
+      if (transaction.kind !== 'inflow' || transaction.assignedSenderIds.includes(counterpartyId))
+        continue;
+      const sats = transaction.ownOutputIds.reduce(
+        (sum, id) => sum + (result.outputs.get(id)?.valueSats ?? 0),
+        0,
+      );
+      rows.push({
+        txid: transaction.transactionId,
+        sats,
+        label: walletNames(workspace, transaction.outputWalletIds),
+      });
+    }
+  }
+  return rows.reverse();
+}
+
+/** Every own account with what went in and out on chain, its balance and recorded balances. */
+export function BlackBoxList({ editing }: { editing: ProvenanceEditing }) {
+  const { workspace, result } = editing;
+  const headingId = useId();
+  const popoverId = useId();
+  const [anchor, setAnchor] = useState<HTMLButtonElement>();
+  if (anchor && !editing.active) setAnchor(undefined);
+  const boxes = useMemo(
+    () => blackBoxes(workspace, buildTradeLedger(workspace, result).rows, result),
+    [workspace, result],
+  );
+  const taken = new Set(boxes.map((box) => box.name.toLowerCase()));
+  return (
+    <section className="black-boxes" aria-labelledby={headingId}>
+      <div className="provenance-section-heading">
+        <h2 id={headingId}>Black boxes</h2>
+        <button
+          disabled={!editing.active || editing.busy}
+          aria-haspopup="dialog"
+          aria-expanded={!!anchor}
+          onClick={(event) => setAnchor(event.currentTarget)}
+        >
+          <Plus size={13} aria-hidden="true" /> Add account
+        </button>
+      </div>
+      {anchor && (
+        <AnchoredPopover
+          id={popoverId}
+          anchor={anchor}
+          title="Add account"
+          width={340}
+          className="compact-controls"
+          onClose={() => setAnchor(undefined)}
+        >
+          <AddBlackBox
+            taken={taken}
+            onAdd={(template) => {
+              setAnchor(undefined);
+              editing.onChange((current) =>
+                createCounterpartyFromTemplate(
+                  current,
+                  template,
+                  crypto.randomUUID(),
+                  PROVENANCE_CLASS_COLORS,
+                ),
+              );
+              editing.onNotice(`${template.name} added.`);
+            }}
+          />
+        </AnchoredPopover>
+      )}
+      {boxes.length ? (
+        <ul className="black-box-list">
+          {boxes.map((box) => (
+            <BlackBoxCard key={box.counterpartyId} box={box} editing={editing} />
+          ))}
+        </ul>
+      ) : (
+        <p className="provenance-empty">
+          Add your exchange accounts and Lightning, Liquid or ecash wallets to follow what you sent
+          into them and what came back.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function AddBlackBox({
+  taken,
+  onAdd,
+}: {
+  taken: ReadonlySet<string>;
+  onAdd: (template: RampTemplate) => void;
+}) {
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState<BlackBoxKind>('custodial');
+  const templates = OWN_ACCOUNT_TEMPLATES.filter(
+    (template) => !taken.has(template.name.toLowerCase()),
+  );
+  return (
+    <div className="black-box-add">
+      {templates.length > 0 && (
+        <ul className="black-box-templates" aria-label="Templates">
+          {templates.map((template) => (
+            <li key={template.name}>
+              <button onClick={() => onAdd(template)}>
+                <BlackBoxKindIcon kind={template.boxKind!} />
+                <span>{template.name}</span>
+                <small className="muted">{template.summary}</small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form
+        className="black-box-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!name.trim()) return;
+          onAdd({
+            name: name.trim(),
+            summary: BLACK_BOX_KIND_NAMES[kind],
+            rampKind: 'own-account',
+            boxKind: kind,
+          });
+        }}
+      >
+        <label>
+          <span>Other account</span>
+          <input
+            aria-label="Account name"
+            placeholder="Name"
+            maxLength={100}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </label>
+        <KindSelect label="Kind of the new account" value={kind} onChange={setKind} />
+        <button type="submit" className="primary" disabled={!name.trim()}>
+          Add
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function KindSelect({
+  label,
+  value,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: BlackBoxKind;
+  disabled?: boolean;
+  onChange: (kind: BlackBoxKind) => void;
+}) {
+  return (
+    <select
+      aria-label={label}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value as BlackBoxKind)}
+    >
+      {BLACK_BOX_KINDS.map((kind) => (
+        <option key={kind} value={kind}>
+          {BLACK_BOX_KIND_NAMES[kind]}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+const CHART = { width: 240, height: 56, pad: 4 };
+
+/** The balance over time as a step line, with the zero line when the balance crosses it. */
+function BalanceChart({ box }: { box: BlackBox }) {
+  const points = box.series;
+  if (points.length < 2) return null;
+  const t0 = points[0].time;
+  const t1 = points.at(-1)!.time;
+  const values = points.map((point) => point.balanceSats);
+  const low = Math.min(0, ...values);
+  const high = Math.max(...values, low + 1);
+  const x = (time: number) =>
+    CHART.pad + (t1 === t0 ? 0 : ((time - t0) / (t1 - t0)) * (CHART.width - 2 * CHART.pad));
+  const y = (value: number) =>
+    CHART.pad + (1 - (value - low) / (high - low)) * (CHART.height - 2 * CHART.pad);
+  const path = points
+    .map((point, index) =>
+      index
+        ? `H${x(point.time).toFixed(1)}V${y(point.balanceSats).toFixed(1)}`
+        : `M${x(point.time).toFixed(1)},${y(point.balanceSats).toFixed(1)}`,
+    )
+    .join('');
+  return (
+    <svg
+      className="black-box-chart"
+      viewBox={`0 0 ${CHART.width} ${CHART.height}`}
+      role="img"
+      aria-label={`Balance from ${dayOf(t0)} to ${dayOf(t1)}`}
+    >
+      <line
+        className="black-box-chart-zero"
+        x1={CHART.pad}
+        x2={CHART.width - CHART.pad}
+        y1={y(0)}
+        y2={y(0)}
+      />
+      <path className="black-box-chart-line" d={path} />
+      {points.map((point, index) => (
+        <circle
+          key={index}
+          className="black-box-chart-mark"
+          cx={x(point.time)}
+          cy={y(point.balanceSats)}
+          r={2}
+        />
+      ))}
+    </svg>
+  );
+}
+
+function Figure({ label, value, signed }: { label: string; value: number; signed?: boolean }) {
+  return (
+    <div className="black-box-figure">
+      <dt>{label}</dt>
+      <Amount value={value} as="dd" signed={signed} />
+    </div>
+  );
+}
+
+function BlackBoxCard({ box, editing }: { box: BlackBox; editing: ProvenanceEditing }) {
+  const [open, setOpen] = useState<'movements' | 'balances' | undefined>();
+  const disabled = !editing.active || editing.busy;
+  const txids = [...new Set(box.movements.flatMap((entry) => (entry.txid ? [entry.txid] : [])))];
+  const listId = useId();
+  const issues = box.issues.filter(
+    (issue): issue is Exclude<BlackBoxIssue, 'inconsistent-balance'> =>
+      issue !== 'inconsistent-balance',
+  );
+  const onChain = box.movements.filter(
+    (entry) => entry.kind !== 'spent-inside' && entry.kind !== 'received-inside',
+  );
+  return (
+    <li
+      className="black-box"
+      aria-label={box.name}
+      style={{ '--box-color': blackBoxKindCssColor(box.kind) } as React.CSSProperties}
+    >
+      <div className="black-box-header">
+        <span className="black-box-icon">
+          <BlackBoxKindIcon kind={box.kind} size={16} label={BLACK_BOX_KIND_NAMES[box.kind]} />
+        </span>
+        <h3>{box.name}</h3>
+        <ProvenanceStatusBadge status={box.status} />
+        {box.incomplete && (
+          <span className="provenance-badge warning" title="Some movements are missing or unknown">
+            Incomplete
+          </span>
+        )}
+        <span className="black-box-header-actions">
+          <KindSelect
+            label={`Kind of ${box.name}`}
+            value={box.kind}
+            disabled={disabled}
+            onChange={(kind) => {
+              editing.onChange((current) => setBlackBoxKind(current, box.counterpartyId, kind));
+            }}
+          />
+          <button
+            className="icon-button"
+            aria-label={`Open ${box.name} in Flow`}
+            title="Open in Flow"
+            disabled={!editing.active || !txids.length}
+            onClick={() =>
+              editing.onOpenRecord(
+                txids.map((txid) => `tx:${txid}`),
+                'show',
+              )
+            }
+          >
+            <Network size={14} aria-hidden="true" />
+          </button>
+        </span>
+      </div>
+      <div className="black-box-body">
+        <dl className="black-box-figures">
+          <Figure label="In" value={box.inSats} />
+          <Figure label="Out" value={box.outSats} />
+          <Figure label="Net" value={box.netSats} signed />
+          {box.spentInsideSats > 0 && <Figure label="Spent inside" value={box.spentInsideSats} />}
+          {box.receivedInsideSats > 0 && (
+            <Figure label="Received inside" value={box.receivedInsideSats} />
+          )}
+          <div className="black-box-figure is-balance">
+            <dt>Balance</dt>
+            <Amount value={box.balanceSats} as="dd" />
+          </div>
+        </dl>
+        <BalanceChart box={box} />
+      </div>
+      {issues.map((issue) => (
+        <p key={issue} className="black-box-issue small">
+          {ISSUE_TEXT[issue]}
+        </p>
+      ))}
+      <div className="black-box-toggles">
+        <button
+          className="text-button"
+          aria-expanded={open === 'movements'}
+          aria-controls={listId}
+          onClick={() => setOpen(open === 'movements' ? undefined : 'movements')}
+        >
+          Deposits and withdrawals ({onChain.length.toLocaleString()})
+        </button>
+        <button
+          className="text-button"
+          aria-expanded={open === 'balances'}
+          aria-controls={listId}
+          onClick={() => setOpen(open === 'balances' ? undefined : 'balances')}
+        >
+          Recorded balances ({box.checks.length.toLocaleString()})
+        </button>
+      </div>
+      <div id={listId}>
+        {open === 'movements' && <Movements box={box} editing={editing} />}
+        {open === 'balances' && <Balances box={box} editing={editing} />}
+      </div>
+    </li>
+  );
+}
+
+function Movements({ box, editing }: { box: BlackBox; editing: ProvenanceEditing }) {
+  const disabled = !editing.active || editing.busy;
+  return (
+    <>
+      {box.movements.length ? (
+        <ol className="black-box-movements">
+          {box.movements.map((entry) => {
+            const assigned =
+              !entry.tradeId &&
+              !entry.bridgeId &&
+              entry.txid &&
+              (entry.kind === 'deposit' || entry.kind === 'withdrawal');
+            const label = `${movementName(entry)} ${dayOf(entry.time)}`;
+            return (
+              <li key={`${entry.id}:${entry.kind}`}>
+                <span className="provenance-date">{dayOf(entry.time)}</span>
+                <span className="black-box-movement-kind">{movementName(entry)}</span>
+                <Amount value={entry.sats} signed />
+                <span className="provenance-actions">
+                  {entry.txid && (
+                    <button
+                      className="icon-button"
+                      aria-label={`Inspect ${label}`}
+                      title="Inspect"
+                      disabled={!editing.active}
+                      onClick={() => editing.onOpenRecord([`tx:${entry.txid}`], 'inspect')}
+                    >
+                      <ArrowUpRight size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                  {assigned && (
+                    <button
+                      className="icon-button"
+                      aria-label={`Remove ${label} from ${box.name}`}
+                      title={`Remove from ${box.name}`}
+                      disabled={disabled}
+                      onClick={() => {
+                        editing.onChange((current) =>
+                          unassignOwnAccountTransaction(
+                            current,
+                            box.counterpartyId,
+                            entry.txid!,
+                            entry.kind === 'deposit' ? 'sent' : 'received',
+                          ),
+                        );
+                        editing.onNotice(`Removed from ${box.name}.`);
+                      }}
+                    >
+                      <Trash2 size={13} aria-hidden="true" />
+                    </button>
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      ) : (
+        <p className="small muted">Nothing went in or out on chain yet.</p>
+      )}
+      <AssignTransaction box={box} editing={editing} />
+    </>
+  );
+}
+
+/** Assign a wallet transaction as a deposit (a payment into the account, such as a channel
+ * open) or a withdrawal (a receipt from it, such as a cooperative close). */
+function AssignTransaction({ box, editing }: { box: BlackBox; editing: ProvenanceEditing }) {
+  const [direction, setDirection] = useState<'sent' | 'received'>('sent');
+  const [txid, setTxid] = useState('');
+  const candidates = assignable(editing, box.counterpartyId, direction);
+  const disabled = !editing.active || editing.busy;
+  return (
+    <form
+      className="black-box-form"
+      aria-label={`Add a deposit or withdrawal to ${box.name}`}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!txid) return;
+        editing.onChange((current) =>
+          assignOwnAccountTransaction(current, box.counterpartyId, txid, direction),
+        );
+        editing.onNotice(
+          direction === 'sent'
+            ? `Deposit into ${box.name} added.`
+            : `Withdrawal from ${box.name} added.`,
+        );
+        setTxid('');
+      }}
+    >
+      <select
+        aria-label="Direction"
+        value={direction}
+        disabled={disabled}
+        onChange={(event) => {
+          setDirection(event.target.value as 'sent' | 'received');
+          setTxid('');
+        }}
+      >
+        <option value="sent">Deposit</option>
+        <option value="received">Withdrawal</option>
+      </select>
+      <select
+        aria-label={
+          direction === 'sent' ? 'Payment from your wallets' : 'Receipt into your wallets'
+        }
+        value={txid}
+        disabled={disabled || !candidates.length}
+        onChange={(event) => setTxid(event.target.value)}
+      >
+        <option value="">
+          {candidates.length
+            ? direction === 'sent'
+              ? 'Choose a payment'
+              : 'Choose a receipt'
+            : 'No transaction to add'}
+        </option>
+        {candidates.map((candidate) => (
+          <option key={candidate.txid} value={candidate.txid}>
+            {`${transactionDate(editing.workspace, candidate.txid)} · ${formatBitcoinAmount(candidate.sats)} · ${candidate.label}`}
+          </option>
+        ))}
+      </select>
+      <button type="submit" disabled={disabled || !txid}>
+        Add
+      </button>
+    </form>
+  );
+}
+
+function Balances({ box, editing }: { box: BlackBox; editing: ProvenanceEditing }) {
+  const disabled = !editing.active || editing.busy;
+  const [date, setDate] = useState(todayDate);
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string>();
+  const errorId = useId();
+  return (
+    <>
+      {box.checks.length > 0 && (
+        <ol className="black-box-movements">
+          {box.checks.map((result) => (
+            <li key={result.check.date} className={result.overdrawnAfter ? 'is-warning' : ''}>
+              <span className="provenance-date">{result.check.date}</span>
+              <Amount value={result.check.sats} as="strong" />
+              <span className="small muted">
+                {result.spentInsideSats > 0 ? (
+                  <>
+                    Spent inside <Amount value={result.spentInsideSats} />
+                  </>
+                ) : result.receivedInsideSats > 0 ? (
+                  <>
+                    Received inside <Amount value={result.receivedInsideSats} />
+                  </>
+                ) : (
+                  'Matches the chain'
+                )}
+              </span>
+              {result.check.note && <span className="small">{result.check.note}</span>}
+              {result.overdrawnAfter && (
+                <span className="black-box-issue small">
+                  More left afterwards than this balance and later deposits explain.
+                </span>
+              )}
+              <span className="provenance-actions">
+                <button
+                  className="icon-button"
+                  aria-label={`Remove the balance of ${result.check.date}`}
+                  title="Remove"
+                  disabled={disabled}
+                  onClick={() => {
+                    editing.onChange((current) =>
+                      removeBalanceCheck(current, box.counterpartyId, result.check.date),
+                    );
+                    editing.onNotice('Balance removed.');
+                  }}
+                >
+                  <Trash2 size={13} aria-hidden="true" />
+                </button>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      <form
+        className="black-box-form"
+        aria-label={`Record a balance of ${box.name}`}
+        onSubmit={(event) => {
+          event.preventDefault();
+          let update;
+          try {
+            const sats = parseBalance(amount);
+            update = (current: Parameters<typeof recordBalanceCheck>[0]) =>
+              recordBalanceCheck(current, box.counterpartyId, { date, sats, note });
+            update(editing.workspace);
+          } catch (cause) {
+            setError(cause instanceof Error ? cause.message : 'Could not record the balance.');
+            return;
+          }
+          setError(undefined);
+          editing.onChange(update);
+          editing.onNotice('Balance recorded.');
+          setAmount('');
+          setNote('');
+        }}
+      >
+        <input
+          type="date"
+          aria-label="Date"
+          value={date}
+          disabled={disabled}
+          onChange={(event) => setDate(event.target.value)}
+        />
+        <input
+          aria-label="Balance in BTC"
+          placeholder="Balance (BTC)"
+          inputMode="decimal"
+          value={amount}
+          disabled={disabled}
+          aria-invalid={!!error}
+          aria-describedby={error ? errorId : undefined}
+          onChange={(event) => setAmount(event.target.value)}
+        />
+        <input
+          aria-label="Note"
+          placeholder="Note"
+          maxLength={200}
+          value={note}
+          disabled={disabled}
+          onChange={(event) => setNote(event.target.value)}
+        />
+        <button type="submit" disabled={disabled || !amount.trim() || !date}>
+          Record balance
+        </button>
+        {error && (
+          <p id={errorId} className="black-box-issue small" role="alert">
+            {error}
+          </p>
+        )}
+      </form>
+    </>
+  );
+}

@@ -61,7 +61,7 @@ const SECTIONS: { id: ProvenanceSection; label: string; description: string }[] 
     id: 'accounts',
     label: 'Accounts and swaps',
     description:
-      'Coins that came back from your own exchange or Lightning accounts or from a swap you linked.',
+      'Your exchange accounts and Lightning, Liquid or ecash wallets with what went in and out on chain, and the coins that came back from them or from a swap you linked.',
   },
   {
     id: 'possible',

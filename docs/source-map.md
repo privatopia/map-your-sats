@@ -63,7 +63,7 @@ src/
           WalletMetadataFields.tsx  common reading fields and inline metadata editors
           WalletCounterparties.tsx  exact identity selectors, list and detail UI
           useWalletActivity.ts      discovery controls and monitoring lifecycle
-          Provenance/               all-wallet labelling worklists, coins, mixing, sources and export
+          Provenance/               all-wallet labelling worklists, coins, mixing, sources, black boxes and export
           Review/                   review panel, category definitions/matching, rows and flows
             WalletReviewInteractions.tsx  field review indicators, checklist and decision controls
         Trades/                     Buys & sells workbench: ledger, editor, charts, accounts, cost basis
@@ -101,7 +101,7 @@ src/
       chainData.ts                  workspace chain collection and retention membership
       entityReferences.ts           factual workspace references, independent of Graph rendering
       annotationReferences.ts       human metadata subjects including counterparty identities
-      Counterparties/               reusable identities and exact activity associations
+      Counterparties/               reusable identities and exact activity associations, ramp kinds, own-account kinds and balances
         rampProfiles.ts             ramp kinds, usual classes and counterparty templates
       Provenance/                   derived sender/tag propagation, possible own wallets
         provenance.ts               the derivation, worklists, coins and contamination events
@@ -114,7 +114,7 @@ src/
         possibleOwnWallets.ts       Tier 0 suggestions, scoring and deep search context
         possibleOwnWalletsDeepSearch.ts  Tier 1/2 backward and forward search over the node
         possibleOwnWalletsDeepSearchRecords.ts  kept transactions, last run and checkpoint
-      Trades/                       trades (v9), ledger, venue accounts, lots, exports, importer entry point
+      Trades/                       trades (v9), ledger, black boxes and venue accounts, lots, exports, importer entry point
       view.ts                       saved panels, filters, geometry and membership
       budgets.ts                    aggregate resource limits and validation errors
       Persistence/

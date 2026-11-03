@@ -4,6 +4,7 @@ import { canonicalEntityReference, transactionReference } from '../entityReferen
 import type { Network } from '../../Bitcoin';
 import type { Transaction } from '../../ChainData';
 import type { Annotation, WorkspaceTag } from '../Annotations/annotations';
+import { isTradeDate } from '../Annotations/fiat';
 
 /**
  * How money moves between the user and a counterparty: the on/off ramp or relationship kind.
@@ -28,6 +29,30 @@ export const RAMP_KINDS = [
 ] as const;
 export type RampKind = (typeof RAMP_KINDS)[number];
 
+/**
+ * What kind of account outside the user's on-chain wallets an `own-account` counterparty is.
+ * Only what goes in and out on chain is followed; activity inside the account (Lightning or
+ * Liquid payments, ecash transfers, trades the user did not record) stays out of sight, which
+ * is why the app calls these accounts black boxes. Absent means not chosen: the kind is then
+ * derived from the name and the account's records (`blackBoxKind`).
+ */
+export const BLACK_BOX_KINDS = ['exchange', 'lightning', 'liquid', 'ecash', 'custodial'] as const;
+export type BlackBoxKind = (typeof BLACK_BOX_KINDS)[number];
+
+/** A balance the user read in the account itself at the end of a day, such as the balance a
+ * Lightning wallet app shows. The difference to what went in and out on chain happened
+ * inside the account. */
+export interface BalanceCheck {
+  /** `YYYY-MM-DD`; the balance at the end of that day (UTC). */
+  date: string;
+  /** Whole sats, zero or more. */
+  sats: number;
+  note?: string;
+}
+
+export const MAX_BALANCE_CHECKS = 500;
+export const MAX_BALANCE_CHECK_SATS = 21_000_000 * 100_000_000;
+
 /** A user-maintained identity. Its name and other metadata belong to Annotations. */
 export interface Counterparty {
   id: string;
@@ -36,6 +61,10 @@ export interface Counterparty {
   rampKind?: RampKind;
   /** Free-text platform name, such as Bisq or RoboSats for online P2P trades. */
   platform?: string;
+  /** Kind of own account (`own-account` only); absent means derived. */
+  boxKind?: BlackBoxKind;
+  /** Balances the user recorded for an own account, one per day, oldest first. */
+  balanceChecks?: BalanceCheck[];
 }
 
 /** The user names a receipt/payment relationship, without attributing transaction ownership. */
@@ -79,6 +108,11 @@ const subjectSchema = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('entity'), subjectId: z.string().max(200) }),
 ]);
+export const balanceCheckSchema = z.object({
+  date: z.string().refine(isTradeDate, 'Use a date such as 2024-03-15.'),
+  sats: z.number().int().min(0).max(MAX_BALANCE_CHECK_SATS),
+  note: z.string().trim().min(1).max(200).optional(),
+});
 const linkSchema = z.intersection(z.object({ counterpartyId: uuid }), subjectSchema);
 
 export const counterpartiesSchema: z.ZodType<CounterpartyRecords> = z.object({
@@ -89,6 +123,17 @@ export const counterpartiesSchema: z.ZodType<CounterpartyRecords> = z.object({
         category: z.string().trim().min(1).max(100).optional(),
         rampKind: z.enum(RAMP_KINDS).optional(),
         platform: z.string().trim().min(1).max(100).optional(),
+        boxKind: z.enum(BLACK_BOX_KINDS).optional(),
+        balanceChecks: z
+          .array(balanceCheckSchema)
+          .min(1)
+          .max(MAX_BALANCE_CHECKS)
+          .refine(
+            (checks) =>
+              checks.every((check, index) => !index || checks[index - 1].date < check.date),
+            'Balance checks are one per day, oldest first.',
+          )
+          .optional(),
       }),
     )
     .max(MAX_COUNTERPARTIES),
