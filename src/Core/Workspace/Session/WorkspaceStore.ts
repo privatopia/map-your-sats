@@ -292,6 +292,8 @@ export class WorkspaceStore {
           ...(data.connectionScans !== current.data.connectionScans
             ? { connectionScans: scanRecordsForUndo(snapshot, data) }
             : {}),
+          // Deep search records are a bounded cache and run summary, never a human edit.
+          ...(data.deepSearch !== current.data.deepSearch ? { deepSearch: data.deepSearch } : {}),
           view: {
             ...data.view,
             inputContext: carried.view.inputContext,

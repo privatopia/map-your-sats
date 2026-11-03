@@ -15,12 +15,17 @@ import { ownWalletDecisionFor } from '../Annotations/ownWallets';
 import type { Workspace } from '../workspace';
 import { addConfirmedOwnWallets } from './unknownWallets';
 import { activeTransactions } from './activeTransactions';
+import { MAX_CONTEXT_HOPS } from './possibleOwnWalletsDeepSearchRecords';
 
 /**
  * Possible own wallets, Tier 0: transfers between known wallets through addresses outside them,
  * found in transactions already loaded in the workspace. Nothing is fetched and nothing is
  * stored; the result is a pure function of the snapshot and is recomputed on demand. Every
  * cluster is a hypothesis with its evidence, never proof of ownership.
+ *
+ * The deep search (`possibleOwnWalletsDeepSearch.ts`) supplies extra read-only context
+ * transactions it fetched from the node. They take part exactly like loaded ones; a path that
+ * passes one is marked as found by the deep search.
  */
 
 /** Traversal limits. Transactions past a limit, or shaped like a CoinJoin, end a path. */
@@ -102,6 +107,8 @@ export interface PossibleOwnWalletHop {
 export interface PossibleOwnWalletPath {
   /** Sending wallet transaction, intermediate transactions, receiving wallet transaction. */
   transactionIds: readonly string[];
+  /** Transactions on the path that only the deep search fetched; not loaded in the workspace. */
+  contextTransactionIds: readonly string[];
   hops: readonly PossibleOwnWalletHop[];
   sourceWalletIds: readonly string[];
   destinationWalletIds: readonly string[];
@@ -124,6 +131,8 @@ export interface PossibleOwnWallet {
   /** Logistic of `logOdds`, between 0 and 1. */
   score: number;
   mixed: boolean;
+  /** Some path passes a transaction that only the deep search fetched. */
+  foundByDeepSearch: boolean;
 }
 
 export interface PossibleOwnWalletResult {
@@ -138,6 +147,20 @@ export type PossibleOwnWalletWorkspace = Pick<Workspace, 'network'> & {
   wallets: Pick<Workspace['wallets'], 'definitions'>;
   annotations: Pick<Workspace['annotations'], 'ownWallets'>;
 };
+
+export interface PossibleOwnWalletOptions {
+  /**
+   * Read-only transactions fetched by the deep search, keyed by txid. Loaded transactions win
+   * over context with the same txid. Context never changes how a path is scored.
+   */
+  context?: Readonly<Record<string, Transaction>>;
+  /**
+   * Intermediate addresses allowed on a path that passes a context transaction, so a deeper
+   * search can report what it found. Paths through loaded transactions only keep
+   * `POSSIBLE_OWN_WALLET_LIMITS.maxHops`.
+   */
+  maxContextHops?: number;
+}
 
 interface InputFact {
   outpoint: string;
@@ -155,6 +178,7 @@ interface TxFact {
   height?: number;
   mempool: boolean;
   rank: number;
+  context: boolean;
 }
 
 interface PathDraft {
@@ -170,9 +194,14 @@ const EMPTY_RESULT: PossibleOwnWalletResult = Object.freeze({
 const valueSats = (output: TxOutput) => (Number.isFinite(output.value) ? sats(output.value) : 0);
 const unique = (values: Iterable<string>) => [...new Set(values)].sort();
 
-export function findPossibleOwnWallets(
-  workspace: PossibleOwnWalletWorkspace,
-): PossibleOwnWalletResult {
+/**
+ * Scripthashes of every known wallet: workspace wallets by their verified addresses and
+ * confirmed unknown wallets as `unknown:<id>`. Shared with the deep search, so both agree on
+ * what counts as your own.
+ */
+export function knownWalletScripts(
+  workspace: Pick<PossibleOwnWalletWorkspace, 'network' | 'wallets' | 'annotations'>,
+): Map<string, string[]> {
   const network = workspace.network;
   const walletsByScript = new Map<string, string[]>();
   for (const wallet of workspace.wallets.definitions)
@@ -182,14 +211,47 @@ export function findPossibleOwnWallets(
       walletsByScript.set(address.scripthash, ids);
     }
   addConfirmedOwnWallets(walletsByScript, new Map(), workspace.annotations.ownWallets, network);
+  return walletsByScript;
+}
+
+/** Loaded transactions plus context transactions that are not loaded, keyed by txid. */
+function withContext(
+  loaded: Record<string, Transaction>,
+  context: Readonly<Record<string, Transaction>> | undefined,
+): { transactions: Record<string, Transaction>; contextIds: Set<string> } {
+  const contextIds = new Set<string>();
+  if (!context) return { transactions: loaded, contextIds };
+  let transactions = loaded;
+  for (const [txid, transaction] of Object.entries(context)) {
+    if (loaded[txid] || transaction.txid !== txid) continue;
+    if (transactions === loaded) transactions = { ...loaded };
+    transactions[txid] = transaction;
+    contextIds.add(txid);
+  }
+  return { transactions, contextIds };
+}
+
+export function findPossibleOwnWallets(
+  workspace: PossibleOwnWalletWorkspace,
+  options: PossibleOwnWalletOptions = {},
+): PossibleOwnWalletResult {
+  const network = workspace.network;
+  const walletsByScript = knownWalletScripts(workspace);
   if (!walletsByScript.size) return EMPTY_RESULT;
 
+  const { transactions: available, contextIds } = withContext(
+    workspace.chainData.transactions,
+    options.context,
+  );
+  const maxContextHops = contextIds.size
+    ? Math.min(
+        MAX_CONTEXT_HOPS,
+        Math.max(POSSIBLE_OWN_WALLET_LIMITS.maxHops, options.maxContextHops ?? 0),
+      )
+    : POSSIBLE_OWN_WALLET_LIMITS.maxHops;
   // Replaced and conflicting spends are left out, as in computeProvenance.
-  const loaded = activeTransactions(workspace);
-  const prevouts = indexPreviousOutputs({
-    network,
-    transactions: workspace.chainData.transactions,
-  });
+  const loaded = activeTransactions({ chainData: { transactions: available } });
+  const prevouts = indexPreviousOutputs({ network, transactions: available });
   const hashes = new Map<string, string | undefined>();
   const hashOf = (output: TxOutput): string | undefined => {
     const hex = output.scriptPubKey.hex?.toLowerCase();
@@ -244,6 +306,7 @@ export function findPossibleOwnWallets(
       height: confirmed ? height : undefined,
       mempool,
       rank: confirmed ? height! : mempool ? Number.MAX_SAFE_INTEGER - 1 : Number.MAX_SAFE_INTEGER,
+      context: contextIds.has(txid),
     });
   }
 
@@ -297,10 +360,16 @@ export function findPossibleOwnWallets(
     if (!spender || !withinLimits(spender)) return;
     last.spendingTxid = spender.txid;
     if (spender.ownInputWalletIds.length || spender.ownOutputWalletIds.length) {
-      paths.push({ chain: [...chain, spender], hops });
+      const complete = [...chain, spender];
+      // Longer paths are only reported when the deep search supplied part of them.
+      if (
+        hops.length <= POSSIBLE_OWN_WALLET_LIMITS.maxHops ||
+        complete.some((fact) => fact.context)
+      )
+        paths.push({ chain: complete, hops });
       return;
     }
-    if (hops.length >= POSSIBLE_OWN_WALLET_LIMITS.maxHops) return;
+    if (hops.length >= maxContextHops) return;
     for (const output of forwardable(spender)) {
       const address = addressOf(output);
       if (!address) continue;
@@ -529,6 +598,7 @@ export function findPossibleOwnWallets(
       addresses: members,
       paths: group.map((path, index) => ({
         transactionIds: path.chain.map((fact) => fact.txid),
+        contextTransactionIds: path.chain.filter((fact) => fact.context).map((fact) => fact.txid),
         hops: path.hops,
         sourceWalletIds: path.chain[0].ownInputWalletIds,
         destinationWalletIds: unique([
@@ -551,6 +621,7 @@ export function findPossibleOwnWallets(
       logOdds,
       score: 1 / (1 + Math.exp(-logOdds)),
       mixed: foreign,
+      foundByDeepSearch: group.some((path) => path.chain.some((fact) => fact.context)),
     };
   }
 }
