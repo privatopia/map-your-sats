@@ -9,7 +9,8 @@ import {
   applyBatchLabel,
   applyEntityNote,
 } from '../../src/Core/Workspace/Annotations/batchMetadata';
-import { linkInflowToOutflows } from '../../src/Core/Workspace/Annotations/bridges';
+import { linkInflowToOutflows, setBridgeVia } from '../../src/Core/Workspace/Annotations/bridges';
+import { recordBalanceCheck } from '../../src/Core/Workspace/Counterparties/ownAccounts';
 import type { FiatChange } from '../../src/Core/Workspace/Annotations/fiat';
 import {
   setTransactionFiat,
@@ -452,6 +453,8 @@ const PARTIES = {
   parents: { id: fixedUuid(106), name: 'Parents', category: 'Family' },
   krakenAccount: { id: fixedUuid(107), name: 'Kraken account', category: 'Own account' },
   phoenix: { id: fixedUuid(108), name: 'Phoenix' },
+  aqua: { id: fixedUuid(109), name: 'Aqua' },
+  walletOfSatoshi: { id: fixedUuid(110), name: 'Wallet of Satoshi' },
   hardwareShop: { id: fixedUuid(201), name: 'Hardware shop', category: 'Merchant' },
   friendLoan: { id: fixedUuid(202), name: 'Friend loan', category: 'Friend' },
   anna: { id: fixedUuid(203), name: 'P2P sale to Anna', category: 'P2P buyer' },
@@ -536,8 +539,10 @@ export interface TestWorkspaceScenarios {
     noKycDeposit: string;
     afterCoin: string;
   };
-  /** Untagged Lightning wallet: an early withdrawal and a pool of KYC and noKYC deposits. */
+  /** Untagged Lightning wallet: an early withdrawal and a pool of KYC and noKYC deposits, with
+   * two balances read in the app. */
   phoenix: {
+    checks: { date: string; sats: number; note: string }[];
     earlyWithdrawal: string;
     kycDeposit: string;
     noKycDeposit: string;
@@ -545,8 +550,10 @@ export interface TestWorkspaceScenarios {
   };
   /** Two separate 1:1 swaps, one KYC and one noKYC. */
   boltz: { outputId: string; inflow: string }[];
-  /** One N:M link combining a KYC and a noKYC payment. */
-  sideSwap: { outputIds: string[]; inflows: string[] };
+  /** One N:M link combining a KYC and a noKYC payment, through the Aqua Liquid wallet. */
+  sideSwap: { outputIds: string[]; inflows: string[]; via: string };
+  /** A Lightning wallet with a single deposit and nothing withdrawn. */
+  walletOfSatoshi: { deposit: string };
   ownWallets: {
     /** A to X to C, swept in full: an unconfirmed, high-scoring suggestion. */
     sweep: { address: string; transactions: string[] };
@@ -1111,7 +1118,7 @@ export function buildTestWorkspace(): TestWorkspaceStory {
     { recipient: 'phoenix' },
     'Top up Phoenix',
   );
-  withdraw(
+  const phoenixLater = withdraw(
     'phoenix withdrawal 2',
     at(20, 14),
     phoenixNode,
@@ -1363,6 +1370,18 @@ export function buildTestWorkspace(): TestWorkspaceStory {
   );
   inflows.push({ name: 'round payment forwarded', txid: roundArrival.txid, wallet: 'spending' });
 
+  // Wallet of Satoshi: a Lightning wallet that only ever received a top-up on chain.
+  const satoshiDeposit = pay(
+    'wallet of satoshi deposit',
+    at(23, 22),
+    [phoenixLater],
+    'spending',
+    outsideAddress('Wallet of Satoshi swap-in'),
+    100_000,
+    { recipient: 'walletOfSatoshi' },
+    'Top up Wallet of Satoshi',
+  );
+
   // ---- Workspace document ----
   let workspace = createWorkspace(TEST_WORKSPACE_NAME, NETWORK);
   workspace = {
@@ -1379,13 +1398,16 @@ export function buildTestWorkspace(): TestWorkspaceStory {
   };
   const walletOf = (key: TestWalletKey) =>
     workspace.wallets.definitions.find((wallet) => wallet.id === wallets[key].id)!;
-  // Phoenix is created from its template, as the counterparty picker offers it.
-  workspace = createCounterpartyFromTemplate(
-    workspace,
-    RAMP_TEMPLATES.find((template) => template.name === PARTIES.phoenix.name)!,
-    PARTIES.phoenix.id,
-    PROVENANCE_CLASS_COLORS,
-  );
+  // Phoenix, Aqua and Wallet of Satoshi are created from their templates, as the counterparty
+  // picker and Add account in Accounts and swaps offer them: two Lightning wallets and a
+  // Liquid wallet.
+  for (const key of ['phoenix', 'aqua', 'walletOfSatoshi'] as const)
+    workspace = createCounterpartyFromTemplate(
+      workspace,
+      RAMP_TEMPLATES.find((template) => template.name === PARTIES[key].name)!,
+      PARTIES[key].id,
+      PROVENANCE_CLASS_COLORS,
+    );
 
   // Labels the way the Provenance worklists record them: senders, classes, recipients, EUR.
   for (const inflow of inflows) {
@@ -1479,6 +1501,23 @@ export function buildTestWorkspace(): TestWorkspaceStory {
     outflowOutputIds: [out(sideSwapOut2.payment)],
     provider: 'sideswap',
   });
+  // The swapped coins sat in Aqua as L-BTC between the swaps, so the link names Aqua.
+  workspace = setBridgeVia(workspace, fixedUuid(303), PARTIES.aqua.id);
+
+  // Balances read in the Phoenix app: 0.002 BTC the day before the first withdrawal (topped
+  // up over Lightning before), 0.0002 BTC three days after the last one (paid out over
+  // Lightning in between).
+  const dayOf = (height: number) => new Date(timeAt(height) * 1000).toISOString().slice(0, 10);
+  const phoenixChecks = [
+    {
+      date: dayOf(at(19, 5) - 144),
+      sats: 200_000,
+      note: 'Phoenix app, before the first withdrawal',
+    },
+    { date: dayOf(at(20, 14) + 3 * 144), sats: 20_000, note: 'Phoenix app' },
+  ];
+  for (const check of phoenixChecks)
+    workspace = recordBalanceCheck(workspace, PARTIES.phoenix.id, check);
 
   // Buys & sells. Payment accounts as the user keeps them (made-up IBAN endings), a Kraken
   // venue account on the Kraken account counterparty with three buys and two of its
@@ -1648,6 +1687,7 @@ export function buildTestWorkspace(): TestWorkspaceStory {
         afterCoin: out(krakenAfter),
       },
       phoenix: {
+        checks: phoenixChecks,
         earlyWithdrawal: phoenixEarly.txid,
         kycDeposit: phoenixKyc.txid,
         noKycDeposit: phoenixNoKyc.txid,
@@ -1660,7 +1700,9 @@ export function buildTestWorkspace(): TestWorkspaceStory {
       sideSwap: {
         outputIds: [out(sideSwapOut1.payment), out(sideSwapOut2.payment)],
         inflows: sideSwapIn.map((coin) => coin.txid),
+        via: PARTIES.aqua.id,
       },
+      walletOfSatoshi: { deposit: satoshiDeposit.txid },
       ownWallets: {
         sweep: { address: sweepAddress.address, transactions: [sweep.txid, sweepArrival.txid] },
         confirmed: {

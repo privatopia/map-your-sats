@@ -754,7 +754,8 @@
 }
 .black-box-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
+  align-items: start;
   gap: 10px;
   margin: 8px 0 0;
   padding: 0;
@@ -936,9 +937,4 @@
 }
 .black-box-templates button:hover {
   background: var(--color-hover);
-}
-@media (max-width: 520px) {
-  .black-box-list {
-    grid-template-columns: 1fr;
-  }
 }
