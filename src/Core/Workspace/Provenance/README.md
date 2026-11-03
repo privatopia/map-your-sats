@@ -124,7 +124,18 @@ through a bridge (`bridgeProvenance.ts`, a pure step called from
   output that has since been confirmed as an own wallet output carries its own
   derived provenance. Any other linked output that is not a loaded payment of a
   wallet outflow counts as missing data. A link takes precedence over a pool for
-  the same inflow.
+  the same inflow. A link may name the own account its value sat in between
+  (`viaCounterpartyId`, such as Aqua between a peg-in and a peg-out,
+  `setBridgeVia`); provenance ignores it, and the account's black box counts
+  the linked payments as deposits and the inflows as withdrawals.
+- **Black boxes.** Each own account (exchange, Lightning, Liquid, ecash or
+  custodial wallet) is derived as a black box in Trades (`blackBoxes.ts`, see
+  its README): its kind and recorded balances live on the `own-account`
+  counterparty (`boxKind`, `balanceChecks`, edited through
+  `Counterparties/ownAccounts.ts`). A Lightning channel open is a payment whose
+  recipient is the account and a cooperative close an inflow it sent;
+  `assignOwnAccountTransaction` records either as the worklists do, so the pool
+  carries them like any deposit or withdrawal.
 - **Merges.** The first time a pool or a link combines KYC and noKYC value,
   with no single contributing outflow already mixed, the bridged inflow gets a
   `ContaminationEvent` with `bridge` set and the contributing outflow outputs

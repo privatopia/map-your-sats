@@ -1032,6 +1032,71 @@ warned as unencrypted, and never contain IBAN digits. Per-wallet FIFO queues
 (rather than one queue for all own wallets), Austrian old holdings and
 mining-fee consumption on internal moves are not modelled.
 
+### Black boxes (decision record)
+
+**Context.** Users keep bitcoin in places the app cannot watch: exchange
+accounts, Lightning wallets (Phoenix, Wallet of Satoshi, Breez, Zeus, Strike),
+Liquid wallets (Aqua, Green), ecash mints and other custodial wallets. Two
+concepts already described them: the `own-account` counterparty (a provenance
+pool) and the venue account in Trades, which points at such a counterparty.
+Users want one view per account with a balance, a net outcome and room for
+the balance the account itself shows, and Flow will later draw each account
+as a lane.
+
+**Decision.** A black box is an `own-account` counterparty, plus any
+counterparty a venue account points at. The counterparty is the single record
+every such account has, so it owns the new optional fields: `boxKind`
+(`exchange`, `lightning`, `liquid`, `ecash`, `custodial`) and
+`balanceChecks` (`{ date, sats, note? }`, one per day). A venue account only
+adds trades. An absent kind is derived when read (`blackBoxKind`): the kind of
+the template the name starts with (Phoenix and Wallet of Satoshi: Lightning;
+Aqua and Blockstream Green: Liquid; Kraken and Bitpanda: exchange), else an
+exchange when trades are booked on it, else custodial. Both fields are optional
+on the version 9 definition, so older documents load unchanged and no version
+bump or migration was needed; ramp edits and renames keep them. A confirmed
+link (`annotations.bridges`) may name the account its value sat in between
+(`viaCounterpartyId`): provenance still follows the link exactly, and the
+account counts the linked payments as deposits and the payouts as
+withdrawals. Removing the counterparty keeps the link without the account.
+
+`Trades/blackBoxes.ts` is the pure derivation. It takes the movements the
+venue account summary used to collect (trades booked on the account, pooled
+payments and receipts that no trade describes, now also links through the
+account), applies the recorded balances and derives the balance series, in,
+out, net, fees, spent and received inside, the class (the venue's own class
+combined with every deposit's, as before) and issues. `venueAccountSummaries`
+is now a projection of it, so the Trades balance, lots and the black box view
+share one computation. Between two recorded balances the movements run from
+the first; the difference to the second happened inside. A receipt inside is
+placed at the start of its stretch and a payment inside at its end, the
+placement that keeps the balance from going below zero. If it still does, the
+earlier balance is flagged `overdrawnAfter` (or the box
+`withdrawal-before-deposit` before any balance), never silently clamped.
+Lightning channel opens and cooperative closes are assigned with the existing
+counterparty links (`assignOwnAccountTransaction`), so pools need no new
+record and nothing is detected automatically.
+
+`blackBoxLanes(boxes, colors)` is the stable interface for Flow: one lane per
+box (`box:<counterpartyId>`, label, kind, colour, class, `incomplete`), events
+placed in time with direction (`in`, `out`, `inside`), signed sats, the balance
+after each event and the txid that ties it to a wallet lane, and a one-line
+summary. Colours come from the caller (`blackBoxKindColors` in App), as tag
+colours do.
+
+The non-graph view lives in Provenance, **Accounts and swaps**, because
+provenance is what the boxes explain and its link rows edit `viaCounterpartyId`;
+Buys & sells keeps its venue account cards and links there.
+
+**Consequences.** Internal Lightning, Liquid and ecash activity stays
+invisible; recorded balances are the only way to account for it, and a
+balance reads as net inside activity, not as gross payments. A Liquid box can
+be opened later: with Liquid watch-only support (a CT descriptor such as
+`ct(slip77(...),elwpkh(xpub/<0;1>/*))`, which Green exports), its L-BTC
+movements become loaded observations, peg-ins and swaps can be matched to
+their Liquid side, and a box would then derive inside movements from those
+observations instead of from recorded balances, keeping the same lane and
+event interface.
+
 ### CoinJoin detection
 
 `src/Core/ChainData/coinJoin.ts` is upstream am-i-exposed's structural CoinJoin

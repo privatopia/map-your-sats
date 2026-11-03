@@ -308,7 +308,36 @@ choose the service and press **Link**. Nothing is linked automatically. A
 linked inflow inherits exactly those outflows and leaves the list, and the
 linked payment no longer needs a recipient.
 
-**Accounts and swaps** lists every inflow explained by an own account or a
+**Black boxes.** The top of **Accounts and swaps** has one card per own
+account: exchange accounts, Lightning wallets (Phoenix, Wallet of Satoshi,
+Breez, Zeus, Strike), Liquid wallets (Aqua, Blockstream Green, SideSwap),
+ecash (a Cashu mint, Fedimint) and other custodial wallets. Map Your Sats
+only sees what crosses the chain, so each account is a black box: deposits
+from your wallets, withdrawals into them, swaps and pegs linked through it and,
+for an exchange account with trades, the buys and sells booked there. Payments
+inside the account, such as Lightning or Liquid payments, stay out of sight.
+
+Each card shows the kind, the class of what comes out, what went in and out,
+the net, the balance and a small balance chart. **Deposits and withdrawals**
+lists the movements; **Add** there assigns a payment from your wallets as a
+deposit or a receipt as a withdrawal, for example a Lightning channel open as
+a deposit and a cooperative close as a withdrawal. **Recorded balances** takes
+the balance the account itself showed on a day (**Record balance**, with an
+optional note). The difference to what went in and out on chain counts as
+**Spent inside** (paid over Lightning, for example) or **Received inside**.
+When more left after a recorded balance than it and later deposits explain,
+that balance is marked; record another balance or add the missing deposit.
+**Add account** creates an account from a template or by name, the kind menu
+on a card changes its kind, and the graph button opens its transactions in
+Flow. Every change is one Undo step.
+
+For a swap or peg whose value sat in one of your accounts between the payment
+and the payout, such as L-BTC in Aqua between a peg-in and a peg-out, choose
+the account under **Through** on the linked inflow. The account then counts
+the linked payments as deposits and the payouts as withdrawals; the payouts
+still inherit exactly what the link says.
+
+**Coins that came back** lists every inflow explained by an own account or a
 link, with where it came from (such as **From Kraken**) and what was paid in,
 or **No deposits before this withdrawal** or **Source unknown**. **Unlink**
 removes a link.
@@ -557,7 +586,8 @@ its balance; withdrawals subtract their amount and fee. Linking a withdrawal to
 its inflow also names the account as the inflow's sender, so Provenance carries
 the account's class to the coins. **!** on an account means more left it than
 its recorded buys and deposits explain. Click an account to filter the table to
-it.
+it. **All black boxes** opens every own account, with recorded balances, in
+Provenance.
 
 **Payment accounts.** **Payment accounts** keeps a list of how you paid or were
 paid, such as cash, a bank account or a card. For a bank account only the last
