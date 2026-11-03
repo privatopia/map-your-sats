@@ -362,6 +362,21 @@ the import, open **Add wallet**, switch to **LND / Umbrel** and load
 three accounts as already present and lists the channel key family as left
 out; in a new testnet4 workspace it creates the same three wallets.
 
+## Checking the deep search by hand
+
+The test workspace has no backend, so **Search deeper** in **Possible own
+wallets** is disabled there; the e2e browser tests do not cover it either. The
+search is covered by unit tests against a synthetic chain
+(`tests/fixtures/deep-search-chain.ts`) and through the session read path with
+a fake proxy (`usePossibleOwnWalletsDeepSearch.test.tsx`). To check it by hand
+against your own testnet4 node: add two wallets, send from the first to an
+address of a third wallet you do not add, forward from there to a second
+address of that wallet and on to the second wallet, then refresh both wallets without opening their transactions in Flow, which
+would load the middle transaction as input context.
+**Possible own wallets** shows nothing; **Start** with depth 2 finds one
+suggestion marked **Found by deep search** (2 hops), and **This is mine** loads
+the middle transaction. **Undo** removes it again.
+
 ## Changing the story
 
 The story lives in `tests/fixtures/test-workspace.ts` and is written with the

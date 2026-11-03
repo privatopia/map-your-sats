@@ -361,6 +361,28 @@ the pencil renames a confirmed wallet. Inflow and outflow rows that a
 suggestion explains offer **This is mine** directly. A suggestion is a
 hypothesis, not proof of ownership.
 
+**Search deeper (uses your node)** finds transfers whose middle transactions
+are not loaded, for example wallet 1 to an old phone wallet and on to wallet 3
+when only wallets 1 and 3 are added. It follows the outside inputs of the
+payments your wallets received back through earlier transactions, asking only
+your own node, and stops at the same CoinJoins and large transactions. Choose
+how many levels to go back (1 to 4, 3 by default) and how many transactions it
+may fetch (3,000 by default), then press **Start**. It runs in the background
+while you keep working; **Pause** keeps its progress, also across locking and
+reopening the workspace, **Resume** continues and **Cancel** discards the run.
+The panel shows the depth, the transactions fetched and the connections found
+so far, and afterwards when the last search ran and how many suggestions it
+found. When your node has a spender index, the search also looks one step
+forward from your payments. Suggestions it found are marked **Found by deep
+search** with the number of hops on each path and are scored the same way as
+the others. **This is mine** on such a suggestion also loads its path
+transactions into the workspace; **Undo** reverses both. Fetched transactions
+that can no longer change are kept, encrypted with the workspace, so a second
+search is faster. The browser-only version has no node, so the panel is
+disabled there.
+
+![Possible own wallets with the Search deeper panel](screenshots/possible-own-wallets-deep-search.png)
+
 ### Trade details
 
 **Add trade details** on an inflow row opens **EUR paid**, and on an outflow

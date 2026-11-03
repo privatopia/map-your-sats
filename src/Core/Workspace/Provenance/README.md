@@ -183,8 +183,8 @@ inputs, outside inputs and unloaded inputs lower the score, so a lone path
 stays below 50% unless it moved everything on in full. `byTransaction` maps the first and last transaction of
 each path to its best cluster, for worklist hints. Decided clusters are left
 out. It is a pure function of `network`, `chainData.transactions`,
-`wallets.definitions` and `annotations.ownWallets`; memoise on those
-(`App/Workspace/usePossibleOwnWallets.ts`).
+`wallets.definitions`, `annotations.ownWallets` and the optional deep search
+context (below); memoise on those (`App/Workspace/usePossibleOwnWallets.ts`).
 
 Decisions live in `annotations.ownWallets` (`Annotations/ownWallets.ts`):
 `{ id, status: 'confirmed' | 'rejected', name?, addresses }`, keyed by the
@@ -200,6 +200,46 @@ no sender picker.
 Decisions name addresses, not transactions: removing a transaction keeps them
 (while it drops every link that names the transaction), and parent context that
 paid a confirmed address is retained like context paying a wallet address.
+
+### Deep search (Tier 1 and Tier 2)
+
+`findPossibleOwnWallets(workspace, { context, maxContextHops })` also accepts
+read-only context transactions keyed by txid. They take part exactly like
+loaded transactions (a loaded transaction wins over context with the same
+txid), so scoring does not change. A path that passes one carries its
+`contextTransactionIds` and makes the cluster `foundByDeepSearch`; only such
+paths may exceed three intermediate addresses, up to `maxContextHops`
+(at most `MAX_CONTEXT_HOPS`, 6). `knownWalletScripts` is the shared own-script
+set.
+
+`PossibleOwnWalletDeepSearch` (`possibleOwnWalletsDeepSearch.ts`) produces that
+context. Seeds are active loaded inflows (wallet outputs, no wallet input,
+within limits). Backward, it fetches the parents of their outside inputs level
+by level through a `DeepSearchTransport` (the session `read.transaction` at
+background priority; Core verbosity 2 carries prevouts), up to `depth` (1-4,
+default 3). An ancestor that spends from a known wallet is an endpoint; a
+loaded ancestor one level past `depth` is checked for free. CoinJoins
+(`coinJoin.ts`), coinbase and transactions with more than 20 inputs or
+10 outputs end a path. The address history size is not checked, because that
+needs an Electrum request per address. A run stops at `budget` requests
+(default 3,000, failed requests count) and admits at most
+`DEEP_SEARCH_FAN_OUT` (1,500) parents per level. With `forward`, when the node
+has a spender index, outside outputs of wallet payments are looked up through
+`read.indexedSpenders` in batches of 200, and only spenders that meet a parent
+the backward search left unexpanded are downloaded. The context is the set of
+transactions on paths from endpoints to seeds that are not loaded. Aborting
+keeps the state, so `run` continues after Pause; `checkpoint()` returns a
+compact, size-capped state that `resume` validates against a fingerprint of
+the wallets and confirmed unknown wallets.
+
+The workspace keeps `deepSearch` (`possibleOwnWalletsDeepSearchRecords.ts`),
+separate from `chainData` and never evidence: immutable fetched transactions
+(6+ confirmations) plus the last run's path transactions, LRU-capped at 5,000
+transactions, 150,000 inputs and outputs and 4 MiB; stop records for immutable
+transactions; `lastRun`; and the Pause `checkpoint` (512 KiB at most). It is
+validated with the document, budgeted in `assertWorkspaceBudget` and carried
+through Undo like scan results. `usePossibleOwnWallets` feeds
+`deepSearchContext(workspace.deepSearch)` into the derivation.
 
 ## API
 

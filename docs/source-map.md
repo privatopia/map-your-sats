@@ -39,6 +39,7 @@ src/
       useWorkspaceHistory.ts        undo/redo UI actions
       useWorkspaceProvenance.ts     snapshot-cached provenance shared by Wallet, Provenance and Graph
       usePossibleOwnWallets.ts      snapshot-cached possible own wallet suggestions
+      usePossibleOwnWalletsDeepSearch.ts  per-session deep search job and confirm
       Workbenches/
         workbenchHandoff.ts          deliberate cross-workbench handoff contract
         graphHandoffNavigation.ts   navigation and contextual return behavior
@@ -110,6 +111,9 @@ src/
         inheritance.ts              which wallet review questions inheritance answers
         provenanceTags.ts           KYC/noKYC classification edits
         provenanceLabels.ts         status names and BIP329 inherited-label export
+        possibleOwnWallets.ts       Tier 0 suggestions, scoring and deep search context
+        possibleOwnWalletsDeepSearch.ts  Tier 1/2 backward and forward search over the node
+        possibleOwnWalletsDeepSearchRecords.ts  kept transactions, last run and checkpoint
       Trades/                       trades (v9), ledger, venue accounts, lots, exports, importer entry point
       view.ts                       saved panels, filters, geometry and membership
       budgets.ts                    aggregate resource limits and validation errors

@@ -136,6 +136,8 @@ session and network. Its `read` operations retrieve transactions, address
 observations and spending relations without changing workspace membership.
 Its `observe` operations publish accepted data and own refresh, progressive
 address-history loading, completed wallet scans and watched-address checks.
+`observe.transactions` may carry a human `edit`, which makes the admission and
+that edit a single Undo step.
 Wallet derivation/discovery rules remain in Wallets; Graph keeps navigation,
 selection and source eligibility. React supplies progress and interaction guards.
 App composes one capability per active session and adapts it through context
@@ -1099,10 +1101,79 @@ data changes; keying decisions by a hash of all members would lose a decision
 whenever the cluster grows. Running detection inside `computeProvenance` would
 couple two independent results and slow every recomputation.
 
-**Later tiers.** Tier 1 fetches parents of the outside inputs of inflows
-backward from the node (input txids and verbosity-2 prevouts are free); Tier 2
-adds one forward hop with batched spender lookups. Both need a resumable job
-and an encrypted transaction cache, which Tier 0 avoids.
+**Later tiers.** Tier 1 and Tier 2 are the deep search below.
+
+### Possible own wallets deep search (decision record)
+
+**Context.** Tier 0 sees only loaded transactions. A transfer from wallet 1
+through two addresses of a forgotten wallet to wallet 3 stays invisible when
+only wallets 1 and 3 are added, because the middle transaction was never
+loaded. Finding it needs requests to the user's node, so it must run in the
+background, stay bounded and never turn fetched data into workspace evidence
+by itself.
+
+**Decision.** `Provenance/possibleOwnWalletsDeepSearch.ts` searches backward
+from inflows: input txids and Core verbosity-2 prevouts make the parents of
+outside inputs free to name, so each level costs one `getrawtransaction` per
+new parent. It goes up to a chosen depth (1-4, default 3), checks a loaded
+ancestor one level further for free, and ends a path at the Tier 0 stops
+(CoinJoin, coinbase, more than 20 inputs or 10 outputs). Address history size
+is not used as a stop: knowing it costs an Electrum history request per
+address, more than the transaction it would save. A run is bounded by a
+request budget (default 3,000, failures count) and a per-level fan-out cap of
+1,500. Forward search needs spender lookups, so Tier 2 runs only when the node
+reports a spender index: outside outputs of wallet payments go to
+`gettxspendingprevout` in batches of 200 through a new index-only
+`read.indexedSpenders`, and only spenders that meet an unexpanded backward
+parent are downloaded, which keeps the forward hop at a handful of batch calls.
+Without the index the hop is skipped and the run summary says so; the
+Electrum history fallback of `read.spending` is deliberately not used.
+
+The result is context, not evidence. `findPossibleOwnWallets` takes it as an
+optional argument and treats it exactly like loaded transactions, so scoring is
+unchanged and a fetched path scores as it would if loaded; paths through
+context are flagged and may be longer, up to depth plus one or two hops.
+Confirming such a suggestion admits its path transactions through
+`observe.transactions` together with the decision, using that method's new
+`edit` option, so it is one Undo step.
+
+Execution follows the wallet scan queue: one job per unlocked session
+(`App/.../possibleOwnWalletsDeepSearchJob.ts`, owned by
+`usePossibleOwnWalletsDeepSearch` in `useWorkspace`), beside the foreground
+operation, with reads at background priority so the scheduler's navigation
+reservation stays intact. It makes no workspace edit while it runs; the
+result is one non-undo edit at the end. Pause aborts requests in flight, keeps
+the search in memory and also saves a compact checkpoint (txid lists and links,
+at most 5,000 ids per list and 512 KiB), bound to a fingerprint of the wallets;
+a larger search resumes only within the session, and a changed set of wallets
+restarts it with a notice. A lock or reload during a run, without Pause, loses
+that run; a new search reuses the kept transactions.
+
+The workspace stores `deepSearch` beside `chainData`, not inside it: the
+search's transactions are not loaded evidence, must not reach Graph,
+Provenance or analysis, and need their own bound. It holds transactions with
+6+ confirmations (immutable) and the last run's path transactions, LRU-capped
+at 5,000 transactions, 150,000 inputs and outputs and 4 MiB, plus stop records,
+the last run summary and the checkpoint. `assertWorkspaceBudget` checks the
+counts on every edit. The field is optional within schema version 9 and needs
+no migration. History carries it through Undo like scan results. The session
+also keeps up to 10,000 immutable transactions in memory, since the transaction
+scheduler deliberately has no resolved cache. The hosted build has no backend,
+so the panel is disabled with a self-hosting hint.
+
+**Measured cost.** On the synthetic chain of 1,000 hidden three-transaction
+transfers (3,000 fetches, all found at depth 3 plus the free check), the search
+itself takes about 0.4 s against an in-memory node and the derivation over
+3,000 loaded and 3,000 context transactions about 0.3 s (vitest perf test).
+Real cost is dominated by node round trips at three concurrent background
+requests.
+
+**Rejected alternatives.** Admitting fetched ancestors into `chainData` would
+bloat the workspace with unrelated history and make every heuristic treat it
+as evidence. Running the search inside the connection-scan worker would reuse
+its budgets but not its single-source, four-front model. Writing checkpoints
+during the run would break the one-edit-per-run rule and the autosave
+pattern for a nice-to-have.
 
 ## Analysis
 
