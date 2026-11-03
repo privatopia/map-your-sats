@@ -29,7 +29,7 @@ src/
       Annotations/                  editing hooks, tag proposals, label dialog/worker
       Selection/                    transient selection and scan-target picking
       GraphState/                   Graph projections, membership actions and panels
-        panelState.ts               openFlowPanel presentation action
+        panelState.ts               saved flow state helpers
         traceSource.ts              originating Graph interaction validity
       Wallets/
         Dialogs/                    add-wallet (one or several) and wallet-name UI
@@ -43,14 +43,14 @@ src/
         workbenchHandoff.ts          deliberate cross-workbench handoff contract
         graphHandoffNavigation.ts   navigation and contextual return behavior
         Graph/
-          GraphWorkbench.tsx        Flow, side panel and transaction flow panel composition
+          GraphWorkbench.tsx        Flow and side panel composition
           useFlowFocus.ts           session-only Flow focus and requested roots
           useGraphProjection.tsx    workspace entities, filters, labels and indexes
-          Address/                  address presentation and lookup orchestration
+          Address/                  address history view, presentation and lookup orchestration
           Navigation/               lookup UI and Graph expansion actions
             ancestry.ts             bounded previous-level loading and progress
           ConnectionScan/           panel, target projection and path-add actions
-          TransactionFlow/          selected-entity flows and input-loading UI
+          TransactionFlow/          selected outpoint input loading and loaded spend index
           InspectorPanel/           entity and wallet-record inspection, Scan tab
           EntitiesPanel/            entity browser and filters
           TagsPanel/                tag-management panel

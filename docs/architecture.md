@@ -550,8 +550,20 @@ request on lock. There is no resolved-transaction cache or TTL.
 ## Graph
 
 The Graph workbench is Flow in the centre, Entities, Tags and Wallets on the
-left, and the Inspector and Scan on the right, with the transaction flow panel
-above Flow.
+left, and the Inspector and Scan on the right.
+
+### Decision: the transaction flow panel was removed
+
+A panel above Flow listed the selected transaction's inputs and outputs with
+decorative connectors, an address's history, and a small-amount filter. Flow's
+open boxes and sidebar and the Inspector showed the same facts, so the panel
+only took height. Its address history and unspent outputs moved into the
+Inspector (`Address/AddressHistoryView.tsx`); loading previous, creating and
+spending transactions stays in the Inspector; following an input or output and
+listing all ports happen on Flow's boxes. The background hydration of a
+selected unknown outpoint's creator (`useFlowInputs`) is unchanged. The saved
+`view.panels.flow` and `view.flowAmountThreshold` fields stay in the schema for
+compatibility and are no longer shown.
 
 ### Decision: the WebGL graph was removed
 
@@ -651,17 +663,37 @@ Flow is the 2D transaction explorer from am-i-exposed (MIT), vendored under
   handoff) centres the explorer on it once laid out; a focus request on the
   current selection reaches the explorer as `rootRequest`, and a single root
   rebuilt by such a request opens in the sidebar.
-- **Timeline by default.** Flow lays transactions out as a time graph: block
-  order from left to right, one lane per workspace wallet, outside bands above
-  and below, sub-rows instead of overlapping boxes and edges routed between
-  boxes. Lane membership is workspace knowledge, so the host supplies it
+- **Timeline only.** Flow lays transactions out as a time graph: block
+  order from left to right, one lane per workspace wallet, an In band above and
+  an Out band below, sub-rows instead of overlapping boxes and edges routed
+  between boxes. Lane membership is workspace knowledge, so the host supplies it
   through the style provider (`lanes`, `laneOf`): the adapter puts a
   transaction in the lane of the wallet whose coins it spends (most own
   inputs), a pure inflow in the receiving wallet's lane, and gives each
   confirmed unknown wallet a lane after the wallets. The explorer stays
   generic: it only places the ids it is given and works out the outside bands
-  from the graph. The upstream column layout remains as **Compact**; the
-  choice is remembered host-side, since the explorer uses no storage.
+  from the graph. The upstream column layouts (by expansion depth or by block)
+  were removed: their boxes overlapped and they added nothing the timeline
+  lacks.
+- **Bands and chips.** Sources and destinations are workspace knowledge too,
+  so the host supplies them per transaction (`endpoints`): labelled senders and
+  recipients become chips in the In and Out bands, unknown ones in their "?"
+  rows, undecided possible own wallets as unknowns with their suggestion,
+  CoinJoin participants' outputs as one chip, and a confirmed link as a `swap`
+  pair the explorer joins with a connector when both ends are shown. Chips are
+  not transactions: they never enter the graph state, only the layout. Bands
+  grow to fit their chips, lane groups (`account`, `wallet`,
+  `unknown-wallet`) fix the lane order, and the open box lists three ports per
+  side (`ownPorts` first) until "+N more" asks for all.
+- **Amounts.** Edges show the sum of the outputs they spend, in the column gap
+  before the receiving box. Open ends (`openEnds`) and lane balances come only
+  from coins a coin check found unspent; a coin with an unknown spend status
+  makes a lane's balance unknown. The host formats amounts (`formatAmount`) in
+  the unit chosen in the Flow toolbar, remembered in browser storage.
+- **Following coins.** The fetcher says whether the node can be reached
+  (`online`) and what it knows locally (`hasLocal`, `localSpender`), so a follow
+  button that would need the node is disabled before the click; a follow that
+  fails is reported beside its box.
 - **Picking.** While connection scan targets are being picked, a Flow click on
   a workspace transaction goes through the selection's pick handler, like an
   Entities row.
@@ -691,9 +723,6 @@ is saved with the view. Membership dimensions resolve to
 indexes; the domain filter never derives membership. `activeFilterChips` and
 `clearFilterKey` back the removable chips in Entities. **Show connections** adds
 one-hop loaded neighbours nonrecursively, respecting hiding and the path scope.
-The transaction flow panel's amount threshold (`smallAmounts.ts`) is strictly
-greater-than, preserves unknown and selected values, and is a separate encrypted
-preference.
 
 `useEntitySelection` holds selection mode and an ordered ID set as UI state,
 cleared on workspace change and pruned only when entities disappear. `batchEdits.ts`
@@ -1218,28 +1247,12 @@ outputs) and wallet-script matches (raw script over decoded address;
 transactions associated through matching outputs or loaded prevouts, never a
 heuristic). Both are presentation inputs and do not touch annotations.
 
-**Flow panel.** `FlowPanelShell` is the frame: a collapsible surface and its
-height controls, taking a header and a body and knowing nothing about either.
-`FlowPanel` chooses the view for what is selected, through an exhaustive switch
-that fails to compile when a node kind has no view. The workspace persists the
-left and right tabs and collapse state, mobile panel choice, and flow height
-under `view.panels`; the toolbar's combined action changes only the two side
-panels. A selected unknown outpoint may hydrate its one missing creator while
-the flow panel stays collapsed; navigation never changes panel presentation to
-trigger data loading. `FlowPanelTransactionView`,
-`FlowPanelAddressView` and the wallet stub each supply their own title bar,
-status line and body, and keep their downstream components in their own file.
-Transaction choice and quick editors have panel lifetime; address tabs and
-pagination have address lifetime.
-Transaction connectors are decorative cubic curves owned by
-`FlowPanelTransactionView` in Graph and `WalletReviewFlow` in Wallet.
-Graph's existing layout effect applies sticky offsets before measuring card
-edges in a viewport-anchored SVG, so one observer and animation frame batch own
-both layout and connectors. Decorative paths update directly in that paint frame,
-without a React geometry commit. Selected curves paint last at the shared junction.
-Strokes end at an arrowhead's base; the matching-color head finishes 2px before
-the card. Clipping excludes obscured rows, confines Graph curves to the panel
-viewport and fades the last visible pixels before a row disappears.
+**Panels.** The workspace persists the left and right tabs and collapse state
+and the mobile panel choice under `view.panels`; the toolbar's combined action
+changes only the two side panels. A selected unknown outpoint may hydrate its
+one missing creator; navigation never changes panel presentation to trigger data
+loading. Transaction connectors in the Wallet detail are decorative cubic curves
+owned by `WalletReviewFlow`.
 Wallet measures its independent lane scrollers, observes paging and annotation
 changes, and uses vertical curves when the detail container stacks its lanes.
 Geometry stays transient; neither workbench shares a layout coordinator or stores it.

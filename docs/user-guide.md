@@ -428,28 +428,59 @@ create and spend a selected output, or the loaded transactions of a selected
 address. Without a selection it starts from the transactions listed in
 **Entities**, wallet transactions first and then newest first, up to 25.
 
-Each box is a transaction with its inputs on the left and outputs on the right.
-Its headline is your label, or the sender or recipient, or the txid; badges
-mark **IN**, **OUT**, **MIX** (KYC and noKYC combined), **UW** (your unknown
-wallet) and CoinJoins by implementation (Whirlpool, Wasabi 1.x, WabiSabi,
-JoinMarket or CoinJoin). Expand an input or output to fetch the next
-transaction from your node. What Flow fetches is kept for the session only; a
-transaction the workspace does not hold offers **Add to workspace**.
+Each box is a transaction. Its headline is your label, or the sender or
+recipient, or the txid; badges mark **IN**, **OUT**, **MIX** (KYC and noKYC
+combined), **UW** (your unknown wallet) and CoinJoins by implementation
+(Whirlpool, Wasabi 1.x, WabiSabi, JoinMarket or CoinJoin). There are three ways
+to open more:
 
-**Timeline**, the default layout, runs time from left to right under a header
-of dates and block heights. Long stretches without transactions shrink to a
-marker such as "… 1,785 blocks". Every wallet with a shown transaction has its
-own lane: a transaction sits in the lane of the wallet whose coins it spends,
-and an incoming payment in the lane of the wallet that receives it. A confirmed
-unknown wallet gets its own lane, and outside transactions sit above (senders)
-or below (recipients) the lanes. **Fit** or **0** shows every lane. **Compact**
-switches to a column layout without lanes.
+- Click a box to open its details in the sidebar. The box then lists up to three
+  inputs and three outputs, your own coins first and then the largest.
+- **+N more** in an open box lists all of its inputs or outputs; Flow makes room.
+- The arrows beside a box or a listed input or output follow the coins: to the
+  transaction that created them (**Follow these coins back**) or the one that
+  spent them (**Follow these coins**). Without a connection to your node, an
+  arrow whose next transaction is not already known is dimmed and says **Needs a
+  connection to your node**; one that is known still works. If following fails,
+  the reason appears beside the box.
+
+What Flow fetches is kept for the session only; a transaction the workspace does
+not hold offers **Add to workspace**.
+
+Time runs from left to right under a header of dates and block heights. Long
+stretches without transactions shrink to a marker such as "… 1,785 blocks".
+From top to bottom Flow shows:
+
+- **In**: where coins came from. A labelled sender is a chip with its name, the
+  amount and the class colour, at the time of the payment, with a line down to
+  the transaction that received it. Several payments from one sender at one
+  time share a chip ("Kraken ×5"). Outside transactions you followed that fed
+  your wallets sit here too.
+- **? Unknown source**: payments without a sender, shown as "?" and the amount.
+- Your wallets, one lane each: a transaction sits in the lane of the wallet
+  whose coins it spends, and an incoming payment in the lane of the wallet that
+  receives it. A lane shows the wallet's balance when every coin's spend status
+  is known. Confirmed unknown wallets follow, as **Unknown wallet: name**.
+- **? Unknown destination**: payments without a recipient. The outputs of
+  other CoinJoin participants share one chip, **CoinJoin participants (N)**.
+- **Out**: where coins went, as recipient chips, and outside transactions you
+  followed.
+
+Every lane and band grows to fit what it holds, so boxes and chips never
+overlap. A confirmed swap link (Boltz, SideSwap) is drawn as a dashed connector
+labelled **⇄ Boltz** from the payment to the coins that came back. **Fit** or
+**0** shows every lane.
 
 Edges and box borders are coloured by provenance (KYC, noKYC, Mixed or outside
 wallets). A dashed edge carries coins of partly unknown origin, a dotted edge
-coins in your unknown wallet, and a thicker edge more bitcoin. The **Legend**
-explains them, and the toolbar switches edges to script-type colours. An output
-is shown as unspent only when your node confirms it is in the UTXO set.
+coins in your unknown wallet, and a thicker edge more bitcoin. Each edge shows
+the amount it carries beside the transaction it enters, hidden when zoomed far
+out. A small coin to the right of a box marks your outputs that a coin check
+found unspent, with their amount and class; outputs whose spend status is
+unknown get none. **BTC** and **sats** in the Flow toolbar switch the unit, and
+the choice is remembered in this browser. The **Legend** explains the colours,
+and the toolbar switches edges to script-type colours. The minimap sits under
+the legend, beside the canvas.
 
 Drag to pan, scroll to zoom, and use the arrow keys and **Enter** to move
 between transactions. **Previous selection** and **Next selection** step
@@ -463,7 +494,9 @@ A round **?** on a transaction means something only you can tell: who sent an
 inflow, whether it was KYC or noKYC, or who received an outflow. A **!** marks
 a warning: KYC and noKYC coins combined, or noKYC coins sent to a KYC service.
 
-Click a mark to open the transaction with its quick labels. For an inflow,
+Click a mark, or a "?" chip in the **Unknown source** or **Unknown
+destination** row, to open the transaction with its quick labels. Once
+labelled, the chip moves to the **In** or **Out** band. For an inflow,
 **Where did this come from?** offers ready answers (exchanges such as Coinbase,
 Kraken, Bitpanda or Bitstamp, a cash meetup, Bisq, RoboSats or Peach, mining
 or a gift), **Link to outflow…** for coins from your own wallet or a swap, a
@@ -474,25 +507,27 @@ answers are saved exactly as in the Provenance worklists and undo the same way.
 A warning explains what happened, and **Open in Provenance** shows the list of
 such events.
 
-The Flow toolbar counts what is left (**11 to label**). **Next unknown**, or
-**N** with focus in Flow, opens the next one in time order and centres it with
-its quick labels; the arrow before it (or **Shift+N**) goes back.
+A chip with a dotted outline and a wallet, **Possibly your wallet**, is a
+suggested own wallet at that end, with its confidence (**Very likely**,
+**Possible** or **Unlikely**); a dotted line joins its two ends when both are
+shown. Clicking it offers **This is mine** with an optional name, **Reject** and
+**Why?**, the same as in **Possible own wallets**, each one Undo step. Confirmed,
+its addresses become an **Unknown wallet** lane; rejected, its ends are plain
+unknowns again.
 
-### The transaction flow panel
+The Flow toolbar counts what is left (**11 to label · 3 possible own
+wallets**). **Next unknown**, or **N** with focus in Flow, opens the next one in
+time order and centres it with its quick labels; the arrow before it (or
+**Shift+N**) goes back.
 
-Selecting a transaction or output opens a panel above Flow with the inputs and
-outputs around the transaction. Curved lines connect rows to the transaction;
-they do not say which input paid which output. Select an input to follow its
-previous output, or an output to see its spending transactions. **Load missing
-input details** fetches missing parents in a bounded batch. OP_RETURN outputs
-show decoded text when possible. The arrow buttons collapse, expand or restore
-the panel.
+### Addresses in the Inspector
 
-Selecting an address shows its **Transactions** and **UTXOs** instead, loading
-history in the background. UTXOs come from the server's current unspent-output
-check, not from loaded outputs. A history limit, an unloaded detail or a
-missing balance is shown as partial or unknown; it never means the address has
-no other activity.
+Selecting an address shows its **Transactions** and **UTXOs** in the Inspector,
+under its details, loading history in the background. UTXOs come from the
+server's current unspent-output check, not from loaded outputs. A history limit,
+an unloaded detail or a missing balance is shown as partial or unknown; it never
+means the address has no other activity. OP_RETURN outputs show decoded text in
+the Inspector when possible.
 
 ### Select, hide and remove
 
