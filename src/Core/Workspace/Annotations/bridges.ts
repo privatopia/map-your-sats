@@ -8,7 +8,10 @@ import { canonicalEntityReference } from '../entityReferences';
  * inherits exactly the provenance of the linked outflows; links are never pooled together.
  *
  * Own off-chain accounts (exchange accounts, Lightning wallets) need no record here: they are
- * counterparties of kind `own-account`, and provenance pools what is sent to them.
+ * counterparties of kind `own-account`, and provenance pools what is sent to them. A link may
+ * name the own account the value sat in between (`viaCounterpartyId`, such as a Liquid wallet
+ * between a peg-in and a peg-out); provenance still follows the link exactly, and the account
+ * counts the linked payments as deposits and the inflows as withdrawals.
  */
 export const BRIDGE_PROVIDERS = ['boltz', 'sideswap', 'peg', 'other'] as const;
 export type BridgeProvider = (typeof BRIDGE_PROVIDERS)[number];
@@ -29,6 +32,8 @@ export interface BridgeLink {
   inflowTransactionIds: string[];
   provider: BridgeProvider;
   note?: string;
+  /** The own account (`own-account` counterparty) the value sat in between, when known. */
+  viaCounterpartyId?: string;
 }
 
 export const MAX_BRIDGES = 5_000;
@@ -46,6 +51,10 @@ export const bridgeLinkSchema = z.object({
   inflowTransactionIds: z.array(txid).min(1).max(MAX_BRIDGE_MEMBERS),
   provider: z.enum(BRIDGE_PROVIDERS),
   note: z.string().trim().min(1).max(1000).optional(),
+  viaCounterpartyId: z
+    .uuid()
+    .transform((value) => value.toLowerCase())
+    .optional(),
 });
 
 export const bridgesSchema = z.array(bridgeLinkSchema).max(MAX_BRIDGES);
@@ -94,6 +103,7 @@ export function validateBridges(
       inflowTransactionIds,
       provider: bridge.provider,
       ...(bridge.note ? { note: bridge.note } : {}),
+      ...(bridge.viaCounterpartyId ? { viaCounterpartyId: bridge.viaCounterpartyId } : {}),
     };
   });
 }
@@ -135,6 +145,7 @@ export function linkInflowToOutflows<T extends WithBridges>(
     bridge.outflowOutputIds.some((id) => outputs.includes(id)),
   );
   const note = change.note?.trim() || joined.find((bridge) => bridge.note)?.note;
+  const via = joined.find((bridge) => bridge.viaCounterpartyId)?.viaCounterpartyId;
   const merged: BridgeLink = {
     id: joined[0]?.id ?? change.id,
     kind: 'link',
@@ -142,6 +153,7 @@ export function linkInflowToOutflows<T extends WithBridges>(
     inflowTransactionIds: [...new Set([...joined.flatMap((b) => b.inflowTransactionIds), inflow])],
     provider: change.provider,
     ...(note ? { note } : {}),
+    ...(via ? { viaCounterpartyId: via } : {}),
   };
   if (
     merged.outflowOutputIds.length > MAX_BRIDGE_MEMBERS ||
@@ -169,6 +181,26 @@ export function unlinkInflow<T extends WithBridges>(workspace: T, inflowTransact
         ),
       }))
       .filter((bridge) => bridge.inflowTransactionIds.length),
+  );
+}
+
+/** Name the own account a link's value sat in between, or none. */
+export function setBridgeVia<T extends WithBridges>(
+  workspace: T,
+  bridgeId: string,
+  counterpartyId: string | undefined,
+): T {
+  const bridges = workspace.annotations.bridges ?? [];
+  const bridge = bridges.find((entry) => entry.id === bridgeId);
+  if (!bridge) throw new Error('That link is no longer part of this workspace.');
+  if (bridge.viaCounterpartyId === counterpartyId) return workspace;
+  return withBridges(
+    workspace,
+    bridges.map((entry) => {
+      if (entry.id !== bridgeId) return entry;
+      const { viaCounterpartyId: _previous, ...rest } = entry;
+      return counterpartyId ? { ...rest, viaCounterpartyId: counterpartyId } : rest;
+    }),
   );
 }
 

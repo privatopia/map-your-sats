@@ -59,13 +59,12 @@ export function saveCounterparty(
   const annotation = workspace.annotations.entities[reference] ?? emptyAnnotation;
   const note = edit.note ?? annotation.note;
   const definitionChanged = !existing || existing.category !== category;
-  // Ramp details are edited separately and survive a rename or category change.
-  const definition = (): Counterparty => ({
-    id,
-    ...(category ? { category } : {}),
-    ...(existing?.rampKind ? { rampKind: existing.rampKind } : {}),
-    ...(existing?.platform ? { platform: existing.platform } : {}),
-  });
+  // Ramp details, the own-account kind and recorded balances are edited separately and
+  // survive a rename or category change.
+  const definition = (): Counterparty => {
+    const { category: _previous, ...kept } = existing ?? { id };
+    return { ...kept, id, ...(category ? { category } : {}) };
+  };
   const metadataChanged = annotation.label !== name || annotation.note !== note;
   const next =
     !definitionChanged && !metadataChanged
@@ -214,6 +213,14 @@ export function removeCounterparty(workspace: Workspace, counterpartyId: string)
         ...tag,
         nodeIds: tag.nodeIds.filter((member) => member !== reference),
       })),
+      // A link through the removed account stays a link, without the account.
+      ...(workspace.annotations.bridges && {
+        bridges: workspace.annotations.bridges.map((bridge) => {
+          if (bridge.viaCounterpartyId !== id) return bridge;
+          const { viaCounterpartyId: _removed, ...rest } = bridge;
+          return rest;
+        }),
+      }),
     },
   };
 }

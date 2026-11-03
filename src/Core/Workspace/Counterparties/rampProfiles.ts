@@ -6,7 +6,7 @@ import {
 } from '../Provenance/provenanceTags';
 import type { Workspace } from '../workspace';
 import { assignCounterparty, saveCounterparty } from './counterparties';
-import type { CounterpartySubject, RampKind } from './counterpartyRecords';
+import type { BlackBoxKind, CounterpartySubject, RampKind } from './counterpartyRecords';
 
 export { RAMP_KINDS, type RampKind } from './counterpartyRecords';
 
@@ -54,6 +54,8 @@ export interface RampTemplate {
   class?: ProvenanceClass;
   /** Offered before anything is typed. */
   featured?: boolean;
+  /** Kind of own account, for `own-account` templates. */
+  boxKind?: BlackBoxKind;
 }
 
 export const RAMP_TEMPLATES: readonly RampTemplate[] = [
@@ -73,7 +75,13 @@ export const RAMP_TEMPLATES: readonly RampTemplate[] = [
     class: 'noKyc',
     featured: true,
   },
-  { name: 'Phoenix', summary: 'Own Lightning wallet', rampKind: 'own-account', featured: true },
+  {
+    name: 'Phoenix',
+    summary: 'Own Lightning wallet',
+    rampKind: 'own-account',
+    boxKind: 'lightning',
+    featured: true,
+  },
   { name: 'Boltz', summary: 'Swap service', rampKind: 'swap-service', featured: true },
   { name: 'Coinbase', summary: 'Exchange, KYC', rampKind: 'exchange', class: 'kyc' },
   { name: 'Bitstamp', summary: 'Exchange, KYC', rampKind: 'exchange', class: 'kyc' },
@@ -105,9 +113,39 @@ export const RAMP_TEMPLATES: readonly RampTemplate[] = [
     name: 'Kraken account',
     summary: 'Own exchange account, KYC',
     rampKind: 'own-account',
+    boxKind: 'exchange',
     class: 'kyc',
   },
-  { name: 'Wallet of Satoshi', summary: 'Own Lightning wallet', rampKind: 'own-account' },
+  {
+    name: 'Wallet of Satoshi',
+    summary: 'Own Lightning wallet',
+    rampKind: 'own-account',
+    boxKind: 'lightning',
+  },
+  { name: 'Breez', summary: 'Own Lightning wallet', rampKind: 'own-account', boxKind: 'lightning' },
+  { name: 'Zeus', summary: 'Own Lightning wallet', rampKind: 'own-account', boxKind: 'lightning' },
+  {
+    name: 'Strike',
+    summary: 'Own Lightning account, KYC',
+    rampKind: 'own-account',
+    boxKind: 'lightning',
+    class: 'kyc',
+  },
+  { name: 'Aqua', summary: 'Own Liquid wallet', rampKind: 'own-account', boxKind: 'liquid' },
+  {
+    name: 'Blockstream Green',
+    summary: 'Own Liquid wallet',
+    rampKind: 'own-account',
+    boxKind: 'liquid',
+  },
+  {
+    name: 'SideSwap wallet',
+    summary: 'Own Liquid wallet',
+    rampKind: 'own-account',
+    boxKind: 'liquid',
+  },
+  { name: 'Cashu mint', summary: 'Own ecash wallet', rampKind: 'own-account', boxKind: 'ecash' },
+  { name: 'Fedimint', summary: 'Own ecash wallet', rampKind: 'own-account', boxKind: 'ecash' },
   { name: 'Mining', summary: 'Mining', rampKind: 'mining' },
   // Merchants have no usual class: paying one says nothing about where the coins came from.
   { name: 'Proton', summary: 'Merchant', rampKind: 'merchant' },
@@ -143,9 +181,10 @@ export function setCounterpartyRamp(
     rampKind === 'p2p-online' ? change.platform?.trim().slice(0, 100) || undefined : undefined;
   let next = workspace;
   if (existing.rampKind !== rampKind || existing.platform !== platform) {
+    // The own-account kind and recorded balances stay, so switching back restores them.
+    const { rampKind: _kind, platform: _platform, ...kept } = existing;
     const definition = {
-      id,
-      ...(existing.category ? { category: existing.category } : {}),
+      ...kept,
       ...(rampKind ? { rampKind } : {}),
       ...(platform ? { platform } : {}),
     };
@@ -183,6 +222,18 @@ export function createCounterpartyFromTemplate(
       { rampKind: template.rampKind, platform: template.platform },
       colors,
     );
+  if (template.boxKind && template.rampKind === 'own-account')
+    next = {
+      ...next,
+      counterparties: {
+        ...next.counterparties!,
+        definitions: next.counterparties!.definitions.map((party) =>
+          party.id === counterpartyReference(id).slice(6)
+            ? { ...party, boxKind: template.boxKind }
+            : party,
+        ),
+      },
+    };
   if (template.class && counterpartyClass(next, id) !== template.class)
     next = setProvenanceClass(next, [counterpartyReference(id)], template.class, colors);
   return subject ? assignCounterparty(next, id, subject) : next;
