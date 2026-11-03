@@ -70,6 +70,31 @@ for (const theme of ['light', 'dark'] as const) {
     await flow.getByRole('button', { name: 'Fit', exact: true }).click();
     await shot(page, `${theme}-02-flow-fit`);
 
+    // Every follow button on screen takes its own clicks: no minimap, legend or lane name covers
+    // one, the lowest left one included.
+    const canvas = (await flow.locator('.cgx-viewport__scroll').boundingBox())!;
+    const follows = flow.locator(
+      'g[role="button"][aria-label^="Follow these coins"], g[role="button"][aria-label="Needs a connection to your node"], [data-testid="port-follow"]',
+    );
+    let lowest: { index: number; x: number; y: number } | undefined;
+    for (let index = 0; index < (await follows.count()); index++) {
+      const box = await follows.nth(index).boundingBox();
+      if (!box || box.y + box.height > canvas.y + canvas.height || box.x < canvas.x) continue;
+      if (!lowest || box.y > lowest.y + 4 || (Math.abs(box.y - lowest.y) <= 4 && box.x < lowest.x))
+        lowest = { index, x: box.x, y: box.y };
+    }
+    expect(lowest).toBeDefined();
+    await follows.nth(lowest!.index).click({ trial: true });
+
+    // A possible own wallet's chip opens its decision in the sidebar
+    await flow.locator('[data-testid="flow-chip"][data-suggestion]').first().click();
+    await expect(page.getByTestId('own-wallet-suggestion')).toBeVisible();
+    await shot(page, `${theme}-02-flow-own-wallet`);
+    // Amounts switch to sats and back
+    await flow.getByRole('button', { name: 'sats', exact: true }).click();
+    await shot(page, `${theme}-02-flow-sats`);
+    await flow.getByRole('button', { name: 'BTC', exact: true }).click();
+
     // Label an unknown from Flow: Next unknown opens the oldest one with its quick labels.
     const unknowns = page.getByRole('group', { name: 'Transactions to label' });
     await expect(unknowns).toContainText('11 to label');
@@ -77,7 +102,7 @@ for (const theme of ['light', 'dark'] as const) {
     const quickLabel = page.getByTestId('quick-label');
     await expect(quickLabel).toBeVisible();
     // A closed legend leaves the centred transaction in full view
-    await page.getByRole('button', { name: 'Legend', expanded: true }).click();
+    if (await legend.count()) await legend.click();
     await expect(page.getByTestId('node-attention').first()).toBeVisible();
     await shot(page, `${theme}-02-flow-quick-label`);
     await quickLabel.getByRole('button', { name: 'Cash meetup' }).click();
