@@ -1,14 +1,17 @@
 // Adapted from am-i-exposed (https://github.com/Copexit/am-i-exposed) @ 39c7992. MIT License, Copyright (c) 2026 Copexit.
 import { useMemo } from 'react';
 import { layoutGraph } from './layout';
-import type { TimeColumn } from './layout';
 import type { TimelineLayout } from './timelineLayout';
-import type { GraphLayoutMode } from '../../../lib/graph/annotation-types';
-import { buildPortPositionMap } from './portLayout';
+import { buildPortPositionMap, portView, type PortView } from './portLayout';
 import { computeFocusSpotlight } from './focusSpotlight';
 import type { GraphNode, LayoutNode, LayoutEdge, NodeFilter, PortPositionMap } from './types';
 import type { FocusSpotlight } from './focusSpotlight';
-import type { GraphEdgeStyle, GraphStyleProvider } from '../../../../explorerContract';
+import type {
+  GraphEdgeStyle,
+  GraphEndpoints,
+  GraphOpenEnd,
+  GraphStyleProvider,
+} from '../../../../explorerContract';
 
 interface UseGraphLayoutParams {
   nodes: Map<string, GraphNode>;
@@ -16,7 +19,6 @@ interface UseGraphLayoutParams {
   filter: NodeFilter;
   rootTxids?: Set<string>;
   expandedNodeTxid?: string | null;
-  isFullscreen: boolean;
   nodePositionOverrides?: Map<string, { x: number; y: number }>;
   /** Injected provenance styling; edge styles are resolved only while `provenanceEdges` is on. */
   styleProvider?: GraphStyleProvider;
@@ -24,8 +26,9 @@ interface UseGraphLayoutParams {
   styleVersion?: number;
   provenanceEdges?: boolean;
   hoveredNode: string | null;
-  layoutMode?: GraphLayoutMode;
   excludedTxids?: ReadonlySet<string>;
+  /** The open node lists all of its ports instead of three per side. */
+  allPorts?: boolean;
 }
 
 interface UseGraphLayoutResult {
@@ -41,8 +44,9 @@ interface UseGraphLayoutResult {
   provenanceEdgeStyles: Map<string, Partial<GraphEdgeStyle>> | null;
   hoveredEdges: Set<string> | null;
   focusSpotlight: FocusSpotlight | null;
-  timeColumns?: TimeColumn[];
-  timeline?: TimelineLayout;
+  timeline: TimelineLayout;
+  /** Ports the open node lists. */
+  openPorts?: PortView;
 }
 
 export function useGraphLayout({
@@ -51,63 +55,76 @@ export function useGraphLayout({
   filter,
   rootTxids,
   expandedNodeTxid,
-  isFullscreen,
   nodePositionOverrides,
   styleProvider,
   styleVersion,
   provenanceEdges,
   hoveredNode,
-  layoutMode = 'hops',
   excludedTxids,
+  allPorts = false,
 }: UseGraphLayoutParams): UseGraphLayoutResult {
   // Lane of each transaction for the timeline, from the host. `styleVersion` is part of the
   // result so a bump recomputes it even when the provider object is the same.
   const laneInput = useMemo(() => {
     const list = styleProvider?.lanes;
     const laneOf = styleProvider?.laneOf;
-    if (layoutMode !== 'lanes' || !list?.length || !laneOf)
-      return { version: styleVersion, lanes: undefined };
+    if (!list?.length || !laneOf) return { version: styleVersion, lanes: undefined };
     const map = new Map<string, string>();
+    const endpoints = new Map<string, GraphEndpoints>();
+    const openEnds = new Map<string, readonly GraphOpenEnd[]>();
     for (const node of nodes.values()) {
-      const id = laneOf.call(styleProvider, { txid: node.txid, tx: node.tx });
-      if (id !== undefined) map.set(node.txid, id);
+      const ref = { txid: node.txid, tx: node.tx };
+      const id = laneOf.call(styleProvider, ref);
+      if (id === undefined) continue;
+      map.set(node.txid, id);
+      const found = styleProvider.endpoints?.call(styleProvider, ref);
+      if (found && (found.sources.length || found.destinations.length))
+        endpoints.set(node.txid, found);
+      const open = styleProvider.openEnds?.call(styleProvider, ref);
+      if (open?.length) openEnds.set(node.txid, open);
     }
-    return { version: styleVersion, lanes: { lanes: list, laneOf: map } };
-  }, [layoutMode, styleProvider, styleVersion, nodes]);
+    return { version: styleVersion, lanes: { lanes: list, laneOf: map, endpoints, openEnds } };
+  }, [styleProvider, styleVersion, nodes]);
   const timelineLanes = laneInput.lanes;
 
-  const { layoutNodes, edges, width, height, nodePositions, timeColumns, timeline } = useMemo(
+  // The open node's ports: the user's own first, folded past three per side unless `allPorts`
+  const portInput = useMemo(() => {
+    const node = expandedNodeTxid ? nodes.get(expandedNodeTxid) : undefined;
+    if (!node) return { version: styleVersion, view: undefined };
+    const own = styleProvider?.ownPorts?.call(styleProvider, { txid: node.txid, tx: node.tx });
+    return { version: styleVersion, view: portView(node.tx, own, allPorts) };
+  }, [expandedNodeTxid, nodes, styleProvider, styleVersion, allPorts]);
+  const openPorts = portInput.view;
+
+  const { layoutNodes, edges, width, height, nodePositions, timeline } = useMemo(
     () =>
-      layoutGraph(
-        nodes,
+      layoutGraph(nodes, {
         rootTxid,
-        filter,
         rootTxids,
+        filter,
         expandedNodeTxid,
-        isFullscreen,
-        nodePositionOverrides,
-        layoutMode,
-        excludedTxids,
-        timelineLanes,
-      ),
+        positionOverrides: nodePositionOverrides,
+        excluded: excludedTxids,
+        lanes: timelineLanes,
+        openPorts,
+      }),
     [
       nodes,
       rootTxid,
       filter,
       rootTxids,
       expandedNodeTxid,
-      isFullscreen,
       nodePositionOverrides,
-      layoutMode,
       excludedTxids,
       timelineLanes,
+      openPorts,
     ],
   );
 
   // Build port position map for expanded node (used for edge routing)
   const portPositions = useMemo(
-    () => buildPortPositionMap(expandedNodeTxid ?? null, nodes, nodePositions),
-    [expandedNodeTxid, nodes, nodePositions],
+    () => buildPortPositionMap(expandedNodeTxid ?? null, nodes, nodePositions, openPorts),
+    [expandedNodeTxid, nodes, nodePositions, openPorts],
   );
 
   // Compute max edge value for thickness scaling and resolve script types per edge
@@ -181,7 +198,7 @@ export function useGraphLayout({
     provenanceEdgeStyles: provenance.styles,
     hoveredEdges,
     focusSpotlight,
-    timeColumns,
     timeline,
+    openPorts,
   };
 }

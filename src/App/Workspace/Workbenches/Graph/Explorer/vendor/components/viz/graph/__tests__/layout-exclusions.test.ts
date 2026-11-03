@@ -21,30 +21,17 @@ const g = new Map(
     (n) => [n.txid, n],
   ),
 );
-const shown = (
-  excluded: Set<string>,
-  expanded: string | null = null,
-  mode: 'hops' | 'time' = 'hops',
-) =>
-  layoutGraph(g, 'R', ALL, undefined, expanded, false, undefined, mode, excluded)
+const layout = (excluded: Set<string>, expanded: string | null = null) =>
+  layoutGraph(g, { rootTxid: 'R', filter: ALL, expandedNodeTxid: expanded, excluded });
+const shown = (excluded: Set<string>, expanded: string | null = null) =>
+  layout(excluded, expanded)
     .layoutNodes.map((n) => n.txid)
     .sort();
 
 describe('layoutGraph exclusions', () => {
-  it('leaves hidden nodes out in both layouts, with no edges to them', () => {
+  it('leaves hidden nodes out, with no edges to them', () => {
     expect(shown(new Set(['B']))).toEqual(['A', 'C', 'D', 'R']);
-    expect(shown(new Set(['B']), null, 'time')).toEqual(['A', 'C', 'D', 'R']);
-    const { edges } = layoutGraph(
-      g,
-      'R',
-      ALL,
-      undefined,
-      null,
-      false,
-      undefined,
-      'hops',
-      new Set(['B']),
-    );
+    const { edges } = layout(new Set(['B']));
     expect(edges.some((e) => e.fromTxid === 'B' || e.toTxid === 'B')).toBe(false);
   });
 
@@ -84,12 +71,12 @@ describe('nextIsolateSeeds', () => {
 });
 
 describe('isolate through layoutGraph', () => {
-  it('lays out only the nodes within the hops, in time mode too', () => {
+  it('lays out only the nodes within the hops', () => {
     const keep = nodesWithinHops(g, ['C'], 1);
     const excluded = new Set([...g.keys()].filter((t) => !keep.has(t)));
     // R is the root, so it stays
-    expect(shown(excluded, null, 'time')).toEqual(['B', 'C', 'R']);
-    const { edges } = layoutGraph(g, 'R', ALL, undefined, null, false, undefined, 'time', excluded);
+    expect(shown(excluded)).toEqual(['B', 'C', 'R']);
+    const { edges } = layout(excluded);
     expect(edges.map((e) => `${e.fromTxid}->${e.toTxid}`)).toEqual(['B->C']);
   });
 });

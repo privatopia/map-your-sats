@@ -144,6 +144,14 @@ export interface GraphLegendEntry {
   group?: string;
 }
 
+/**
+ * Lane groups of the timeline, top to bottom: own accounts the chain cannot see into (exchange,
+ * Lightning or Liquid accounts), the user's wallets, then wallets the user confirmed as their own
+ * without knowing them as a workspace wallet. Lanes without a group count as `wallet`.
+ */
+export const GRAPH_LANE_GROUPS = ['account', 'wallet', 'unknown-wallet'] as const;
+export type GraphLaneGroup = (typeof GRAPH_LANE_GROUPS)[number];
+
 /** A horizontal lane of the timeline layout, usually one wallet. */
 export interface GraphLane {
   /** Stable id, as returned by `laneOf`. */
@@ -152,6 +160,66 @@ export interface GraphLane {
   label: string;
   /** `#rrggbb` mark colour of the lane. */
   color: string;
+  /** Lane group; lanes keep their order within a group. */
+  group?: GraphLaneGroup;
+  /** Current balance, only when every coin of the lane has a known spend status. */
+  balanceSats?: number;
+}
+
+/**
+ * An own output with positive evidence that it is unspent now (a coin check listed it), drawn as
+ * a small coin to the right of its transaction. Outputs whose spend status is unknown are never
+ * open ends.
+ */
+export interface GraphOpenEnd {
+  vout: number;
+  amountSats: number;
+  /** `#rrggbb` colour of the coin's class. */
+  color: string;
+}
+
+/**
+ * Where a wallet transaction's coins came from (a source) or went (a destination), drawn on the
+ * timeline as a compact chip in the In band above the lanes or the Out band below them. A chip
+ * is not a transaction: it names a counterparty, or asks for one.
+ */
+export interface GraphEndpoint {
+  /** Stable within one provider snapshot. */
+  id: string;
+  /** Counterparty or recipient name; ignored for unknown endpoints, which show a "?". */
+  label: string;
+  /** Class of the coins that arrived (sources) or left (destinations). */
+  status: ProvenanceEdgeClass;
+  /** `#rrggbb` mark colour of that class. */
+  color: string;
+  amountSats: number;
+  /** No sender or recipient is known yet: the chip sits in the "? Unknown" row of its band. */
+  unknown: boolean;
+  /** Counterparty id; endpoints of one counterparty at one time are grouped. */
+  counterpartyId?: string;
+  /**
+   * An unconfirmed suggestion that the other end is a wallet of the user's own. Shown in the
+   * "?" row with its own look; `confidence` is plain wording such as "Very likely".
+   */
+  suggestion?: { id: string; confidence: string };
+  /**
+   * The two ends of one movement share a link id: a destination of one transaction and a source
+   * of a later one. When both ends are shown, a `swap` link replaces both chips with a connector
+   * between the two transactions labelled `label` (for example "Boltz"); an `own-wallet` link
+   * keeps both chips and joins them with a dotted path.
+   */
+  link?: { id: string; kind: 'swap' | 'own-wallet'; label: string };
+}
+
+export interface GraphEndpoints {
+  sources: readonly GraphEndpoint[];
+  destinations: readonly GraphEndpoint[];
+}
+
+/** Inputs and outputs of a transaction that belong to the user, listed first in an open box. */
+export interface GraphOwnPorts {
+  inputs: readonly number[];
+  outputs: readonly number[];
 }
 
 /** Injected styling. Anything returned overrides the explorer's own colouring. */
@@ -177,6 +245,12 @@ export interface GraphStyleProvider {
    * lanes when its coins flow into a lane, below otherwise.
    */
   laneOf?(node: { txid: string; tx: GraphTx }): string | undefined;
+  /** Sources and destinations of a wallet transaction, drawn as chips in the In and Out bands. */
+  endpoints?(node: { txid: string; tx: GraphTx }): GraphEndpoints | undefined;
+  /** Own outputs of a transaction known to be unspent now. */
+  openEnds?(node: { txid: string; tx: GraphTx }): readonly GraphOpenEnd[] | undefined;
+  /** The user's own inputs and outputs of a transaction, listed first in its open box. */
+  ownPorts?(node: { txid: string; tx: GraphTx }): GraphOwnPorts | undefined;
   /** Bump to re-render when provenance data changes. */
   version?: number;
 }

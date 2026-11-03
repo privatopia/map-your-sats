@@ -2,7 +2,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { useGraphExplorerState, activePositionOverrides } from '../useGraphExplorerState';
+import { useGraphExplorerState } from '../useGraphExplorerState';
 import { layoutGraph } from '../layout';
 import type { GraphNode } from '../../../../lib/graph/graph-reducer';
 import { makeTx, makeVin } from '../../../../test/tx-factory';
@@ -20,91 +20,45 @@ function node(txid: string, height: number, depth: number, ...funders: string[])
   });
   return { txid, tx, depth };
 }
-// Depth order A, B, C; chronological order C, A, B
+// Chronological order C, A, B
 const nodes = new Map(
   [node(A, 200, 0), node(B, 300, 1, A), node(C, 100, 2)].map((n) => [n.txid, n]),
 );
 
-// Hops positions (seeds or drags). Upstream restores these from a saved graph; saving is not
-// vendored, so they are dragged into place.
+// Drags are session-only: upstream saved them with the graph, which is not vendored.
 function setup() {
   const hook = renderHook(() => useGraphExplorerState());
   act(() => {
     hook.result.current.handleNodePositionChange(B, 900, 500);
     hook.result.current.handleNodePositionChange(C, 10, 700);
   });
-  const lay = () => {
-    const s = hook.result.current.state;
-    return layoutGraph(
-      nodes,
-      A,
-      ALL,
-      undefined,
-      null,
-      false,
-      activePositionOverrides(s),
-      s.layoutMode,
-    );
-  };
-  const xOf = (txid: string) => lay().nodePositions.get(txid)!.x;
-  return { ...hook, lay, xOf };
+  const lay = () =>
+    layoutGraph(nodes, {
+      rootTxid: A,
+      filter: ALL,
+      positionOverrides: hook.result.current.state.nodePositionOverrides,
+    });
+  return { ...hook, lay };
 }
 
-describe('per-mode position overrides', () => {
-  it('a graph with hops overrides lays out in hops at those positions', () => {
-    const { result, lay } = setup();
-    expect(result.current.state.layoutMode).toBe('hops');
-    const pos = lay().nodePositions;
-    expect(pos.get(B)).toMatchObject({ x: 900, y: 500 });
-    expect(pos.get(C)).toMatchObject({ x: 10, y: 700 });
+describe('dragged positions', () => {
+  it('lays dragged nodes out where they were dropped and the rest in their time column', () => {
+    const { lay } = setup();
+    const { nodePositions, timeline } = lay();
+    expect(nodePositions.get(B)).toMatchObject({ x: 900, y: 500 });
+    expect(nodePositions.get(C)).toMatchObject({ x: 10, y: 700 });
+    expect(timeline.columns.map((c) => c.height)).toEqual([100, 200, 300]);
+    expect(nodePositions.get(A)!.x).toBe(timeline.columns[1]!.x);
   });
 
-  it('switching that graph to time puts every node in its time column', () => {
-    const { result, lay, xOf } = setup();
-    act(() => result.current.dispatch({ type: 'TOGGLE_LAYOUT_MODE' }));
-    const cols = lay().timeColumns!;
-    expect(cols.map((c) => c.height)).toEqual([100, 200, 300]);
-    expect([xOf(C), xOf(A), xOf(B)]).toEqual(cols.map((c) => c.x));
-    // Back in hops, the saved positions are untouched
-    act(() => result.current.dispatch({ type: 'TOGGLE_LAYOUT_MODE' }));
-    expect(xOf(B)).toBe(900);
-  });
-
-  it('a time-mode drag stays in time mode, is dropped on switching to hops, and is never saved', () => {
-    const { result, xOf } = setup();
-    act(() => result.current.dispatch({ type: 'TOGGLE_LAYOUT_MODE' }));
-    act(() => result.current.handleNodePositionChange(A, 1234, 56));
-    expect(xOf(A)).toBe(1234);
-    // The saved (hops) map, which the toolbar serializes, never sees it
-    expect(result.current.state.nodePositionOverrides.has(A)).toBe(false);
-
-    act(() => result.current.dispatch({ type: 'TOGGLE_LAYOUT_MODE' }));
-    expect(result.current.state.layoutMode).toBe('hops');
-    expect(activePositionOverrides(result.current.state).has(A)).toBe(false);
-    act(() => result.current.dispatch({ type: 'TOGGLE_LAYOUT_MODE' }));
-    expect(activePositionOverrides(result.current.state).size).toBe(0);
-  });
-
-  it('a hops drag goes to the saved map', () => {
-    const { result } = setup();
-    act(() => result.current.handleNodePositionChange(A, 5, 6));
-    expect(result.current.state.nodePositionOverrides.get(A)).toEqual({ x: 5, y: 6 });
-  });
-
-  it('reset clears both maps and the bundle toggles', () => {
+  it('reset clears the drags and the bundle toggles', () => {
     const { result } = setup();
     act(() => {
       result.current.dispatch({ type: 'TOGGLE_BUNDLE', key: 'a->b' });
-      result.current.dispatch({ type: 'TOGGLE_LAYOUT_MODE' });
-      result.current.handleNodePositionChange(A, 1, 1);
       result.current.dispatch({ type: 'RESET_VIEW' });
     });
     const s = result.current.state;
-    expect([
-      s.nodePositionOverrides.size,
-      s.timePositionOverrides.size,
-      s.unbundledPairs.size,
-    ]).toEqual([0, 0, 0]);
+    expect([s.nodePositionOverrides.size, s.unbundledPairs.size]).toEqual([0, 0]);
   });
 });
 
@@ -115,17 +69,11 @@ describe('selection follows visibility', () => {
       for (const t of [A, B, C]) result.current.dispatch({ type: 'TOGGLE_SELECTED', txid: t });
     });
     // C is isolated away (any exclusion: filters, hides and isolate all reach the layout this way)
-    const { nodePositions } = layoutGraph(
-      nodes,
-      A,
-      ALL,
-      undefined,
-      null,
-      false,
-      undefined,
-      'hops',
-      new Set([C]),
-    );
+    const { nodePositions } = layoutGraph(nodes, {
+      rootTxid: A,
+      filter: ALL,
+      excluded: new Set([C]),
+    });
     act(() => result.current.dispatch({ type: 'PRUNE_SELECTION', visible: nodePositions }));
     expect([...result.current.state.selection].sort()).toEqual([A, B].sort());
     const before = result.current.state;

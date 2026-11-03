@@ -5,8 +5,8 @@
 // heat map, Boltzmann or automatic change marking. Keyboard shortcuts are scoped to the explorer
 // element instead of the window. Provenance styling arrives through `styleProvider`. The host can
 // centre a node (`centerRequest`), add sidebar actions (`sidebarActions`) and choose whether the
-// legend starts open. A graph built from several roots opens on the time axis, framed on its
-// newest transactions, and hover only follows real pointer movement.
+// legend starts open. The timeline is the only layout (upstream's depth and time columns are
+// gone), and hover only follows real pointer movement.
 import { useRef, useEffect, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from '../../lib/i18n';
 import { useChartTooltip } from './shared/ChartTooltip';
@@ -20,13 +20,9 @@ import { MAX_ZOOM, MIN_ZOOM } from './graph/constants';
 import {
   computeFitView,
   computeAutoFitView,
-  computeNewestFitView,
   computeTimelineFitView,
   computeTimelineOpeningView,
   getViewportDims,
-  findFreeY,
-  SEED_BACKWARD_DX,
-  SEED_FORWARD_GAP,
 } from './graph/layout';
 import { GraphToolbar } from './graph/GraphToolbar';
 import { GraphLegend } from './graph/GraphLegend';
@@ -37,11 +33,7 @@ import { FilterChips } from './graph/FilterChips';
 import { nodesWithinHops, nextIsolateSeeds } from '../../lib/graph/isolate';
 import { edgesFromNodes, graphLabelsToBip329 } from '../../lib/graph/graph-labels-bip329';
 import { serializeBip329 } from '../../lib/labels/bip329';
-import {
-  useGraphExplorerState,
-  activeLayoutMode,
-  activePositionOverrides,
-} from './graph/useGraphExplorerState';
+import { useGraphExplorerState } from './graph/useGraphExplorerState';
 import { TIMELINE_HEADER_H } from './graph/TimelineAxis';
 import { EMPTY_HEAT_MAP } from '../../analysisStubs';
 import type { GraphExpansion, TooltipData, NodeFilter, ViewTransform } from './graph/types';
@@ -71,19 +63,10 @@ export interface GraphExplorerProps {
   legendOpen?: boolean;
   /** Called when the user opens or closes the legend. */
   onLegendOpenChange?: (open: boolean) => void;
-  /** The starting layout: the timeline (default) or the compact columns. */
-  layout?: GraphLayoutChoice;
-  /** Called when the user switches the layout. */
-  onLayoutChange?: (layout: GraphLayoutChoice) => void;
+  /** Amount text for edges, chips, open ends and lane balances; sats by default. */
+  formatAmount?: (sats: number) => string;
   className?: string;
 }
-
-/** "timeline": time columns with one lane per wallet; "compact": columns without lanes. */
-export type GraphLayoutChoice = 'timeline' | 'compact';
-
-/** Block height for ordering, unconfirmed newest. */
-const heightOf = (node: { tx: { status?: { confirmed?: boolean; block_height?: number } } }) =>
-  node.tx.status?.confirmed ? (node.tx.status.block_height ?? 0) : Number.POSITIVE_INFINITY;
 
 /** Download the labels as a BIP329 JSON Lines file. Local only: a Blob URL, no request. */
 function downloadText(text: string, filename: string) {
@@ -115,8 +98,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
     onAttention,
     legendOpen = false,
     onLegendOpenChange,
-    layout = 'timeline',
-    onLayoutChange,
+    formatAmount,
     className,
   } = props;
   const { t } = useTranslation();
@@ -139,6 +121,8 @@ export function GraphExplorer(props: GraphExplorerProps) {
   );
   // An open legend docks beside the canvas, which then takes the remaining width
   const [legendShown, setLegendShown] = useState(legendOpen);
+  // The minimap renders into the dock beside the canvas, never over it
+  const [minimapHost, setMinimapHost] = useState<HTMLDivElement | null>(null);
   const changeLegendOpen = useCallback(
     (open: boolean) => {
       setLegendShown(open);
@@ -166,11 +150,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
     nodePositionsRef,
     containerDimsRef,
     timelineBoundsRef,
-  } = useGraphExplorerState(
-    hasProvenance ? 'provenance' : 'default',
-    graph.rootTxids.size > 1 ? 'time' : 'hops',
-    layout === 'timeline',
-  );
+  } = useGraphExplorerState(hasProvenance ? 'provenance' : 'default');
 
   /** Moves the view without user input: any hover it leaves under the pointer is cleared. */
   const frame = useCallback(
@@ -201,18 +181,13 @@ export function GraphExplorer(props: GraphExplorerProps) {
     connection,
     pickMode,
     highlightTxids,
-    layoutMode,
     unbundledPairs,
     selection,
     hidden,
     isolate,
     selectMode,
-    timeline,
+    nodePositionOverrides: positionOverrides,
   } = state;
-  const canvasLayoutMode = activeLayoutMode(state);
-  // Chronological layouts place new nodes by block height instead of seeding them
-  const timeMode = canvasLayoutMode !== 'hops';
-  const positionOverrides = activePositionOverrides(state);
   const provenanceEdges = hasProvenance && edgeMode === 'provenance';
 
   // Sidebar tx data
@@ -220,102 +195,24 @@ export function GraphExplorer(props: GraphExplorerProps) {
     ? graph.nodes.get(graph.expandedNodeTxid)?.tx
     : undefined;
 
-  // Seed new nodes near their trigger node.
-  const pendingSeedRef = useRef<{
-    triggerTxid: string;
-    direction: 'backward' | 'forward';
-    x: number;
-    y: number;
-  } | null>(null);
-  const prevNodeKeysRef = useRef<Set<string>>(new Set());
-
-  // Free y slot near (x, y), avoiding laid-out nodes and pending drag overrides
-  const freeY = useCallback(
-    (x: number, y: number, excludeTxid?: string) =>
-      findFreeY(x, y, [nodePositionsRef.current, positionOverrides], excludeTxid),
-    [nodePositionsRef, positionOverrides],
-  );
-
-  // When nodes change, detect new nodes and seed their position
-  useEffect(() => {
-    const seed = pendingSeedRef.current;
-    if (!seed) {
-      prevNodeKeysRef.current = new Set(graph.nodes.keys());
-      return;
-    }
-    const prevKeys = prevNodeKeysRef.current;
-    for (const txid of graph.nodes.keys()) {
-      if (!prevKeys.has(txid)) {
-        const y = freeY(seed.x, seed.y, txid);
-        dispatch({ type: 'SET_NODE_POSITION', txid, x: seed.x, y });
-        pendingSeedRef.current = null;
-        break;
-      }
-    }
-    prevNodeKeysRef.current = new Set(graph.nodes.keys());
-  }, [graph.nodes, dispatch, freeY]);
-
   const { expandInput, expandOutput, expandPortInput, expandPortOutput } = graph;
 
-  // Seed position before any expand (backward or forward, node button or port).
-  // The time layout places new nodes by block height instead.
-  const seedBackward = useCallback(
-    (txid: string) => {
-      if (timeMode) return;
-      const triggerPos = nodePositionsRef.current.get(txid);
-      if (triggerPos) {
-        const targetX = triggerPos.x - SEED_BACKWARD_DX;
-        const y = freeY(targetX, triggerPos.y);
-        pendingSeedRef.current = { triggerTxid: txid, direction: 'backward', x: targetX, y };
-      }
-    },
-    [nodePositionsRef, freeY, timeMode],
-  );
-
-  const seedForward = useCallback(
-    (txid: string) => {
-      if (timeMode) return;
-      const triggerPos = nodePositionsRef.current.get(txid);
-      if (triggerPos) {
-        const targetX = triggerPos.x + triggerPos.w + SEED_FORWARD_GAP;
-        const y = freeY(targetX, triggerPos.y);
-        pendingSeedRef.current = { triggerTxid: txid, direction: 'forward', x: targetX, y };
-      }
-    },
-    [nodePositionsRef, freeY, timeMode],
-  );
-
+  // Fire-and-forget: the callees catch their own errors.
   const handleExpandInput = useCallback(
-    (txid: string, inputIndex: number) => {
-      seedBackward(txid);
-      // Fire-and-forget: the callee catches its own errors.
-      void expandInput(txid, inputIndex);
-    },
-    [expandInput, seedBackward],
+    (txid: string, inputIndex: number) => void expandInput(txid, inputIndex),
+    [expandInput],
   );
-
   const handleExpandOutput = useCallback(
-    (txid: string, outputIndex: number) => {
-      seedForward(txid);
-      void expandOutput(txid, outputIndex);
-    },
-    [expandOutput, seedForward],
+    (txid: string, outputIndex: number) => void expandOutput(txid, outputIndex),
+    [expandOutput],
   );
-
   const handleExpandPortInput = useCallback(
-    (txid: string, inputIndex: number) => {
-      seedBackward(txid);
-      void expandPortInput(txid, inputIndex);
-    },
-    [expandPortInput, seedBackward],
+    (txid: string, inputIndex: number) => void expandPortInput(txid, inputIndex),
+    [expandPortInput],
   );
-
   const handleExpandPortOutput = useCallback(
-    (txid: string, outputIndex: number) => {
-      seedForward(txid);
-      void expandPortOutput(txid, outputIndex);
-    },
-    [expandPortOutput, seedForward],
+    (txid: string, outputIndex: number) => void expandPortOutput(txid, outputIndex),
+    [expandPortOutput],
   );
 
   // ─── Find connection ───────────────────────────────────
@@ -363,19 +260,18 @@ export function GraphExplorer(props: GraphExplorerProps) {
   // While the desktop panel is open, framing leaves its width free on the right
   const panelOpen = !!connection;
   // The timeline's sticky header covers the top of the view: framing uses the area below it
-  const topInset = timeline ? TIMELINE_HEADER_H : 0;
+  const topInset = TIMELINE_HEADER_H;
   const fitDims = useCallback(() => {
     const d = containerDimsRef.current;
     const inset = panelOpen && window.innerWidth >= SM_BREAKPOINT ? CONNECTION_PANEL_INSET : 0;
     const narrowed = inset && d.width > inset + 240 ? { ...d, width: d.width - inset } : d;
-    return topInset && narrowed.height > topInset
+    return narrowed.height > topInset
       ? { ...narrowed, height: narrowed.height - topInset }
       : narrowed;
   }, [panelOpen, containerDimsRef, topInset]);
   /** A transform framed in fitDims(), moved below the timeline header. */
   const belowHeader = useCallback(
-    (vt: ViewTransform | null): ViewTransform | null =>
-      vt && topInset ? { ...vt, y: vt.y + topInset } : vt,
+    (vt: ViewTransform | null): ViewTransform | null => (vt ? { ...vt, y: vt.y + topInset } : vt),
     [topInset],
   );
 
@@ -494,7 +390,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
   // dragged positions, expanded-node sizes), not a separately recomputed layout.
   // The timeline fits all of its lanes.
   const handleFitView = useCallback(() => {
-    const bounds = timeline ? timelineBoundsRef.current : undefined;
+    const bounds = timelineBoundsRef.current;
     keepCenteredRef.current = null;
     const vt = belowHeader(
       bounds
@@ -502,29 +398,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
         : computeFitView([...nodePositionsRef.current.values()], fitDims()),
     );
     if (vt) frame(vt);
-  }, [frame, nodePositionsRef, fitDims, timeline, timelineBoundsRef, belowHeader]);
-
-  // A layout switch moves every column: frame all of the result (like Fit)
-  const fitAllNextRef = useRef(false);
-  const toggleLayoutMode = useCallback(() => {
-    if (timeline) return;
-    pendingFrameRef.current = true;
-    fitAllNextRef.current = true;
-    dispatch({ type: 'TOGGLE_LAYOUT_MODE' });
-  }, [dispatch, timeline]);
-  // Switching to the timeline frames it like a new graph; the compact layout is fitted whole
-  const openingNextRef = useRef(false);
-  const setTimeline = useCallback(
-    (on: boolean) => {
-      if (on === timeline) return;
-      pendingFrameRef.current = true;
-      if (on) openingNextRef.current = true;
-      else fitAllNextRef.current = true;
-      dispatch({ type: 'SET_TIMELINE', on });
-      onLayoutChange?.(on ? 'timeline' : 'compact');
-    },
-    [dispatch, timeline, onLayoutChange],
-  );
+  }, [frame, nodePositionsRef, fitDims, timelineBoundsRef, belowHeader]);
 
   // ─── Centre on request ─────────────────────────────────
   // A request for a node that is not laid out yet waits for the next layout.
@@ -586,15 +460,12 @@ export function GraphExplorer(props: GraphExplorerProps) {
   // new root) or a new canvas mounts; drags and manual pan/zoom are left alone.
   const fittedKeysRef = useRef<Set<string>>(new Set());
   const { rootTxid, rootTxids } = graph;
-  const graphNodes = graph.nodes;
   const onLayoutComplete = useCallback(
     (info: Parameters<typeof handleLayoutComplete>[0]) => {
       handleLayoutComplete(info);
       // Batch actions only ever apply to what is on screen
       dispatch({ type: 'PRUNE_SELECTION', visible: info.nodePositions });
       if (info.containerHeight <= 0 || info.nodePositions.size === 0) return;
-      // A new node's seed position lands on the next layout: frame that one instead
-      if (pendingSeedRef.current) return;
       const prev = fittedKeysRef.current;
       const keys = new Set(info.nodePositions.keys());
       const added = prev.size > 0 ? [...keys].filter((k) => !prev.has(k)) : [];
@@ -618,33 +489,19 @@ export function GraphExplorer(props: GraphExplorerProps) {
       }
       if (!changed && !pendingFrameRef.current && !pendingCenter) return;
       pendingFrameRef.current = false;
-      const fitAll = fitAllNextRef.current;
-      fitAllNextRef.current = false;
       fittedKeysRef.current = keys;
-      // The first framing of this graph opens on its newest roots
-      const opening = prev.size === 0 || openingNextRef.current;
-      openingNextRef.current = false;
-      const bounds = timeline ? info.timelineBounds : undefined;
+      // The first framing of this graph opens on its newest columns
+      const opening = prev.size === 0;
+      const bounds = info.timelineBounds;
       centeredSinceFrameRef.current = null;
       // rAF: run after GraphCanvas's own first-render root centering
       requestAnimationFrame(() => {
         const pos = nodePositionsRef.current;
         const focus = [rootTxid, ...rootTxids, ...added].flatMap((id) => pos.get(id) ?? []);
-        const newestRoots = [...rootTxids]
-          .flatMap((id) => {
-            const node = graphNodes.get(id);
-            return node ? [node] : [];
-          })
-          .sort((a, b) => heightOf(b) - heightOf(a))
-          .flatMap((node) => pos.get(node.txid) ?? []);
         const fitted = belowHeader(
-          fitAll
-            ? computeFitView([...pos.values()], fitDims())
-            : opening && bounds
-              ? computeTimelineOpeningView(bounds, [...pos.values()], fitDims())
-              : opening
-                ? computeNewestFitView(newestRoots, [...pos.values()], fitDims())
-                : computeAutoFitView([...pos.values()], focus, fitDims()),
+          opening && bounds
+            ? computeTimelineOpeningView(bounds, [...pos.values()], fitDims())
+            : computeAutoFitView([...pos.values()], focus, fitDims()),
         );
         // A pending or just applied centre request keeps the fitted zoom but centres its node
         const target = pendingCenter ?? centeredSinceFrameRef.current;
@@ -659,13 +516,11 @@ export function GraphExplorer(props: GraphExplorerProps) {
       handleLayoutComplete,
       rootTxid,
       rootTxids,
-      graphNodes,
       nodePositionsRef,
       fitDims,
       centerTransform,
       dispatch,
       frame,
-      timeline,
       belowHeader,
     ],
   );
@@ -742,9 +597,6 @@ export function GraphExplorer(props: GraphExplorerProps) {
       case 'l':
         cycleEdgeMode();
         break;
-      case 't':
-        toggleLayoutMode();
-        break;
       case 'u':
         undo();
         break;
@@ -774,6 +626,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
   const clearHighlight = () => dispatch({ type: 'SET_HIGHLIGHT', txids: new Set() });
 
   const canvasProps = {
+    minimapHost,
     nodes: graph.nodes,
     rootTxid: graph.rootTxid,
     rootTxids: graph.rootTxids,
@@ -845,7 +698,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
     onSetNodeLabel: handleSetNodeLabel,
     edgeLabels,
     onSetEdgeLabel: handleSetEdgeLabel,
-    layoutMode: canvasLayoutMode,
+    formatAmount,
     unbundledPairs,
     onToggleBundle: (key: string) => dispatch({ type: 'TOGGLE_BUNDLE', key }),
     selection,
@@ -987,13 +840,9 @@ export function GraphExplorer(props: GraphExplorerProps) {
             graph.fetcher ? () => (connection ? closeConnection() : openConnection()) : undefined
           }
           findConnectionOpen={!!connection}
-          layoutMode={layoutMode}
-          onToggleLayoutMode={toggleLayoutMode}
           selectMode={selectMode}
           onToggleSelectMode={() => dispatch({ type: 'SET_SELECT_MODE', active: !selectMode })}
           onExportLabels={exportLabels}
-          timeline={timeline}
-          onSetTimeline={setTimeline}
         />
         {chips}
       </div>
@@ -1003,7 +852,12 @@ export function GraphExplorer(props: GraphExplorerProps) {
         viewTransform={viewTransform}
         onViewTransformChange={setViewTransform}
         scrollRef={scrollRef}
-        dock={<div className={`cgx-legend-dock${legendShown ? ' is-open' : ''}`}>{legend}</div>}
+        dock={
+          <div className={`cgx-legend-dock${legendShown ? ' is-open' : ''}`}>
+            {legend}
+            <div ref={setMinimapHost} className="cgx-minimap-slot" />
+          </div>
+        }
         legend={
           <>
             {connectionPanel}

@@ -53,7 +53,7 @@ describe('explorer CoinJoin analysis', () => {
       [whirlpool.txid, { txid: whirlpool.txid, tx: whirlpool, depth: 0 }],
       [payment.txid, { txid: payment.txid, tx: payment, depth: 1 }],
     ]);
-    const { layoutNodes } = layoutGraph(nodes, whirlpool.txid, ALL);
+    const { layoutNodes } = layoutGraph(nodes, { rootTxid: whirlpool.txid, filter: ALL });
     expect(layoutNodes.find((node) => node.txid === whirlpool.txid)).toMatchObject({
       isCoinJoin: true,
       coinJoinType: 'Whirlpool',

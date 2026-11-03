@@ -93,3 +93,26 @@
 .graph-explorer .cgx-sidebar:has(.provenance-quick-label) .cgx-panel__body {
   flex: 1 1 0;
 }
+/* Amount unit: a two-way toggle at the toolbar's end */
+.graph-explorer-unit {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+  padding: 2px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-pill);
+}
+.graph-explorer-view .graph-explorer-unit button {
+  min-height: 0;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.graph-explorer-view .graph-explorer-unit button[aria-pressed='true'] {
+  background: var(--color-tint);
+  color: var(--color-heading);
+}

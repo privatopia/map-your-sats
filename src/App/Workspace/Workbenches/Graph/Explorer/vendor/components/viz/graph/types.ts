@@ -3,7 +3,7 @@ import type { GraphNode, useGraphExpansion } from '../../../hooks/useGraphExpans
 import type { MempoolTransaction, MempoolOutspend } from '../../../lib/api/types';
 import type { ScoringResult } from '../../../lib/types';
 import type { EntityCategory } from '../../../analysisStubs';
-import type { GraphAnnotation, GraphLayoutMode } from '../../../lib/graph/annotation-types';
+import type { GraphAnnotation } from '../../../lib/graph/annotation-types';
 import type { useChartTooltip } from '../shared/ChartTooltip';
 import type { GraphStyleProvider } from '../../../../explorerContract';
 
@@ -151,8 +151,6 @@ export interface GraphCanvasProps {
   edgeLabels?: Map<string, string>;
   /** Set a label on an edge (empty string removes it). */
   onSetEdgeLabel?: (key: string, label: string) => void;
-  /** Column layout: by hops (default) or chronological with block headers. */
-  layoutMode?: GraphLayoutMode;
   /** Port-mode parallel-output bundles ("from->to") the user split into separate beziers. */
   unbundledPairs?: Set<string>;
   onToggleBundle?: (key: string) => void;
@@ -195,6 +193,10 @@ export interface GraphCanvasProps {
   /** Called after layout with visible node count, positions, and container dimensions. */
   /** Timeline: screen strip on the left that lane names keep clear of (an open legend). */
   timelineLabelInset?: number;
+  /** Amount text for edges, chips, open ends and lane balances; sats by default. */
+  formatAmount?: (sats: number) => string;
+  /** Element outside the canvas the minimap renders into; no minimap without one. */
+  minimapHost?: HTMLElement | null;
   onLayoutComplete?: (info: {
     visibleCount: number;
     nodePositions: Map<string, { x: number; y: number; w: number; h: number }>;

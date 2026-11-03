@@ -5,8 +5,6 @@ import { analysis, type EntityMatch } from '../../../analysisStubs';
 import {
   NODE_W,
   NODE_H,
-  COL_GAP,
-  ROW_GAP,
   MARGIN,
   ENTITY_CATEGORY_COLORS,
   HEAT_TIERS,
@@ -14,12 +12,13 @@ import {
   EXPANDED_NODE_W,
   MIN_ZOOM,
 } from './constants';
-import { calcExpandedHeight } from './portLayout';
+import { calcExpandedHeight, type PortView } from './portLayout';
 import type { GraphNode, LayoutNode, LayoutEdge, NodeFilter, ViewTransform } from './types';
 import type { MempoolTransaction } from '../../../lib/api/types';
-import type { GraphLayoutMode } from '../../../lib/graph/annotation-types';
 import {
   placeTimeline,
+  placeEdgeAmounts,
+  routeChipEdges,
   routeTimelineEdges,
   type TimelineLanes,
   type TimelineLayout,
@@ -49,17 +48,6 @@ function getCachedAnalysis(
     _layoutCache.set(txid, cached);
   }
   return cached;
-}
-
-/** A column of the chronological layout: its block height (null = unconfirmed). */
-export interface TimeColumn {
-  x: number;
-  width: number;
-  height: number | null;
-  /** Block timestamp (unix seconds) of the column's first confirmed tx. */
-  time?: number;
-  /** Blocks since the previous column's height (0 for the first or unconfirmed column). */
-  gap: number;
 }
 
 const blockHeightOf = (tx: MempoolTransaction): number =>
@@ -94,35 +82,45 @@ export function timeColumnKeys(
   return keys;
 }
 
-/** Lay out graph nodes in columns (by depth, or chronologically), build edges from parent/child relationships. */
+export interface LayoutOptions {
+  rootTxid: string;
+  rootTxids?: Set<string>;
+  filter: NodeFilter;
+  /** The node open in the sidebar: drawn as a box listing its ports. */
+  expandedNodeTxid?: string | null;
+  /** User-defined position overrides (from node dragging). */
+  positionOverrides?: Map<string, { x: number; y: number }>;
+  /** Txids left out like filtered ones (manual hides, outside an isolate). */
+  excluded?: ReadonlySet<string>;
+  /** The host's lanes, each transaction's lane, its chips and open ends. */
+  lanes?: TimelineLanes;
+  /** The ports the open node lists (see portView); defaults to the folded view. */
+  openPorts?: PortView;
+}
+
+/** Lay out graph nodes on the timeline and build edges from parent/child relationships. */
 export function layoutGraph(
   graphNodes: Map<string, GraphNode>,
-  rootTxid: string,
-  filter: NodeFilter,
-  rootTxids?: Set<string>,
-  expandedNodeTxid?: string | null,
-  /** Reserve left padding so backward expansions don't shift nodes (fullscreen pan/zoom mode). */
-  reserveBackwardSpace?: boolean,
-  /** User-defined position overrides (from node dragging). */
-  positionOverrides?: Map<string, { x: number; y: number }>,
-  layoutMode: GraphLayoutMode = 'hops',
-  /** Txids left out like filtered ones (manual hides, outside an isolate). */
-  excluded?: ReadonlySet<string>,
-  /** Lanes mode: the host's lanes and each transaction's lane. */
-  lanes?: TimelineLanes,
+  {
+    rootTxid,
+    rootTxids,
+    filter,
+    expandedNodeTxid,
+    positionOverrides,
+    excluded,
+    lanes,
+    openPorts,
+  }: LayoutOptions,
 ): {
   layoutNodes: LayoutNode[];
   edges: LayoutEdge[];
   width: number;
   height: number;
   nodePositions: Map<string, { x: number; y: number; w: number; h: number }>;
-  timeColumns?: TimeColumn[];
-  timeline?: TimelineLayout;
+  timeline: TimelineLayout;
 } {
   const layoutNodes: LayoutNode[] = [];
   const edges: LayoutEdge[] = [];
-  const timeMode = layoutMode === 'time';
-  const lanesMode = layoutMode === 'lanes';
 
   const isRootTx = (txid: string) => (rootTxids ? rootTxids.has(txid) : txid === rootTxid);
   // Filter and exclusions (never the root, never the expanded node)
@@ -166,111 +164,25 @@ export function layoutGraph(
   };
 
   // Timeline: time columns and lanes (see timelineLayout.ts)
-  let timeline: TimelineLayout | undefined;
-  let timelineCols: Map<string, number> | undefined;
-  if (lanesMode) {
-    const visible = [...graphNodes.values()].filter((node) => !isFiltered(node));
-    const placed = placeTimeline(
-      visible,
-      timeColumnKeys(graphNodes),
-      (node) =>
-        node.txid === expandedNodeTxid
-          ? { w: EXPANDED_NODE_W, h: calcExpandedHeight(node.tx) }
-          : { w: NODE_W, h: NODE_H },
-      lanes,
-    );
-    timeline = placed.timeline;
-    timelineCols = placed.colOf;
-    // Left to right, then top to bottom
-    const order = [...visible].sort((a, b) => {
-      const pa = placed.positions.get(a.txid)!;
-      const pb = placed.positions.get(b.txid)!;
-      return pa.x - pb.x || pa.y - pb.y;
-    });
-    for (const node of order) addNode(node, placed.positions.get(node.txid)!);
-  }
-
-  // Column of each node: its depth, or (time mode) the rank of its (height, level) key.
-  // Time mode builds columns from visible nodes only, so a filtered block leaves no empty column.
-  const colOf = new Map<string, number>();
-  let timeKeys: Map<string, { height: number; level: number }> | undefined;
-  if (timeMode) {
-    timeKeys = timeColumnKeys(graphNodes);
-    const distinct = new Map<string, { height: number; level: number }>();
-    for (const node of graphNodes.values()) {
-      if (isFiltered(node)) continue;
-      const k = timeKeys.get(node.txid)!;
-      distinct.set(`${k.height}:${k.level}`, k);
-    }
-    const ranked = [...distinct.entries()].sort(
-      ([, a], [, b]) => a.height - b.height || a.level - b.level,
-    );
-    const rank = new Map(ranked.map(([id], i) => [id, i]));
-    for (const node of graphNodes.values()) {
-      const k = timeKeys.get(node.txid)!;
-      const r = rank.get(`${k.height}:${k.level}`);
-      if (r !== undefined) colOf.set(node.txid, r);
-    }
-  } else if (!lanesMode) {
-    for (const node of graphNodes.values()) colOf.set(node.txid, node.depth);
-  }
-
-  // Group by column
-  const depthGroups = new Map<number, GraphNode[]>();
-  for (const [, node] of graphNodes) {
-    const col = colOf.get(node.txid);
-    if (col === undefined) continue;
-    const group = depthGroups.get(col) ?? [];
-    group.push(node);
-    depthGroups.set(col, group);
-  }
-
-  const depths = [...depthGroups.keys()].sort((a, b) => a - b);
-
-  // Determine which column contains the expanded node
-  const expandedDepth = expandedNodeTxid ? colOf.get(expandedNodeTxid) : undefined;
-
-  // Calculate per-column widths (expanded column is wider)
-  const colWidths = new Map<number, number>();
-  for (const depth of depths) {
-    const hasExpanded = depth === expandedDepth;
-    colWidths.set(depth, hasExpanded ? EXPANDED_NODE_W : NODE_W);
-  }
-
-  // Calculate cumulative x positions.
-  // Reserve space to the left of the root column so backward expansions don't shift
-  // existing nodes. In pan/zoom mode, reserve ~half viewport width so the root
-  // can be centered and backward expansions fill the left side naturally.
-  // As columns are added before the root, the reserved space shrinks to match.
-  const viewportHalf = typeof window !== 'undefined' ? Math.round(window.innerWidth / 2) : 700;
-  const rootCol = timeMode ? (colOf.get(rootTxid) ?? 0) : 0;
-  const existingBackwardWidth = depths.filter((d) => d < rootCol).length * (NODE_W + COL_GAP);
-  const backwardPadding = reserveBackwardSpace
-    ? Math.max(0, viewportHalf - existingBackwardWidth)
-    : 0;
-
-  const colX = new Map<number, number>();
-  let cumX = MARGIN.left + backwardPadding;
-  for (const depth of depths) {
-    colX.set(depth, cumX);
-    cumX += colWidths.get(depth)! + COL_GAP;
-  }
-
-  // Layout each column with variable node heights
-  for (const depth of depths) {
-    const group = depthGroups.get(depth)!;
-    const x = colX.get(depth)!;
-    let yOffset = MARGIN.top;
-
-    group.forEach((node) => {
-      if (isFiltered(node)) return;
-      const nodeW = node.txid === expandedNodeTxid ? EXPANDED_NODE_W : NODE_W;
-      const nodeH = node.txid === expandedNodeTxid ? calcExpandedHeight(node.tx) : NODE_H;
-      addNode(node, { x, y: yOffset, w: nodeW, h: nodeH });
-
-      yOffset += nodeH + ROW_GAP;
-    });
-  }
+  const visible = [...graphNodes.values()].filter((node) => !isFiltered(node));
+  const placed = placeTimeline(
+    visible,
+    timeColumnKeys(graphNodes),
+    (node) =>
+      node.txid === expandedNodeTxid
+        ? { w: EXPANDED_NODE_W, h: calcExpandedHeight(node.tx, openPorts) }
+        : { w: NODE_W, h: NODE_H },
+    lanes,
+  );
+  const timeline = placed.timeline;
+  const timelineCols = placed.colOf;
+  // Left to right, then top to bottom
+  const order = [...visible].sort((a, b) => {
+    const pa = placed.positions.get(a.txid)!;
+    const pb = placed.positions.get(b.txid)!;
+    return pa.x - pb.x || pa.y - pb.y;
+  });
+  for (const node of order) addNode(node, placed.positions.get(node.txid)!);
 
   // Apply user-defined position overrides (node dragging)
   if (positionOverrides) {
@@ -367,42 +279,23 @@ export function layoutGraph(
   }
 
   // Timeline edges that cross columns go around the boxes in between
-  if (timeline && timelineCols) {
+  {
     const moved = positionOverrides
       ? new Set([...positionOverrides.keys()].filter((txid) => nodePositions.has(txid)))
       : undefined;
-    routeTimelineEdges(edges, nodePositions, timelineCols, timeline.columns, moved);
+    routeTimelineEdges(edges, nodePositions, timelineCols, timeline.columns, moved, timeline.chips);
+    routeChipEdges(timeline, nodePositions, timelineCols, moved, lanes?.openEnds);
+    timeline.edgeAmounts = placeEdgeAmounts(
+      edges,
+      (txid) => graphNodes.get(txid)?.tx,
+      expandedNodeTxid,
+    );
   }
 
-  // Calculate total dimensions (extra padding for pan/zoom drag surface)
-  const extraPadding = reserveBackwardSpace ? 400 : 0;
-  const bounds = timeline?.bounds;
-  const maxX =
-    Math.max(...layoutNodes.map((n) => n.x + n.width), bounds ? bounds.x + bounds.w : 0, 0) +
-    extraPadding;
-  const maxY =
-    Math.max(...layoutNodes.map((n) => n.y + n.height), bounds ? bounds.y + bounds.h : 0, 0) +
-    extraPadding;
-
-  // Time mode: one header per column, from any of its nodes (they share a height)
-  let timeColumns: TimeColumn[] | undefined;
-  if (timeKeys) {
-    timeColumns = [];
-    let prevHeight: number | null = null;
-    for (const col of depths) {
-      const first = depthGroups.get(col)![0]!;
-      const h = timeKeys.get(first.txid)!.height;
-      const height = Number.isFinite(h) ? h : null;
-      timeColumns.push({
-        x: colX.get(col)!,
-        width: colWidths.get(col)!,
-        height,
-        time: first.tx.status?.block_time,
-        gap: height !== null && prevHeight !== null ? height - prevHeight : 0,
-      });
-      prevHeight = height;
-    }
-  }
+  // Total dimensions
+  const { bounds } = timeline;
+  const maxX = Math.max(...layoutNodes.map((n) => n.x + n.width), bounds.x + bounds.w, 0);
+  const maxY = Math.max(...layoutNodes.map((n) => n.y + n.height), bounds.y + bounds.h, 0);
 
   return {
     layoutNodes,
@@ -410,7 +303,6 @@ export function layoutGraph(
     width: maxX + MARGIN.right,
     height: maxY + MARGIN.bottom,
     nodePositions,
-    timeColumns,
     timeline,
   };
 }
@@ -512,32 +404,6 @@ export function computeAutoFitView(
 /** The opening view does not zoom out past this to show more transactions. */
 const MIN_OPENING_SCALE = 0.8;
 
-/**
- * Opening view of a graph: the newest boxes that fit at a readable zoom, taken in the given
- * order (newest first) and framed like Fit. `leftInset` keeps a strip on the left free, for an
- * open legend. Falls back to fitting everything when it is readable as a whole.
- */
-export function computeNewestFitView(
-  newestFirst: Box[],
-  all: Box[],
-  dims?: ContainerDims,
-  leftInset = 0,
-): ViewTransform | null {
-  const { cw, ch } = getViewportDims(dims);
-  const inset = cw - leftInset > 320 ? leftInset : 0;
-  const area = { width: cw - inset, height: ch };
-  const shift = (vt: ViewTransform | null) => vt && { ...vt, x: vt.x + inset };
-  const whole = computeFitView(all, area, 1);
-  if (!whole || whole.scale >= MIN_OPENING_SCALE || newestFirst.length === 0) return shift(whole);
-  let shown = newestFirst.slice(0, 1);
-  for (let count = 2; count <= newestFirst.length; count++) {
-    const next = newestFirst.slice(0, count);
-    if ((computeFitView(next, area, 1)?.scale ?? 0) < MIN_OPENING_SCALE) break;
-    shown = next;
-  }
-  return shift(computeFitView(shown, area, 1));
-}
-
 /** Fit on the timeline never zooms out past this, so lane names and boxes stay legible. */
 const MIN_TIMELINE_FIT_SCALE = 0.5;
 
@@ -599,42 +465,4 @@ export function computeTimelineOpeningView(
   const inView = boxes.filter((b) => b.x + b.w > left && b.x < right);
   const top = inView.length ? Math.min(...inView.map((b) => b.y)) - 40 : bounds.y;
   return { x, y: FIT_PAD / 2 - Math.max(bounds.y, top) * scale, scale };
-}
-
-// ─── Seeding positions for newly expanded nodes ─────────────────
-
-/** Horizontal offset of a backward-expanded node from its trigger node. */
-export const SEED_BACKWARD_DX = 280;
-/** Gap between a trigger node's right edge and a forward-expanded node. */
-export const SEED_FORWARD_GAP = COL_GAP;
-/** Vertical slot one collapsed node occupies. */
-const SEED_SLOT_H = NODE_H + ROW_GAP;
-/** Only nodes this close horizontally count as occupying the target column. */
-const SEED_X_TOLERANCE = 300;
-/** Give up nudging down after this many slots. */
-const SEED_MAX_ATTEMPTS = 50;
-
-/**
- * Find a y position near targetY that doesn't overlap nodes in nearby columns,
- * nudging down one slot at a time.
- */
-export function findFreeY(
-  targetX: number,
-  targetY: number,
-  positionSources: Iterable<[string, { x: number; y: number }]>[],
-  excludeTxid?: string,
-): number {
-  const occupied: number[] = [];
-  for (const source of positionSources) {
-    for (const [txid, pos] of source) {
-      if (txid !== excludeTxid && Math.abs(pos.x - targetX) < SEED_X_TOLERANCE)
-        occupied.push(pos.y);
-    }
-  }
-  let y = targetY;
-  for (let attempts = 0; attempts < SEED_MAX_ATTEMPTS; attempts++) {
-    if (!occupied.some((oy) => Math.abs(oy - y) < SEED_SLOT_H)) return y;
-    y += SEED_SLOT_H;
-  }
-  return y;
 }

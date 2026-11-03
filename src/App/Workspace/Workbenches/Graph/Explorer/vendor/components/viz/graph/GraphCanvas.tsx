@@ -14,8 +14,10 @@ import { useLabelEditor } from './useLabelEditor';
 import { useGraphLayout } from './useGraphLayout';
 import { GraphAnnotations } from './GraphAnnotations';
 import { GraphNodeRenderer } from './GraphNodeRenderer';
-import { TimeAxis } from './TimeAxis';
 import { TimelineBackground, TimelineOverlay } from './TimelineAxis';
+import { TimelineChipLines, TimelineChips, TimelineEdgeAmounts } from './TimelineMarks';
+import { formatSats } from '../../../lib/format';
+import { createPortal } from 'react-dom';
 import type { GraphCanvasProps, LayoutNode } from './types';
 import { isOpReturnOutput } from '../../../lib/analysis/heuristics/tx-utils';
 
@@ -69,7 +71,6 @@ export function GraphCanvas({
   onSetNodeLabel,
   edgeLabels,
   onSetEdgeLabel,
-  layoutMode,
   unbundledPairs,
   onToggleBundle,
   selection,
@@ -80,12 +81,16 @@ export function GraphCanvas({
   removableRoots,
   autoCenter = true,
   timelineLabelInset,
+  formatAmount = formatSats,
+  minimapHost,
 }: GraphCanvasProps) {
   // Subscribe to accent changes so SVG_COLORS.bitcoin resolves fresh values on re-render
   useTheme();
   const atCapacity = nodeCount >= maxNodes;
   const [hoveredEdgeKey, setHoveredEdgeKey] = useState<string | null>(null);
   const [hoveredPort, setHoveredPort] = useState<string | null>(null);
+  // The open box whose "+N more" rows were clicked: it lists every port
+  const [allPortsOf, setAllPortsOf] = useState<string | null>(null);
   // Suppress tooltips on touch devices (conflicts with tap-to-expand sidebar)
   const isTouchRef = useRef(false);
   useEffect(() => {
@@ -150,8 +155,6 @@ export function GraphCanvas({
     [viewTransform, scrollRef],
   );
 
-  const isFs = !!isFullscreen; // fullscreen layout mode (reserve backward space)
-
   // ─── Layout + derived graph data ──────────────────────────────
   const {
     layoutNodes,
@@ -165,22 +168,21 @@ export function GraphCanvas({
     provenanceEdgeStyles,
     hoveredEdges,
     focusSpotlight,
-    timeColumns,
     timeline,
+    openPorts,
   } = useGraphLayout({
     nodes,
     rootTxid,
     filter,
     rootTxids,
     expandedNodeTxid,
-    isFullscreen: isFs,
     nodePositionOverrides,
     styleProvider,
     styleVersion,
     provenanceEdges,
     hoveredNode,
-    layoutMode,
     excludedTxids,
+    allPorts: !!expandedNodeTxid && allPortsOf === expandedNodeTxid,
   });
 
   // Report visible count to parent (eliminates redundant layout call)
@@ -190,7 +192,7 @@ export function GraphCanvas({
       nodePositions,
       containerWidth,
       containerHeight: containerHeight ?? 0,
-      timelineBounds: timeline?.bounds,
+      timelineBounds: timeline.bounds,
     });
   }, [
     layoutNodes.length,
@@ -473,8 +475,7 @@ export function GraphCanvas({
             pointerEvents="none"
           />
 
-          {timeColumns && <TimeAxis columns={timeColumns} />}
-          {timeline && <TimelineBackground timeline={timeline} />}
+          <TimelineBackground timeline={timeline} />
 
           {/* Edges (main edges and flow particles) */}
           <GraphEdges
@@ -496,6 +497,8 @@ export function GraphCanvas({
             unbundledPairs={unbundledPairs}
             onToggleBundle={onToggleBundle}
           />
+
+          <TimelineChipLines timeline={timeline} formatAmount={formatAmount} />
 
           {/* Annotations layer (between edges and nodes) */}
           {annotations && annotations.length > 0 && (
@@ -577,8 +580,25 @@ export function GraphCanvas({
               setEditLabelText={setEditLabelText}
               startEditNodeLabel={startEditNodeLabel}
               commitLabel={commitLabel}
+              openPorts={node.txid === expandedNodeTxid ? openPorts : undefined}
+              onShowAllPorts={setAllPortsOf}
             />
           ))}
+
+          {timeline && (
+            <>
+              <TimelineEdgeAmounts
+                timeline={timeline}
+                scale={viewTransform?.scale ?? 1}
+                formatAmount={formatAmount}
+              />
+              <TimelineChips
+                timeline={timeline}
+                formatAmount={formatAmount}
+                onActivate={onAttention}
+              />
+            </>
+          )}
 
           {/* Edge labels (rendered on top of nodes for clickability) */}
           <GraphEdgeLabels
@@ -602,26 +622,31 @@ export function GraphCanvas({
             width={viewTransform ? containerWidth : svgWidth}
             height={viewTransform ? (containerHeight ?? svgHeight) : svgHeight}
             labelInset={timelineLabelInset}
+            formatAmount={formatAmount}
           />
         )}
       </svg>
 
-      {/* Minimap - only in fullscreen, hidden when all nodes fit in viewport */}
-      {showMinimap && (
-        <GraphMinimap
-          layoutNodes={layoutNodes}
-          edges={edges}
-          graphWidth={width}
-          graphHeight={height}
-          viewportWidth={minimapViewportWidth}
-          viewportHeight={minimapViewportHeight}
-          scrollLeft={minimapScrollLeft}
-          scrollTop={minimapScrollTop}
-          onMinimapClick={handleMinimapClick}
-          heatMap={heatMap}
-          heatMapActive={heatMapActive}
-        />
-      )}
+      {/* Minimap: docked outside the canvas (beside the legend) so it never covers a box or a
+          port; only in fullscreen, hidden when all nodes fit in the viewport */}
+      {showMinimap &&
+        minimapHost &&
+        createPortal(
+          <GraphMinimap
+            layoutNodes={layoutNodes}
+            edges={edges}
+            graphWidth={width}
+            graphHeight={height}
+            viewportWidth={minimapViewportWidth}
+            viewportHeight={minimapViewportHeight}
+            scrollLeft={minimapScrollLeft}
+            scrollTop={minimapScrollTop}
+            onMinimapClick={handleMinimapClick}
+            heatMap={heatMap}
+            heatMapActive={heatMapActive}
+          />,
+          minimapHost,
+        )}
     </div>
   );
 }

@@ -19,9 +19,8 @@ import { provenancePerformanceWorkspace } from '../../../../../../../tests/fixtu
 import type { GraphTx } from '../explorerContract';
 import { analysis } from '../vendor/analysisStubs';
 import { createPrevoutResolver, normalizeTransaction } from './normalizeTransaction';
+import { classifyOutput, combineClassifications } from './outputClassification';
 import {
-  classifyOutput,
-  combineClassifications,
   createProvenanceStyleProvider,
   provenanceExplorerLegend,
   provenanceVersion,
@@ -431,10 +430,12 @@ describe('timeline lanes', () => {
   const laneOf = (n: number) => styled.laneOf!({ txid: id(n), tx: graph(n) });
 
   it('gives each wallet a lane in the listed order, named and coloured like the wallet', () => {
-    expect(styled.lanes).toEqual([
-      { id: W1.id, label: 'Savings', color: W1.color },
-      { id: W2.id, label: 'Gifts', color: W2.color },
-      { id: W3.id, label: 'Cold', color: W3.color },
+    expect(
+      styled.lanes!.map(({ id, label, color, group }) => ({ id, label, color, group })),
+    ).toEqual([
+      { id: W1.id, label: 'Savings', color: W1.color, group: 'wallet' },
+      { id: W2.id, label: 'Gifts', color: W2.color, group: 'wallet' },
+      { id: W3.id, label: 'Cold', color: W3.color, group: 'wallet' },
     ]);
   });
 
@@ -484,6 +485,7 @@ describe('timeline lanes', () => {
     expect(withUnknown.lanes!.map((lane) => lane.id)).toEqual([W1.id, unknownLane]);
     // The lane is named as the user's unknown wallet (wording from the acceptance criteria)
     expect(withUnknown.lanes![1]!.label).toBe('Unknown wallet: Old phone');
+    expect(withUnknown.lanes![1]!.group).toBe('unknown-wallet');
     const graphOf = (n: number) => normalizeTransaction(through[n - 1]!, { network: 'mainnet' });
     expect(withUnknown.laneOf!({ txid: id(3), tx: graphOf(3) })).toBe(unknownLane);
     expect(withUnknown.laneOf!({ txid: id(2), tx: graphOf(2) })).toBe(W1.id);

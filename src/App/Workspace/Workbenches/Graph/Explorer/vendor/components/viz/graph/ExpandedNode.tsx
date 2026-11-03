@@ -5,8 +5,15 @@ import { useTranslation } from '../../../lib/i18n';
 import { SVG_COLORS } from '../shared/svgConstants';
 import { formatSats } from '../../../lib/format';
 import { truncateId } from '../../../lib/constants';
-import { PORT_COL_W, MAX_VISIBLE_PORTS, EXPANDED_HEADER_H, EXPANDED_PAD_V } from './constants';
-import { buildInputPorts, buildOutputPorts } from './portLayout';
+import { PORT_COL_W, PORT_H, EXPANDED_HEADER_H } from './constants';
+import {
+  buildInputPorts,
+  buildOutputPorts,
+  moreRowY,
+  portView,
+  type PortSide,
+  type PortView,
+} from './portLayout';
 import { getNodeColor } from './layout';
 import { PortRow } from './PortRow';
 import type { LayoutNode, GraphNode } from './types';
@@ -29,6 +36,10 @@ interface ExpandedNodeProps {
   onMouseDown?: (e: React.MouseEvent) => void;
   onTouchStart?: (e: React.TouchEvent) => void;
   atCapacity: boolean;
+  /** Ports to list; defaults to three per side with the rest folded. */
+  ports?: PortView;
+  /** Lists every port; the "+N more" rows call it. */
+  onShowAllPorts?: () => void;
 }
 
 export const ExpandedNode = memo(function ExpandedNode({
@@ -47,23 +58,79 @@ export const ExpandedNode = memo(function ExpandedNode({
   onMouseDown,
   onTouchStart,
   atCapacity,
+  ports,
+  onShowAllPorts,
 }: ExpandedNodeProps) {
   const { t } = useTranslation();
   const color = strokeColor ?? getNodeColor(node, heatScore);
   const totalValue = node.tx.vout.reduce((s, o) => s + o.value, 0);
 
+  const view = useMemo(() => ports ?? portView(node.tx), [ports, node.tx]);
   const inputPorts = useMemo(
-    () => buildInputPorts(node.tx, node.y, node.height, graphNodes),
-    [node.tx, node.y, node.height, graphNodes],
+    () => buildInputPorts(node.tx, node.y, node.height, graphNodes, view.inputs),
+    [node.tx, node.y, node.height, graphNodes, view],
   );
 
   const outputPorts = useMemo(
-    () => buildOutputPorts(node.tx, node.y, node.height, graphNodes, outspends),
-    [node.tx, node.y, node.height, graphNodes, outspends],
+    () => buildOutputPorts(node.tx, node.y, node.height, graphNodes, outspends, view.outputs),
+    [node.tx, node.y, node.height, graphNodes, outspends, view],
   );
 
-  const overflowInputs = node.tx.vin.length - MAX_VISIBLE_PORTS;
-  const overflowOutputs = node.tx.vout.length - MAX_VISIBLE_PORTS;
+  // A "+N more" row under a side's ports; a click lists them all and the layout reflows
+  const moreRow = (side: PortSide, kind: 'input' | 'output') => {
+    const cy = moreRowY(node.y, side, node.height);
+    if (cy === undefined) return null;
+    const x = kind === 'input' ? node.x + 2 : node.x + node.width - PORT_COL_W - 2;
+    const active = side.canShowMore && !!onShowAllPorts;
+    const text = t('graph.overflowMore', {
+      count: side.hidden,
+      defaultValue: '+{{count}} more',
+    });
+    const show = (event: React.MouseEvent | React.KeyboardEvent) => {
+      event.stopPropagation();
+      event.preventDefault();
+      onShowAllPorts?.();
+    };
+    return (
+      <g
+        key={`more-${kind}`}
+        data-testid="ports-more"
+        role={active ? 'button' : undefined}
+        tabIndex={active ? 0 : undefined}
+        aria-label={active ? `Show ${side.hidden} more ${kind}s` : undefined}
+        className={active ? 'cgx-ports-more' : undefined}
+        style={{ cursor: active ? 'pointer' : 'default' }}
+        onMouseDown={(event) => event.stopPropagation()}
+        onClick={active ? show : undefined}
+        onKeyDown={(event) => {
+          if (active && (event.key === 'Enter' || event.key === ' ')) show(event);
+        }}
+      >
+        <rect
+          x={x}
+          y={cy - PORT_H / 2}
+          width={PORT_COL_W}
+          height={PORT_H}
+          rx={4}
+          fill={SVG_COLORS.surfaceInset}
+          fillOpacity={active ? 0.9 : 0.5}
+          stroke={SVG_COLORS.cardBorder}
+          strokeDasharray={active ? undefined : '3 3'}
+        />
+        <Text
+          x={x + PORT_COL_W / 2}
+          y={cy}
+          fontSize={10}
+          fontWeight={600}
+          fill={active ? SVG_COLORS.foreground : SVG_COLORS.muted}
+          textAnchor="middle"
+          verticalAnchor="middle"
+        >
+          {text}
+        </Text>
+      </g>
+    );
+  };
 
   const renderPorts = (ports: typeof inputPorts, side: 'input' | 'output') =>
     ports.map((port, pi) => {
@@ -161,31 +228,8 @@ export const ExpandedNode = memo(function ExpandedNode({
       {renderPorts(inputPorts, 'input')}
       {renderPorts(outputPorts, 'output')}
 
-      {/* Overflow indicators */}
-      {overflowInputs > 0 && (
-        <Text
-          x={node.x + PORT_COL_W / 2 + 2}
-          y={node.y + node.height - EXPANDED_PAD_V}
-          fontSize={8}
-          fill={SVG_COLORS.muted}
-          fillOpacity={0.6}
-          textAnchor="middle"
-        >
-          {t('graph.overflowMore', { count: overflowInputs, defaultValue: '... +{{count}} more' })}
-        </Text>
-      )}
-      {overflowOutputs > 0 && (
-        <Text
-          x={node.x + node.width - PORT_COL_W / 2 - 2}
-          y={node.y + node.height - EXPANDED_PAD_V}
-          fontSize={8}
-          fill={SVG_COLORS.muted}
-          fillOpacity={0.6}
-          textAnchor="middle"
-        >
-          {t('graph.overflowMore', { count: overflowOutputs, defaultValue: '... +{{count}} more' })}
-        </Text>
-      )}
+      {moreRow(view.inputs, 'input')}
+      {moreRow(view.outputs, 'output')}
 
       {/* Transparent click overlay for the header/center area */}
       <rect

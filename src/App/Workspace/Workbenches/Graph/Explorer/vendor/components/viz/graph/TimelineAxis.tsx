@@ -13,6 +13,14 @@ export const TIMELINE_HEADER_H = 36;
 
 const neutral = () => SVG_COLORS.muted;
 
+/** Names of the explorer's own bands. */
+const BAND_NAMES = {
+  in: '⬇ In',
+  'in-unknown': '? Unknown source',
+  'out-unknown': '? Unknown destination',
+  out: '⬆ Out',
+} as const;
+
 function bandColor(band: TimelineBand) {
   return band.kind === 'lane' && band.color ? band.color : neutral();
 }
@@ -83,6 +91,8 @@ interface OverlayProps {
   height: number;
   /** Screen strip on the left the lane names keep clear of (an open legend). */
   labelInset?: number;
+  /** Amount text for lane balances. */
+  formatAmount: (sats: number) => string;
 }
 
 /** Rough label width at a font size, for culling labels that would collide. */
@@ -95,6 +105,7 @@ export function TimelineOverlay({
   width,
   height,
   labelInset = 0,
+  formatAmount,
 }: OverlayProps) {
   const { t, i18n } = useTranslation();
   const s = vt.scale;
@@ -157,11 +168,10 @@ export function TimelineOverlay({
   const left = Math.max(8 + (labelInset < width - 200 ? labelInset : 0), sx(timeline.bounds.x) + 8);
   const laneLabels = (pillH < 10 ? [] : timeline.bands).flatMap((band) => {
     const text =
-      band.kind === 'above'
-        ? t('graph.timeline.outsideAbove', { defaultValue: 'Outside: senders' })
-        : band.kind === 'below'
-          ? t('graph.timeline.outsideBelow', { defaultValue: 'Outside: recipients' })
-          : band.label;
+      band.kind === 'lane' || band.kind === 'all'
+        ? band.label +
+          (band.balanceSats !== undefined ? ` · ${formatAmount(band.balanceSats)}` : '')
+        : BAND_NAMES[band.kind];
     const y = sy(band.y) + pillY;
     if (!text || y < TIMELINE_HEADER_H || y > height) return [];
     return [{ band, text, y }];

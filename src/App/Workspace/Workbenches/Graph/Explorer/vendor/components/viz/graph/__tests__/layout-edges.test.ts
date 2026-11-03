@@ -35,7 +35,9 @@ function addPivot(
   const roots = new Set([A.txid, B.txid]);
   return {
     plan,
-    edges: layoutGraph(graph, A.txid, FILTER, roots).edges.map((e) => `${e.fromTxid}->${e.toTxid}`),
+    edges: layoutGraph(graph, { rootTxid: A.txid, filter: FILTER, rootTxids: roots }).edges.map(
+      (e) => `${e.fromTxid}->${e.toTxid}`,
+    ),
   };
 }
 

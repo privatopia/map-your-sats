@@ -260,16 +260,6 @@
 .cgx-explorer .cgx-tool:hover:not(:disabled) {
   color: var(--color-ink);
 }
-.cgx-segmented {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-pill);
-}
-.cgx-explorer .cgx-segmented .cgx-tool[aria-pressed='false'] {
-  border-color: transparent;
-}
 
 /* Filter chips */
 .cgx-chips {
@@ -320,11 +310,15 @@
   overflow: visible;
   display: block;
 }
+/* The minimap docks under the legend, outside the canvas, so it never covers a box or a port */
+.cgx-minimap-slot {
+  margin-top: auto;
+}
+.cgx-minimap-slot:empty {
+  display: none;
+}
 .cgx-minimap {
-  position: absolute;
-  bottom: var(--space-md);
-  left: var(--space-md);
-  z-index: 15;
+  margin: var(--space-sm);
   overflow: hidden;
   border: var(--rule-hair) solid var(--color-rule);
   border-radius: var(--radius-card);
@@ -449,13 +443,21 @@
   box-shadow: var(--shadow-ambient);
   font-size: 11px;
 }
-/* The open legend docks on the canvas's left so it never covers transactions; closed, its toggle
- * sits above the minimap. */
+/* The legend docks on the canvas's left so it never covers transactions. */
 .cgx-legend-dock {
   position: relative;
   z-index: 20;
+  display: flex;
   flex: none;
+  flex-direction: column;
   width: 0;
+}
+/* Closed, the legend keeps a narrow column with its toggle on top and the minimap below, so
+ * neither ever covers the canvas */
+.cgx-legend-dock:not(.is-open) {
+  width: 178px;
+  border-right: var(--rule-hair) solid var(--color-rule);
+  background: var(--color-surface);
 }
 .cgx-legend-dock.is-open {
   width: 248px;
@@ -472,10 +474,9 @@
   box-shadow: none;
 }
 .cgx-legend-dock:not(.is-open) .cgx-legend {
-  top: auto;
-  bottom: calc(var(--space-md) + 100px + var(--space-sm));
-  left: var(--space-md);
-  width: 160px;
+  position: static;
+  width: auto;
+  margin: var(--space-sm);
 }
 .cgx-explorer .cgx-legend__toggle {
   width: 100%;
@@ -923,6 +924,18 @@
     position: absolute;
     inset: 0 auto 0 0;
     box-shadow: var(--shadow-soft);
+  }
+  /* No room for a column: the closed legend's toggle floats and the minimap is left out */
+  .cgx-legend-dock:not(.is-open) {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 160px;
+    border: 0;
+    background: transparent;
+  }
+  .cgx-legend-dock:not(.is-open) .cgx-minimap-slot {
+    display: none;
   }
   .cgx-sidebar {
     width: 100%;

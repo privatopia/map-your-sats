@@ -10,7 +10,7 @@
  */
 
 import { useReducer, useCallback, useRef } from 'react';
-import type { GraphAnnotation, GraphLayoutMode } from '../../../lib/graph/annotation-types';
+import type { GraphAnnotation } from '../../../lib/graph/annotation-types';
 import type { NodeFilter, ViewTransform } from './types';
 
 // ─── State ──────────────────────────────────────────────────────────
@@ -26,17 +26,9 @@ export interface GraphExplorerState {
   filter: NodeFilter;
   sidebarCollapsed: boolean;
 
-  // Node position overrides from dragging (and expansion seeds), per layout mode.
-  /** Hops-mode positions: the ones saved with the graph. */
+  /** Node positions from dragging: session-only, never saved. */
   nodePositionOverrides: Map<string, { x: number; y: number }>;
-  /** Time-mode drags: session-only, never saved, dropped when leaving time mode. */
-  timePositionOverrides: Map<string, { x: number; y: number }>;
 
-  // Column layout
-  /** The compact layout's columns: expansion depth or chronological. */
-  layoutMode: GraphLayoutMode;
-  /** The timeline (time columns, wallet lanes) replaces the compact layout while on. */
-  timeline: boolean;
   /** Port-mode parallel-output bundles ("from->to") shown as separate beziers. */
   unbundledPairs: Set<string>;
 
@@ -93,8 +85,6 @@ type GraphExplorerAction =
   | { type: 'TOGGLE_FILTER'; key: keyof NodeFilter }
   | { type: 'SET_SIDEBAR_COLLAPSED'; collapsed: boolean }
   | { type: 'SET_NODE_POSITION'; txid: string; x: number; y: number }
-  | { type: 'TOGGLE_LAYOUT_MODE' }
-  | { type: 'SET_TIMELINE'; on: boolean }
   | { type: 'TOGGLE_BUNDLE'; key: string }
   | { type: 'RESET_VIEW' }
   | { type: 'SET_NODE_POSITION_OVERRIDES'; overrides: Map<string, { x: number; y: number }> }
@@ -150,27 +140,10 @@ function graphExplorerReducer(
     case 'SET_SIDEBAR_COLLAPSED':
       return { ...state, sidebarCollapsed: action.collapsed };
     case 'SET_NODE_POSITION': {
-      const field =
-        state.timeline || state.layoutMode === 'time'
-          ? 'timePositionOverrides'
-          : 'nodePositionOverrides';
-      const next = new Map(state[field]);
+      const next = new Map(state.nodePositionOverrides);
       next.set(action.txid, { x: action.x, y: action.y });
-      return { ...state, [field]: next };
+      return { ...state, nodePositionOverrides: next };
     }
-    case 'TOGGLE_LAYOUT_MODE':
-      // A hops x means nothing on a time axis: each mode has its own overrides,
-      // and time mode always starts clean
-      return {
-        ...state,
-        layoutMode: state.layoutMode === 'time' ? 'hops' : 'time',
-        timePositionOverrides: new Map(),
-      };
-    case 'SET_TIMELINE':
-      // Time-mode drags are session-only and mean nothing in the other layout
-      return state.timeline === action.on
-        ? state
-        : { ...state, timeline: action.on, timePositionOverrides: new Map() };
     case 'TOGGLE_BUNDLE': {
       const next = new Set(state.unbundledPairs);
       if (next.has(action.key)) next.delete(action.key);
@@ -182,7 +155,6 @@ function graphExplorerReducer(
         ...state,
         unbundledPairs: new Set(),
         nodePositionOverrides: new Map(),
-        timePositionOverrides: new Map(),
         selection: new Set(),
         hidden: new Set(),
         isolate: null,
@@ -288,30 +260,12 @@ function graphExplorerReducer(
   }
 }
 
-/** The position overrides of the active layout mode (what the canvas lays out with). */
-export function activePositionOverrides(
-  state: GraphExplorerState,
-): Map<string, { x: number; y: number }> {
-  return state.timeline || state.layoutMode === 'time'
-    ? state.timePositionOverrides
-    : state.nodePositionOverrides;
-}
-
-/** The layout the canvas draws: the timeline, or the compact layout's mode. */
-export function activeLayoutMode(state: GraphExplorerState): GraphLayoutMode {
-  return state.timeline ? 'lanes' : state.layoutMode;
-}
-
 // ─── Initial state factory ──────────────────────────────────────────
 
 function createInitialState({
   edgeMode: initialEdgeMode,
-  layoutMode: initialLayoutMode,
-  timeline: initialTimeline,
 }: {
   edgeMode: EdgeMode;
-  layoutMode: GraphLayoutMode;
-  timeline: boolean;
 }): GraphExplorerState {
   return {
     hoveredNode: null,
@@ -320,9 +274,6 @@ function createInitialState({
     filter: { showCoinJoin: true, showEntity: true, showStandard: true },
     sidebarCollapsed: typeof window !== 'undefined' && window.innerWidth < 640,
     nodePositionOverrides: new Map(),
-    timePositionOverrides: new Map(),
-    layoutMode: initialLayoutMode,
-    timeline: initialTimeline,
     unbundledPairs: new Set(),
     annotations: [],
     annotateMode: false,
@@ -346,19 +297,12 @@ function createInitialState({
 
 // ─── Hook ───────────────────────────────────────────────────────────
 
-/**
- * The initial modes are read once: provenance colouring starts on when the host supplies styles,
- * a graph built from several roots starts on the time axis, and `initialTimeline` starts on the
- * timeline layout.
- */
-export function useGraphExplorerState(
-  initialEdgeMode: EdgeMode = 'default',
-  initialLayoutMode: GraphLayoutMode = 'hops',
-  initialTimeline = false,
-) {
+/** The initial edge mode is read once: provenance colouring starts on when the host supplies
+ * styles. */
+export function useGraphExplorerState(initialEdgeMode: EdgeMode = 'default') {
   const [state, dispatch] = useReducer(
     graphExplorerReducer,
-    { edgeMode: initialEdgeMode, layoutMode: initialLayoutMode, timeline: initialTimeline },
+    { edgeMode: initialEdgeMode },
     createInitialState,
   );
 

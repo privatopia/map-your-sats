@@ -3,6 +3,7 @@ import { fetchCurrentUtxo } from '../../../../../../Core/ChainData/utxoStatus';
 import { useChainDataReads, useTransactionFetch } from '../../../../TransactionFetchProvider';
 import type { Workspace } from '../../../../../../Core/Workspace/workspace';
 import { useWorkspaceProvenance } from '../../../../useWorkspaceProvenance';
+import { usePossibleOwnWallets } from '../../../../usePossibleOwnWallets';
 import { useColorTheme } from '../../../../../useColorTheme';
 import { ShownSnapshot } from '../../../../shownSnapshot';
 import { createChaingraphFetcher, explorerCacheFor } from './chaingraphFetcher';
@@ -68,6 +69,11 @@ export function useExplorerDataSources(
     });
   }, [network, hasTransactions, cache, reads, visibleTransaction, backgroundTransaction]);
   const provenance = useWorkspaceProvenance(provenanceWorkspace, true);
+  // Undecided possible own wallets show in the "?" rows of the In and Out bands
+  const possible = usePossibleOwnWallets(
+    provenanceWorkspace,
+    !!provenanceWorkspace?.wallets.definitions.length,
+  );
   const theme = useColorTheme();
   // Node headlines use the labels of the same shown snapshot as the provenance colours.
   const entityAnnotations = provenanceWorkspace?.annotations.entities;
@@ -83,9 +89,10 @@ export function useExplorerDataSources(
             transactionLabel: (txid) => entityAnnotations?.[`tx:${txid}`]?.label,
             wallets,
             ownWallets,
+            possible,
           })
         : undefined,
-    [provenance, theme, entityAnnotations, wallets, ownWallets],
+    [provenance, theme, entityAnnotations, wallets, ownWallets, possible],
   );
   // Transactions the explorer has read this session, for adding one to the workspace.
   const cachedTransaction = useMemo(

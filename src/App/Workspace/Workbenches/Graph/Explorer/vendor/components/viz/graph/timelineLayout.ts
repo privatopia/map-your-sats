@@ -1,17 +1,105 @@
 // Added to the am-i-exposed (https://github.com/Copexit/am-i-exposed) @ 39c7992 explorer. MIT License, Copyright (c) 2026 Copexit.
 //
 // Timeline layout: x is time (one column per block and intra-block level, large gaps compressed
-// into fixed-width markers), y is lanes (one per lane the host assigns, usually a wallet, plus
-// outside bands above and below). Transactions that share a lane and a column stack in sub-rows,
-// so boxes never overlap, and edges that cross columns are routed through free space.
+// into fixed-width markers), y is bands: the In band on top (where coins came from), the lanes
+// the host assigns (usually wallets, in lane groups), and the Out band at the bottom (where coins
+// went). Transactions that share a band and a column stack in sub-rows, the host's sources and
+// destinations sit as chips in the In and Out bands (unknown ones in their "?" rows), every band
+// grows to fit its content, so boxes and chips never overlap, and edges that cross columns are
+// routed through free space.
 import { MARGIN } from './constants';
 import type { GraphNode, LayoutEdge } from './types';
-import type { GraphLane } from '../../../../explorerContract';
+import {
+  GRAPH_LANE_GROUPS,
+  type GraphEndpoint,
+  type GraphEndpoints,
+  type GraphLane,
+  type GraphOpenEnd,
+} from '../../../../explorerContract';
 
 /** Lane membership resolved by the host: the lanes in order and each transaction's lane id. */
 export interface TimelineLanes {
   lanes: readonly GraphLane[];
   laneOf: ReadonlyMap<string, string>;
+  /** Sources and destinations per wallet transaction, drawn as chips. */
+  endpoints?: ReadonlyMap<string, GraphEndpoints>;
+  /** Own outputs known to be unspent, per wallet transaction. */
+  openEnds?: ReadonlyMap<string, readonly GraphOpenEnd[]>;
+}
+
+/** The coins of one transaction known to be unspent now, drawn right of its box. */
+export interface TimelineOpenEnd {
+  txid: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  amountSats: number;
+  /** Unspent outputs it stands for. */
+  count: number;
+  /** Colour of the largest coin. */
+  color: string;
+  vouts: number[];
+}
+
+/** The amount an edge carries, at its end beside the receiving box. */
+export interface TimelineEdgeAmount {
+  /** "e-from-to", as edge styles are keyed. */
+  key: string;
+  /** Right edge and baseline of the text. */
+  x: number;
+  y: number;
+  sats: number;
+}
+
+export type TimelineChipBand = 'in' | 'in-unknown' | 'out' | 'out-unknown';
+
+/** A source or destination chip: one endpoint, or several of one counterparty at one time. */
+export interface TimelineChip {
+  /** Unique within the layout. */
+  id: string;
+  band: TimelineChipBand;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Column the chip stands in. */
+  col: number;
+  /** Text for labelled chips, with "×N" for grouped ones; unknown chips draw a "?" instead. */
+  label: string;
+  color: string;
+  amountSats: number;
+  /** Endpoints grouped into the chip. */
+  count: number;
+  unknown: boolean;
+  suggestion?: GraphEndpoint['suggestion'];
+  link?: GraphEndpoint['link'];
+  /** Wallet transactions the chip belongs to, oldest first; the first opens on click. */
+  txids: string[];
+}
+
+/** The line from a chip to one of its transactions. */
+export interface TimelineChipEdge {
+  id: string;
+  chipId: string;
+  txid: string;
+  color: string;
+  /** `drop`: a straight vertical run, drawn as a curve between the two points. `route`: around
+   * boxes through the gap beside the column, drawn as a polyline. */
+  kind: 'drop' | 'route';
+  points: { x: number; y: number }[];
+}
+
+/** A link between two shown ends of one movement: a swap, or a possible own wallet. */
+export interface TimelineLink {
+  id: string;
+  kind: 'swap' | 'own-wallet';
+  label: string;
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  /** Outflow and inflow transactions the link joins. */
+  fromTxid: string;
+  toTxid: string;
 }
 
 export interface TimelineColumn {
@@ -35,7 +123,9 @@ export interface TimelineGap {
   blocks: number;
 }
 
-export type TimelineBandKind = 'lane' | 'above' | 'below' | 'all';
+/** `in` and `out` hold labelled chips and outside transactions; the `-unknown` bands are the
+ * "?" rows; `all` is the one band of a timeline without lanes. */
+export type TimelineBandKind = 'in' | 'in-unknown' | 'lane' | 'out-unknown' | 'out' | 'all';
 
 export interface TimelineBand {
   /** The host's lane id, or the band kind for outside bands. */
@@ -44,6 +134,8 @@ export interface TimelineBand {
   /** Host label for lanes; empty for the explorer's own bands (the renderer names them). */
   label: string;
   color?: string;
+  /** The lane's current balance, when known. */
+  balanceSats?: number;
   y: number;
   height: number;
 }
@@ -52,14 +144,21 @@ export interface TimelineLayout {
   columns: TimelineColumn[];
   gaps: TimelineGap[];
   bands: TimelineBand[];
+  chips: TimelineChip[];
+  /** Filled in by `routeChipEdges` once node positions are final, with the open ends. */
+  chipEdges: TimelineChipEdge[];
+  links: TimelineLink[];
+  openEnds: TimelineOpenEnd[];
+  /** Filled in by `placeEdgeAmounts`. */
+  edgeAmounts: TimelineEdgeAmount[];
   /** Everything drawn: lanes, columns and markers. Fit frames this. */
   bounds: { x: number; y: number; w: number; h: number };
 }
 
 type Box = { x: number; y: number; w: number; h: number };
 
-/** Gap between columns. */
-export const TIMELINE_COL_GAP = 84;
+/** Gap between columns: room for an edge's amount or a box's open end. */
+export const TIMELINE_COL_GAP = 104;
 /** Extra width of a gap marker. */
 export const TIMELINE_GAP_MARKER_W = 56;
 /** Skipped blocks from which a gap gets a marker. */
@@ -75,7 +174,18 @@ const LANE_GAP = 8;
 const MAX_SLOTS_PER_COLUMN = 4;
 const SLOT_STAGGER = 16;
 /** Band ids the explorer uses for its own bands. */
-const RESERVED = new Set(['above', 'below', 'all']);
+const RESERVED = new Set(['in', 'in-unknown', 'out-unknown', 'out', 'all']);
+/** Chip size and the gap between stacked chips. */
+export const TIMELINE_CHIP_W = 164;
+export const TIMELINE_CHIP_H = 34;
+const CHIP_GAP = 8;
+/** Space above and below the chip rows of a band. */
+const CHIP_PAD = 6;
+/** Where a chip edge enters or leaves the side of a box, from its top or bottom. */
+const CHIP_EDGE_INSET = 18;
+/** First gap route sits this far beside its column; more step further out. */
+const CHIP_GAP_ROUTE = 30;
+const CHIP_GAP_STEP = 5;
 const TOP = 16;
 /** How far bands reach past the first and last column. */
 const BAND_PAD_X = 28;
@@ -144,16 +254,70 @@ export function placeTimeline(
   }
   const hasLanes = !!lanes && lanes.lanes.length > 0;
   const bandOf = (txid: string): string =>
-    !hasLanes ? 'all' : (laneId(txid) ?? (feedsLane.has(txid) ? 'above' : 'below'));
+    !hasLanes ? 'all' : (laneId(txid) ?? (feedsLane.has(txid) ? 'in' : 'out'));
 
-  const order: { id: string; kind: TimelineBandKind; label: string; color?: string }[] = [];
+  // ─── Chips: the host's sources and destinations ──────────
+  const endpointsOf = new Map<string, GraphEndpoints>();
+  if (hasLanes && lanes.endpoints)
+    for (const node of visible) {
+      const found = lanes.endpoints.get(node.txid);
+      if (found && laneId(node.txid) !== undefined) endpointsOf.set(node.txid, found);
+    }
+  // A swap whose two ends are both shown becomes a connector instead of two chips.
+  const swapEnds = new Map<string, { label: string; from: string[]; to: string[] }>();
+  for (const [txid, { sources, destinations }] of endpointsOf)
+    for (const [list, side] of [
+      [destinations, 'from'],
+      [sources, 'to'],
+    ] as const)
+      for (const endpoint of list)
+        if (endpoint.link?.kind === 'swap') {
+          const ends = swapEnds.get(endpoint.link.id) ?? {
+            label: endpoint.link.label,
+            from: [],
+            to: [],
+          };
+          if (!ends[side].includes(txid)) ends[side].push(txid);
+          swapEnds.set(endpoint.link.id, ends);
+        }
+  const joined = (endpoint: GraphEndpoint) => {
+    const ends = endpoint.link?.kind === 'swap' ? swapEnds.get(endpoint.link.id) : undefined;
+    return !!ends && ends.from.length > 0 && ends.to.length > 0;
+  };
+
+  const order: {
+    id: string;
+    kind: TimelineBandKind;
+    label: string;
+    color?: string;
+    balanceSats?: number;
+  }[] = [];
   const used = new Set(visible.map((node) => bandOf(node.txid)));
-  if (used.has('above')) order.push({ id: 'above', kind: 'above', label: '' });
-  for (const lane of lanes?.lanes ?? [])
+  for (const { sources, destinations } of endpointsOf.values()) {
+    for (const endpoint of sources)
+      if (!joined(endpoint)) used.add(endpoint.unknown ? 'in-unknown' : 'in');
+    for (const endpoint of destinations)
+      if (!joined(endpoint)) used.add(endpoint.unknown ? 'out-unknown' : 'out');
+  }
+  const groupRank = (lane: GraphLane) => GRAPH_LANE_GROUPS.indexOf(lane.group ?? 'wallet');
+  const laneOrder = (lanes?.lanes ?? [])
+    .map((lane, i) => ({ lane, i }))
+    .sort((a, b) => groupRank(a.lane) - groupRank(b.lane) || a.i - b.i)
+    .map(({ lane }) => lane);
+  for (const kind of ['in', 'in-unknown'] as const)
+    if (used.has(kind)) order.push({ id: kind, kind, label: '' });
+  for (const lane of laneOrder)
     if (used.has(lane.id) && !RESERVED.has(lane.id))
-      order.push({ id: lane.id, kind: 'lane', label: lane.label, color: lane.color });
-  if (used.has('below')) order.push({ id: 'below', kind: 'below', label: '' });
-  if (used.has('all')) order.push({ id: 'all', kind: 'all', label: '' });
+      order.push({
+        id: lane.id,
+        kind: 'lane',
+        label: lane.label,
+        color: lane.color,
+        ...(lane.balanceSats !== undefined ? { balanceSats: lane.balanceSats } : {}),
+      });
+  for (const kind of ['out-unknown', 'out', 'all'] as const)
+    if (used.has(kind)) order.push({ id: kind, kind, label: '' });
+  const bandRank = new Map(order.map((band, i) => [band.id, i]));
 
   // ─── Columns: consecutive slots share one when nothing collides ─
   const slotNodes: GraphNode[][] = slotKeys.map(() => []);
@@ -206,6 +370,7 @@ export function placeTimeline(
     for (const s of slots)
       for (const node of slotNodes[s]!) {
         width = Math.max(width, offsetOf(s) + sizes.get(node.txid)!.w);
+        if (endpointsOf.has(node.txid)) width = Math.max(width, offsetOf(s) + TIMELINE_CHIP_W);
         const t = node.tx.status?.block_time;
         if (t !== undefined) {
           time = Math.min(time ?? t, t);
@@ -255,18 +420,96 @@ export function placeTimeline(
     rowHeight.set(band, rows);
   }
 
+  // ─── Chip stacks: per band and column, grouped by counterparty ─
+  type Draft = Omit<TimelineChip, 'x' | 'y' | 'w' | 'h'> & { slot: number };
+  const stacks = new Map<string, Draft[]>();
+  const chipGroups = new Map<string, Draft>();
+  const chipOrder = [...endpointsOf.keys()]
+    .map((txid) => ({ txid, slot: slotOf.get(txid)!, band: bandRank.get(bandOf(txid))! }))
+    .sort(
+      (a, b) =>
+        a.slot - b.slot ||
+        a.band - b.band ||
+        (rowOf.get(a.txid) ?? 0) - (rowOf.get(b.txid) ?? 0) ||
+        (a.txid < b.txid ? -1 : 1),
+    );
+  for (const { txid, slot } of chipOrder) {
+    const col = colOfSlot[slot]!;
+    const { sources, destinations } = endpointsOf.get(txid)!;
+    for (const [list, side] of [
+      [sources, 'in'],
+      [destinations, 'out'],
+    ] as const)
+      for (const endpoint of list) {
+        if (joined(endpoint)) continue;
+        const band: TimelineChipBand = endpoint.unknown ? `${side}-unknown` : side;
+        // Unknowns group only within their transaction, which a click opens
+        const key = endpoint.suggestion
+          ? `s|${endpoint.suggestion.id}|${txid}`
+          : endpoint.unknown
+            ? `u|${txid}`
+            : endpoint.link
+              ? `l|${endpoint.link.id}|${endpoint.color}`
+              : `c|${endpoint.counterpartyId ?? endpoint.label}|${endpoint.color}`;
+        const groupKey = `${band}|${col}|${key}`;
+        const existing = chipGroups.get(groupKey);
+        if (existing) {
+          existing.count++;
+          existing.amountSats += endpoint.amountSats;
+          if (!existing.txids.includes(txid)) existing.txids.push(txid);
+          continue;
+        }
+        const draft: Draft = {
+          id: `${band}:${col}:${key}`,
+          band,
+          col,
+          slot,
+          label: endpoint.link?.kind === 'swap' ? `⇄ ${endpoint.link.label}` : endpoint.label,
+          color: endpoint.color,
+          amountSats: endpoint.amountSats,
+          count: 1,
+          unknown: endpoint.unknown,
+          ...(endpoint.suggestion ? { suggestion: endpoint.suggestion } : {}),
+          ...(endpoint.link ? { link: endpoint.link } : {}),
+          txids: [txid],
+        };
+        chipGroups.set(groupKey, draft);
+        const stackKey = `${band}|${col}`;
+        const stack = stacks.get(stackKey);
+        if (stack) stack.push(draft);
+        else stacks.set(stackKey, [draft]);
+      }
+  }
+  const chipRows = new Map<TimelineChipBand, number>();
+  for (const [key, stack] of stacks) {
+    const band = key.slice(0, key.indexOf('|')) as TimelineChipBand;
+    chipRows.set(band, Math.max(chipRows.get(band) ?? 0, stack.length));
+  }
+
   // ─── Positions ────────────────────────────────────────────
+  // Each band grows to fit its sub-rows of boxes and its rows of chips. Chips sit nearest the
+  // lanes: below the In band's boxes, above the Out band's.
   const bands: TimelineBand[] = [];
   const rowTop = new Map<string, number[]>();
+  const chipTop = new Map<string, number>();
+  const CHIP_ROW = TIMELINE_CHIP_H + CHIP_GAP;
   let y = TOP;
   for (const band of order) {
     const top = y;
     y += TIMELINE_LANE_HEAD;
+    const chips = chipRows.get(band.id as TimelineChipBand) ?? 0;
+    const placeChips = () => {
+      if (!chips) return;
+      chipTop.set(band.id, y + CHIP_PAD);
+      y += 2 * CHIP_PAD + chips * CHIP_ROW - CHIP_GAP;
+    };
+    if (band.kind === 'out') placeChips();
     const tops: number[] = [];
     for (const h of rowHeight.get(band.id) ?? []) {
       tops.push(y + ROW_TOP);
       y += ROW_TOP + h + ROW_BOTTOM;
     }
+    if (band.kind !== 'out') placeChips();
     rowTop.set(band.id, tops);
     bands.push({ ...band, y: top, height: y - top });
     y += LANE_GAP;
@@ -282,6 +525,53 @@ export function placeTimeline(
       h,
     });
   }
+  const chips: TimelineChip[] = [];
+  for (const [key, stack] of stacks) {
+    const band = key.slice(0, key.indexOf('|'));
+    stack.forEach(({ slot, ...draft }, i) =>
+      chips.push({
+        ...draft,
+        x: columns[draft.col]!.x + offsetOf(slot),
+        y: chipTop.get(band)! + i * CHIP_ROW,
+        w: TIMELINE_CHIP_W,
+        h: TIMELINE_CHIP_H,
+      }),
+    );
+  }
+  const links: TimelineLink[] = [];
+  for (const [id, ends] of swapEnds)
+    if (ends.from.length && ends.to.length)
+      for (const fromTxid of ends.from)
+        for (const toTxid of ends.to)
+          links.push({
+            id: `${id}:${fromTxid}:${toTxid}`,
+            kind: 'swap',
+            label: ends.label,
+            from: { x: 0, y: 0 },
+            to: { x: 0, y: 0 },
+            fromTxid,
+            toTxid,
+          });
+  // A possible own wallet shown at both ends: the destination chip joins the source chip
+  const ownEnds = new Map<string, { from?: TimelineChip; to?: TimelineChip }>();
+  for (const chip of chips)
+    if (chip.link?.kind === 'own-wallet') {
+      const ends = ownEnds.get(chip.link.id) ?? {};
+      if (chip.band.startsWith('out')) ends.from ??= chip;
+      else ends.to ??= chip;
+      ownEnds.set(chip.link.id, ends);
+    }
+  for (const [id, { from, to }] of ownEnds)
+    if (from && to)
+      links.push({
+        id,
+        kind: 'own-wallet',
+        label: from.link!.label,
+        from: { x: from.x + from.w, y: from.y + from.h / 2 },
+        to: { x: to.x, y: to.y + to.h / 2 },
+        fromTxid: from.txids[0]!,
+        toTxid: to.txids[0]!,
+      });
 
   const lastCol = columns.at(-1);
   const left = MARGIN.left - BAND_PAD_X;
@@ -293,6 +583,11 @@ export function placeTimeline(
       columns,
       gaps,
       bands,
+      chips,
+      chipEdges: [],
+      links,
+      openEnds: [],
+      edgeAmounts: [],
       bounds: { x: left, y: TOP, w: right - left, h: Math.max(0, y - LANE_GAP - TOP) },
     },
   };
@@ -320,6 +615,7 @@ export function routeTimelineEdges(
   colOf: ReadonlyMap<string, number>,
   columns: readonly TimelineColumn[],
   moved?: ReadonlySet<string>,
+  chips: readonly TimelineChip[] = [],
 ): void {
   // Merged obstacle intervals per column, sorted by top
   const obstacles: [number, number][][] = columns.map(() => []);
@@ -328,6 +624,7 @@ export function routeTimelineEdges(
     if (c === undefined || moved?.has(txid)) continue;
     obstacles[c]!.push([pos.y - CLEAR_ABOVE, pos.y + pos.h + CLEAR_BELOW]);
   }
+  for (const chip of chips) obstacles[chip.col]?.push([chip.y - 6, chip.y + chip.h + 6]);
   for (const list of obstacles) {
     list.sort((a, b) => a[0] - b[0]);
     for (let i = list.length - 1; i > 0; i--) {
@@ -409,4 +706,195 @@ export function routeTimelineEdges(
     if (edge.x2 > toCol.x + 0.5) route.push({ x: toCol.x - COLUMN_OVERHANG, y: edge.y2 });
     if (route.length) edge.route = route;
   }
+}
+
+// ─── Chip edges ─────────────────────────────────────────────────
+
+/**
+ * Lines from each chip to its transactions, and the ends of the links, once node positions are
+ * final. A source chip drops straight down onto the top of its box and a destination chip hangs
+ * straight below its box when nothing in the column is in the way; otherwise the line runs
+ * through the gap beside the column, which holds no boxes, and meets the box's side. A dragged
+ * box gets a direct line.
+ */
+export function routeChipEdges(
+  timeline: TimelineLayout,
+  positions: ReadonlyMap<string, Box>,
+  colOf: ReadonlyMap<string, number>,
+  moved?: ReadonlySet<string>,
+  openEnds?: ReadonlyMap<string, readonly GraphOpenEnd[]>,
+): void {
+  timeline.openEnds = [];
+  for (const [txid, ends] of openEnds ?? []) {
+    const box = positions.get(txid);
+    if (!box || !ends.length) continue;
+    const largest = ends.reduce((a, b) => (b.amountSats > a.amountSats ? b : a));
+    timeline.openEnds.push({
+      txid,
+      x: box.x + box.w + OPEN_END_DX,
+      y: box.y + box.h - OPEN_END_H - 6,
+      w: TIMELINE_OPEN_END_W,
+      h: OPEN_END_H,
+      amountSats: ends.reduce((sum, end) => sum + end.amountSats, 0),
+      count: ends.length,
+      color: largest.color,
+      vouts: ends.map((end) => end.vout),
+    });
+  }
+  const { columns, chips } = timeline;
+  // Boxes and chips per column, the obstacles a straight run must miss
+  const inColumn: { id: string; box: Box }[][] = columns.map(() => []);
+  for (const [txid, box] of positions) {
+    const c = colOf.get(txid);
+    if (c !== undefined && !moved?.has(txid)) inColumn[c]!.push({ id: txid, box });
+  }
+  for (const chip of chips) inColumn[chip.col]!.push({ id: chip.id, box: chip });
+  const sideRoutes = new Map<string, number>();
+  const nextRoute = (key: string) => {
+    const n = sideRoutes.get(key) ?? 0;
+    sideRoutes.set(key, n + 1);
+    return CHIP_GAP_ROUTE + (n % 6) * CHIP_GAP_STEP;
+  };
+  const clear = (col: number, x1: number, x2: number, y1: number, y2: number, skip: string[]) =>
+    !inColumn[col]!.some(
+      ({ id, box }) =>
+        !skip.includes(id) &&
+        box.x < Math.max(x1, x2) + 2 &&
+        Math.min(x1, x2) - 2 < box.x + box.w &&
+        box.y < y2 &&
+        y1 < box.y + box.h,
+    );
+  const edges: TimelineChipEdge[] = [];
+  for (const chip of chips)
+    for (const txid of chip.txids) {
+      const node = positions.get(txid);
+      if (!node) continue;
+      const col = columns[chip.col]!;
+      const source = chip.band.startsWith('in');
+      const id = `${chip.id}>${txid}`;
+      const cx = chip.x + chip.w / 2;
+      const nx = node.x + Math.min(node.w / 2, chip.w / 2);
+      const direct = moved?.has(txid) || colOf.get(txid) !== chip.col;
+      if (source) {
+        const a = { x: cx, y: chip.y + chip.h };
+        const b = { x: nx, y: node.y };
+        if (direct || (a.y < b.y && clear(chip.col, a.x, b.x, a.y, b.y, [chip.id, txid]))) {
+          edges.push({
+            id,
+            chipId: chip.id,
+            txid,
+            color: chip.color,
+            kind: 'drop',
+            points: [a, b],
+          });
+          continue;
+        }
+        const gx = col.x - nextRoute(`L${chip.col}`);
+        const cy = chip.y + chip.h / 2;
+        const ny = node.y + CHIP_EDGE_INSET;
+        edges.push({
+          id,
+          chipId: chip.id,
+          txid,
+          color: chip.color,
+          kind: 'route',
+          points: [
+            { x: chip.x, y: cy },
+            { x: gx, y: cy },
+            { x: gx, y: ny },
+            { x: node.x, y: ny },
+          ],
+        });
+      } else {
+        const a = { x: nx, y: node.y + node.h };
+        const b = { x: cx, y: chip.y };
+        if (direct || (a.y < b.y && clear(chip.col, a.x, b.x, a.y, b.y, [chip.id, txid]))) {
+          edges.push({
+            id,
+            chipId: chip.id,
+            txid,
+            color: chip.color,
+            kind: 'drop',
+            points: [a, b],
+          });
+          continue;
+        }
+        const gx = col.x + col.width + nextRoute(`R${chip.col}`);
+        const ny = node.y + node.h - CHIP_EDGE_INSET;
+        const cy = chip.y + chip.h / 2;
+        edges.push({
+          id,
+          chipId: chip.id,
+          txid,
+          color: chip.color,
+          kind: 'route',
+          points: [
+            { x: node.x + node.w, y: ny },
+            { x: gx, y: ny },
+            { x: gx, y: cy },
+            { x: chip.x + chip.w, y: cy },
+          ],
+        });
+      }
+    }
+  timeline.chipEdges = edges;
+  // A swap leaves the outflow's box at its lower right and enters the inflow's at its upper left
+  for (const link of timeline.links) {
+    if (link.kind !== 'swap') continue;
+    const from = positions.get(link.fromTxid);
+    const to = positions.get(link.toTxid);
+    if (from) link.from = { x: from.x + from.w, y: from.y + from.h - CHIP_EDGE_INSET };
+    if (to) link.to = { x: to.x, y: to.y + CHIP_EDGE_INSET };
+  }
+}
+
+// ─── Amounts ────────────────────────────────────────────────────
+
+/** Open-end coin size, and its distance from the box. */
+export const TIMELINE_OPEN_END_W = 80;
+const OPEN_END_H = 18;
+const OPEN_END_DX = 8;
+/** Amount labels keep this far left of the receiving box, clear of its expand button. */
+const AMOUNT_DX = 14;
+/** Baseline of the first amount above the edge's end, and the step between stacked ones. */
+const AMOUNT_DY = 9;
+export const TIMELINE_AMOUNT_STEP = 12;
+/** Amounts stacked at one box at most; edges past it keep their line only. */
+const MAX_AMOUNTS = 5;
+/** Font size of amounts. */
+export const TIMELINE_AMOUNT_FONT = 9;
+
+/**
+ * Amounts the edges carry: the sum of the spent outputs on each edge, right-aligned just left of
+ * the receiving box where every edge ends level with it, so the text sits in the column gap and
+ * never on a box. Several edges into one box stack upwards, top source first. Edges into the
+ * open box are left out: its ports list the amounts.
+ */
+export function placeEdgeAmounts(
+  edges: readonly LayoutEdge[],
+  txOf: (txid: string) => { vout: readonly { value: number }[] } | undefined,
+  expandedTxid?: string | null,
+): TimelineEdgeAmount[] {
+  const byTarget = new Map<string, LayoutEdge[]>();
+  for (const edge of edges) {
+    if (edge.toTxid === expandedTxid || !edge.outputIndices?.length) continue;
+    const list = byTarget.get(edge.toTxid);
+    if (list) list.push(edge);
+    else byTarget.set(edge.toTxid, [edge]);
+  }
+  const amounts: TimelineEdgeAmount[] = [];
+  for (const list of byTarget.values()) {
+    list.sort((a, b) => b.y1 - a.y1 || (a.fromTxid < b.fromTxid ? -1 : 1));
+    list.slice(0, MAX_AMOUNTS).forEach((edge, i) => {
+      const tx = txOf(edge.fromTxid);
+      const sats = edge.outputIndices!.reduce((sum, vout) => sum + (tx?.vout[vout]?.value ?? 0), 0);
+      amounts.push({
+        key: `e-${edge.fromTxid}-${edge.toTxid}`,
+        x: edge.x2 - AMOUNT_DX,
+        y: edge.y2 - AMOUNT_DY - i * TIMELINE_AMOUNT_STEP,
+        sats,
+      });
+    });
+  }
+  return amounts;
 }

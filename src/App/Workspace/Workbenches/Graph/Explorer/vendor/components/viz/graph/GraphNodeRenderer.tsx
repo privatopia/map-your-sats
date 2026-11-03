@@ -8,6 +8,7 @@ import { ENTITY_CATEGORY_COLORS } from './constants';
 import { getNodeColor } from './layout';
 import { getLockTimeRx, getVersionFill } from './scriptStyles';
 import { ExpandedNode } from './ExpandedNode';
+import type { PortView } from './portLayout';
 import { BADGE_H, NodeBadges, badgesWidth, nodeBadgeList } from './NodeBadges';
 import { NodeExpandButtons } from './NodeExpandButtons';
 import { NodeAttention, attentionWidth } from './NodeAttention';
@@ -108,9 +109,14 @@ type GraphNodeRendererProps = Omit<NodeLabelAnnotationProps, 'node'> & {
   viewTransform?: { x: number; y: number; scale: number };
   hoveredPort: string | null;
   setHoveredPort: (port: string | null) => void;
+  /** Ports the open node lists, and a callback that lists all of them. */
+  openPorts?: PortView;
+  onShowAllPorts?: (txid: string) => void;
 };
 
 export function GraphNodeRenderer({
+  openPorts,
+  onShowAllPorts,
   node,
   graphNodes,
   edges,
@@ -292,6 +298,8 @@ export function GraphNodeRenderer({
               : undefined
           }
           atCapacity={atCapacity}
+          ports={openPorts}
+          onShowAllPorts={onShowAllPorts ? () => onShowAllPorts(node.txid) : undefined}
         />
         {selectionOutline}
         {attentionMarkers}

@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { layoutGraph } from '../layout';
 import { TIMELINE_COL_GAP, TIMELINE_GAP_MARKER_W, type TimelineLanes } from '../timelineLayout';
+import type { PortView } from '../portLayout';
 import type { GraphNode } from '../../../../lib/graph/graph-reducer';
 import { makeTx, makeVin } from '../../../../test/tx-factory';
 
@@ -33,21 +34,22 @@ const lanesOf = (laneOf: Record<string, string>, lanes = LANES): TimelineLanes =
 function timeline(
   graph: Map<string, GraphNode>,
   lanes?: TimelineLanes,
-  opts: { expanded?: string; overrides?: Map<string, { x: number; y: number }> } = {},
+  opts: {
+    expanded?: string;
+    overrides?: Map<string, { x: number; y: number }>;
+    openPorts?: PortView;
+  } = {},
 ) {
   const root = graph.keys().next().value!;
-  return layoutGraph(
-    graph,
-    root,
-    ALL,
-    new Set(graph.keys()),
-    opts.expanded ?? null,
-    false,
-    opts.overrides,
-    'lanes',
-    undefined,
+  return layoutGraph(graph, {
+    rootTxid: root,
+    filter: ALL,
+    rootTxids: new Set(graph.keys()),
+    expandedNodeTxid: opts.expanded ?? null,
+    positionOverrides: opts.overrides,
     lanes,
-  );
+    openPorts: opts.openPorts,
+  });
 }
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -116,7 +118,7 @@ describe('layoutGraph timeline (lanes) mode', () => {
     expect(t!.bands.map((band) => band.id)).toEqual(['w2']);
   });
 
-  it('puts outside senders above the lanes and outside recipients below', () => {
+  it('puts outside senders in the In band above the lanes and recipients in the Out band', () => {
     // SRC funds the wallet's IN (through MID, also outside); OUT pays REC
     const g = graphOf(
       node('SRC', 100),
@@ -126,7 +128,7 @@ describe('layoutGraph timeline (lanes) mode', () => {
       node('REC', 104, 'OUT'),
     );
     const { nodePositions, timeline: t } = timeline(g, lanesOf({ IN: 'w1', OUT: 'w1' }));
-    expect(t!.bands.map((band) => band.kind)).toEqual(['above', 'lane', 'below']);
+    expect(t!.bands.map((band) => band.kind)).toEqual(['in', 'lane', 'out']);
     const y = (txid: string) => nodePositions.get(txid)!.y;
     const [above, lane, below] = t!.bands;
     for (const txid of ['SRC', 'MID']) expect(y(txid)).toBeLessThan(above!.y + above!.height);
