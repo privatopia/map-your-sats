@@ -54,6 +54,7 @@ import {
 import { venueAccountSummaries } from '../../../../Core/Workspace/Trades/venueAccounts';
 import type { Workspace } from '../../../../Core/Workspace/workspace';
 import { AnchoredPopover } from '../../../Controls/AnchoredPopover';
+import { BlackBoxKindIcon } from '../../../Controls/Display/blackBoxKind';
 import { ProvenanceStatusBadge } from '../../../Controls/Display/ProvenanceStatusBadge';
 import { PROVENANCE_CLASS_COLORS } from '../../../Controls/Display/provenanceStatus';
 import type { WorkspaceController } from '../../useWorkspace';
@@ -91,6 +92,8 @@ export interface TradesWorkbenchViewProps {
   priceAt?: PriceAt;
   /** Mount point for the CSV import action in the header. */
   importSlot?: ReactNode;
+  /** Shows every own account, with recorded balances, in Provenance. */
+  onOpenBlackBoxes?: () => void;
 }
 
 interface Template {
@@ -227,6 +230,7 @@ export function TradesWorkbenchView({
   onPrices,
   priceAt: priceSource,
   importSlot,
+  onOpenBlackBoxes,
 }: TradesWorkbenchViewProps) {
   const hasWallets = workspace.wallets.definitions.length > 0;
   const series = workspacePriceSeries(workspace, 'EUR');
@@ -635,6 +639,16 @@ export function TradesWorkbenchView({
       <section className="trades-section" aria-labelledby={`${popoverId}-accounts`}>
         <div className="trades-section-heading compact-controls">
           <h2 id={`${popoverId}-accounts`}>Venue accounts</h2>
+          {onOpenBlackBoxes && (
+            <button
+              type="button"
+              className="text-button trades-section-link"
+              disabled={!active}
+              onClick={onOpenBlackBoxes}
+            >
+              All black boxes
+            </button>
+          )}
           <button
             type="button"
             disabled={!active}
@@ -664,7 +678,7 @@ export function TradesWorkbenchView({
                   }
                 >
                   <span className="trade-account-name">
-                    <Landmark size={14} aria-hidden="true" /> {summary.name}
+                    <BlackBoxKindIcon kind={summary.kind} /> {summary.name}
                   </span>
                   <ProvenanceStatusBadge status={summary.status} />
                   <span className="trade-account-balance">
@@ -1378,6 +1392,7 @@ export function TradesWorkbench({ workspace }: { workspace: WorkspaceController 
         onPrices={(update) => edit(update, false)}
         onNotice={setNotice}
         onOpenRecord={(ids) => actions.openRecord(ids, 'show')}
+        onOpenBlackBoxes={() => workspace.provenance.actions.openSection('accounts')}
         importSlot={
           <TradeImportAction
             workspace={activeWorkspace}

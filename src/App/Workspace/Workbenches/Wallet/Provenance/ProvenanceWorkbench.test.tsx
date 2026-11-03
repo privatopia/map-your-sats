@@ -727,7 +727,9 @@ describe('Provenance links to outflows', () => {
     const workspace = phoenixPool();
     render(createElement(Harness, { initial: workspace }));
     section('Accounts and swaps');
-    const [bridged] = screen.getAllByRole('listitem');
+    const [bridged] = within(
+      screen.getByRole('list', { name: 'Coins that came back' }),
+    ).getAllByRole('listitem');
     expect(within(bridged).getByText('Phoenix')).toBeDefined();
     expect(within(bridged).getByText(/^Unlabelled inflow/)).toBeDefined();
     expect(within(bridged).queryByRole('button', { name: /^Unlink/ })).toBeNull();
@@ -829,5 +831,160 @@ describe('Provenance disclosures', () => {
     const disclosures = screen.getByRole('list', { name: /^noKYC coins revealed/ });
     const [row] = within(disclosures).getAllByRole('listitem');
     expect(within(row).getByText('To Kraken')).toBeDefined();
+  });
+});
+
+/** The view with an undo stack, as the session keeps one per edit. */
+function UndoHarness({ initial }: { initial: Workspace }) {
+  const [history, setHistory] = useState([initial]);
+  return createElement(
+    'div',
+    null,
+    createElement(
+      'button',
+      { onClick: () => setHistory((current) => current.slice(0, -1)) },
+      'Test undo',
+    ),
+    createElement(ProvenanceWorkbenchView, {
+      workspace: history.at(-1)!,
+      shown: true,
+      active: true,
+      busy: false,
+      onChange: (update) => setHistory((current) => [...current, update(current.at(-1)!)]),
+      onNotice: () => {},
+      onOpenRecord: () => {},
+      onAddWallet: () => {},
+    }),
+  );
+}
+
+describe('Provenance black boxes', () => {
+  const card = (name: string) => screen.getByRole('listitem', { name });
+
+  it('records a balance as one undoable edit and shows what was spent inside', () => {
+    render(createElement(UndoHarness, { initial: phoenixPool() }));
+    section('Accounts and swaps');
+    const phoenix = card('Phoenix');
+    // Named like the Phoenix template, so it is a Lightning wallet until the user says otherwise.
+    expect(
+      (within(phoenix).getByRole('combobox', { name: 'Kind of Phoenix' }) as HTMLSelectElement)
+        .value,
+    ).toBe('lightning');
+    expect(within(phoenix).getByRole('img', { name: 'Lightning wallet' })).toBeDefined();
+    // 0.59 deposited, 0.58705 withdrawn: 0.00295 left.
+    expect(within(phoenix).getByText('Balance').nextSibling?.textContent).toMatch(/^0\.00\s295/);
+    fireEvent.click(within(phoenix).getByRole('button', { name: 'Recorded balances (0)' }));
+    const form = within(phoenix).getByRole('form', { name: 'Record a balance of Phoenix' });
+    fireEvent.change(within(form).getByLabelText('Date'), { target: { value: '2023-11-20' } });
+    fireEvent.change(within(form).getByLabelText('Balance in BTC'), { target: { value: 'abc' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Record balance' }));
+    expect(within(form).getByRole('alert').textContent).toMatch(/BTC amount/);
+    fireEvent.change(within(form).getByLabelText('Balance in BTC'), { target: { value: '0' } });
+    fireEvent.change(within(form).getByLabelText('Note'), { target: { value: 'App shows 0' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Record balance' }));
+    const updated = card('Phoenix');
+    expect(within(updated).getByRole('button', { name: 'Recorded balances (1)' })).toBeDefined();
+    expect(within(updated).getByText('App shows 0')).toBeDefined();
+    expect(within(updated).getAllByText(/^Spent inside/).length).toBeGreaterThan(0);
+    expect(within(updated).getByText('Balance').nextSibling?.textContent).toMatch(
+      /^0\.00\s000\s000\sBTC/,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Test undo' }));
+    expect(
+      within(card('Phoenix')).getByRole('button', { name: /^Recorded balances/ }).textContent,
+    ).toBe('Recorded balances (0)');
+  });
+
+  it('lists deposits and withdrawals and assigns a receipt as a withdrawal', () => {
+    const workspace = phoenixPool();
+    workspace.counterparties!.links.pop();
+    render(createElement(UndoHarness, { initial: workspace }));
+    section('Accounts and swaps');
+    fireEvent.click(
+      within(card('Phoenix')).getByRole('button', { name: 'Deposits and withdrawals (1)' }),
+    );
+    const form = within(card('Phoenix')).getByRole('form', {
+      name: 'Add a deposit or withdrawal to Phoenix',
+    });
+    fireEvent.change(within(form).getByRole('combobox', { name: 'Direction' }), {
+      target: { value: 'received' },
+    });
+    const receipt = within(form).getByRole('combobox', { name: 'Receipt into your wallets' });
+    const option = within(receipt)
+      .getAllByRole('option')
+      .find((entry) => (entry as HTMLOptionElement).value === id(4)) as HTMLOptionElement;
+    fireEvent.change(receipt, { target: { value: option.value } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
+    const phoenix = card('Phoenix');
+    expect(
+      within(phoenix).getByRole('button', { name: 'Deposits and withdrawals (2)' }),
+    ).toBeDefined();
+    expect(
+      within(phoenix).getByText('Withdrawal', { selector: '.black-box-movement-kind' }),
+    ).toBeDefined();
+    fireEvent.click(within(phoenix).getByRole('button', { name: /^Remove Withdrawal/ }));
+    expect(
+      within(card('Phoenix')).getByRole('button', { name: 'Deposits and withdrawals (1)' }),
+    ).toBeDefined();
+  });
+
+  it('adds accounts from a template or by name and changes their kind', () => {
+    render(createElement(UndoHarness, { initial: phoenixPool() }));
+    section('Accounts and swaps');
+    fireEvent.click(screen.getByRole('button', { name: 'Add account' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add account' });
+    // Phoenix already exists, so its template is not offered again.
+    expect(within(dialog).queryByRole('button', { name: /^Phoenix/ })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Aqua/ }));
+    const aqua = card('Aqua');
+    const kind = within(aqua).getByRole('combobox', { name: 'Kind of Aqua' }) as HTMLSelectElement;
+    expect(kind.value).toBe('liquid');
+    fireEvent.change(kind, { target: { value: 'ecash' } });
+    expect(
+      (within(card('Aqua')).getByRole('combobox', { name: 'Kind of Aqua' }) as HTMLSelectElement)
+        .value,
+    ).toBe('ecash');
+    fireEvent.click(screen.getByRole('button', { name: 'Add account' }));
+    const again = screen.getByRole('dialog', { name: 'Add account' });
+    fireEvent.change(within(again).getByLabelText('Account name'), {
+      target: { value: 'Family mint' },
+    });
+    fireEvent.change(within(again).getByRole('combobox', { name: 'Kind of the new account' }), {
+      target: { value: 'ecash' },
+    });
+    fireEvent.click(within(again).getByRole('button', { name: 'Add' }));
+    expect(within(card('Family mint')).getByRole('img', { name: 'Ecash wallet' })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Test undo' }));
+    expect(screen.queryByRole('listitem', { name: 'Family mint' })).toBeNull();
+  });
+
+  it('names the own account a linked swap went through', () => {
+    let workspace = swapFixture();
+    workspace = saveCounterparty(workspace, {
+      id: '20000000-0000-4000-8000-00000000000a',
+      name: 'Aqua',
+    });
+    workspace.counterparties!.definitions[0].rampKind = 'own-account';
+    workspace.annotations.bridges = [
+      {
+        id: '30000000-0000-4000-8000-000000000001',
+        kind: 'link',
+        outflowOutputIds: [`out:${id(3)}:1`],
+        inflowTransactionIds: [id(4)],
+        provider: 'sideswap',
+      },
+    ];
+    render(createElement(UndoHarness, { initial: workspace }));
+    section('Accounts and swaps');
+    expect(
+      within(card('Aqua')).getByRole('button', { name: 'Deposits and withdrawals (0)' }),
+    ).toBeDefined();
+    fireEvent.change(screen.getByRole('combobox', { name: /^Own account between/ }), {
+      target: { value: '20000000-0000-4000-8000-00000000000a' },
+    });
+    const aqua = card('Aqua');
+    fireEvent.click(within(aqua).getByRole('button', { name: 'Deposits and withdrawals (2)' }));
+    expect(within(card('Aqua')).getByText('Swap in, SideSwap')).toBeDefined();
+    expect(within(card('Aqua')).getByText('Swap out, SideSwap')).toBeDefined();
   });
 });

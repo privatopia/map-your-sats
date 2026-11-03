@@ -42,6 +42,7 @@ function mount(initial: Workspace) {
       onPrices: (update) => apply(update, false),
       onNotice: (message) => state.notices.push(message),
       onOpenRecord: () => {},
+      onOpenBlackBoxes: () => state.notices.push('open black boxes'),
       importSlot: createElement(TradeImportAction, {
         workspace,
         active: true,
@@ -55,6 +56,14 @@ function mount(initial: Workspace) {
 }
 
 describe('Buys & sells workbench', () => {
+  it('shows each venue account with its kind and links to all black boxes', () => {
+    const state = mount(story.workspace);
+    const accounts = screen.getByRole('region', { name: 'Venue accounts' });
+    expect(within(accounts).getByRole('button', { name: /Kraken account/ })).toBeTruthy();
+    fireEvent.click(within(accounts).getByRole('button', { name: 'All black boxes' }));
+    expect(state.notices).toEqual(['open black boxes']);
+  });
+
   it('opens the next trade that needs information in its editor and saves its BTC amount', () => {
     const state = mount(story.workspace);
     fireEvent.click(screen.getByRole('button', { name: /Next missing/ }));

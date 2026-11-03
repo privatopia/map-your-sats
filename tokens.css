@@ -7,7 +7,8 @@
  * Text tokens keep at least WCAG AA (4.5:1) on paper, surface, raised, hover and tint in both
  * themes; focus rings keep at least 3:1 against the same backgrounds.
  * Provenance colours stay distinguishable for protanopia, deuteranopia and tritanopia;
- * badges and legends also name each status, so colour is never the only cue.
+ * badges and legends also name each status, so colour is never the only cue. The colours of
+ * own-account kinds (--color-box-*) differ from them and always come with the kind's icon.
  */
 :root {
   color-scheme: light;
@@ -42,6 +43,11 @@
   --color-provenance-nokyc: #875900;
   --color-provenance-mixed: #9f1239;
   --color-provenance-unknown: #56697e;
+  --color-box-exchange: #3f51b5;
+  --color-box-lightning: #7342b8;
+  --color-box-liquid: #0b6e7a;
+  --color-box-ecash: #2a7230;
+  --color-box-custodial: #8a4b2f;
   --color-backdrop: #00265566;
   --color-shadow: #29333d24;
   --color-shadow-strong: #00265538;
@@ -113,6 +119,11 @@
   --color-provenance-nokyc: #f5c542;
   --color-provenance-mixed: #ff8a94;
   --color-provenance-unknown: #a9bbd0;
+  --color-box-exchange: #a9b4ff;
+  --color-box-lightning: #d0b0ff;
+  --color-box-liquid: #6fd0d8;
+  --color-box-ecash: #86dca0;
+  --color-box-custodial: #f0a07a;
   --color-backdrop: #000c1fb8;
   --color-shadow: #00000066;
   --color-shadow-strong: #00000080;
