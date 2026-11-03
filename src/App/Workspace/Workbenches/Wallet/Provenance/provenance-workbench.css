@@ -743,3 +743,32 @@
   padding-top: var(--space-sm);
   border-top: var(--rule-hair) solid var(--color-rule);
 }
+.provenance-deep-search {
+  margin-top: 8px;
+}
+.provenance-deep-search p {
+  margin: 4px 0;
+}
+.provenance-deep-search-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 8px 0 4px;
+  font-size: var(--text-sm);
+}
+.provenance-deep-search-controls select,
+.provenance-deep-search-controls input {
+  width: auto;
+}
+.provenance-deep-search-controls input {
+  max-width: 96px;
+}
+.provenance-deep-search-actions {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: 4px;
+}
+.provenance-deep-search-progress {
+  font-variant-numeric: tabular-nums;
+}

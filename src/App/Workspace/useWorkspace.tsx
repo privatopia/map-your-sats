@@ -41,6 +41,7 @@ import { useGraphLookup } from './Workbenches/Graph/Navigation/useGraphLookup';
 import { buildChainDataUnavailableReason } from '../../buildMode';
 import { useWorkspaceOperation } from './useWorkspaceOperation';
 import { useWalletActivity } from './Workbenches/Wallet/useWalletActivity';
+import { usePossibleOwnWalletsDeepSearch } from './usePossibleOwnWalletsDeepSearch';
 import {
   useWalletNavigationSessions,
   walletNavigationFor,
@@ -405,6 +406,12 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
       busy: !!operation,
     },
   });
+  const possibleOwnWalletSearch = usePossibleOwnWalletsDeepSearch({
+    core,
+    transactions: transactionEvidence,
+    canLoadChainData,
+    chainDataDisabledReason,
+  });
   const walletUtxos = useWalletUtxos({
     workspace: activeWorkspace,
     wallet: evidenceWallet,
@@ -744,6 +751,7 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
       sectionRef: provenanceWorkspaceRef,
       actions: provenanceActions,
       sectionRequest: provenanceSection,
+      deepSearch: possibleOwnWalletSearch,
     },
     trades: {
       sectionRef: tradesWorkspaceRef,

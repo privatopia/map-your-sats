@@ -13,6 +13,7 @@ import type { ProvenanceStatusGroup } from '../../../../Controls/Display/provena
 import type { WorkspaceController } from '../../../useWorkspace';
 import { useWorkspaceProvenance } from '../../../useWorkspaceProvenance';
 import { usePossibleOwnWallets } from '../../../usePossibleOwnWallets';
+import type { PossibleOwnWalletDeepSearchController } from '../../../usePossibleOwnWalletsDeepSearch';
 import { PossibleOwnWalletList } from './PossibleOwnWallets';
 import { CoinList, CombinedList, SourceList } from './ProvenanceLists';
 import { ProvenanceOverview } from './ProvenanceOverview';
@@ -66,7 +67,7 @@ const SECTIONS: { id: ProvenanceSection; label: string; description: string }[] 
     id: 'possible',
     label: 'Possible own wallets',
     description:
-      'Outside addresses that moved coins from one of your wallets to another, found in loaded transactions. A suggestion is not proof of ownership.',
+      'Outside addresses that moved coins from one of your wallets to another, found in loaded transactions or by searching deeper. A suggestion is not proof of ownership.',
   },
 ];
 
@@ -83,6 +84,8 @@ export interface ProvenanceWorkbenchViewProps {
   onAddWallet: () => void;
   /** A section another workbench asked for; a new token shows it again. */
   sectionRequest?: { section: ProvenanceSection; token: number };
+  /** The possible own wallets deep search of this session. */
+  deepSearch?: PossibleOwnWalletDeepSearchController;
 }
 
 export function ProvenanceWorkbenchView({
@@ -95,6 +98,7 @@ export function ProvenanceWorkbenchView({
   onOpenRecord,
   onAddWallet,
   sectionRequest,
+  deepSearch,
 }: ProvenanceWorkbenchViewProps) {
   const [section, setSection] = useState<ProvenanceSection>('overview');
   const [appliedRequest, setAppliedRequest] = useState(sectionRequest?.token);
@@ -144,6 +148,7 @@ export function ProvenanceWorkbenchView({
     onNotice,
     onOpenRecord,
     possible,
+    confirmWithPath: deepSearch?.confirm,
   };
   const counts: Record<Exclude<ProvenanceSection, 'overview'>, number> = {
     inflows: result.worklists.inflows.length,
@@ -286,7 +291,7 @@ export function ProvenanceWorkbenchView({
       ) : section === 'accounts' ? (
         <BridgedList editing={editing} newestFirst={newestFirst} toolbar={order} />
       ) : section === 'possible' ? (
-        <PossibleOwnWalletList editing={editing} possible={possible} />
+        <PossibleOwnWalletList editing={editing} possible={possible} deepSearch={deepSearch} />
       ) : section === 'coins' ? (
         <CoinList
           key={coinFilter.key}
@@ -344,6 +349,7 @@ export function ProvenanceWorkbench({ workspace }: { workspace: WorkspaceControl
         onOpenRecord={(ids, presentation) => actions.openRecord(ids, presentation)}
         onAddWallet={() => dialogs.openAddWallet()}
         sectionRequest={workspace.provenance.sectionRequest}
+        deepSearch={workspace.provenance.deepSearch}
       />
     </section>
   );
