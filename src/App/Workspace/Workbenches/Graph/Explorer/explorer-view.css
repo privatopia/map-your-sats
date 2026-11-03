@@ -116,3 +116,56 @@
   background: var(--color-tint);
   color: var(--color-heading);
 }
+.graph-explorer-suggestion-count {
+  color: var(--color-muted);
+  font-weight: 500;
+}
+/* A possible own wallet at the open transaction's end, decided in the sidebar */
+.flow-own-wallet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--panel-padding-inline) var(--space-md);
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+  background: var(--color-tint);
+}
+.flow-own-wallet p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.flow-own-wallet-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0;
+  color: var(--color-heading);
+  font-size: var(--panel-title-size);
+  font-weight: var(--weight-heading);
+}
+.flow-own-wallet-heading:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.flow-own-wallet-why {
+  align-self: flex-start;
+}
+.flow-own-wallet-why .is-open {
+  transform: rotate(180deg);
+}
+.flow-own-wallet-factors ul {
+  margin: 0;
+  padding-left: 1.2em;
+  font-size: var(--text-xs);
+}
+.flow-own-wallet-factors .negative {
+  color: var(--color-muted);
+}
+.flow-own-wallet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+.flow-own-wallet-actions input {
+  flex: 1 1 120px;
+  min-width: 0;
+}

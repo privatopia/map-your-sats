@@ -16,7 +16,7 @@ import type {
 import { Amount } from '../../../../Controls/Display/Amount';
 import { Names, type ProvenanceEditing } from './ProvenanceWorklists';
 import { transactionDate, walletNames } from './provenanceView';
-import { ConfidenceBadge, confirmOwnWallet, ownWalletConfidence } from './OwnWalletHint';
+import { ConfidenceBadge, confirmOwnWallet, ownWalletConfidence } from '../../ownWalletSuggestions';
 
 const PAGE = 50;
 

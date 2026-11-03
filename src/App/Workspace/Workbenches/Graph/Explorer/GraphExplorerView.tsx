@@ -22,10 +22,10 @@ import { useExplorerDataSources } from './adapter/useExplorerDataSources';
 import { explorerNetwork } from './explorerNetwork';
 import { flowRoots } from './flowRoots';
 import { useWorkspaceProvenance } from '../../../useWorkspaceProvenance';
-import {
-  adjacentQuestion,
-  provenanceAttention,
-} from '../../../../../Core/Workspace/Provenance/attention';
+import { provenanceAttention } from '../../../../../Core/Workspace/Provenance/attention';
+import { usePossibleOwnWallets } from '../../../usePossibleOwnWallets';
+import { adjacentUnknown, flowUnknowns } from './flowUnknowns';
+import { FlowOwnWalletSuggestion } from './FlowOwnWalletSuggestion';
 import { AttentionMark } from '../../../../Controls/Display/AttentionMark';
 import './explorer-view.css';
 
@@ -91,7 +91,17 @@ export default function GraphExplorerView({
   workspace: WorkspaceController;
   sidebarPanel?: FlowSidebarPanel;
 }) {
-  const { activeWorkspace, operation, shownWorkbench } = workspace;
+  const {
+    activeWorkspace,
+    operation,
+    shownWorkbench,
+    edit,
+    setNotice,
+    viewOwner,
+    workbench,
+    lockingWorkspace,
+    tour,
+  } = workspace;
   const { selected, walletMatches, visibleGraph } = workspace.graph.projection;
   const { focusRequest, roots: requestedRoots, showTransactions } = workspace.graph.flow;
   const { scanTargets } = workspace.graph;
@@ -141,20 +151,24 @@ export default function GraphExplorerView({
       }
     : undefined;
   // What still needs information: the "?" markers, the counter and Next unknown.
-  const provenance = useWorkspaceProvenance(
-    activeWorkspace,
-    (shownWorkbench ?? 'graph') === 'graph' && !!activeWorkspace?.wallets.definitions.length,
-  );
+  const asking =
+    (shownWorkbench ?? 'graph') === 'graph' && !!activeWorkspace?.wallets.definitions.length;
+  const provenance = useWorkspaceProvenance(activeWorkspace, asking);
   const attention = provenance ? provenanceAttention(provenance) : undefined;
+  // Undecided possible own wallets are asked about too, at either end of their path
+  const possible = usePossibleOwnWallets(activeWorkspace, asking);
+  const suggestionCount = possible?.clusters.length ?? 0;
   // The transaction whose quick labels were last opened; a new token focuses its panel.
   const [quick, setQuick] = useState<{ txid: string; token: number }>();
   const openQuick = (txid: string) =>
     setQuick((previous) => ({ txid, token: (previous?.token ?? 0) + 1 }));
-  const unknownCount = attention?.questions.length ?? 0;
+  const questionCount = attention?.questions.length ?? 0;
+  const unknowns = provenance ? flowUnknowns(provenance, possible) : [];
+  const unknownCount = unknowns.length;
   const goToUnknown = (step: 1 | -1) => {
     if (!provenance) return;
     const current = focusTxidOf(selectedId) ?? quick?.txid;
-    const txid = adjacentQuestion(provenance, current, step);
+    const txid = adjacentUnknown(provenance, unknowns, current, step);
     if (!txid) return;
     // Selecting it roots Flow on it when it is not shown, then centres and opens it.
     setBrowsedId(undefined);
@@ -197,15 +211,36 @@ export default function GraphExplorerView({
         onLegendOpenChange={saveLegendOpen}
         formatAmount={flowAmountFormatter(unit)}
         onAttention={openQuick}
-        sidebarPanel={
-          sidebarPanel &&
-          ((txid) =>
-            sidebarPanel({
-              txid,
-              focusKey: quick?.txid === txid ? quick.token : undefined,
-              next: { count: unknownCount, onNext: () => goToUnknown(1) },
-            }))
-        }
+        sidebarPanel={(txid) => {
+          const focusKey = quick?.txid === txid ? quick.token : undefined;
+          const cluster = possible?.byTransaction.get(txid);
+          const host = sidebarPanel?.({
+            txid,
+            focusKey: cluster ? undefined : focusKey,
+            next: { count: unknownCount, onNext: () => goToUnknown(1) },
+          });
+          if (!cluster || !activeWorkspace) return host;
+          return (
+            <>
+              <FlowOwnWalletSuggestion
+                key={cluster.id}
+                cluster={cluster}
+                focusKey={focusKey}
+                editing={{
+                  onChange: (update, group) => edit(update, true, group),
+                  onNotice: setNotice,
+                  active:
+                    viewOwner === activeWorkspace.id &&
+                    workbench === 'graph' &&
+                    !lockingWorkspace &&
+                    !tour.step,
+                  busy: !!operation.status,
+                }}
+              />
+              {host}
+            </>
+          );
+        }}
         onSelectTx={(txid) => {
           // Only a transaction the workspace holds can be inspected or picked as a scan target;
           // others stay explorer-only until added.
@@ -296,7 +331,14 @@ export default function GraphExplorerView({
               <>
                 <span className="graph-explorer-unknown-count" role="status">
                   <AttentionMark kind="question" />
-                  {unknownCount.toLocaleString()} to label
+                  {questionCount.toLocaleString()} to label
+                  {suggestionCount > 0 && (
+                    <span className="graph-explorer-suggestion-count">
+                      {' · '}
+                      {suggestionCount.toLocaleString()} possible own{' '}
+                      {suggestionCount === 1 ? 'wallet' : 'wallets'}
+                    </span>
+                  )}
                 </span>
                 <button
                   type="button"

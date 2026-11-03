@@ -6,7 +6,7 @@ import type { PossibleOwnWalletResult } from '../../../../../../Core/Workspace/P
 import { BRIDGE_PROVIDER_NAMES } from '../../../../../../Core/Workspace/Annotations/bridges';
 import { outpointReference } from '../../../../../../Core/Workspace/entityReferences';
 import { provenanceStatusColor } from '../../../../../Controls/Display/provenanceStatus';
-import { ownWalletConfidence } from '../../../Wallet/Provenance/OwnWalletHint';
+import { ownWalletConfidence } from '../../../ownWalletSuggestions';
 import type { ColorTheme } from '../../../../../colorTheme';
 import type {
   GraphEndpoint,
