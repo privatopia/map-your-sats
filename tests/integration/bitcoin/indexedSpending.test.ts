@@ -41,6 +41,7 @@ const historyLimit = () =>
   );
 let calls: Call[];
 let enabled: Network[];
+let electrumSource: Network[];
 let indexReply: unknown;
 let history: { tx_hash: string; height: number }[];
 let handler:
@@ -49,6 +50,7 @@ let handler:
 beforeEach(async () => {
   calls = [];
   enabled = ['testnet4'];
+  electrumSource = [];
   indexReply = [{ ...point, spendingtxid: spender.txid }];
   history = [];
   handler = undefined;
@@ -57,7 +59,11 @@ beforeEach(async () => {
     vi.fn(async (url: string, init?: RequestInit) => {
       if (url === '/api/networks')
         return new Response(
-          JSON.stringify({ networks: ['mainnet', 'testnet4'], spenderIndexNetworks: enabled }),
+          JSON.stringify({
+            networks: ['mainnet', 'testnet4'],
+            spenderIndexNetworks: enabled,
+            ...(electrumSource.length ? { electrumSourceNetworks: electrumSource } : {}),
+          }),
         );
       const call: Call = JSON.parse(String(init?.body));
       calls.push(call);
@@ -184,6 +190,100 @@ describe('optional exact output spending lookup', () => {
     expect(result?.transactions.map((t) => t.txid)).toEqual([id(2), id(3)]);
     expect(calls).toHaveLength(1);
     expect(spender.status).toBeUndefined();
+  });
+  it('attributes a refreshed local spender to Electrum when the backend has no Core', async () => {
+    const source = async () =>
+      (await fetchIndexedSpenders('testnet4', [point], { [spender.txid]: spender }))
+        ?.transactions[0].status?.observation?.source;
+    expect(await source()).toBe('core');
+    electrumSource = ['testnet4'];
+    await backendNetworks();
+    expect(await source()).toBe('electrum');
+    electrumSource = ['testnet4', 'testnet4'];
+    await expect(backendNetworks()).rejects.toThrow('invalid network capabilities');
+  });
+  it('splits a lookup at 50 funding transactions per request and joins the replies', async () => {
+    const points = Array.from({ length: 51 }, (_, n) => [
+      { txid: id(100 + n), vout: 0 },
+      { txid: id(100 + n), vout: 1 },
+    ]).flat();
+    handler = (c) =>
+      c.method === 'gettxspendingprevout'
+        ? ok(
+            (c.params[0] as { txid: string; vout: number }[]).map(({ txid, vout }) => ({
+              txid,
+              vout,
+            })),
+          )
+        : undefined;
+    const result = await fetchIndexedSpenders('testnet4', points, {});
+    expect(result).toMatchObject({ exact: 'complete', unresolved: [] });
+    expect(
+      calls.map((c) => new Set((c.params[0] as { txid: string }[]).map(({ txid }) => txid)).size),
+    ).toEqual([50, 1]);
+    expect(calls.map((c) => c.params[0].length)).toEqual([100, 2]);
+  });
+  it('keeps validated earlier batches when a later spender request fails', async () => {
+    const points = [
+      point,
+      ...Array.from({ length: 50 }, (_, n) => ({ txid: id(100 + n), vout: 0 })),
+    ];
+    handler = (c) => {
+      if (c.method !== 'gettxspendingprevout') return undefined;
+      const request = c.params[0] as { txid: string; vout: number }[];
+      if (!request.some((p) => p.txid === point.txid))
+        return new Response(
+          JSON.stringify({ error: 'Spender lookup limit', code: 'spender_search_limit' }),
+          { status: 413 },
+        );
+      return ok(
+        request.map((p) => (p.txid === point.txid ? { ...p, spendingtxid: spender.txid } : p)),
+      );
+    };
+    for (const beforeInspect of [undefined, () => true]) {
+      const result = await fetchIndexedSpenders(
+        'testnet4',
+        points,
+        {},
+        undefined,
+        {},
+        beforeInspect,
+      );
+      expect(result).toMatchObject({
+        exact: 'unavailable',
+        inspected: 1,
+        unresolved: [{ txid: id(149), vout: 0 }],
+      });
+      expect(result?.transactions.map((t) => t.txid)).toEqual([spender.txid]);
+    }
+  });
+  it('accepts the Electrum chain source’s explicit pending placement for a downloaded spender', async () => {
+    const coreUnavailable = () =>
+      new Response(JSON.stringify({ error: 'Bitcoin Core RPC is unavailable' }), { status: 503 });
+    handler = (c) =>
+      c.method === 'getrawtransaction'
+        ? coreUnavailable()
+        : c.method === 'blockchain.transaction.get'
+          ? ok({ ...spender, confirmed: false, confirmations: 0 })
+          : undefined;
+    const search = () =>
+      loadSpending(
+        root,
+        { network: workspace().network, transactions: workspace().chainData.transactions },
+        0,
+      );
+    // Without the Electrum chain source a bare zero confirmation count stays uncertain.
+    expect((await search()).lookup).toBe('electrum-fallback');
+    electrumSource = ['testnet4'];
+    await backendNetworks();
+    calls = [];
+    const result = await search();
+    expect(result).toMatchObject({ lookup: 'index', provenance: { exact: 'complete' } });
+    expect(result.transactions[0].status).toMatchObject({
+      kind: 'mempool',
+      observation: { source: 'electrum' },
+    });
+    expect(calls.some((c) => c.method === 'blockchain.scripthash.get_history')).toBe(false);
   });
   it('treats a complete empty row as exact evidence without history or deleting saved spends', async () => {
     indexReply = [point];

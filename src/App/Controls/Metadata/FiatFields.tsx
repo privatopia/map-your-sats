@@ -27,9 +27,13 @@ import {
   type FiatRecord,
 } from '../../../Core/Workspace/Annotations/fiat';
 import type { Workspace } from '../../../Core/Workspace/workspace';
+import { PRIVATE_MASK, usePrivacyMode, usePrivate } from '../../privacyMode';
+import { Private } from '../Display/Private';
 
 const plain = (value: number | string | undefined) => (value === undefined ? '' : String(value));
-const priceFormat = (currency = 'EUR') =>
+const priceFormat = (currency = 'EUR', hidden = false) =>
+  hidden ? { format: (_value: number) => PRIVATE_MASK } : currencyFormat(currency);
+const currencyFormat = (currency: string) =>
   new Intl.NumberFormat(undefined, {
     style: 'currency',
     currency,
@@ -66,6 +70,8 @@ export function FiatFields({
   onChange: (update: (workspace: Workspace) => Workspace, group?: string) => void;
 }) {
   const record = transactionFiat(workspace, txid);
+  const hidden = usePrivacyMode();
+  const reveal = usePrivate();
   const [draft, setDraft] = useState<{ field: TextField; text: string }>();
   const [error, setError] = useState('');
   const [open, setOpen] = useState(false);
@@ -165,17 +171,19 @@ export function FiatFields({
       {input('premiumPercent', 'Premium %', '—')}
       <span className="fiat-price" title="Derived from the recorded amount and the BTC moved">
         <span className="muted">€/BTC</span>{' '}
-        {prices.price === undefined ? '—' : priceFormat(record?.currency).format(prices.price)}
+        {prices.price === undefined
+          ? '—'
+          : priceFormat(record?.currency, hidden).format(prices.price)}
         {prices.netPrice !== undefined && (
           <span className="small muted">
             {' '}
-            · incl. fee {priceFormat(record?.currency).format(prices.netPrice)}
+            · incl. fee {priceFormat(record?.currency, hidden).format(prices.netPrice)}
           </span>
         )}
         {prices.marketPrice !== undefined && (
           <span className="small muted">
             {' '}
-            · market {priceFormat(record?.currency).format(prices.marketPrice)}
+            · market {priceFormat(record?.currency, hidden).format(prices.marketPrice)}
           </span>
         )}
       </span>
@@ -244,11 +252,15 @@ export function FiatFields({
             </span>
             {(record?.evidence ?? []).map((entry) => (
               <span key={entry.sha256} className="fiat-evidence-entry">
-                <span>{entry.name}</span>
-                <code title={`SHA-256 ${entry.sha256}`}>{entry.sha256.slice(0, 12)}…</code>
+                <span>
+                  <Private>{entry.name}</Private>
+                </span>
+                <code title={`SHA-256 ${reveal(entry.sha256)}`}>
+                  <Private>{entry.sha256.slice(0, 12)}…</Private>
+                </code>
                 <input
                   key={entry.note ?? ''}
-                  aria-label={`Note for ${entry.name}`}
+                  aria-label={`Note for ${reveal(entry.name)}`}
                   placeholder="Note"
                   maxLength={1000}
                   defaultValue={entry.note ?? ''}
@@ -267,7 +279,7 @@ export function FiatFields({
                 <button
                   type="button"
                   className="icon-button"
-                  aria-label={`Remove ${entry.name}`}
+                  aria-label={`Remove ${reveal(entry.name)}`}
                   title="Remove"
                   disabled={disabled}
                   onClick={() =>
@@ -311,12 +323,13 @@ export function FiatFields({
 export function fiatSummary(
   record: FiatRecord | undefined,
   direction: 'paid' | 'received',
+  hideAmount = false,
 ): string | undefined {
   if (!record) return undefined;
   const parts: string[] = [];
   if (record.amount !== undefined)
     parts.push(
-      `${new Intl.NumberFormat(undefined, { style: 'currency', currency: record.currency }).format(record.amount)} ${direction}`,
+      `${hideAmount ? PRIVATE_MASK : new Intl.NumberFormat(undefined, { style: 'currency', currency: record.currency }).format(record.amount)} ${direction}`,
     );
   if (record.premiumPercent !== undefined) parts.push(`${record.premiumPercent}% premium`);
   if (record.method) parts.push(METHOD_NAMES[record.method]);
@@ -339,7 +352,12 @@ export function CollapsedFiatFields({
   /** Names the record in the accessible names of the add and edit actions. */
   label: string;
 }) {
-  const summary = fiatSummary(transactionFiat(props.workspace, props.txid), props.direction);
+  const hidden = usePrivacyMode();
+  const summary = fiatSummary(
+    transactionFiat(props.workspace, props.txid),
+    props.direction,
+    hidden,
+  );
   const [open, setOpen] = useState(false);
   const fieldsRef = useRef<HTMLSpanElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);

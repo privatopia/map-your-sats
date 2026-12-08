@@ -15,21 +15,22 @@ class StaleSocketReset extends Error {}
 export class CoreClient {
   private limiter: Limiter;
   private id = 0;
+  private readonly url: string;
   private agent: http.Agent | https.Agent;
   /** Aborted by close() so every in-flight attempt is cancelled promptly,
    * including fresh non-pooled retry sockets that the agent does not own. */
   private lifetime = new AbortController();
   private closed = false;
   constructor(private readonly config: NetworkConfig) {
+    if (!config.coreUrl) throw new SafeError('Bitcoin RPC is not configured', 503);
+    this.url = config.coreUrl;
     this.limiter = new Limiter(config.coreConcurrency, config.corePending, config.queueTimeoutMs);
     const options = {
       keepAlive: true,
       maxSockets: config.coreConcurrency,
       maxFreeSockets: config.coreConcurrency,
     };
-    this.agent = config.coreUrl.startsWith('https:')
-      ? new https.Agent(options)
-      : new http.Agent(options);
+    this.agent = this.url.startsWith('https:') ? new https.Agent(options) : new http.Agent(options);
   }
   async call(method: string, params: unknown[], signal?: AbortSignal): Promise<unknown> {
     return this.limiter.run(async () => {
@@ -120,7 +121,7 @@ export class CoreClient {
     agent: http.Agent | https.Agent | false,
   ): Promise<string> {
     return new Promise<string>((resolve, reject) => {
-      const url = new URL(this.config.coreUrl);
+      const url = new URL(this.url);
       const transport = url.protocol === 'https:' ? https : http;
       let responded = false;
       const request = transport.request(

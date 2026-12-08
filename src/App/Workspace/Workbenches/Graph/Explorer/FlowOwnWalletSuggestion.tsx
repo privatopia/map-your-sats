@@ -5,6 +5,8 @@ import { decideOwnWallet } from '../../../../../Core/Workspace/Annotations/ownWa
 import type { PossibleOwnWallet } from '../../../../../Core/Workspace/Provenance/possibleOwnWallets';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { ConfidenceBadge, confirmOwnWallet } from '../../ownWalletSuggestions';
+import { useTranslation } from '../../../../i18n';
+import { usePrivate } from '../../../../privacyMode';
 
 interface Editing {
   onChange: (update: (workspace: Workspace) => Workspace, group?: string) => void;
@@ -29,6 +31,8 @@ export function FlowOwnWalletSuggestion({
   /** A new value moves focus to the section, after its chip or Next unknown opened it. */
   focusKey?: number;
 }) {
+  const t = useTranslation();
+  const mask = usePrivate();
   const [name, setName] = useState('');
   const [why, setWhy] = useState(false);
   const whyId = useId();
@@ -48,13 +52,16 @@ export function FlowOwnWalletSuggestion({
     >
       <h3 className="flow-own-wallet-heading" id={headingId} ref={headingRef} tabIndex={-1}>
         <WalletCards size={15} aria-hidden="true" />
-        Possibly your wallet
+        {t('Possibly your wallet')}
         <ConfidenceBadge score={cluster.score} />
       </h3>
       <p className="small muted">
-        Coins moved between your wallets through{' '}
-        {cluster.addresses.length === 1 ? 'this address' : 'these addresses'}:{' '}
-        {cluster.addresses.map((address) => short(address)).join(', ')}
+        {t(
+          cluster.addresses.length === 1
+            ? 'Coins moved between your wallets through this address: {addresses}'
+            : 'Coins moved between your wallets through these addresses: {addresses}',
+          { addresses: cluster.addresses.map((address) => mask(short(address))).join(', ') },
+        )}
       </p>
       <button
         type="button"
@@ -63,20 +70,20 @@ export function FlowOwnWalletSuggestion({
         aria-controls={why ? whyId : undefined}
         onClick={() => setWhy(!why)}
       >
-        Why?
+        {t('Why?')}
         <ChevronDown size={13} aria-hidden="true" className={why ? 'is-open' : ''} />
       </button>
       {why && (
         <div className="flow-own-wallet-factors" id={whyId}>
           {supporting.length > 0 && (
-            <ul aria-label="Points to you">
+            <ul aria-label={t('Points to you')}>
               {supporting.map((factor) => (
                 <li key={factor.id}>{factor.label}</li>
               ))}
             </ul>
           )}
           {against.length > 0 && (
-            <ul aria-label="Points against" className="negative">
+            <ul aria-label={t('Points against')} className="negative">
               {against.map((factor) => (
                 <li key={factor.id}>{factor.label}</li>
               ))}
@@ -86,8 +93,8 @@ export function FlowOwnWalletSuggestion({
       )}
       <div className="flow-own-wallet-actions">
         <input
-          aria-label="Name for this wallet"
-          placeholder="Name (optional)"
+          aria-label={t('Name for this wallet')}
+          placeholder={t('Name (optional)')}
           value={name}
           maxLength={100}
           disabled={disabled}
@@ -99,7 +106,7 @@ export function FlowOwnWalletSuggestion({
           disabled={disabled}
           onClick={() => confirmOwnWallet(editing, cluster, name.trim() || undefined)}
         >
-          This is mine
+          {t('This is mine')}
         </button>
         <button
           type="button"
@@ -110,7 +117,7 @@ export function FlowOwnWalletSuggestion({
             )
           }
         >
-          Reject
+          {t('Reject')}
         </button>
       </div>
     </section>

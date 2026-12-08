@@ -22,7 +22,9 @@ import {
 } from '../../../../../Core/Workspace/Wallets/walletRecords';
 import type { WalletUtxoController } from '../../../Wallets/WalletUtxos';
 import { ResponsiveIdentifier } from '../../../../Controls/Display/ResponsiveIdentifier';
+import { usePrivate } from '../../../../privacyMode';
 import './wallet-records.css';
+import { useTranslation } from '../../../../i18n';
 
 export type WalletRecordsTab = 'addresses' | 'transactions' | 'utxos';
 const PAGE_SIZE = 40;
@@ -47,6 +49,7 @@ export function WalletRecordsPanel({
   selectedId?: string;
   onSelect: (nodeId: string, utxo?: WalletUtxoRecord) => void;
 }) {
+  const t = useTranslation();
   const transactions = useMemo(
     () =>
       listWalletTransactions(
@@ -58,6 +61,7 @@ export function WalletRecordsPanel({
       ),
     [workspace.network, workspace.chainData.transactions, wallet],
   );
+  const mask = usePrivate();
   const [queries, setQueries] = useState({ addresses: '', transactions: '', utxos: '' });
   const [pages, setPages] = useState({ addresses: 0, transactions: 0, utxos: 0 });
   const { utxos, loading, error, check: checkUtxos } = walletUtxos;
@@ -123,17 +127,17 @@ export function WalletRecordsPanel({
   return (
     <section
       className="wallet-records"
-      aria-label={`Wallet ${active === 'transactions' ? 'transactions' : 'UTXOs'}`}
+      aria-label={t(active === 'transactions' ? 'Wallet transactions' : 'Wallet UTXOs')}
     >
       <div className="wallet-records-heading">
-        <h2 className="panel-title" title={wallet.name}>
-          {wallet.name}
+        <h2 className="panel-title" title={mask(wallet.name)}>
+          {mask(wallet.name)}
         </h2>
         {active === 'utxos' && (
           <button
             className="icon-button"
-            aria-label="Refresh wallet UTXOs"
-            title="Check discovered addresses for current UTXOs"
+            aria-label={t('Refresh wallet UTXOs')}
+            title={t('Check discovered addresses for current UTXOs')}
             disabled={!canLoadChainData || loading || busy}
             onClick={() => void checkUtxos()}
           >
@@ -143,35 +147,41 @@ export function WalletRecordsPanel({
       </div>
       <p className="small muted">
         {active === 'transactions'
-          ? `${transactions.length} known transactions · newest first`
-          : 'Unspent at the last check · largest first'}
+          ? t('{count} known transactions · newest first', { count: transactions.length })
+          : t('Unspent at the last check · largest first')}
       </p>
       {!wallet.scanComplete && (
-        <p className="small muted">Partial wallet scan. Lists cover discovered addresses.</p>
+        <p className="small muted">{t('Partial wallet scan. Lists cover discovered addresses.')}</p>
       )}
       {active === 'utxos' && (
         <>
           {!canLoadChainData && (
             <p role="status" className="small muted">
-              Connect to your backend to check current UTXOs.
+              {t('Connect to your backend to check current UTXOs.')}
             </p>
           )}
           {loading && (
             <p role="status" className="small">
-              Checking wallet UTXOs…
+              {t('Checking wallet UTXOs…')}
             </p>
           )}
           {utxos && (
             <p className="small muted" title={formatLocalTimestamp(utxos.checkedAt)}>
-              Checked {utxos.checkedAddresses} / {utxos.totalAddresses} addresses ·{' '}
-              {formatLocalTimestamp(utxos.checkedAt) ?? 'Unknown time'}
-              {utxos.failed > 0 && ` · ${utxos.failed} failed; refresh to retry`}
+              {t('Checked {checked} / {total} addresses · {time}', {
+                checked: utxos.checkedAddresses,
+                total: utxos.totalAddresses,
+                time: formatLocalTimestamp(utxos.checkedAt) ?? t('Unknown time'),
+              })}
+              {utxos.failed > 0 &&
+                ` · ${t('{count} failed; refresh to retry', { count: utxos.failed })}`}
             </p>
           )}
           {invalidUtxos.size > 0 && (
             <p role="alert" className="small warning">
-              {invalidUtxos.size} UTXO observations disagree with their loaded transactions and are
-              excluded. Refresh to retry.
+              {t(
+                '{count} UTXO observations disagree with their loaded transactions and are excluded. Refresh to retry.',
+                { count: invalidUtxos.size },
+              )}
             </p>
           )}
           {error && (
@@ -185,15 +195,17 @@ export function WalletRecordsPanel({
               disabled={!canLoadChainData || loading || busy}
               onClick={() => void checkUtxos(utxos.nextCursor)}
             >
-              Check next addresses
+              {t('Check next addresses')}
             </button>
           )}
         </>
       )}
       <input
         type="search"
-        aria-label={`Filter wallet ${active === 'transactions' ? 'transactions' : 'UTXOs'}`}
-        placeholder="Filter labels or IDs"
+        aria-label={t(
+          active === 'transactions' ? 'Filter wallet transactions' : 'Filter wallet UTXOs',
+        )}
+        placeholder={t('Filter labels or IDs')}
         value={queries[active]}
         onChange={(event) => {
           setQueries((current) => ({ ...current, [active]: event.target.value }));
@@ -209,15 +221,22 @@ export function WalletRecordsPanel({
             <button
               key={row.id}
               className={`wallet-record-row ${row.id === selectedId ? 'selected' : ''}`}
-              aria-label={`Select ${row.utxo ? 'wallet UTXO' : 'wallet transaction'} ${identifier}`}
+              aria-label={t(
+                row.utxo ? 'Select wallet UTXO {id}' : 'Select wallet transaction {id}',
+                { id: mask(identifier) },
+              )}
               aria-pressed={row.id === selectedId}
               disabled={busy || (!row.transaction && !canLoadChainData)}
-              title={`${identifier}${annotation?.note ? `\n${annotation.note}` : ''}`}
+              title={`${mask(identifier)}${annotation?.note ? `\n${mask(annotation.note)}` : ''}`}
               onClick={() => onSelect(row.id, row.utxo)}
             >
               <span className="wallet-record-title">
                 <span aria-hidden="true">{annotation?.icon}</span>
-                <strong>{annotation?.label || <ResponsiveIdentifier value={identifier} />}</strong>
+                <strong>
+                  {(annotation?.label && mask(annotation.label)) || (
+                    <ResponsiveIdentifier value={identifier} />
+                  )}
+                </strong>
               </span>
               {annotation?.label && (
                 <span className="mono muted">
@@ -237,15 +256,15 @@ export function WalletRecordsPanel({
                 {row.utxo ? (
                   <Amount value={row.utxo.valueSats} />
                 ) : (
-                  <span title={row.transaction ? 'Inputs / outputs' : undefined}>
+                  <span title={row.transaction ? t('Inputs / outputs') : undefined}>
                     {row.transaction
                       ? `(${row.transaction.vin.length} / ${row.transaction.vout.length})`
-                      : 'Load transaction'}
+                      : t('Load transaction')}
                   </span>
                 )}
               </span>
               {row.utxo && (
-                <span className="mono muted" title={row.utxo.address}>
+                <span className="mono muted" title={mask(row.utxo.address)}>
                   <ResponsiveIdentifier value={row.utxo.address} />
                 </span>
               )}
@@ -254,35 +273,40 @@ export function WalletRecordsPanel({
         })}
         {!filtered.length && !loading && (
           <p className="small muted">
-            {query
-              ? 'No matching records.'
-              : active === 'transactions'
-                ? 'Scan this wallet to discover transactions.'
-                : utxos
-                  ? utxos.failed || invalidUtxos.size || utxos.nextCursor !== undefined
-                    ? 'No UTXOs found in the addresses checked successfully so far.'
-                    : 'No UTXOs found for the checked addresses.'
-                  : 'No UTXO check available yet.'}
+            {t(
+              query
+                ? 'No matching records.'
+                : active === 'transactions'
+                  ? 'Scan this wallet to discover transactions.'
+                  : utxos
+                    ? utxos.failed || invalidUtxos.size || utxos.nextCursor !== undefined
+                      ? 'No UTXOs found in the addresses checked successfully so far.'
+                      : 'No UTXOs found for the checked addresses.'
+                    : 'No UTXO check available yet.',
+            )}
           </p>
         )}
       </div>
       {filtered.length > PAGE_SIZE && (
-        <nav className="wallet-record-pages" aria-label="Wallet records pages">
+        <nav className="wallet-record-pages" aria-label={t('Wallet records pages')}>
           <button
             className="icon-button"
-            aria-label="Previous wallet records page"
+            aria-label={t('Previous wallet records page')}
             disabled={!page}
             onClick={() => setPages((current) => ({ ...current, [active]: page - 1 }))}
           >
             <ArrowLeft size={15} />
           </button>
           <span>
-            {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, filtered.length)} of{' '}
-            {filtered.length}
+            {t('{from}–{to} of {total}', {
+              from: page * PAGE_SIZE + 1,
+              to: Math.min((page + 1) * PAGE_SIZE, filtered.length),
+              total: filtered.length,
+            })}
           </span>
           <button
             className="icon-button"
-            aria-label="Next wallet records page"
+            aria-label={t('Next wallet records page')}
             disabled={(page + 1) * PAGE_SIZE >= filtered.length}
             onClick={() => setPages((current) => ({ ...current, [active]: page + 1 }))}
           >

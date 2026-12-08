@@ -5,6 +5,8 @@ import { transactionStatus } from './transactionStatus';
 import { transactionBlockTime } from './transactionTime';
 import { transactionFee } from './transactionFee';
 import { formatSats } from '../../../Core/Formatting';
+import { usePrivacyMode } from '../../privacyMode';
+import { PrivateMask } from './Private';
 import './transaction-block-time.css';
 
 export function TransactionFeeLabel({
@@ -16,12 +18,19 @@ export function TransactionFeeLabel({
     chainData: Pick<Workspace['chainData'], 'transactions'>;
   };
 }) {
+  const hidden = usePrivacyMode();
   if (!transaction || !workspace || transactionStatus(transaction).kind !== 'confirmed')
     return null;
   const fee = transactionFee(workspace, transaction);
   return (
     <span className="transaction-block-time-fee">
-      {fee ? `${fee.feeRateSatVb.toFixed(2)} sat/vB - ${formatSats(fee.feeSats)}` : 'Fee unknown'}
+      {fee && hidden ? (
+        <PrivateMask />
+      ) : fee ? (
+        `${fee.feeRateSatVb.toFixed(2)} sat/vB - ${formatSats(fee.feeSats)}`
+      ) : (
+        'Fee unknown'
+      )}
     </span>
   );
 }
@@ -34,8 +43,13 @@ interface TransactionDisplayProps {
 }
 
 function TransactionStatusLabel({ transaction }: TransactionDisplayProps) {
+  const hidden = usePrivacyMode();
   const status = transactionStatus(transaction);
-  return <span title={status.title}>{status.label}</span>;
+  return (
+    <span title={status.title}>
+      {hidden && transaction?.status?.blockHeight !== undefined ? <PrivateMask /> : status.label}
+    </span>
+  );
 }
 
 function TransactionMetadataSeparator() {

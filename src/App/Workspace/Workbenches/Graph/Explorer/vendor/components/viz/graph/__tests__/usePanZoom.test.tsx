@@ -48,7 +48,9 @@ describe('usePanZoom', () => {
       />,
     );
 
-    fireEvent.wheel(getByTestId('svg'), { deltaY: -1, clientX: 0, clientY: 0 });
+    expect(
+      fireEvent.wheel(getByTestId('svg'), { ctrlKey: true, deltaY: -1, clientX: 0, clientY: 0 }),
+    ).toBe(false);
 
     // Zoom in by 1.1 around (0,0) from scale 2 at (10,20).
     const vt = onChange.mock.calls[0]![0] as ViewTransform;

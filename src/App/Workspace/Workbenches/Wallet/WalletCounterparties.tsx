@@ -63,6 +63,9 @@ import { WalletMetadataFields, WalletIconEdit } from './WalletMetadataFields';
 import { Modal } from '../../../Dialogs/Modal';
 import { Amount } from '../../../Controls/Display/Amount';
 import { ResponsiveIdentifier } from '../../../Controls/Display/ResponsiveIdentifier';
+import { Private } from '../../../Controls/Display/Private';
+import { usePrivateText } from '../../../Controls/Display/usePrivateText';
+import { usePrivacyMode, usePrivate } from '../../../privacyMode';
 import type { WalletRow } from './walletRows';
 import type { WalletWorkbenchContext } from './walletWorkbenchContext';
 
@@ -212,6 +215,7 @@ function CounterpartyChecklist({
   onChange: WalletWorkbenchContext['onChange'];
   onNotice: (message: string) => void;
 }) {
+  const reveal = usePrivate();
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const [scopeFor, setScopeFor] = useState<string>();
@@ -361,12 +365,14 @@ function CounterpartyChecklist({
                       >
                         {(selected || source) && <Check size={12} />}
                       </span>
-                      <span>{partyName(workspace, party)}</span>
+                      <span>
+                        <Private>{partyName(workspace, party)}</Private>
+                      </span>
                     </button>
                     {selected && editing.kind === 'wallet-transaction' && (
                       <button
                         className="text-button"
-                        aria-label={`${editing.direction === 'received' ? 'Choose coins' : 'Choose outputs'} for ${partyName(workspace, party)}`}
+                        aria-label={`${editing.direction === 'received' ? 'Choose coins' : 'Choose outputs'} for ${reveal(partyName(workspace, party))}`}
                         onClick={(event) => {
                           scopeTrigger.current = event.currentTarget;
                           setScopeFor(party.id);
@@ -495,6 +501,7 @@ function CounterpartyOutputScope({
   onCancel: () => void;
   onApply: (outputs?: string[]) => void;
 }) {
+  const reveal = usePrivate();
   const [whole, setWhole] = useState(!initialOutputs);
   const [outputs, setOutputs] = useState(initialOutputs ?? []);
   const radioName = useId();
@@ -552,7 +559,7 @@ function CounterpartyOutputScope({
           />
           <span className="wallet-party-output-identity">
             {address ? (
-              <span className="mono" title={address}>
+              <span className="mono" title={reveal(address)}>
                 <ResponsiveIdentifier value={address} />
               </span>
             ) : (
@@ -561,7 +568,12 @@ function CounterpartyOutputScope({
               </span>
             )}
             <small className="muted">
-              {label && <span title={label}>{label} · </span>}Output {output.n}
+              {label && (
+                <span title={reveal(label)}>
+                  <Private>{label}</Private> ·{' '}
+                </span>
+              )}
+              Output {output.n}
             </small>
           </span>
           <Amount value={Math.round(output.value * 100_000_000)} />
@@ -588,10 +600,13 @@ function CounterpartyOutputScope({
           <ArrowLeft size={15} />
         </button>
         <strong id={`${radioName}-heading`}>
-          {subject.direction === 'received' ? 'Received from' : 'Paid to'} {name}
+          {subject.direction === 'received' ? 'Received from' : 'Paid to'} <Private>{name}</Private>
         </strong>
       </div>
-      <fieldset className="wallet-party-scope-options" aria-label={`Assignment for ${name}`}>
+      <fieldset
+        className="wallet-party-scope-options"
+        aria-label={`Assignment for ${reveal(name)}`}
+      >
         <label className="wallet-checkbox-label">
           <input type="radio" name={radioName} checked={whole} onChange={() => setWhole(true)} />
           This payment
@@ -695,6 +710,8 @@ export function WalletCounterpartyContext({
   onOpenRecord?: (id: string) => void;
   reviews?: Partial<Record<'senders' | 'recipients' | 'counterparties', ReactNode>>;
 }) {
+  const reveal = usePrivate();
+  const privacy = usePrivacyMode();
   const lookup = useMemo(
     () => createCounterpartyLookup({ counterparties: workspace.counterparties }),
     [workspace.counterparties],
@@ -800,7 +817,9 @@ export function WalletCounterpartyContext({
         <>
           {party ? (
             <>
-              <span className="wallet-field-text">{partyName(workspace, party)}</span>
+              <span className="wallet-field-text">
+                <Private>{partyName(workspace, party)}</Private>
+              </span>
               <Pencil className="wallet-field-edit-icon" size={14} aria-hidden="true" />
             </>
           ) : (
@@ -822,8 +841,8 @@ export function WalletCounterpartyContext({
         <a
           className="wallet-counterparty-open"
           href="#wallet-record-detail"
-          aria-label={partyName(workspace, party)}
-          title={`Open ${partyName(workspace, party)}`}
+          aria-label={privacy ? 'Open counterparty' : partyName(workspace, party)}
+          title={`Open ${reveal(partyName(workspace, party))}`}
           data-wallet-reference={counterpartyReference(party.id)}
           onClick={(event) => {
             event.preventDefault();
@@ -915,7 +934,7 @@ export function WalletCounterpartyContext({
                   )}
                   <span className="wallet-inline-source small muted">
                     {source.id.startsWith('addr:') ? 'Via address' : 'Via output'}{' '}
-                    <code title={source.id}>
+                    <code title={reveal(source.id)}>
                       <ResponsiveIdentifier value={source.id.slice(source.id.indexOf(':') + 1)} />
                     </code>
                   </span>
@@ -934,7 +953,12 @@ export function WalletCounterpartyContext({
               className="muted"
               title="Inherited from your labels on the coins this transaction spends"
             >
-              Inherited: {inheritedSenders.length ? inheritedSenders.join(', ') : 'Unknown'}
+              Inherited:{' '}
+              {inheritedSenders.length ? (
+                <Private>{inheritedSenders.join(', ')}</Private>
+              ) : (
+                'Unknown'
+              )}
             </span>
           </dd>
         </div>
@@ -970,6 +994,8 @@ export function WalletCounterpartyList({
   onQueryChange: (query: string) => void;
   children?: ReactNode;
 }) {
+  const privacy = usePrivacyMode();
+  const revealText = usePrivateText(workspace);
   const [notice, setNotice] = useState('');
   const definitions = workspace.counterparties?.definitions ?? [];
   const matching = definitions.filter((item) =>
@@ -1011,11 +1037,11 @@ export function WalletCounterpartyList({
             </span>
             {notice && (
               <span role="status" className="wallet-review-notice">
-                {notice}
+                {revealText(notice)}
               </span>
             )}
           </div>
-          {matching.map((item) => (
+          {matching.map((item, index) => (
             <div
               className={`wallet-review-item wallet-review-record ${item.id === selectedId ? 'current' : ''}`}
               role="listitem"
@@ -1026,7 +1052,7 @@ export function WalletCounterpartyList({
                   <a
                     href="#wallet-record-detail"
                     className="wallet-row-link"
-                    aria-label={`${partyName(workspace, item)}${item.category ? ` · ${item.category}` : ''}`}
+                    aria-label={`${privacy ? `Counterparty ${index + 1}` : partyName(workspace, item)}${item.category ? ` · ${item.category}` : ''}`}
                     aria-current={item.id === selectedId ? 'true' : undefined}
                     onClick={(event) => event.preventDefault()}
                   >
@@ -1041,7 +1067,7 @@ export function WalletCounterpartyList({
                           {workspace.annotations.entities[counterpartyReference(item.id)].icon}
                         </span>
                       )}
-                      {partyName(workspace, item)}
+                      <Private>{partyName(workspace, item)}</Private>
                     </strong>
                     {item.category && <span className="wallet-row-label">{item.category}</span>}
                   </a>
@@ -1093,6 +1119,9 @@ function CounterpartyDetail({
   onShowRelatedTransactions,
   onRemoved,
 }: CounterpartyDetailProps) {
+  const reveal = usePrivate();
+  const privacy = usePrivacyMode();
+  const revealText = usePrivateText(workspace);
   const [notice, setNotice] = useState('');
   const [category, setCategory] = useState<string>();
   const categoryId = useId();
@@ -1201,11 +1230,13 @@ function CounterpartyDetail({
     const value = id.slice(id.indexOf(':') + 1);
     const identity = (
       <>
-        <code title={value}>
+        <code title={reveal(value)}>
           <ResponsiveIdentifier value={value} />
         </code>
         {workspace.annotations.entities[id]?.label && (
-          <span className="wallet-related-label">{workspace.annotations.entities[id].label}</span>
+          <span className="wallet-related-label">
+            <Private>{workspace.annotations.entities[id].label}</Private>
+          </span>
         )}
       </>
     );
@@ -1214,7 +1245,7 @@ function CounterpartyDetail({
         className="wallet-related-record-link"
         href="#wallet-record-detail"
         data-wallet-reference={id}
-        aria-label={value}
+        aria-label={privacy ? (id.startsWith('addr:') ? 'Open address' : 'Open record') : value}
         onClick={(event) => {
           event.preventDefault();
           onOpenRecord(id);
@@ -1227,7 +1258,7 @@ function CounterpartyDetail({
         <span className="wallet-related-record-link">{identity}</span>
         <button
           className="icon-button"
-          aria-label={`Show ${value} on graph`}
+          aria-label={`Show ${reveal(value)} on graph`}
           title="Show on graph"
           onClick={() => onShowInGraph(id)}
         >
@@ -1253,7 +1284,7 @@ function CounterpartyDetail({
             )}
           </div>
           <h2 className="wallet-item-title" tabIndex={-1}>
-            {partyName(workspace, party)}
+            <Private>{partyName(workspace, party)}</Private>
           </h2>
         </div>
         <div
@@ -1540,7 +1571,9 @@ function CounterpartyDetail({
           fallbackFocusSelector='[aria-label="Counterparty actions"]'
           onClose={() => setConfirmDelete(false)}
         >
-          <p>Remove {partyName(workspace, party)} and its associations?</p>
+          <p>
+            Remove <Private>{partyName(workspace, party)}</Private> and its associations?
+          </p>
           <div className="button-row">
             <button
               className="danger"
@@ -1560,7 +1593,7 @@ function CounterpartyDetail({
       )}
       {notice && (
         <span role="status" className="wallet-review-notice">
-          {notice}
+          {revealText(notice)}
         </span>
       )}
     </section>

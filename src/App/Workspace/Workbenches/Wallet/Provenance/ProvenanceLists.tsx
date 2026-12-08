@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { short } from '../../../../../Core/Formatting';
 import type { CSSProperties } from 'react';
 import { Amount } from '../../../../Controls/Display/Amount';
+import { Private } from '../../../../Controls/Display/Private';
+import { usePrivacyMode, usePrivate } from '../../../../privacyMode';
 import {
   ProvenanceMark,
   ProvenanceStatusBadge as StatusBadge,
@@ -78,6 +80,8 @@ export function CoinList({
   initialWalletId?: string;
 }) {
   const { workspace, result } = viewing;
+  const privacy = usePrivacyMode();
+  const reveal = usePrivate();
   const [group, setGroup] = useState<ProvenanceStatusGroup | 'all'>(initialGroup ?? 'all');
   const [walletId, setWalletId] = useState(initialWalletId ?? 'all');
   const [limit, setLimit] = useState(PAGE);
@@ -131,16 +135,16 @@ export function CoinList({
           }}
         >
           <option value="all">All wallets</option>
-          {workspace.wallets.definitions.map((wallet) => (
+          {workspace.wallets.definitions.map((wallet, index) => (
             <option key={wallet.id} value={wallet.id}>
-              {wallet.name}
+              {privacy ? `Wallet ${index + 1}` : wallet.name}
             </option>
           ))}
           {(workspace.annotations.ownWallets ?? [])
             .filter((decision) => decision.status === 'confirmed')
             .map((decision) => (
               <option key={decision.id} value={unknownWalletId(decision)}>
-                {walletNames(workspace, [unknownWalletId(decision)])}
+                {reveal(walletNames(workspace, [unknownWalletId(decision)]))}
               </option>
             ))}
         </select>
@@ -161,14 +165,16 @@ export function CoinList({
         <>
           <ol className="provenance-list">
             {shown.map((coin) => {
-              const label = `coin ${short(coin.transactionId)}:${coin.vout}`;
+              const label = `coin ${reveal(`${short(coin.transactionId)}:${coin.vout}`)}`;
               const loaded = result.outputs.has(coin.outputId);
               return (
                 <li key={coin.outputId} className="provenance-row" aria-label={label}>
                   <div className="provenance-row-summary">
                     <StatusBadge status={coin.status} />
                     <Amount value={coin.valueSats} as="strong" />
-                    <span className="muted">{walletNames(workspace, coin.walletIds)}</span>
+                    <span className="muted">
+                      <Private>{walletNames(workspace, coin.walletIds)}</Private>
+                    </span>
                     {coin.incomplete && (
                       <span
                         className="provenance-badge warning"
@@ -215,6 +221,7 @@ export function CoinList({
 
 export function CombinedList({ viewing }: { viewing: Viewing }) {
   const { workspace, result } = viewing;
+  const reveal = usePrivate();
   const [limit, setLimit] = useState(PAGE);
   const events = [...result.contaminationEvents].reverse();
   const disclosures = [...result.disclosureEvents].reverse();
@@ -228,7 +235,7 @@ export function CombinedList({ viewing }: { viewing: Viewing }) {
           {events.length > 0 && (
             <ol className="provenance-list" aria-label="KYC and noKYC combined">
               {shown.map((event, index) => {
-                const label = `transaction ${short(event.transactionId)}`;
+                const label = `transaction ${reveal(short(event.transactionId))}`;
                 return (
                   <li
                     key={`${event.transactionId}:${index}`}
@@ -239,14 +246,18 @@ export function CombinedList({ viewing }: { viewing: Viewing }) {
                       <span className="provenance-date">
                         {transactionDate(workspace, event.transactionId)}
                       </span>
-                      <code title={event.transactionId}>{short(event.transactionId)}</code>
-                      <span className="muted">{walletNames(workspace, event.walletIds)}</span>
+                      <code title={reveal(event.transactionId)}>
+                        <Private>{short(event.transactionId)}</Private>
+                      </code>
+                      <span className="muted">
+                        <Private>{walletNames(workspace, event.walletIds)}</Private>
+                      </span>
                       {event.bridge && (
                         <span className="provenance-badge">
                           {event.bridge.kind === 'link'
                             ? 'Through a link'
                             : `In ${event.bridge.counterpartyIds
-                                .map((id) => counterpartyName(workspace, id))
+                                .map((id) => reveal(counterpartyName(workspace, id)))
                                 .join(', ')}`}
                         </span>
                       )}
@@ -284,18 +295,20 @@ export function CombinedList({ viewing }: { viewing: Viewing }) {
               <h2 className="provenance-subheading">noKYC coins revealed to a KYC service</h2>
               <ol className="provenance-list" aria-label="noKYC coins revealed to a KYC service">
                 {disclosures.map((event) => {
-                  const label = `disclosure ${short(event.transactionId)}`;
+                  const label = `disclosure ${reveal(short(event.transactionId))}`;
                   return (
                     <li key={event.transactionId} className="provenance-row" aria-label={label}>
                       <div className="provenance-row-summary">
                         <span className="provenance-date">
                           {transactionDate(workspace, event.transactionId)}
                         </span>
-                        <code title={event.transactionId}>{short(event.transactionId)}</code>
+                        <code title={reveal(event.transactionId)}>
+                          <Private>{short(event.transactionId)}</Private>
+                        </code>
                         <span className="muted">
                           To{' '}
                           {event.counterpartyIds
-                            .map((id) => counterpartyName(workspace, id))
+                            .map((id) => reveal(counterpartyName(workspace, id)))
                             .join(', ')}
                         </span>
                         <OpenButtons
@@ -324,6 +337,7 @@ export function CombinedList({ viewing }: { viewing: Viewing }) {
 
 export function SourceList({ viewing }: { viewing: Viewing }) {
   const { workspace, result } = viewing;
+  const privacy = usePrivacyMode();
   const [limit, setLimit] = useState(PAGE);
   const held = useMemo(() => heldBySource(result.coins), [result.coins]);
   const trades = workspace.trades;
@@ -354,7 +368,7 @@ export function SourceList({ viewing }: { viewing: Viewing }) {
       ) : (
         <>
           <ol className="provenance-list">
-            {shown.map((source) => {
+            {shown.map((source, index) => {
               const total = held.get(source.id);
               const reached = source.reachedRecipientIds.map(
                 (id) => result.recipients.get(id)?.name ?? counterpartyName(workspace, id),
@@ -363,9 +377,15 @@ export function SourceList({ viewing }: { viewing: Viewing }) {
                 (id) => result.deposits.get(id)?.name ?? counterpartyName(workspace, id),
               );
               return (
-                <li key={source.id} className="provenance-row" aria-label={source.name}>
+                <li
+                  key={source.id}
+                  className="provenance-row"
+                  aria-label={privacy ? `Source ${index + 1}` : source.name}
+                >
                   <div className="provenance-row-summary">
-                    <strong>{source.name}</strong>
+                    <strong>
+                      <Private>{source.name}</Private>
+                    </strong>
                     {source.tags.length > 0 && <Names names={source.tags} max={4} />}
                     <span className="provenance-held">
                       {total ? (
@@ -383,7 +403,7 @@ export function SourceList({ viewing }: { viewing: Viewing }) {
                       <span className="provenance-field">
                         <span className="provenance-field-label">EUR paid</span>
                         <span>
-                          {euro(paid.get(source.id)!.amount)}{' '}
+                          <Private>{euro(paid.get(source.id)!.amount)}</Private>{' '}
                           <span className="small muted">
                             in {paid.get(source.id)!.count.toLocaleString()} recorded inflow
                             {paid.get(source.id)!.count === 1 ? '' : 's'}
@@ -395,7 +415,7 @@ export function SourceList({ viewing }: { viewing: Viewing }) {
                       <span className="provenance-field">
                         <span className="provenance-field-label">EUR received</span>
                         <span>
-                          {euro(received.get(source.id)!.amount)}{' '}
+                          <Private>{euro(received.get(source.id)!.amount)}</Private>{' '}
                           <span className="small muted">
                             in {received.get(source.id)!.count.toLocaleString()} recorded sale
                             {received.get(source.id)!.count === 1 ? '' : 's'}

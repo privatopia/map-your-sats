@@ -102,6 +102,7 @@ export function WalletWorkbench({ workspace }: { workspace: WorkspaceController 
         onRefresh={() => void walletDiscovery.run(wallet ?? activeWorkspace.wallets.definitions[0])}
         onRefreshAddressBalance={workspace.graph.address.actions.refreshBalance}
         onShowInGraph={(nodeId, utxo) => openWalletRecord(nodeId, utxo, 'show')}
+        onShowAddress={(address) => void workspace.graph.lookup.submit(address)}
         onIsolateInGraph={(nodeId, utxo) => openWalletRecord(nodeId, utxo, 'isolate')}
         onShowSelection={(ids, isolate) => {
           if (ids.length) openWalletRecord(ids[0], undefined, isolate ? 'isolate' : 'show', ids);

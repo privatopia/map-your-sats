@@ -1,16 +1,20 @@
 import { useMemo } from 'react';
 import { decodeOpReturn } from './opReturn';
 import { CopyButton } from '../CopyButton';
+import { usePrivate } from '../../privacyMode';
 import './op-return-data.css';
 
 /** Use outside a row button: this provides its own keyboard-accessible disclosure. */
 export function OpReturnData({ hex }: { hex?: string }) {
   const data = useMemo(() => decodeOpReturn(hex), [hex]);
+  const reveal = usePrivate();
   if (!data) return null;
   const preview = data.preview.replace(/^OP_RETURN(?:\s+|$)/, '') || '(empty data)';
   return (
     <details className="op-return-data">
-      <summary title={data.display || 'OP_RETURN with no data'}>{preview}</summary>
+      <summary title={data.display ? reveal(data.display) : 'OP_RETURN with no data'}>
+        {data.display ? reveal(preview) : preview}
+      </summary>
       <div className="op-return-body">
         <div className="op-return-heading">
           <small className="muted">
@@ -22,7 +26,7 @@ export function OpReturnData({ hex }: { hex?: string }) {
             <CopyButton value={data.display} label="Copy OP_RETURN data" />
           )}
         </div>
-        <pre tabIndex={0}>{data.display || '(empty data)'}</pre>
+        <pre tabIndex={0}>{data.display ? reveal(data.display) : '(empty data)'}</pre>
         {data.warning && <p className="small warning">{data.warning}</p>}
       </div>
     </details>

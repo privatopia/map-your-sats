@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { setLocale } from '../../../../i18n';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { headerFingerprint } from '../../../../../Core/Workspace/Trades/import/templateRecords';
 import { ImportTradesDialog } from './ImportTradesDialog';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setLocale('en');
+});
 
 const KRAKEN = `"txid","ordertxid","pair","time","type","ordertype","price","cost","fee","vol","margin","misc","ledgers"
 "TA1","OA1","XXBTZEUR","2024-01-15 14:30:00","buy","limit","40000","400.00","0.64","0.01","0","",""
@@ -22,6 +26,82 @@ function upload(text: string, name = 'export.csv') {
 }
 
 describe('ImportTradesDialog', () => {
+  it('lists skipped lines beyond the first preview page and leaves other assets out of the counts', async () => {
+    render(<ImportTradesDialog targets={targets} onConfirm={vi.fn()} onClose={() => {}} />);
+    const header = 'Datum;Typ;Währung;BTC vor Gebühr;Menge nach Bitcoin.de-Gebühr;Zu- / Abgang';
+    upload(
+      [
+        header,
+        ...Array<string>(500).fill('2024-03-20;Einzahlung;BTC;;;0.01'),
+        '2024-03-20;Kauf;BTC;;;-0.01',
+        '2024-03-20;Kauf;XRP;;;100',
+        '2024-03-20;Verkauf;XRP;;;-50',
+        '2024-03-20;Kauf;DOGE;;;10',
+        '2020-01-01;Registrierung;;;;',
+      ].join('\n'),
+    );
+    await screen.findByText('Why rows were skipped (1)');
+    const summary = screen.getByText(/rows chosen/);
+    expect(summary.textContent).toMatch(/^500 of 501 rows chosen/);
+    expect(summary.textContent).toMatch(/1 error$/);
+    expect(screen.getByText(/XRP \(2 rows\), DOGE \(1 row\)/).textContent).toMatch(/1 row$/);
+    act(() => setLocale('de'));
+    fireEvent.click(screen.getByText('Warum wurden Zeilen übersprungen? (1)'));
+    expect(screen.getByText('BTC-Betrag und Vorzeichen prüfen · CSV-Zeile 502')).toBeTruthy();
+    expect(screen.getByText(/XRP \(2 Zeilen\), DOGE \(1 Zeile\)/)).toBeTruthy();
+  });
+
+  it('reformats the open preview without translating imported values or losing the selection', async () => {
+    render(<ImportTradesDialog targets={targets} onConfirm={vi.fn()} onClose={() => {}} />);
+    upload(KRAKEN);
+    const amount = await screen.findByText('400.00 EUR');
+    const first = within(amount.closest('tr')!).getByRole('checkbox') as HTMLInputElement;
+    fireEvent.click(first);
+    try {
+      act(() => setLocale('de'));
+      const row = screen.getByText('400,00 EUR').closest('tr')!;
+      expect(within(row).getByRole('checkbox', { name: /Kauf vom 15.01.2024/ })).toBe(first);
+      expect(first.checked).toBe(false);
+      expect(within(row).getByText('TA1')).toBeTruthy();
+      expect(within(row).getByText('0,64 EUR')).toBeTruthy();
+    } finally {
+      act(() => setLocale('en'));
+    }
+  });
+
+  it('targets Bitvavo instead of the first venue, asks for settlement confirmation and masks the reported bank', async () => {
+    const confirm = vi.fn();
+    render(
+      <ImportTradesDialog
+        targets={[
+          { id: 'first', label: 'Bitcoin.de', kind: 'venue' },
+          { id: 'second', label: 'Bitvavo', kind: 'venue' },
+        ]}
+        onConfirm={confirm}
+        onClose={() => {}}
+      />,
+    );
+    upload(
+      [
+        'Timezone,Date,Time,Type,Currency,Amount,Quote Currency,Quote Price,Received / Paid Currency,Received / Paid Amount,Fee currency,Fee amount,Status,Transaction ID,Address',
+        'UTC,2025-02-01,12:00:00,deposit,EUR,20,,,,,,,Completed,D,DE00000000000000001234',
+        'UTC,2025-02-01,12:00:00,rebate,BTC,.0001,,,,,,,,R,',
+      ].join('\n'),
+    );
+    expect(((await screen.findByLabelText('Add to')) as HTMLSelectElement).value).toBe('second');
+    expect(screen.getByText('Bank ···· 1234')).toBeTruthy();
+    expect(screen.queryByText(/DE00000000000000001234/)).toBeNull();
+    expect((screen.getByRole('checkbox', { name: /rebate/i }) as HTMLInputElement).checked).toBe(
+      false,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    expect(confirm.mock.calls[0][0]).toMatchObject([
+      { kind: 'fiat-deposit', fiatAmount: 20, reportedBankLast4: '1234' },
+    ]);
+    expect(confirm.mock.calls[0][1].id).toBe('second');
+  });
+
   it('detects the venue, leaves duplicates out and hands the chosen drafts to the target', async () => {
     const onConfirm = vi.fn();
     const onClose = vi.fn();
@@ -47,8 +127,9 @@ describe('ImportTradesDialog', () => {
     const table = screen.getByRole('table');
     const rows = within(table).getAllByRole('checkbox');
     expect(rows.map((box) => (box as HTMLInputElement).checked)).toEqual([false, true]);
-    // The ETH row is listed as an error without a checkbox.
-    expect(within(table).getAllByRole('row')).toHaveLength(4);
+    // The ETH row is left out of the table and named in one line instead.
+    expect(within(table).getAllByRole('row')).toHaveLength(3);
+    expect(screen.getByText(/ETH \(1 row\)/)).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('Add to'), { target: { value: 'wallet-cold' } });
     fireEvent.click(screen.getByRole('button', { name: /^Import 1$/ }));
@@ -211,5 +292,25 @@ describe('ImportTradesDialog', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^Import 2$/ }));
     expect((await screen.findByRole('alert')).textContent).toContain('ledger is locked');
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('replaces a purchase entered for a sale only when asked, and keeps the imported buy chosen (13)', async () => {
+    const onConfirm = vi.fn();
+    render(
+      <ImportTradesDialog
+        targets={targets}
+        covering={[{ id: 'entered', sats: 1_000_000, coveredAt: '2024-06-01T10:00:00Z' }]}
+        onConfirm={onConfirm}
+        onClose={() => {}}
+      />,
+    );
+    upload(KRAKEN);
+    const row = (await screen.findByText('400.00 EUR')).closest('tr')!;
+    expect((within(row).getByRole('checkbox') as HTMLInputElement).checked).toBe(true);
+    const replace = screen.getByRole('checkbox', { name: /Replace the purchase entered/ });
+    fireEvent.click(replace);
+    fireEvent.click(screen.getByRole('button', { name: /^Import 2$/ }));
+    await waitFor(() => expect(onConfirm).toHaveBeenCalled());
+    expect(onConfirm.mock.calls[0][2]).toMatchObject({ replace: ['entered'] });
   });
 });

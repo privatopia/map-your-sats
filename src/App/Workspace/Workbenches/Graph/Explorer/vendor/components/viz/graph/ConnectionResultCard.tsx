@@ -4,6 +4,7 @@ import { useTranslation } from '../../../lib/i18n';
 import { SVG_COLORS } from '../shared/svgConstants';
 import type { ConnectionPath } from '../../../lib/graph/connection-search';
 import type { PathScore } from '../../../lib/graph/path-scoring';
+import { usePrivate } from '../../../../../../../../privacyMode';
 
 export type AddResult = { added: number; skipped: number };
 
@@ -32,6 +33,7 @@ const probColor = (p: number) =>
 
 export function ConnectionResultCard({ path, score, onAdd }: ConnectionResultCardProps) {
   const { t } = useTranslation();
+  const mask = usePrivate();
   const [added, setAdded] = useState<AddResult | null>(null);
   const [adding, setAdding] = useState(false);
   const byTxid = new Map(score.hops.map((h) => [h.txid, h]));
@@ -92,13 +94,13 @@ export function ConnectionResultCard({ path, score, onAdd }: ConnectionResultCar
               )}
               <li
                 className={`cgx-hop${shift}`}
-                title={s ? `${hop.txid} - ${pct(s.probability)}` : hop.txid}
+                title={s ? `${mask(hop.txid)} - ${pct(s.probability)}` : mask(hop.txid)}
               >
                 <span
                   className={`cgx-hop__id${atPivot ? ' cgx-hop__id--pivot' : ''}`}
                   style={{ borderColor: s ? probColor(s.probability) : undefined }}
                 >
-                  {hop.txid.slice(0, 6)}
+                  {mask(hop.txid.slice(0, 6))}
                 </span>
                 {s && <span className="cgx-hop__pct">{pct(s.probability)}</span>}
               </li>

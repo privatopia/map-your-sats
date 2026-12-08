@@ -50,6 +50,8 @@ export interface WalletWorkbenchContext {
     | 'setRefreshIntervalSeconds'
   >;
   onShowInGraph: (nodeId: string, utxo?: WalletUtxoRecord) => void;
+  /** Opens any address, including one outside imported wallets, in the Transaction view. */
+  onShowAddress?: (address: string) => void;
   onIsolateInGraph: (nodeId: string, utxo?: WalletUtxoRecord) => void;
   onShowSelection: (ids: string[], isolate: boolean) => void;
   onInspect: (nodeId: string, utxo?: WalletUtxoRecord) => void;

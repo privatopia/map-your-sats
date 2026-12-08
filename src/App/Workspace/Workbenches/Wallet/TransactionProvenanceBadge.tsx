@@ -1,6 +1,7 @@
 import { transactionProvenanceStatus } from '../../../../Core/Workspace/Provenance/provenance';
 import { provenanceAttention } from '../../../../Core/Workspace/Provenance/attention';
 import { AttentionMark } from '../../../Controls/Display/AttentionMark';
+import { usePrivateText } from '../../../Controls/Display/usePrivateText';
 import type { Workspace } from '../../../../Core/Workspace/workspace';
 import { ProvenanceStatusBadge } from '../../../Controls/Display/ProvenanceStatusBadge';
 import {
@@ -41,12 +42,13 @@ export function TransactionAttentionMarks({
   txid: string;
 }) {
   const result = useWorkspaceProvenance(workspace, true);
+  const revealText = usePrivateText(workspace);
   const items = result ? provenanceAttention(result).byTransaction.get(txid) : undefined;
   if (!items?.length) return null;
   return (['question', 'warning'] as const).map((kind) => {
     const labels = items.filter((item) => item.kind === kind).map((item) => item.label);
     return labels.length ? (
-      <AttentionMark key={kind} kind={kind} label={labels.join('. ')} />
+      <AttentionMark key={kind} kind={kind} label={revealText(labels.join('. '))} />
     ) : null;
   });
 }

@@ -7,7 +7,7 @@ import {
   rpc,
 } from '../../../src/Core/ChainData/api';
 import { createWorkspace } from '../../../src/Core/Workspace/createWorkspace';
-import type { Network } from '../../../src/Core/Bitcoin';
+import { outputScriptAddress, type Network } from '../../../src/Core/Bitcoin';
 import type { Transaction } from '../../../src/Core/ChainData';
 
 const id = (number: number) => number.toString(16).padStart(64, '0');
@@ -69,6 +69,35 @@ describe('explicit Bitcoin network transport', () => {
     await expect(backendStatus('mainnet')).rejects.toThrow('different Bitcoin network');
     fetch.mockResolvedValueOnce(response({ network: 'mainnet', connected: 'yes', height: -1 }));
     await expect(backendStatus('mainnet')).rejects.toThrow('invalid network status');
+  });
+
+  it('reports a categorised upstream failure in the status without the backend text', async () => {
+    const codes = [
+      'upstream_tls_failed',
+      'upstream_unreachable',
+      'upstream_timeout',
+      'upstream_protocol_error',
+    ];
+    const status = async (code?: string) => {
+      const payload = { network: 'mainnet', connected: false, error: 'private backend text', code };
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => response(payload)),
+      );
+      return backendStatus('mainnet');
+    };
+    const errors = [];
+    for (const code of codes) {
+      const result = await status(code);
+      expect(result).toMatchObject({ network: 'mainnet', connected: false });
+      expect(result).not.toHaveProperty('code');
+      expect(result.error).toBeTruthy();
+      expect(result.error).not.toContain('private');
+      errors.push(result.error);
+    }
+    expect(new Set(errors).size).toBe(codes.length);
+    // Other codes keep the bounded backend message.
+    expect((await status('core_spender_unavailable')).error).toBe('private backend text');
   });
 
   it('rejects a missing or unsupported request network before sending anything', async () => {
@@ -171,7 +200,7 @@ describe('explicit Bitcoin network transport', () => {
   it('keeps concurrent spending scans bounded and isolated even when both chains use the same script hash and IDs', async () => {
     const active = { mainnet: 0, testnet4: 0 };
     const peak = { mainnet: 0, testnet4: 0 };
-    const calls: { network: Network; method: string }[] = [];
+    const calls: { network: Network; method: string; params: string[] }[] = [];
     vi.stubGlobal(
       'fetch',
       vi.fn(async (_url: string, init: RequestInit) => {
@@ -200,6 +229,7 @@ describe('explicit Bitcoin network transport', () => {
       }),
     );
     const funding = transaction(id(1));
+    funding.vout[0].scriptPubKey.hex = '0014' + '02'.repeat(20);
     const scan = (network: Network) => {
       const workspace = createWorkspace(`Public ${network} fixture`, network);
       workspace.chainData.transactions[funding.txid] = funding;
@@ -215,6 +245,11 @@ describe('explicit Bitcoin network transport', () => {
     expect(mainnet.transactions.every((tx) => tx.vout[0].value === 1)).toBe(true);
     expect(testnet.transactions.every((tx) => tx.vout[0].value === 2)).toBe(true);
     for (const network of ['mainnet', 'testnet4'] as const) {
+      const history = calls.find(
+        (call) => call.network === network && call.method === 'blockchain.scripthash.get_history',
+      );
+      expect(history?.params[1]).toBe(outputScriptAddress(funding.vout[0], network));
+      expect(history?.params[1]).toBeTruthy();
       expect(peak[network]).toBeGreaterThan(1);
       expect(peak[network]).toBeLessThanOrEqual(4);
       expect(

@@ -258,10 +258,11 @@ configured concurrency and queue depth. Host and Origin are validated against
 loopback or `CORS_ALLOW_ORIGINS`. None of this is authentication: the deployment
 model is one trusted user. See [deployment.md](deployment.md).
 
-### Decision: historical prices from the user's own mempool
+### Historical market prices
 
-The owner accepted fetching fiat prices from their own mempool instance. A network
-file may set `MAPYOURSATS_MEMPOOL_URL`; `GET /api/prices?network=&currency=` then
+Prices use the network's own mempool instance by default. Setting `MAPYOURSATS_PRICE_PROVIDER=mempool.space` in the network file routes market data to the fixed public HTTPS endpoint, independently of chain services. The server identifies this source in the price response header so it can be retained with the encrypted series.
+
+The route `GET /api/prices?network=&currency=`
 proxies `GET /api/v1/historical-price?currency=` without a timestamp. One request
 returns the whole series, so the backend never learns which dates the user traded
 on, and no per-trade lookups exist. The route is read-only, validates network and
@@ -278,9 +279,12 @@ state.
 
 The browser owns parsing and use (`Core/Workspace/Trades/prices/`). It reduces the
 mempool JSON, a Kraken OHLCVT CSV, or a plain `date,price` CSV to one ascending
-series of integer cents, keeping the last point per UTC day. `priceAt` returns the
-nearest earlier point and labels its resolution from the spacing around it (EUR
-older than about two years is weekly in mempool). The series is cached in the
+series of integer cents, keeping the last point per UTC hour. `priceAt` interpolates
+between the points around the requested moment and labels its resolution from their
+spacing (EUR older than about two years is weekly in mempool). The ledger derives a
+premium only from hourly points at a trade's own time: a trade recorded with only a
+date gets the average of its civil day in Germany as its market price, and coarser
+points give a market price without a premium. The series is cached in the
 encrypted workspace under `view.prices` with its own version; presentation writes
 carry through Undo and Redo, a malformed or newer cache is dropped on load rather
 than blocking the workspace, and old workspaces load without it. Refreshing is an
@@ -334,6 +338,27 @@ Electrum history. Nothing is cached server-side. `fetchIndexedSpenders`
 validates exact outpoint correspondence and candidate transactions before they
 join the graph; a missing spender is never evidence of an unspent output. See
 [spender-index.md](spender-index.md).
+
+The mainnet Electrum chain source (`server/electrumChain.ts`) answers the same
+`gettxspendingprevout` shape without Core, and discovery advertises it like the
+opt-in, which that mode forbids. Each funding transaction is answered from the
+verified mempool instance's `/api/tx/:txid/outspends`; when mempool's identity
+check, request or reply fails, a bounded search of the output script's Electrum
+history takes over. `listunspent` limits that search: a listed output can only
+have a mempool spender. One request covers up to 50 funding transactions and
+100 candidate downloads, four funding transactions at a time; beyond that it
+fails with `spender_search_limit`, and an output neither source can resolve fails
+the request rather than reading as unspent. Downloads and headers are shared
+only within one request. The source holds a matching mempool genesis for 60
+seconds so one identity probe does not gate every read; Electrum's genesis is
+checked on its socket before each call. There is no cooldown, and nothing else
+is retained.
+
+Upstream transport failures map to typed codes from the Node or undici error
+code alone: `upstream_tls_failed`, `upstream_unreachable`, `upstream_timeout`
+and `upstream_protocol_error` (an answer with the wrong protocol or identity).
+The upstream message, host and URL never leave the server. The browser maps
+these codes to the operation that failed and its consequence.
 
 ## Chain data in the browser
 
@@ -552,7 +577,17 @@ request on lock. There is no resolved-transaction cache or TTL.
 ## Graph
 
 The Graph workbench is Flow in the centre, Entities, Tags and Wallets on the
-left, and the Inspector and Scan on the right.
+left, and the Inspector and Scan on the right. The address list groups imported BTC movements from the trade records by network-validated script and uses the existing wallet-script and loaded address history indexes. CSV associations stay outside chain membership, routing evidence and FIFO. Opening Flow with both
+booking directions and a live session starts a scoped endpoint lookup, then the existing connection
+scanner searches upstream between exact outpoints. The browser checks each spending input before
+displaying a route. Results are transient until a user opens their transaction evidence in Flow.
+Aborting, editing relevant bookings, changing networks or ending a session invalidates pending work.
+Each booking is checked against the transaction data available for its address. A single confirmed
+candidate in a partially retrieved history remains visible for inspection. A route requires a unique
+output at each end, and the result records whether a pair of endpoints was actually checked.
+Bitcoin.de booking references narrow the transaction candidates only when the address history
+corroborates the reference. The node-enabled backend validates the optional address against the
+requested script hash before using it for paginated history on its configured mempool instance.
 
 ### Decision: the transaction flow panel was removed
 
@@ -665,7 +700,7 @@ Flow is the 2D transaction explorer from am-i-exposed (MIT), vendored under
   handoff) centres the explorer on it once laid out; a focus request on the
   current selection reaches the explorer as `rootRequest`, and a single root
   rebuilt by such a request opens in the sidebar.
-- **Timeline only.** Flow lays transactions out as a time graph: block
+- **Flow layouts.** Timeline lays transactions out as a time graph: block
   order from left to right, one lane per workspace wallet, an In band above and
   an Out band below, sub-rows instead of overlapping boxes and edges routed
   between boxes. Lane membership is workspace knowledge, so the host supplies it
@@ -674,9 +709,9 @@ Flow is the 2D transaction explorer from am-i-exposed (MIT), vendored under
   inputs), a pure inflow in the receiving wallet's lane, and gives each
   confirmed unknown wallet a lane after the wallets. The explorer stays
   generic: it only places the ids it is given and works out the outside bands
-  from the graph. The upstream column layouts (by expansion depth or by block)
-  were removed: their boxes overlapped and they added nothing the timeline
-  lacks.
+  from the graph. Compact uses the earlier columns by expansion depth for one root
+  and by block for multiple roots. Switching changes node placement and framing, sharing
+  the current transaction graph and keeping dragged positions separate for each layout.
 - **Bands and chips.** Sources and destinations are workspace knowledge too,
   so the host supplies them per transaction (`endpoints`): labelled senders and
   recipients become chips in the In and Out bands, unknown ones in their "?"
@@ -1043,19 +1078,28 @@ derived from trades plus the pool, counting a linked movement once.
 `ledger.ts` derives the rows; "?" (`issues`) means missing information and
 "!" (`warnings`) a contradiction, matching the app's markers. Matching
 (`tradeMatching.ts`) only suggests: reported txid, then address, then amount
-(optionally less the BTC fee) within -1 h to +72 h. `computeLots` (`lots.ts`)
-is a pure FIFO and Austrian moving-average engine after rp2's method, with a
-queue per venue account and one for all own wallets, so internal moves keep
-acquisition dates; `ledgerLots.ts` feeds it trades, uncovered pool movements,
-and unrecorded inflows and payments with unknown cost or proceeds so sales
-consume what the wallets really held. Unknown cost basis stays `undefined`.
+(optionally less the BTC fee) within -1 h to +72 h. German FIFO
+(`pooledFifo.ts`) runs over one pool for all bitcoin from the recorded buys,
+sells, BTC credits and BTC fees; deposits and withdrawals are ignored unless a
+withdrawal is marked `sentToSomeoneElse` (a disposal at the market price), and
+same-time bookings keep their import order. Deposits, withdrawals and their
+BTC fees never enter it. Questions never block the result: a booking without a
+EUR value uses the market price until the user confirms or enters a value, and
+sats sold beyond the recorded purchases cost 0 within one year until the user
+enters the purchase or accepts cost 0. The moving average uses `computeLots` (`lots.ts`), an Austrian
+moving-average engine after rp2's method with a pool per venue account and one
+for the wallets; `ledgerLots.ts` feeds it trades, uncovered pool movements and
+unrecorded inflows and payments with unknown cost or proceeds. Unknown cost
+basis stays `undefined`.
 The one-year flag counts by calendar (sold after the first anniversary).
 Prices are an optional `priceAt(date)` input to the ledger, totals and charts;
 the workbench builds it from the cached EUR series in `view.prices`
 (`seriesPriceAt`), and a price implied by an entered premium wins, as in
 `resolvePrice`. Refreshing or importing prices stores a series with
 `withPriceSeries` outside the undo history, since it is disposable public
-data. The Import CSV dialog hands reviewed drafts to `addTradeDrafts`, one
+data. The collapsed **Trades overview** and **Tax** sections are presentation in
+`view.trades.collapsed`, optional within version 9 and also written outside the
+undo history. The Import CSV dialog hands reviewed drafts to `addTradeDrafts`, one
 undo step; `findDuplicates` (`import/registry.ts`) is the only duplicate rule,
 used by the preview against `ledgerTradeIdentities` and by `addTradeDrafts`,
 which keeps duplicates the user chose in the review and reports rejected rows.
@@ -1065,9 +1109,18 @@ plain SVG with `@visx/text`; no dependency was added.
 
 **Consequences.** The workbench state other than the cost basis method is
 session-only and reopens in Wallet, like Provenance. Exports are plain text,
-warned as unencrypted, and never contain IBAN digits. Per-wallet FIFO queues
-(rather than one queue for all own wallets), Austrian old holdings and
-mining-fee consumption on internal moves are not modelled.
+warned as unencrypted, and never contain IBAN digits. German FIFO reports allocate sale proceeds to acquisition lots, group by Berlin civil year, and carry unresolved ledger items into affected years. The sales list starts from dated ledger entries and joins the FIFO slices by sale ID,
+so skipped bookings remain visible. An explicit or uniquely matched venue transfer travels with the
+quantity moved through the lot queue. This keeps the statement references attached
+to the correct portion when one purchase is split across locations. Annual totals,
+sale details and transfer paths are derived from the workspace. Automatic matches are recalculated from the statement evidence. A user can exclude a booking from matching. Unknown deposit origins and credit bases follow the consumed lot into its disposal year. Austrian old holdings are not modelled.
+
+An imported debit can include a recorded BTC fee. A uniquely matched deposit determines
+the principal used by the ledger while the original withdrawal and fee remain available
+for inspection. Amount and time alone supply a suggestion that the user can confirm.
+For an isolated ambiguity in FIFO order, the report compares both admissible orders
+for the connected inventory. It tracks uncertainty in an individual sale even when both
+orders give the same annual holding-period totals.
 
 ### Black boxes (decision record)
 
@@ -1469,3 +1522,32 @@ shows Flow and its entities).
 None of this establishes visual usability, live upstream health, complete
 wallet coverage or mobile performance. Those need explicitly scoped browser QA
 and read-only checks against real services (`npm run test:live`).
+
+## German FIFO over one pool
+
+**Decision.** German FIFO runs over one pool for all bitcoin, and its questions
+never block the result. Per-wallet and per-account queues needed the user to trace every
+deposit to its source withdrawal and to confirm booking orders; for private
+holdings that effort rarely changes the result and blocked the report. The pool
+takes only buys, sells, BTC credits and BTC fees from the imports; a withdrawal
+counts only when the user marks it `sentToSomeoneElse` (a per-trade field on
+the version 9 record, optional, so no version bump or migration), and a
+rejected address decision counts the same way unless the trade says otherwise:
+`true` is sent to someone else, `false` keeps it the user's over that decision,
+and only an absent field falls back to it. The Buys & sells checkbox shows the
+effective state and writes `true` or `false`. A buy, sell or BTC credit without
+a EUR value is a question; the calculation uses the market price meanwhile and
+marks the affected years. The answer is stored on the trade with an optional
+`fiatAmountSource` (no version bump), which freezes the value for the tax record
+when the price series changes. A sale beyond the recorded purchases is a warning
+with a question; the answer is a manual buy (`source: 'manual'`) or the optional
+`uncoveredAcknowledged` on the sale. Deposits and withdrawals play no role,
+including their BTC fees and separate fee bookings for them. A separate fee
+booking counts only as a trade's own fee, tied by the trade's account and exact
+time or by its reference; one tied to no buy, sell or credit is left out with an
+`unlinked-fee` note, since the pool counts no fee beyond the trades' own.
+Ties keep the position in `trades.entries`, which is the import order. Gaps are
+resolved conservatively and listed as notes. The earlier exchange history
+declaration (`exchangeHistoryDeclaration`) and deposit funding answers
+(`depositFunding`) still parse so older workspaces load. Nothing reads them, and
+saves keep them unchanged so earlier answers are not lost.

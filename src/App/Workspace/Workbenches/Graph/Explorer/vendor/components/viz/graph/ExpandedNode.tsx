@@ -5,6 +5,7 @@ import { useTranslation } from '../../../lib/i18n';
 import { SVG_COLORS } from '../shared/svgConstants';
 import { formatSats } from '../../../lib/format';
 import { truncateId } from '../../../lib/constants';
+import { usePrivate } from '../../../../../../../../privacyMode';
 import { PORT_COL_W, PORT_H, EXPANDED_HEADER_H } from './constants';
 import {
   buildInputPorts,
@@ -65,6 +66,7 @@ export const ExpandedNode = memo(function ExpandedNode({
   followBlocked,
 }: ExpandedNodeProps) {
   const { t } = useTranslation();
+  const mask = usePrivate();
   const color = strokeColor ?? getNodeColor(node, heatScore);
   const totalValue = node.tx.vout.reduce((s, o) => s + o.value, 0);
 
@@ -208,7 +210,7 @@ export const ExpandedNode = memo(function ExpandedNode({
         fontFamily="monospace"
         textAnchor="middle"
       >
-        {truncateId(node.txid, 10)}
+        {mask(truncateId(node.txid, 10))}
       </Text>
       <Text
         x={node.x + node.width / 2}
@@ -217,7 +219,12 @@ export const ExpandedNode = memo(function ExpandedNode({
         fill={SVG_COLORS.muted}
         textAnchor="middle"
       >
-        {`${node.inputCount}in / ${node.outputCount}out - ${formatSats(totalValue)}`}
+        {t('graph.node.summary', {
+          inputs: node.inputCount,
+          outputs: node.outputCount,
+          amount: mask(formatSats(totalValue)),
+          defaultValue: '{{inputs}}in / {{outputs}}out - {{amount}}',
+        })}
       </Text>
 
       {/* Separator line under header */}

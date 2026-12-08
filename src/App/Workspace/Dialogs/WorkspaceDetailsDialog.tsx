@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { useState } from 'react';
 import type { Workspace } from '../../../Core/Workspace/workspace';
 import { Modal } from '../../Dialogs/Modal';
@@ -11,12 +12,13 @@ export function WorkspaceDetailsDialog({
   onSave: (name: string, description: string) => void;
   onClose: () => void;
 }) {
+  const t = useTranslation();
   const [name, setName] = useState(workspace.name);
   return (
-    <Modal title="Workspace details" onClose={onClose}>
+    <Modal title={t('Workspace details')} onClose={onClose}>
       <div className="stack">
         <label>
-          Name (public)
+          {t('Name (public)')}{' '}
           <input
             required
             maxLength={100}
@@ -28,14 +30,16 @@ export function WorkspaceDetailsDialog({
             }}
           />
         </label>
-        <p className="small muted">Visible even while locked. Changes save automatically.</p>
+        <p className="small muted">{t('Visible even while locked. Changes save automatically.')}</p>
         {!name.trim() && (
-          <p role="alert">A name is required. The previous name is kept until you enter one.</p>
+          <p role="alert">
+            {t('A name is required. The previous name is kept until you enter one.')}
+          </p>
         )}
         <label>
-          Description (encrypted, optional)
+          {t('Description (encrypted, optional)')}{' '}
           <textarea
-            aria-label="Workspace description"
+            aria-label={t('Workspace description')}
             maxLength={10000}
             rows={4}
             value={workspace.description ?? ''}
@@ -43,7 +47,7 @@ export function WorkspaceDetailsDialog({
           />
         </label>
         <button className="primary" type="button" onClick={onClose}>
-          Done
+          {t('Done')}
         </button>
       </div>
     </Modal>

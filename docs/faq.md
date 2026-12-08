@@ -101,7 +101,7 @@ Server settings carry over too; see
 
 Only what your node needs to answer: the addresses (as script hashes) and
 transactions you look up go to your own Bitcoin Core and Electrum server, and
-price requests go to your own mempool instance if you set one up. Your keys,
+market-price requests go to the configured price provider. The laptop price package requests the full EUR history from mempool.space, which sees the server IP and the currency. Your keys,
 labels and trades stay encrypted in your browser. The browser-only version
 sends nothing at all. See [Privacy and threat model](privacy.md).
 

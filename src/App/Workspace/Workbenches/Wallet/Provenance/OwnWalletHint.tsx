@@ -5,6 +5,7 @@ import {
   confirmOwnWallet,
   type OwnWalletConfirming,
 } from '../../ownWalletSuggestions';
+import { usePrivate } from '../../../../privacyMode';
 
 /** One-click confirmation on a worklist row a suggestion explains. */
 export function OwnWalletHint({
@@ -18,6 +19,7 @@ export function OwnWalletHint({
   };
   txid: string;
 }) {
+  const reveal = usePrivate();
   const cluster = editing.possible?.byTransaction.get(txid);
   if (!cluster) return null;
   return (
@@ -26,7 +28,7 @@ export function OwnWalletHint({
       <ConfidenceBadge score={cluster.score} />
       <button
         disabled={!editing.active || editing.busy}
-        aria-label={`This is mine: ${cluster.addresses.map((address) => short(address)).join(', ')}`}
+        aria-label={`This is mine: ${cluster.addresses.map((address) => reveal(short(address))).join(', ')}`}
         onClick={() => confirmOwnWallet(editing, cluster)}
       >
         This is mine

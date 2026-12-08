@@ -1,6 +1,8 @@
+import { useTranslation } from './i18n';
 import { X } from 'lucide-react';
 import { addressToScriptHash, type Network } from '../Core/Bitcoin';
 import type { useAppState } from './useAppState';
+import { usePrivate } from './privacyMode';
 import type { WorkspaceController } from './Workspace/useWorkspace';
 
 interface DeepLinkBannerProps {
@@ -27,19 +29,21 @@ function isAddressForNetwork(ref: string, network: Network) {
  * banner is the only remaining holder of the reference.
  */
 export function DeepLinkBanner({ app, workspace }: DeepLinkBannerProps) {
+  const t = useTranslation();
+  const reveal = usePrivate();
   const ref = app.deepLinkRef;
   if (!ref) return null;
   const addToGraph = async () => {
     if (!app.activeWorkspace) {
       app.setNotice(
-        'Open or create a workspace first, then add the linked reference from the banner.',
+        t('Open or create a workspace first, then add the linked reference from the banner.'),
       );
       return;
     }
     const valid =
       /^[0-9a-f]{64}(:\d+)?$/i.test(ref) || isAddressForNetwork(ref, app.activeWorkspace.network);
     if (!valid) {
-      app.setNotice('The link does not contain a valid transaction ID, output, or address.');
+      app.setNotice(t('The link does not contain a valid transaction ID, output, or address.'));
       return;
     }
     if (await workspace.graph.lookup.submit(ref))
@@ -47,20 +51,20 @@ export function DeepLinkBanner({ app, workspace }: DeepLinkBannerProps) {
   };
   return (
     <div className="deep-link-banner" data-testid="deep-link-banner" role="status">
-      <span className="deep-link-banner-label">Linked lookup</span>
+      <span className="deep-link-banner-label">{t('Linked lookup')}</span>
       <button
         type="button"
         className="deep-link-banner-ref mono"
         data-testid="deep-link-banner-ref"
-        title={`Add ${ref} to the graph`}
+        title={t('Add {ref} to the graph', { ref: reveal(ref) })}
         onClick={() => void addToGraph()}
       >
-        {compactReference(ref)}
+        {reveal(compactReference(ref))}
       </button>
       <button
         type="button"
         className="icon-button"
-        aria-label="Dismiss linked lookup"
+        aria-label={t('Dismiss linked lookup')}
         onClick={() => app.setDeepLinkRef(undefined)}
       >
         <X size={15} />

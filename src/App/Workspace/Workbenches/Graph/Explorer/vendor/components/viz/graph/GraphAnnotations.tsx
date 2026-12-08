@@ -1,5 +1,6 @@
 // Adapted from am-i-exposed (https://github.com/Copexit/am-i-exposed) @ 39c7992. MIT License, Copyright (c) 2026 Copexit.
 import { useTranslation } from '../../../lib/i18n';
+import { usePrivate } from '../../../../../../../../privacyMode';
 import { Text } from '@visx/text';
 import type { GraphAnnotation } from '../../../lib/graph/annotation-types';
 import type { ViewTransform } from './types';
@@ -31,6 +32,7 @@ export function GraphAnnotations({
   onDelete,
 }: GraphAnnotationsProps) {
   const { t } = useTranslation();
+  const mask = usePrivate();
   useTheme(); // re-render on theme change: note colors follow the surfaces
   // ─── Annotation colors, resolved for the applied theme ────────
   const ANNOTATION_ACCENT = annotationColor(); // amber (selection, shapes, labels)
@@ -232,7 +234,7 @@ export function GraphAnnotations({
                 fill={NOTE_TEXT}
                 width={w - NOTE_PAD * 2}
               >
-                {a.title ||
+                {(a.title && mask(a.title)) ||
                   (annotateMode
                     ? t('graph.annotation.doubleClickToEdit', {
                         defaultValue: 'Double-click to edit',
@@ -248,7 +250,7 @@ export function GraphAnnotations({
                   fillOpacity={0.6}
                   width={w - NOTE_PAD * 2}
                 >
-                  {a.body.length > 80 ? a.body.slice(0, 80) + '...' : a.body}
+                  {mask(a.body.length > 80 ? a.body.slice(0, 80) + '...' : a.body)}
                 </Text>
               )}
             </>
@@ -285,7 +287,7 @@ export function GraphAnnotations({
               textAnchor="middle"
               width={w - NOTE_PAD * 2}
             >
-              {a.title}
+              {mask(a.title)}
             </Text>
           ) : null}
         </>
@@ -317,7 +319,7 @@ export function GraphAnnotations({
               textAnchor="middle"
               width={r * 1.4}
             >
-              {a.title}
+              {mask(a.title)}
             </Text>
           ) : null}
         </>

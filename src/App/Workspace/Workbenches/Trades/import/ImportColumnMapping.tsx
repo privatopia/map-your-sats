@@ -1,3 +1,5 @@
+import { useTranslation } from '../../../../i18n';
+import { useTradesFormat } from '../useTradesFormat';
 import type { FiatCurrency } from '../../../../../Core/Workspace/Trades/tradeDraft';
 import { TRADE_FIAT_CURRENCIES } from '../../../../../Core/Workspace/Trades/import/amounts';
 import type { DateOrder } from '../../../../../Core/Workspace/Trades/import/dates';
@@ -20,6 +22,13 @@ export const KIND_CHOICE_LABELS: Record<KindChoice, string> = {
   withdrawal: 'Withdrawal',
   deposit: 'Deposit',
   fee: 'Fee',
+  'affiliate-credit': 'BTC affiliate credit',
+  'rebate-credit': 'BTC rebate',
+  'fiat-deposit': 'Fiat deposit',
+  'fiat-withdrawal': 'Fiat withdrawal',
+  'fiat-affiliate': 'Fiat affiliate credit',
+  'fiat-rebate': 'Fiat rebate',
+
   'buy-sell': 'Buy or sell, by sign',
   'deposit-withdrawal': 'Deposit or withdrawal, by sign',
   ignore: 'Ignore',
@@ -56,14 +65,17 @@ export function ImportColumnsTable({
   mapping: ColumnMapping;
   onChange: (mapping: ColumnMapping) => void;
 }) {
+  const t = useTranslation();
+  // A file without a header row names its columns by the first row's values.
+  const { privateText } = useTradesFormat();
   return (
     <div className="trade-import-columns-wrap">
       <table className="trade-import-columns">
         <thead>
           <tr>
-            <th scope="col">Column</th>
-            <th scope="col">Sample values</th>
-            <th scope="col">Maps to</th>
+            <th scope="col">{t('Column')}</th>
+            <th scope="col">{t('Sample values')}</th>
+            <th scope="col">{t('Maps to')}</th>
           </tr>
         </thead>
         <tbody>
@@ -72,14 +84,18 @@ export function ImportColumnsTable({
             return (
               <tr key={header} className={field ? undefined : 'is-unmapped'}>
                 <th scope="row" className="mono">
-                  {header}
+                  {privateText(header)}
                 </th>
-                <td className="trade-import-samples" title={samples.join('\n')}>
-                  {samples.length ? samples.join(' · ') : <span className="muted">empty</span>}
+                <td className="trade-import-samples" title={privateText(samples.join('\n'))}>
+                  {samples.length ? (
+                    privateText(samples.join(' · '))
+                  ) : (
+                    <span className="muted">{t('empty')}</span>
+                  )}
                 </td>
                 <td>
                   <select
-                    aria-label={`Field for column ${header}`}
+                    aria-label={t('Field for column {header}', { header: privateText(header) })}
                     value={field ?? ''}
                     onChange={(event) =>
                       onChange(
@@ -91,10 +107,10 @@ export function ImportColumnsTable({
                       )
                     }
                   >
-                    <option value="">Ignore</option>
+                    <option value="">{t('Ignore')}</option>
                     {MAPPED_COLUMN_FIELDS.map((entry) => (
                       <option key={entry.field} value={entry.field}>
-                        {entry.label}
+                        {t(entry.label)}
                       </option>
                     ))}
                   </select>
@@ -118,12 +134,13 @@ export function ImportFormatFields({
   detectedDateOrder?: DateOrder;
   onChange: (change: Partial<ColumnMapping>) => void;
 }) {
+  const t = useTranslation();
   const zone = mapping.timeZone ?? 'UTC';
   return (
     <div className="trade-import-formats">
       {!mapping.kind && (
         <label>
-          Type
+          {t('Type')}
           <select
             value={mapping.fixedKind ?? 'buy'}
             onChange={(event) =>
@@ -132,14 +149,14 @@ export function ImportFormatFields({
           >
             {FIXED_KINDS.map((choice) => (
               <option key={choice.value} value={choice.value}>
-                {choice.label}
+                {t(choice.label)}
               </option>
             ))}
           </select>
         </label>
       )}
       <label>
-        BTC unit
+        {t('BTC unit')}
         <select
           value={mapping.unit ?? 'btc'}
           onChange={(event) => onChange({ unit: event.target.value as AmountUnit })}
@@ -150,32 +167,32 @@ export function ImportFormatFields({
         </select>
       </label>
       <label>
-        Numbers
+        {t('Numbers')}
         <select
           value={mapping.decimal}
           onChange={(event) =>
             onChange({ decimal: event.target.value as ColumnMapping['decimal'] })
           }
         >
-          <option value="auto">Detect</option>
-          <option value=".">Decimal point (1,234.56)</option>
-          <option value=",">Decimal comma (1.234,56)</option>
+          <option value="auto">{t('Detect')}</option>
+          <option value=".">{t('Decimal point (1,234.56)')}</option>
+          <option value=",">{t('Decimal comma (1.234,56)')}</option>
         </select>
       </label>
       <label>
-        Negative amounts
+        {t('Negative amounts')}
         <select
           value={mapping.sign ?? 'outflow'}
           onChange={(event) =>
             onChange({ sign: event.target.value as NonNullable<ColumnMapping['sign']> })
           }
         >
-          <option value="outflow">Mean an outflow</option>
-          <option value="ignore">Carry no meaning</option>
+          <option value="outflow">{t('Mean an outflow')}</option>
+          <option value="ignore">{t('Carry no meaning')}</option>
         </select>
       </label>
       <label>
-        Dates
+        {t('Dates')}
         <select
           value={mapping.dateOrder ?? ''}
           onChange={(event) =>
@@ -186,17 +203,18 @@ export function ImportFormatFields({
           }
         >
           <option value="">
-            Detect{detectedDateOrder ? ` (${DATE_ORDER_LABELS[detectedDateOrder]})` : ''}
+            {t('Detect')}
+            {detectedDateOrder ? ` (${t(DATE_ORDER_LABELS[detectedDateOrder])})` : ''}
           </option>
           {(Object.keys(DATE_ORDER_LABELS) as DateOrder[]).map((order) => (
             <option key={order} value={order}>
-              {DATE_ORDER_LABELS[order]}
+              {t(DATE_ORDER_LABELS[order])}
             </option>
           ))}
         </select>
       </label>
       <label>
-        Time zone
+        {t('Time zone')}
         <select
           value={zone}
           onChange={(event) =>
@@ -212,7 +230,7 @@ export function ImportFormatFields({
       </label>
       {!mapping.currency && (
         <label>
-          Fiat currency
+          {t('Fiat currency')}
           <select
             value={mapping.fixedCurrency ?? 'EUR'}
             onChange={(event) => onChange({ fixedCurrency: event.target.value as FiatCurrency })}
@@ -227,7 +245,7 @@ export function ImportFormatFields({
       )}
       {mapping.fee && !mapping.feeCurrency && (
         <label>
-          Fee currency
+          {t('Fee currency')}
           <select
             value={mapping.fixedFeeCurrency ?? ''}
             onChange={(event) =>
@@ -237,7 +255,7 @@ export function ImportFormatFields({
               })
             }
           >
-            <option value="">Same as fiat</option>
+            <option value="">{t('Same as fiat')}</option>
             <option value="BTC">BTC</option>
             {TRADE_FIAT_CURRENCIES.map((code) => (
               <option key={code} value={code}>
@@ -248,7 +266,8 @@ export function ImportFormatFields({
         </label>
       )}
       <p className="small muted trade-import-zone-note">
-        Times without a zone are read as {zone === 'UTC' ? 'UTC' : `${zone} time`}.
+        {t('Times without a zone are read as') + ' '}
+        {zone === 'UTC' ? 'UTC' : zone}.
       </p>
     </div>
   );
@@ -264,15 +283,20 @@ export function ImportTypeValues({
   mapping: ColumnMapping;
   onChange: (kindValues: Record<string, KindChoice>) => void;
 }) {
+  const t = useTranslation();
+  const { privateText } = useTradesFormat();
   return (
     <table className="trade-import-values">
       <thead>
         <tr>
-          <th scope="col">Value in {mapping.kind}</th>
-          <th scope="col" className="numeric">
-            Rows
+          <th scope="col">
+            {t('Value in') + ' '}
+            {privateText(mapping.kind)}
           </th>
-          <th scope="col">Means</th>
+          <th scope="col" className="numeric">
+            {t('Rows')}
+          </th>
+          <th scope="col">{t('Means')}</th>
         </tr>
       </thead>
       <tbody>
@@ -282,7 +306,7 @@ export function ImportTypeValues({
           return (
             <tr key={key} className={choice ? undefined : 'needs-choice'}>
               <th scope="row" className="mono">
-                {value || <span className="muted">empty</span>}
+                {value || <span className="muted">{t('empty')}</span>}
               </th>
               <td className="numeric mono">{rows}</td>
               <td>
@@ -296,10 +320,10 @@ export function ImportTypeValues({
                     })
                   }
                 >
-                  {!choice && <option value="">Choose</option>}
+                  {!choice && <option value="">{t('Choose')}</option>}
                   {KIND_CHOICES.map((entry) => (
                     <option key={entry} value={entry}>
-                      {KIND_CHOICE_LABELS[entry]}
+                      {t(KIND_CHOICE_LABELS[entry])}
                     </option>
                   ))}
                 </select>

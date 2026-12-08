@@ -1,7 +1,7 @@
 # Previous outputs and the Core 31 spender index
 
 How Map Your Sats obtains input values without loading every parent, and how the
-optional `txospenderindex` lookup works. Verified against the Bitcoin Core 31.0
+optional `txospenderindex` lookup and its Electrum mode counterpart work. Verified against the Bitcoin Core 31.0
 RPC documentation and the `v31.0` source tag; later versions may differ.
 
 ## Previous-output enrichment
@@ -72,6 +72,35 @@ an existing offset, and known-but-unavailable spender IDs are carried until a
 later page validates them. Block-hash hints flow through `fetchTransaction`;
 `in_active_chain:false` becomes an outside-active-chain observation. Existing
 saved competing spends are kept as alternative observations rather than erased.
+
+## Electrum mode
+
+The mainnet Electrum chain source (`MAPYOURSATS_CHAIN_SOURCE=electrum`) has no
+Core and therefore no `txospenderindex`, yet it answers `gettxspendingprevout`
+in the same reply shape and is advertised in `/api/networks` like the opt-in,
+which that mode does not accept. For each funding transaction the server first
+asks the verified mempool instance for `/api/tx/:txid/outspends`. The reply must
+have one entry per output, so a shorter list is unknown coverage, never unspent;
+a confirmed spend must name its block. When mempool's identity check, request or
+reply fails, the server searches the output script's Electrum history: it reads
+`get_history` and `listunspent`, skips confirmed candidates for outputs that are
+still listed, and verifies that a candidate's input really spends the outpoint.
+
+Bounds: 50 funding transactions per request, 100 candidate downloads from
+Electrum, four funding transactions at a time. Exceeding them fails with
+`spender_search_limit`. The browser splits every lookup at 50 funding
+transactions per request; a failed request leaves only its own outputs unresolved
+and keeps the validated replies of the others. An output that is neither listed as unspent nor found
+fails the request. Downloads and block headers are shared within one request and
+discarded with it. The only state kept is a matching mempool genesis for 60
+seconds; there is no cooldown. The browser validates the reply exactly as it
+does a Core reply. `/api/networks` lists this mode's networks in
+`electrumSourceNetworks`, so refreshed observations are attributed to Electrum,
+not Core. A transaction download carries mempool's explicit unconfirmed placement
+(`confirmed: false`), which the browser accepts as a mempool observation only
+from this source. Loading a spending transaction still needs mempool for its
+block placement, so during a mempool outage a spender found through Electrum stays
+unresolved rather than shown without placement.
 
 Address and wallet discovery stay Electrum based. No spender results are cached
 between actions, and a missing spender is never evidence of an unspent output.

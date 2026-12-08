@@ -22,10 +22,9 @@ export async function spendingNotice(
   signal: AbortSignal,
 ): Promise<string | Feedback | undefined> {
   signal.throwIfAborted();
-  const subject =
-    vout === undefined
-      ? `Transaction ${short(transaction.txid)}`
-      : `Output ${short(transaction.txid)}:${vout}`;
+  // The toast masks the shortened transaction or outpoint as a whole while privacy mode is on.
+  const txid = short(transaction.txid);
+  const subject = vout === undefined ? `Transaction ${txid}` : `Output ${txid}:${vout}`;
   if (result.provenance?.exact === 'not-attempted' && !result.provenance.fallback)
     return `${subject}: ${result.transactions.length ? 'Saved spending links shown.' : 'No spending transaction is saved.'} Further spends remain unknown. Connect to a matching Bitcoin backend to search beyond saved data.`;
   if (result.provenance?.fallback === 'history-limit') {

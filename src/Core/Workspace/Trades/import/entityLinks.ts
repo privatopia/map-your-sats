@@ -11,6 +11,7 @@ import { createVenueAccount, savePaymentAccount } from '../tradeEdits';
 import { tradeNames } from '../tradeExports';
 import type { PaymentAccountType } from '../tradeRecords';
 import { valueKey } from './mapped';
+import { tradeScope } from './registry';
 import type {
   AccountLink,
   CounterpartyLink,
@@ -305,4 +306,26 @@ export function applyImportLinks(
     return target;
   });
   return { workspace: next, targets, links: resolved };
+}
+
+/**
+ * The place each draft will be booked on (`tradeScope`), as `applyImportLinks` resolves it, for
+ * duplicate checks before anything is created: a linked wallet or venue account, else `base`.
+ * Undefined, so compared with trades on any place, for a venue account the import creates and
+ * while no `base` is chosen: a file imported again into a new account is most likely the same
+ * file.
+ */
+export function draftScopes(
+  drafts: readonly TradeDraft[],
+  links: ImportLinks,
+  base: Pick<TradeDraftTarget, 'accountId' | 'walletId'> | undefined,
+): (string | undefined)[] {
+  return drafts.map((draft) => {
+    const key = valueKey(draft.accountName ?? '');
+    const link = links.account?.[key];
+    if (link?.to === 'wallet') return tradeScope({ walletId: link.id });
+    if (link?.to === 'venue') return tradeScope({ accountId: link.id });
+    if (link?.to === 'new') return undefined;
+    return base && tradeScope(base);
+  });
 }

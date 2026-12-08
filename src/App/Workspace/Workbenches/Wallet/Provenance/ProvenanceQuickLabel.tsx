@@ -34,6 +34,8 @@ import { allWalletScripthashes } from '../../../../../Core/Workspace/Provenance/
 import type { WorkspaceController } from '../../../useWorkspace';
 import { useWorkspaceProvenance } from '../../../useWorkspaceProvenance';
 import './provenance-workbench.css';
+import { usePrivate } from '../../../../privacyMode';
+import { usePrivateText } from '../../../../Controls/Display/usePrivateText';
 
 type Direction = 'inflow' | 'outflow';
 
@@ -152,9 +154,17 @@ function unassign(workspace: Workspace, partyId: string, subjects: readonly Prov
 }
 
 /** What happened, in plain words, for a warning on this transaction. */
-function warningText(result: ProvenanceResult, txid: string, item: AttentionItem) {
+function warningText(
+  result: ProvenanceResult,
+  txid: string,
+  item: AttentionItem,
+  reveal: (text: string) => string,
+) {
   const names = (ids: readonly string[]) =>
-    ids.flatMap((id) => result.sources.get(`party:${id}`)?.name ?? []).join(', ') || 'the service';
+    ids
+      .flatMap((id) => result.sources.get(`party:${id}`)?.name ?? [])
+      .map(reveal)
+      .join(', ') || 'the service';
   if (item.reason === 'disclosure') {
     const event = result.disclosureEvents.find((entry) => entry.transactionId === txid);
     const venue = names(event?.counterpartyIds ?? []);
@@ -213,6 +223,7 @@ export function ProvenanceQuickLabel({
   onOpenProvenance,
 }: ProvenanceQuickLabelProps) {
   const { result } = editing;
+  const reveal = usePrivate();
   const items = provenanceAttention(result).byTransaction.get(txid) ?? [];
   const direction = directionOf(result, txid, items);
   const question = items.find((item) => item.kind === 'question');
@@ -245,7 +256,7 @@ export function ProvenanceQuickLabel({
         />
       ) : null}
       {warnings.map((item, index) => {
-        const { title, text } = warningText(result, txid, item);
+        const { title, text } = warningText(result, txid, item, reveal);
         const first = !answers && index === 0;
         return (
           <div key={item.reason} className="provenance-quick-warning">
@@ -294,13 +305,15 @@ function QuickAnswers({
   headingRef: RefObject<HTMLHeadingElement | null>;
 }) {
   const { workspace, result } = editing;
+  const reveal = usePrivate();
+  const revealText = usePrivateText(workspace);
   const [error, setError] = useState('');
   const transaction = result.transactions.get(txid);
   const subjects = subjectsOf(result, txid, direction);
   const assignedIds =
     (direction === 'inflow' ? transaction?.assignedSenderIds : transaction?.recipientIds) ?? [];
   const names = assignedIds.map((id) => counterpartyName(workspace, id));
-  const label = `${direction} ${short(txid)}`;
+  const label = `${direction} ${reveal(short(txid))}`;
   const disabled = !editing.active || editing.busy;
   const groups = direction === 'inflow' ? INFLOW_GROUPS : OUTFLOW_GROUPS;
   const apply = (update: (current: Workspace) => Workspace, notice: string) => {
@@ -328,7 +341,7 @@ function QuickAnswers({
   // The extra hint when the sender is known but something else is missing.
   const hint =
     question && question.reason !== 'inflow-sender' && question.reason !== 'outflow-recipient'
-      ? question.label.replace(/^Needs information: /, '')
+      ? revealText(question.label.replace(/^Needs information: /, ''))
       : undefined;
   const fiatSats =
     direction === 'inflow'
@@ -357,7 +370,7 @@ function QuickAnswers({
           <span className="provenance-field-label">
             {direction === 'inflow' ? 'Sender' : 'Recipient'}
           </span>
-          <strong>{names.join(', ')}</strong>
+          <strong>{names.map(reveal).join(', ')}</strong>
         </p>
       )}
       {subjects.length > 0 &&

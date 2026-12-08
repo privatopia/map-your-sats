@@ -124,6 +124,7 @@ export function useWorkspaceSelection({
     [getUnlocked, currentRef, setGraphFilters, revealSelected],
   );
   const batchIds = batch.ids;
+  const hasViewSubject = batch.hasViewSubject;
   const removeBatchIds = batch.remove;
   const prune = useCallback(
     (available: ReadonlySet<string> | ReadonlyMap<string, unknown>) => {
@@ -136,7 +137,7 @@ export function useWorkspaceSelection({
       });
       // Only entities that no longer exist leave the batch selection. Filtering or
       // hiding an entity keeps it selected, with its scope reported in the toolbar.
-      const removed = batchIds.filter((id) => !available.has(id));
+      const removed = batchIds.filter((id) => !available.has(id) && !hasViewSubject?.(id));
       if (removed.length) removeBatchIds(removed);
       // Read and spend the hold here rather than inside the updater, which React
       // may run more than once.
@@ -144,7 +145,7 @@ export function useWorkspaceSelection({
       pending.current = undefined;
       setSelectedId((current) => prunedSelection(current, available, held));
     },
-    [batchIds, removeBatchIds],
+    [batchIds, removeBatchIds, hasViewSubject],
   );
   return {
     batch,

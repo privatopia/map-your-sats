@@ -11,13 +11,15 @@ import {
   planBatchTag,
 } from './batchMetadata';
 import {
+  appendBatchComment,
+  bookmarkBatch,
   applyBatchLabel as applyNativeLabel,
   createBatchTag as createNativeTag,
 } from './batchEdits';
 import { clampAnnotationText } from './annotations';
 import { defaultLabelExportOptions, inspectLabels, planLabelExport } from './labels';
 import { createWorkspace } from '../createWorkspace';
-import type { Workspace } from '../workspace';
+import { validateWorkspace, type Workspace } from '../workspace';
 
 const id = (n: number) => n.toString(16).padStart(64, '0');
 const OUT_A = `out:${id(1)}:0`;
@@ -230,4 +232,23 @@ describe('Unicode text limits', () => {
       expect(inspected.records.map((record) => record.label)).toEqual([expected]);
     }
   });
+});
+
+it('appends comments and bookmarks mixed records without overwriting other fields', () => {
+  const original = fixture();
+  const booking = 'booking:' + crypto.randomUUID();
+  const address = 'addr:' + bitcoinAddress.toBech32(new Uint8Array(20).fill(18), 0, 'bc');
+  const ids = [OUT_A, TX, address, booking, booking];
+  const edited = appendBatchComment(bookmarkBatch(original, ids, true), ids, 'Reviewed');
+  const saved = validateWorkspace(edited);
+  expect(saved.annotations.entities[OUT_A]).toEqual({
+    ...original.annotations.entities[OUT_A],
+    note: 'A note\nReviewed',
+  });
+  for (const id of [TX, address, booking])
+    expect(saved.annotations.entities[id]).toMatchObject({ note: 'Reviewed', bookmarked: true });
+  expect(() => appendBatchComment(original, [TX, OUT_A], 'x'.repeat(10_000))).toThrow(
+    /length limit/,
+  );
+  expect(original.annotations.entities[TX]).toBeUndefined();
 });

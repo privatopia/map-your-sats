@@ -160,3 +160,12 @@
     padding: 0 4px;
   }
 }
+.workspace-shell:has(.cgx-explorer--fullscreen) .selection-toolbar,
+body:has(.cgx-explorer--fullscreen) .selection-toolbar {
+  z-index: 130;
+}
+.batch-ownership {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

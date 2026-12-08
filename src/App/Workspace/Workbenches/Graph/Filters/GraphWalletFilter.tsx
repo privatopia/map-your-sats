@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { selectedWalletFilterIds } from './graphFilters';
+import { useTranslation } from '../../../../i18n';
 import type { GraphFilters } from '../../../../../Core/Workspace/view';
+import { usePrivacyMode } from '../../../../privacyMode';
 import './graph-filters.css';
 
 interface WalletFilterProps {
@@ -16,14 +18,19 @@ export function WalletFilterOptions({
   onChange,
   autofocus = false,
 }: WalletFilterProps & { autofocus?: boolean }) {
+  const t = useTranslation();
+  const hidden = usePrivacyMode();
   const selected = selectedWalletFilterIds(filters);
   const [query, setQuery] = useState('');
   const options = [
     ...wallets,
     ...selected
       .filter((id) => !wallets.some((wallet) => wallet.id === id))
-      .map((id) => ({ id, name: 'Removed wallet', color: undefined })),
+      .map((id) => ({ id, name: t('Removed wallet'), color: undefined, removed: true })),
   ];
+  // Privacy mode numbers the wallets in their listed order, like the wallet picker.
+  const shownName = (wallet: (typeof options)[number], index: number) =>
+    hidden && !('removed' in wallet) ? t('Wallet {number}', { number: index + 1 }) : wallet.name;
   const matching = options.filter((wallet) =>
     wallet.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
@@ -33,9 +40,9 @@ export function WalletFilterOptions({
     <div className="wallet-filter-options">
       {selected.length > 0 && (
         <div className="wallet-filter-tools">
-          <span className="small muted">Matches any selected wallet</span>
+          <span className="small muted">{t('Matches any selected wallet')}</span>
           <button type="button" className="text-button" onClick={() => update([])}>
-            Clear
+            {t('Clear')}
           </button>
         </div>
       )}
@@ -43,13 +50,13 @@ export function WalletFilterOptions({
         <input
           type="search"
           data-autofocus={autofocus || undefined}
-          aria-label="Find wallets"
-          placeholder="Find wallets"
+          aria-label={t('Find wallets')}
+          placeholder={t('Find wallets')}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
       )}
-      <div className="wallet-filter-list" role="group" aria-label="Wallet choices">
+      <div className="wallet-filter-list" role="group" aria-label={t('Wallet choices')}>
         {matching.map((wallet, index) => (
           <label key={wallet.id} className="wallet-filter-option">
             <input
@@ -59,7 +66,7 @@ export function WalletFilterOptions({
               disabled={!selected.includes(wallet.id) && selected.length >= 100}
               title={
                 !selected.includes(wallet.id) && selected.length >= 100
-                  ? 'Clear a selection before adding another wallet (100 maximum).'
+                  ? t('Clear a selection before adding another wallet (100 maximum).')
                   : undefined
               }
               onChange={(event) =>
@@ -71,12 +78,12 @@ export function WalletFilterOptions({
               }
             />
             <span className="wallet-filter-dot" style={{ backgroundColor: wallet.color }} />
-            <span>{wallet.name}</span>
+            <span>{shownName(wallet, options.indexOf(wallet))}</span>
           </label>
         ))}
         {!matching.length && (
           <p className="small muted">
-            {options.length ? 'No matching wallets.' : 'No imported wallets.'}
+            {options.length ? t('No matching wallets.') : t('No imported wallets.')}
           </p>
         )}
       </div>

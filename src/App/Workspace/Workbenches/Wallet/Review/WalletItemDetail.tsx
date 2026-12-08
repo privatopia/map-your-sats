@@ -1,4 +1,6 @@
 import { Amount } from '../../../../Controls/Display/Amount';
+import { Private, PrivateMask } from '../../../../Controls/Display/Private';
+import { usePrivacyMode, usePrivate } from '../../../../privacyMode';
 import { useCallback, useId, useMemo, useState, type ReactNode } from 'react';
 import {
   ArrowDownLeft,
@@ -260,6 +262,8 @@ function WalletDetailFrame({
   partyReviews?: Partial<Record<'senders' | 'recipients' | 'counterparties', ReactNode>>;
   children?: ReactNode;
 }) {
+  const reveal = usePrivate();
+  const privacy = usePrivacyMode();
   const fetchTransaction = useTransactionFetch('visible');
   const [chosenContext, setChosenContext] = useState('');
   const [flowOpen, setFlowOpen] = useState(row.kind === 'transaction');
@@ -480,9 +484,9 @@ function WalletDetailFrame({
                       event.preventDefault();
                       onOpenRecord(id);
                     }}
-                    aria-label={`Open ${id.startsWith('tx:') ? 'transaction' : 'output'} ${id.slice(id.indexOf(':') + 1)}`}
+                    aria-label={`Open ${id.startsWith('tx:') ? 'transaction' : 'output'} ${reveal(id.slice(id.indexOf(':') + 1))}`}
                   >
-                    <code title={id.slice(id.indexOf(':') + 1)}>
+                    <code title={reveal(id.slice(id.indexOf(':') + 1))}>
                       <ResponsiveIdentifier value={id.slice(id.indexOf(':') + 1)} />
                     </code>
                   </a>
@@ -500,7 +504,7 @@ function WalletDetailFrame({
               <button
                 className="icon-button"
                 title="Show on graph"
-                aria-label={`Show ${id.startsWith('tx:') ? 'transaction' : 'outpoint'} ${id.slice(id.indexOf(':') + 1)} on graph`}
+                aria-label={`Show ${id.startsWith('tx:') ? 'transaction' : 'outpoint'} ${reveal(id.slice(id.indexOf(':') + 1))} on graph`}
                 onClick={() => onShowInGraph(id)}
               >
                 <Network size={13} />
@@ -511,7 +515,7 @@ function WalletDetailFrame({
                 href="#wallet-record-detail"
                 className="wallet-related-address"
                 data-wallet-reference={`addr:${relatedAddress}`}
-                aria-label={`Open address ${relatedAddress}`}
+                aria-label={`Open address ${reveal(relatedAddress)}`}
                 onClick={(event) => {
                   event.preventDefault();
                   onOpenRecord(`addr:${relatedAddress}`);
@@ -527,9 +531,9 @@ function WalletDetailFrame({
             {workspace.annotations.entities[id]?.label && (
               <span
                 className="wallet-related-label"
-                title={workspace.annotations.entities[id].label}
+                title={reveal(workspace.annotations.entities[id].label)}
               >
-                {workspace.annotations.entities[id].label}
+                <Private>{workspace.annotations.entities[id].label}</Private>
               </span>
             )}
           </div>
@@ -652,9 +656,12 @@ function WalletDetailFrame({
         <dt>
           <Box size={24} aria-hidden="true" />
           <span className="wallet-transaction-fact-value" title={placement.title}>
-            {placement.kind === 'confirmed' && headerTransaction?.status?.blockHeight !== undefined
-              ? `Block ${placement.label}`
-              : placement.label}
+            {placement.kind === 'confirmed' &&
+            headerTransaction?.status?.blockHeight !== undefined ? (
+              <>Block {privacy ? <PrivateMask /> : placement.label}</>
+            ) : (
+              placement.label
+            )}
           </span>
         </dt>
         <dd>
@@ -662,7 +669,8 @@ function WalletDetailFrame({
             confirmations !== undefined &&
             confirmations >= 0 && (
               <small title="Confirmations at the last lookup.">
-                {confirmations.toLocaleString()} confirmation{confirmations === 1 ? '' : 's'}
+                {privacy ? <PrivateMask /> : confirmations.toLocaleString()} confirmation
+                {confirmations === 1 ? '' : 's'}
               </small>
             )}
         </dd>
@@ -817,13 +825,13 @@ function WalletDetailFrame({
                     <a
                       href="#wallet-record-detail"
                       data-wallet-reference={`addr:${row.address}`}
-                      aria-label={`Open address ${row.address}`}
+                      aria-label={`Open address ${reveal(row.address)}`}
                       onClick={(event) => {
                         event.preventDefault();
                         onOpenRecord(`addr:${row.address}`);
                       }}
                     >
-                      <code title={row.address}>
+                      <code title={reveal(row.address)}>
                         <ResponsiveIdentifier value={row.address} />
                       </code>
                     </a>
@@ -927,7 +935,7 @@ function WalletDetailFrame({
                 <dt aria-label="Network fee">
                   <Bitcoin size={24} aria-hidden="true" />
                   <span className="wallet-transaction-fact-value" title="Network fee">
-                    {fee ? formatSats(fee.feeSats) : 'Unknown'}
+                    {fee ? privacy ? <PrivateMask /> : formatSats(fee.feeSats) : 'Unknown'}
                   </span>
                 </dt>
                 <dd>{fee && <small>{fee.feeRateSatVb.toFixed(2)} sat/vB</small>}</dd>
@@ -1013,15 +1021,15 @@ function WalletDetailFrame({
             <div className="wallet-context-chooser">
               <select
                 aria-label="Transaction context"
-                title={contextId}
+                title={contextId && reveal(contextId)}
                 value={contextId ?? ''}
                 onChange={(event) => setChosenContext(event.target.value)}
               >
-                {contextTransactionIds.map((txid) => (
-                  <option value={txid} key={txid} title={txid}>
-                    {short(txid)}
+                {contextTransactionIds.map((txid, index) => (
+                  <option value={txid} key={txid} title={reveal(txid)}>
+                    {privacy ? `Transaction ${index + 1}` : short(txid)}
                     {workspace.annotations.entities[`tx:${txid}`]?.label
-                      ? ` · ${workspace.annotations.entities[`tx:${txid}`].label}`
+                      ? ` · ${reveal(workspace.annotations.entities[`tx:${txid}`].label)}`
                       : ''}
                   </option>
                 ))}

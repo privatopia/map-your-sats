@@ -75,3 +75,13 @@ it('opens the account from its lane name and goes on to Provenance', async () =>
   });
   expect(f.controller().provenance.sectionRequest?.section).toBe('accounts');
 });
+
+it('draws one incoming Lightning account star on the on-chain funding transaction in Compact', async () => {
+  setup(fixture());
+  fireEvent.click(await screen.findByRole('button', { name: 'Compact' }));
+  const endpoint = await screen.findByRole('button', { name: /Phoenix IN, Lightning wallet · IN/ });
+  expect(endpoint.querySelector('.cgx-venue-star')).not.toBeNull();
+  expect(
+    document.querySelectorAll('[data-record-kind="endpoint"][aria-label*="Phoenix"]'),
+  ).toHaveLength(1);
+});

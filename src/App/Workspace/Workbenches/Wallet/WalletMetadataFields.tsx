@@ -10,6 +10,7 @@ import { IconPalette } from '../../../Controls/Metadata/IconPicker';
 import { ICON_PALETTE } from '../../../Controls/Metadata/iconOptions';
 import { applyBatchIcon } from '../../../../Core/Workspace/Annotations/batchMetadata';
 import type { WalletWorkbenchContext } from './walletWorkbenchContext';
+import { Private } from '../../../Controls/Display/Private';
 
 type MetadataProps = Pick<WalletWorkbenchContext, 'workspace' | 'onChange' | 'active'> & {
   id: string;
@@ -122,7 +123,7 @@ export function WalletMetadataFields({
           {...props}
           field="label"
           label={label}
-          value={annotation?.label}
+          value={annotation?.label && <Private>{annotation.label}</Private>}
           review={reviews?.label}
         />
         {children}
@@ -136,7 +137,7 @@ export function WalletMetadataFields({
               ? tags.map((tag) => (
                   <span className="wallet-inline-tag" key={tag.id}>
                     <span className="tag-dot" style={{ backgroundColor: tag.color }} />
-                    {tag.name}
+                    <Private>{tag.name}</Private>
                   </span>
                 ))
               : undefined
@@ -149,7 +150,7 @@ export function WalletMetadataFields({
           {...props}
           field="note"
           label="Note"
-          value={annotation?.note}
+          value={annotation?.note && <Private>{annotation.note}</Private>}
           review={reviews?.note}
         />
       </dl>

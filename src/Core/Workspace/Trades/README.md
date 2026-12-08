@@ -16,9 +16,12 @@ recorded on a transaction is a trade linked to it.
 | `blackBoxes.ts`                                    | Own accounts: movements, balance series, recorded balances, class; lanes for Flow    |
 | `venueAccounts.ts`                                 | The black boxes with a venue account, as Buys & sells and lots read them             |
 | `tradeMatching.ts`                                 | Transaction suggestions for a trade (never links by itself)                          |
-| `lots.ts`                                          | `computeLots`: pure FIFO and moving average                                          |
-| `ledgerLots.ts`                                    | Lot events from the ledger, account pools and unrecorded wallet activity             |
-| `tradeExports.ts`                                  | Plain CSV, Kassiber, dali-rp2 and BIP-329 rate exports                               |
+| `lots.ts`                                          | `computeLots`: moving average (and a plain FIFO queue) over location pools           |
+| `ledgerLots.ts`                                    | `computeLedgerLots`: German FIFO, or moving-average events from the location pools   |
+| `pooledFifo.ts`                                    | `computePooledFifo`: German FIFO over one pool of all bitcoin, with notes            |
+| `germanFifo.ts`                                    | Tax years, holding periods, sales per year and the §23 assessment                    |
+| `fifoSteps.ts`                                     | German FIFO step by step: each processed movement, its lots and the pool after it    |
+| `tradeExports.ts`                                  | Plain CSV, Kassiber, dali-rp2, BIP-329 rate and FIFO year and step exports           |
 | `tradeDraft.ts`                                    | The contract importers produce                                                       |
 | `addTradeDrafts.ts`                                | The entry points that persist reviewed drafts (`importTradeDrafts` for a whole plan) |
 | `import/mapped.ts`                                 | User-mapped columns, type values, units, number and date formats                     |
@@ -27,9 +30,110 @@ recorded on a transaction is a trade linked to it.
 
 ## Rules
 
-- A trade is linked to a transaction (`txid`), booked on a venue account
-  (`accountId`), or the ledger marks it "?". A withdrawal or deposit always
-  needs its transaction and its account.
+- A buy, sell, fee or credit is linked to a transaction (`txid`), booked on a
+  venue account (`accountId`), or the ledger marks it "?". A withdrawal or
+  deposit needs neither: it moves bitcoin between the user's own places. Only
+  a withdrawal sent to someone else (or a BTC fee) needs its amount and date.
+  `sentToSomeoneElse` is the user's answer: `true` sent, `false` still theirs,
+  absent leaves it to the decision about the reported address.
+- A buy or sell without a fiat amount always asks for one ("?"). German FIFO
+  values it, and a BTC credit without `creditBasisEur`, at the market price of
+  its date meanwhile (`marketPriced`) and lists it in `eurValueQuestions`.
+  `answerEurValues` stores the answers as one edit: `fiatAmount` in EUR (or
+  `creditBasisEur` with `creditBasisSats`, the gross sats it covers) with
+  `fiatAmountSource` (`market-price` or `entered`), so the value no longer
+  follows the price series. A basis typed in the editor stores the credit's
+  current gross with it (`currentCreditGross`). A credit basis answered for
+  another gross amount (a BTC fee booking tied to the credit since) no longer
+  counts and the question returns; a basis saved without its gross counts only
+  while no fee booking is tied to the credit. Changing that value through
+  `saveTrade` or `setTransactionFiat` drops the marker. An amount in another
+  currency is no EUR value: it stays on the trade and the answer is stored as
+  `eurValue`, which goes when that amount, its currency, the BTC amount or the
+  kind changes. A timed booking is valued at the price interpolated between
+  the neighbouring points of the series; a date-only booking at the German
+  day's average when that day has at least 12 points, else at the price of its
+  midday, as in the chart. After the newest point its price is carried for one
+  and a half spacings (at least one and a half days). Without any price, the
+  value stays unknown.
+- German FIFO runs over one pool for all bitcoin (`pooledFifo.ts`): only
+  buys, sells and BTC credits with an importer `source` and their own fees
+  count, plus a covering purchase (`source: 'manual'`, kind buy) and a
+  withdrawal sent to someone else as a disposal at the market price
+  (`countsForTax`, owner decision F7). Any other trade entered by hand (editor
+  templates, trade details on a transaction, also before its direction is
+  known) stays in the ledger, asks no EUR value question and gets an
+  `entered-by-hand` note. Fee bookings are tied over the whole ledger first, so
+  a fee of such a trade stays with it and is left out with an
+  `entered-by-hand-fee` note; `taxPoolRows` gives the rows the tax view reports
+  on. `computeLedgerLots` and `computePooledFifo` take `{ scope: 'all' }` for
+  the overview's cost basis, realised gain and profit chart, which keep every
+  recorded trade; the default `tax` is the Tax view's pool.
+  Deposits and withdrawals
+  are no disposals; a withdrawal's BTC network fee (on it, or a separate fee
+  booking tied to it: every Bitcoin.de network fee, otherwise the same
+  reference, transaction, or account and time) leaves the pool as a
+  non-taxable outflow in `fees`: it uses the oldest lots without proceeds or a
+  disposal, at the withdrawal's moment and directly after it (a booking tied
+  to no dated withdrawal at its own moment). An undated one leaves every year
+  incomplete. Fees of deposits never enter it. A reference ties a fee only within
+  the same importer and account or wallet. Timed bookings run by time and keep
+  their import order at the same time; on that German day, date-only
+  acquisitions run before them and date-only disposals after them, a date-only
+  covering purchase first of all; a trade's BTC fee runs with its trade. A fee
+  booking's own BTC amount is a BTC fee, also beside a fiat fee; a CSV fee row with a fiat fee and no BTC amount is imported as a
+  fiat fee booking without sats. A separate fee booking (BTC or fiat) counts as
+  a trade's own fee when it shares its reference within the same importer and
+  account or wallet, or a buy, sell or BTC credit's account and instant (both
+  with a time of day; a date alone ties nothing) unless both carry different
+  references. Of several trades at that instant the first in import order owns
+  it, so callers pass the rows in that order (`fifoInputRows`) to
+  `linkedFeeBookings`, `ledgerKpis` and `eurValueQuestions`. Any other fee
+  booking is left out with an `unlinked-fee` note (with `sats` or `fiat`); a
+  fiat fee on a BTC credit is left out with a `credit-fee` note. A BTC fee
+  booking tied to a credit was withheld from its booked net amount: the pool
+  acquires the gross and disposes of the fee, and black boxes, holdings and the
+  moving average leave the booking out (`creditFeeBookings`), so all show the
+  net amount. A tied fee counts exactly like the same fee on its trade: processed
+  with the trade at its moment, directly after it, valued at the trade's rate
+  (owner decision A1: its own EUR amount, answered EUR value or credit basis
+  per BTC, also with a price series; the market price only without one),
+  included in a buy's cost or a sale's proceeds and withheld from a credit's
+  gross receipt; its disposal keeps the fee booking's ID (`<id>:fee`) and names
+  the trade in `feeOf`. Amounts are whole cents: a sale's proceeds are its EUR
+  amount less fiat fees in cents less the BTC fees' cents, which are allocated
+  cumulatively by sats to its fee disposals and, in the year report, across all
+  slices of the trade's fee disposals in FIFO order, as are a disposal's
+  proceeds and a lot's cost across lots (`shareOfCents`, exact integer
+  arithmetic). A fee split into several bookings gives the same sums and split
+  by holding period. `ledgerKpis` counts tied EUR fee bookings with their
+  trade (`linkedFeeBookings`). In the import preview a fee leg with its trade's
+  reference is not a repeat of the trade.
+  `fifoSteps` (`ledgerFifoSteps` with the tax view's row order) records each
+  movement through the optional observer of `computePooledFifo`, so the step
+  view shows the calculation itself rather than a second FIFO. Each step keeps
+  only the pool's shape; `poolAfter(i)` lists the lots on request.
+- A sale beyond the recorded purchases costs 0 within one year until the user
+  answers (`uncoveredSales`): `enterCoveringPurchase` adds a manual buy
+  (`source: 'manual'`, needs no link, `coversSaleId`) dated on or before the
+  sale; an import flags a buy of the same amount dated on or before that sale
+  (`coveringPurchaseMatches`) and can replace the entered purchase with it
+  (`TradeImportPlan.replace`); and
+  `acknowledgeUncoveredSale` sets `uncoveredAcknowledged` with the accepted
+  sats (`uncoveredAcknowledgedSats`), which turns the warning into a note. The
+  acceptance covers that booking only (a fee booking tied to a sale is asked
+  about separately) and only while its uncovered sats do not exceed the
+  accepted ones; one saved without the sats is asked again.
+  `fifoYearStatus` (or `germanFifoYears` with the open questions, which sets
+  `provisional`) tells whether a year still rests on an unconfirmed market
+  price or an unaccepted cost 0, and whether it is `incomplete` (bookings left
+  out or sats without a gain); the year export then writes `Incomplete`, else
+  `Provisional`, and `Cost 0 assumed: awaiting answer` (else
+  `Cost 0 accepted by user`). A BTC fee's slices count as market-priced while
+  their trade is. Each slice names its movement and, for a BTC fee, its trade
+  (`fee_of`). The year export ends with a method block.
+  `exchangeHistoryDeclaration` and `depositFunding` are no longer used; older
+  workspaces load with them and saves keep them unchanged.
 - A trade linked to a transaction may leave kind, BTC amount and date to it;
   wallet, counterparty and KYC class come from provenance unless recorded.
 - A transaction carries at most one purchase or sale, and one movement per
@@ -61,9 +165,11 @@ session.edit(
 
 `target` applies `accountId`, `walletId`, `counterpartyId` and
 `paymentAccountId` to every draft. Duplicates follow `findDuplicates`
-(`import/registry.ts`): source and venue reference, or source, kind, time and
-amount for rows without a reference, against imported trades and earlier drafts
-of the batch. A
+(`import/registry.ts`): source and venue reference as stored (trimmed, at most
+200 characters), or source, kind, time and amount for rows without a reference,
+plus a fee's amount and currency, on the same venue account or wallet
+(`tradeScope`; a place not known yet compares with every place), against
+imported trades and earlier drafts of the batch. A
 draft's `txid` becomes `reportedTxid`, a suggestion the user confirms in the
 editor. Rejected rows come back with a reason instead of failing the batch.
 
@@ -71,7 +177,8 @@ A mapped CSV (`import/mapped.ts`) maps columns to draft fields, each distinct
 value of the type column to a kind (or `buy-sell` / `deposit-withdrawal` by
 the amount's sign, or ignore), and reads BTC, mBTC or sats, decimal comma or
 point, and dates in a detected or chosen order and IANA zone (UTC when none is
-chosen). Drafts carry `counterpartyName`, `paymentAccountName` and
+chosen). A BTC cell that is neither blank, a dash nor an amount skips the row
+(`BTC amount not recognised`). Drafts carry `counterpartyName`, `paymentAccountName` and
 `accountName`; `importTradeDrafts` resolves them through `ImportLinks`
 (existing, new or ignored per value), creating entities with `saveCounterparty`
 and `setCounterpartyRamp`, `savePaymentAccount` and `createVenueAccount`, then

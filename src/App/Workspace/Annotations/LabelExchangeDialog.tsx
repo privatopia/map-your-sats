@@ -12,6 +12,8 @@ import {
 } from '../../../Core/Workspace/Annotations/labels';
 import { ExportFilePreview, ImportChanges, TransferOutcomes } from './LabelTransferReview';
 import './label-exchange.css';
+import { usePrivacyMode, usePrivate } from '../../privacyMode';
+import { Private } from '../../Controls/Display/Private';
 
 function SettingTitle({
   label,
@@ -100,6 +102,7 @@ function ScopeField({
   keeper?: boolean;
 }) {
   const wallets = workspace.activeWorkspace!.wallets.definitions;
+  const hidden = usePrivacyMode();
   const ids = workspace.selection.batch.ids.length
     ? workspace.selection.batch.ids
     : workspace.selection.selectedId
@@ -129,9 +132,9 @@ function ScopeField({
           </option>
         )}
         {keeper && !wallets.length && <option value="wallet:">No wallet in this workspace</option>}
-        {wallets.map((wallet) => (
+        {wallets.map((wallet, index) => (
           <option key={wallet.id} value={`wallet:${wallet.id}`}>
-            {wallet.name}
+            {hidden ? `Wallet ${index + 1}` : wallet.name}
           </option>
         ))}
       </select>
@@ -181,6 +184,7 @@ function ImportSettings({
   origins: string[];
 }) {
   const id = useId();
+  const reveal = usePrivate();
   const notes = ['bluewallet', 'keeper'].includes(options.profile);
   return (
     <section className="label-settings" aria-label="Import mapping">
@@ -305,7 +309,7 @@ function ImportSettings({
                   <option value="">Records without origin</option>
                   {origins.map((origin) => (
                     <option key={origin} value={origin}>
-                      {originOption(origin)}
+                      {reveal(originOption(origin))}
                     </option>
                   ))}
                 </select>
@@ -313,7 +317,9 @@ function ImportSettings({
               {options.origin && (
                 <details className="label-origin-details">
                   <summary>Full source account / origin</summary>
-                  <code className="label-origin">{options.origin}</code>
+                  <code className="label-origin">
+                    <Private>{options.origin}</Private>
+                  </code>
                 </details>
               )}
             </>
@@ -573,7 +579,7 @@ export function LabelExchangeDialog({ workspace }: { workspace: WorkspaceControl
                 {transfer.filename ? 'Change file' : 'Choose JSONL file'}
               </button>
               <span className={transfer.filename ? undefined : 'muted'}>
-                {transfer.filename ?? 'No file selected'}
+                {transfer.filename ? <Private>{transfer.filename}</Private> : 'No file selected'}
               </span>
             </div>
           )}

@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { useId, useState, type ReactNode } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 
@@ -90,11 +91,12 @@ export function PasswordField({
   invalid?: boolean;
   inputRef?: React.RefObject<HTMLInputElement | null>;
 }) {
+  const t = useTranslation();
   const id = useId();
   const [visible, setVisible] = useState(false);
   return (
     <div className="password-field">
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id}>{t(label)}</label>
       <div className="password-input">
         <input
           id={id}
@@ -113,10 +115,14 @@ export function PasswordField({
         <button
           type="button"
           className="icon-button"
-          aria-label={`${visible ? 'Hide' : 'Show'} ${label === 'Confirm password' ? 'confirmation' : 'password'}`}
+          aria-label={t(
+            `${visible ? 'Hide' : 'Show'} ${label === 'Confirm password' ? 'confirmation' : 'password'}`,
+          )}
           aria-pressed={visible}
           tabIndex={-1}
-          title={`${visible ? 'Hide' : 'Show'} ${label === 'Confirm password' ? 'confirmation' : 'password'}`}
+          title={t(
+            `${visible ? 'Hide' : 'Show'} ${label === 'Confirm password' ? 'confirmation' : 'password'}`,
+          )}
           disabled={disabled}
           onClick={() => setVisible((current) => !current)}
         >

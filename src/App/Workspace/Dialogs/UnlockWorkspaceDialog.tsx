@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { useEffect, useId, useRef, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { formatLocalTimestamp } from '../../Controls/Display/transactionTime';
@@ -19,6 +20,7 @@ export function UnlockWorkspaceDialog({
   onUnlock: (e: SavedWorkspace, p: string, signal: AbortSignal) => Promise<void>;
   onClose: () => void;
 }) {
+  const t = useTranslation();
   const [password, setPassword] = useState('');
   const passwordInput = useRef<HTMLInputElement>(null);
   const errorId = useId();
@@ -35,12 +37,15 @@ export function UnlockWorkspaceDialog({
   }, [busy]);
   const elapsed = busy && now > startedAt ? Math.floor((now - startedAt) / 1000) : 0;
   return (
-    <Modal title="Unlock workspace" onClose={read.close}>
-      <p className="muted">Last saved: {formatLocalTimestamp(entry.savedAt) ?? 'Unknown'}</p>
+    <Modal title={t('Unlock workspace')} onClose={read.close}>
+      <p className="muted">
+        {t('Last saved:') + ' '}
+        {formatLocalTimestamp(entry.savedAt) ?? 'Unknown'}
+      </p>
       <PasswordControls
-        label="Unlock workspace encryption"
+        label={t('Unlock workspace encryption')}
         disabled={busy}
-        action={busy ? 'Decrypting…' : 'Unlock workspace'}
+        action={busy ? t('Decrypting…') : t('Unlock workspace')}
         onConfirm={async () => {
           if (busy) return;
           if (!password) {
@@ -62,7 +67,9 @@ export function UnlockWorkspaceDialog({
             setError(
               error instanceof WorkspacePersistenceError
                 ? error.message
-                : 'Could not unlock. Check your password. If browser data was cleared or is unavailable, restore an exported workspace backup.',
+                : t(
+                    'Could not unlock. Check your password. If browser data was cleared or is unavailable, restore an exported workspace backup.',
+                  ),
             );
           }
           if (!signal.aborted) setBusy(false);
@@ -81,12 +88,13 @@ export function UnlockWorkspaceDialog({
           describedBy={error ? errorId : undefined}
         />
         <p className="small muted">
-          Workspaces lock on reload. Map Your Sats never stores your password.
+          {t('Workspaces lock on reload. Map Your Sats never stores your password.')}
         </p>
         {busy && (
           <p className="small muted unlock-progress" role="status">
             <LoaderCircle className="spin" size={13} aria-hidden="true" />
-            Decrypting and verifying wallets{elapsed ? ` · ${elapsed} s` : '…'}
+            {t('Decrypting and verifying wallets')}
+            {elapsed ? ` · ${elapsed} s` : '…'}
           </p>
         )}
         {error && (

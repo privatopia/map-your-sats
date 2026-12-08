@@ -1,7 +1,10 @@
+import { useTranslation } from '../../../../i18n';
 import { useMemo, type CSSProperties } from 'react';
 import { ChevronRight, GitBranch } from 'lucide-react';
 import type { PossibleOwnWalletResult } from '../../../../../Core/Workspace/Provenance/possibleOwnWallets';
 import { Amount } from '../../../../Controls/Display/Amount';
+import { Private } from '../../../../Controls/Display/Private';
+import { usePrivacyMode } from '../../../../privacyMode';
 import { ProvenanceMark } from '../../../../Controls/Display/ProvenanceStatusBadge';
 import {
   PROVENANCE_GROUP_DESCRIPTIONS,
@@ -81,6 +84,8 @@ export function ProvenanceOverview({
   /** Opens the oldest transaction of that list in Flow, with its quick labels. */
   onStartInFlow?: (section: 'inflows' | 'outflows') => void;
 }) {
+  const t = useTranslation();
+  const privacy = usePrivacyMode();
   const { workspace, result } = editing;
   const totals = useMemo(() => coinTotals(result.coins), [result.coins]);
   const wallets = useMemo(() => walletCoinTotals(workspace, result.coins), [workspace, result]);
@@ -112,18 +117,20 @@ export function ProvenanceOverview({
     });
 
   return (
-    <section aria-label="Overview" className="provenance-overview">
+    <section aria-label={t('Overview')} className="provenance-overview">
       {!result.coins.length ? (
-        <p className="provenance-empty">No current coins in the loaded wallet history.</p>
+        <p className="provenance-empty">{t('No current coins in the loaded wallet history.')}</p>
       ) : (
         <>
           <div className="provenance-overview-total">
-            <span className="provenance-field-label">Your coins</span>
+            <span className="provenance-field-label">{t('Your coins')}</span>
             <Amount value={valueSats} as="strong" />
-            <span className="muted">in {plural(result.coins.length, 'coin')}</span>
+            <span className="muted">
+              {t('in')} {plural(result.coins.length, 'coin')}
+            </span>
           </div>
-          <ClassBar totals={totals} valueSats={valueSats} label="Your coins by class" />
-          <ul className="provenance-legend" aria-label="Coins by class">
+          <ClassBar totals={totals} valueSats={valueSats} label={t('Your coins by class')} />
+          <ul className="provenance-legend" aria-label={t('Coins by class')}>
             {PROVENANCE_STATUS_GROUPS.map((group) => (
               <li key={group}>
                 <button
@@ -155,17 +162,18 @@ export function ProvenanceOverview({
           </ul>
           {unchecked > 0 && (
             <p className="small muted provenance-overview-note">
-              Spend status not checked for {plural(unchecked, 'coin')}; some may already be spent.
+              {t('Spend status not checked for')} {plural(unchecked, 'coin')}
+              {t('; some may already be spent.')}
             </p>
           )}
-          <h2 className="provenance-subheading">By wallet</h2>
+          <h2 className="provenance-subheading">{t('By wallet')}</h2>
           <div className="provenance-table-scroll">
             <table className="provenance-wallet-table">
               <thead>
                 <tr>
-                  <th scope="col">Wallet</th>
+                  <th scope="col">{t('Wallet')}</th>
                   <th scope="col" className="provenance-wallet-bar-cell">
-                    <span className="visually-hidden">Share by class</span>
+                    <span className="visually-hidden">{t('Share by class')}</span>
                   </th>
                   {PROVENANCE_STATUS_GROUPS.map((group) => (
                     <th key={group} scope="col" title={PROVENANCE_GROUP_DESCRIPTIONS[group]}>
@@ -182,25 +190,29 @@ export function ProvenanceOverview({
                       </span>
                     </th>
                   ))}
-                  <th scope="col">Total</th>
+                  <th scope="col">{t('Total')}</th>
                 </tr>
               </thead>
               <tbody>
-                {wallets.map((wallet) => {
+                {wallets.map((wallet, index) => {
                   const name = walletNames(workspace, [wallet.walletId]);
+                  // Privacy mode names the row by position so its controls stay distinguishable.
+                  const accessibleName = privacy ? `wallet ${index + 1}` : name;
                   return (
                     <tr key={wallet.walletId}>
                       <th scope="row">
                         {wallet.count ? (
                           <button
                             className="text-button"
-                            aria-label={`Show coins in ${name}`}
+                            aria-label={`Show coins in ${accessibleName}`}
                             onClick={() => onOpenCoins({ walletId: wallet.walletId })}
                           >
-                            {name}
+                            <Private>{name}</Private>
                           </button>
                         ) : (
-                          <span>{name}</span>
+                          <span>
+                            <Private>{name}</Private>
+                          </span>
                         )}
                       </th>
                       <td className="provenance-wallet-bar-cell">
@@ -208,7 +220,7 @@ export function ProvenanceOverview({
                           <ClassBar
                             totals={wallet.totals}
                             valueSats={wallet.valueSats}
-                            label={`${name} by class`}
+                            label={`${accessibleName} by class`}
                             compact
                           />
                         )}
@@ -218,7 +230,7 @@ export function ProvenanceOverview({
                           {wallet.totals[group].valueSats ? (
                             <Amount value={wallet.totals[group].valueSats} />
                           ) : (
-                            <span className="muted" aria-label="None">
+                            <span className="muted" aria-label={t('None')}>
                               –
                             </span>
                           )}
@@ -228,7 +240,7 @@ export function ProvenanceOverview({
                         {wallet.count ? (
                           <Amount value={wallet.valueSats} as="strong" />
                         ) : (
-                          <span className="muted">No current coins</span>
+                          <span className="muted">{t('No current coins')}</span>
                         )}
                       </td>
                     </tr>
@@ -239,9 +251,9 @@ export function ProvenanceOverview({
           </div>
         </>
       )}
-      <h2 className="provenance-subheading">Next steps</h2>
+      <h2 className="provenance-subheading">{t('Next steps')}</h2>
       {steps.length ? (
-        <ul className="provenance-next" aria-label="Next steps">
+        <ul className="provenance-next" aria-label={t('Next steps')}>
           {steps.map((step) => (
             <li key={step.target} className="provenance-next-item">
               <button className="provenance-next-step" onClick={() => onOpenSection(step.target)}>
@@ -253,14 +265,14 @@ export function ProvenanceOverview({
                   className="provenance-next-flow"
                   onClick={() => onStartInFlow(step.target as 'inflows' | 'outflows')}
                 >
-                  <GitBranch size={14} aria-hidden="true" /> Start in Flow
+                  <GitBranch size={14} aria-hidden="true" /> {t('Start in Flow')}
                 </button>
               )}
             </li>
           ))}
         </ul>
       ) : (
-        <p className="provenance-empty">Nothing left to label or review.</p>
+        <p className="provenance-empty">{t('Nothing left to label or review.')}</p>
       )}
     </section>
   );

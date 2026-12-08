@@ -5,6 +5,8 @@
 // (coins unspent now) and the amounts the edges carry.
 import type { KeyboardEvent, MouseEvent } from 'react';
 import { SVG_COLORS } from '../shared/svgConstants';
+import { useTranslation } from '../../../lib/i18n';
+import { usePrivate } from '../../../../../../../../privacyMode';
 import {
   TIMELINE_AMOUNT_FONT,
   type TimelineChip,
@@ -124,14 +126,26 @@ function WalletGlyph({ x, y, color }: { x: number; y: number; color: string }) {
   );
 }
 
-function chipName(chip: TimelineChip, amount: string) {
+type Translate = ReturnType<typeof useTranslation>['t'];
+
+function chipName(chip: TimelineChip, label: string, amount: string, t: Translate) {
   if (chip.suggestion)
-    return `Possibly your wallet, ${chip.suggestion.confidence}, ${amount}. Decide in the panel`;
-  if (chip.unknown) {
-    const side = chip.band.startsWith('in') ? 'Unknown source' : 'Unknown destination';
-    return `${side} of ${amount}: needs information`;
-  }
-  return `${chip.label}, ${amount}`;
+    return t('graph.chip.suggestion', {
+      confidence: t(chip.suggestion.confidence),
+      amount,
+      defaultValue: 'Possibly your wallet, {{confidence}}, {{amount}}. Decide in the panel',
+    });
+  if (chip.unknown)
+    return chip.band.startsWith('in')
+      ? t('graph.chip.unknownSource', {
+          amount,
+          defaultValue: 'Unknown source of {{amount}}: needs information',
+        })
+      : t('graph.chip.unknownDestination', {
+          amount,
+          defaultValue: 'Unknown destination of {{amount}}: needs information',
+        });
+  return `${label}, ${amount}`;
 }
 
 interface ChipsProps {
@@ -143,6 +157,7 @@ interface ChipsProps {
 
 /** The chips of the In and Out bands and the open ends: drawn above the boxes. */
 export function TimelineChips({ timeline, formatAmount, onActivate }: ChipsProps) {
+  const { t } = useTranslation();
   return (
     <g data-testid="timeline-chips">
       {timeline.chips.map((chip) => (
@@ -151,10 +166,12 @@ export function TimelineChips({ timeline, formatAmount, onActivate }: ChipsProps
       {timeline.openEnds.map((end) => {
         const amount = formatAmount(end.amountSats);
         const text = end.count > 1 ? `${end.count}× ${amount}` : amount;
-        const name =
-          end.count > 1
-            ? `${end.count} coins unspent now, ${amount} in total`
-            : `Coin unspent now, ${amount}`;
+        const name = t('graph.openEnd', {
+          count: end.count,
+          amount,
+          defaultValue: 'Coin unspent now, {{amount}}',
+          defaultValue_other: '{{count}} coins unspent now, {{amount}} in total',
+        });
         return (
           <g
             key={end.txid}
@@ -198,8 +215,11 @@ function Chip({
   formatAmount: (sats: number) => string;
   onActivate?: (txid: string) => void;
 }) {
+  const { t } = useTranslation();
+  const mask = usePrivate();
+  const label = chip.named ? mask(chip.label) : chip.label;
   const amount = formatAmount(chip.amountSats);
-  const name = chipName(chip, amount);
+  const name = chipName(chip, label, amount, t);
   const activate = (event: MouseEvent | KeyboardEvent) => {
     event.stopPropagation();
     event.preventDefault();
@@ -212,8 +232,12 @@ function Chip({
   // "Possibly your wallet" and the confidence over the amount.
   const textX = question ? 32 : suggestion ? 28 : 12;
   const room = chip.w - textX - 8;
-  const title = suggestion ? 'Possibly your wallet' : question ? '' : chip.label + count;
-  const detail = suggestion ? `${chip.suggestion!.confidence} · ${amount}` : amount;
+  const title = suggestion
+    ? t('graph.chip.possibleWallet', { defaultValue: 'Possibly your wallet' })
+    : question
+      ? ''
+      : label + count;
+  const detail = suggestion ? `${t(chip.suggestion!.confidence)} · ${amount}` : amount;
   return (
     <g
       className="cgx-chip"
@@ -373,6 +397,7 @@ export function TimelineBoxLanes({
   timeline: TimelineLayout;
   formatAmount: (sats: number) => string;
 }) {
+  const { t } = useTranslation();
   if (!timeline.boxes.length) return null;
   return (
     <g data-testid="timeline-boxes" style={{ pointerEvents: 'none' }}>
@@ -419,7 +444,15 @@ export function TimelineBoxLanes({
                 data-direction={edge.direction}
               >
                 <title>
-                  {`${edge.direction === 'in' ? 'Paid in' : 'Withdrawn'} ${formatAmount(edge.sats)}`}
+                  {edge.direction === 'in'
+                    ? t('graph.box.paidIn', {
+                        amount: formatAmount(edge.sats),
+                        defaultValue: 'Paid in {{amount}}',
+                      })
+                    : t('graph.box.withdrawn', {
+                        amount: formatAmount(edge.sats),
+                        defaultValue: 'Withdrawn {{amount}}',
+                      })}
                 </title>
                 <path
                   d={cubic(edge.from, edge.to, true)}

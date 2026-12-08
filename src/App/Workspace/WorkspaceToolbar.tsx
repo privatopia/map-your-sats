@@ -1,24 +1,25 @@
+import { useTranslation } from '../i18n';
 import { GraphLookupForm } from './Workbenches/Graph/Navigation/GraphLookupForm';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  GitBranch,
   Download,
   Ellipsis,
-  GitBranch,
   LockKeyhole,
   Pencil,
-  Search,
   Upload,
   Wallet as WalletIcon,
   Undo2,
   Redo2,
-  Route,
   ArrowLeftRight,
 } from 'lucide-react';
 import { WORKBENCH_LABELS } from './workbenchTypes';
 import type { WorkspaceController } from './useWorkspace';
+import { usePrivateText } from '../Controls/Display/usePrivateText';
 
 export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController }) {
+  const t = useTranslation();
   const {
     shownWorkbench,
     switchWorkbench,
@@ -39,6 +40,10 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
     setError,
   } = workspace;
   const operation = workspaceOperation.status;
+  // The undo and redo descriptions can name values that only their own states still hold.
+  const reveal = usePrivateText(activeWorkspace, workspaces.active);
+  const undoLabel = reveal(history.undoLabel);
+  const redoLabel = reveal(history.redoLabel);
   const lookup = workspace.graph.lookup;
   const workspaceMenu = useRef<HTMLDivElement>(null);
   const workspaceMenuTrigger = useRef<HTMLButtonElement>(null);
@@ -92,8 +97,8 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
   if (!activeWorkspace) return null;
   return (
     <div className={`workbench-toolbar mode-${shownWorkbench}`}>
-      <nav className="workbench-nav" aria-label="Workbench">
-        {(['wallet', 'graph', 'analysis', 'provenance', 'trades'] as const).map((mode) => (
+      <nav className="workbench-nav" aria-label={t('Workbench')}>
+        {(['graph', 'trades', 'wallet'] as const).map((mode) => (
           <button
             key={mode}
             aria-pressed={shownWorkbench === mode}
@@ -102,16 +107,12 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
           >
             {mode === 'wallet' ? (
               <WalletIcon size={15} />
-            ) : mode === 'graph' ? (
-              <GitBranch size={15} />
-            ) : mode === 'analysis' ? (
-              <Search size={15} />
-            ) : mode === 'provenance' ? (
-              <Route size={15} />
-            ) : (
+            ) : mode === 'trades' ? (
               <ArrowLeftRight size={15} />
+            ) : (
+              <GitBranch size={15} />
             )}
-            {WORKBENCH_LABELS[mode]}
+            {t(mode === 'graph' ? 'Transaction view' : WORKBENCH_LABELS[mode])}
           </button>
         ))}
         {!tour.step && returnWorkbench && returnWorkbench !== workbench && (
@@ -120,7 +121,10 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
             onClick={() => switchWorkbench(returnWorkbench, { interaction: 'return' })}
           >
             <ArrowLeft size={14} />
-            Back to {WORKBENCH_LABELS[returnWorkbench]}
+            {t('Back to') + ' '}
+            {t(
+              returnWorkbench === 'graph' ? 'Transaction view' : WORKBENCH_LABELS[returnWorkbench],
+            )}
           </button>
         )}
       </nav>
@@ -139,17 +143,19 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
         {!activeWorkspace.demo && (
           <label
             className="lookup-prefetch"
-            title="Previous transaction levels for transaction/output lookups. Up to 500 downloads per action."
+            title={t(
+              'Previous transaction levels for transaction/output lookups. Up to 500 downloads per action.',
+            )}
           >
-            <span>Previous levels</span>
+            <span>{t('Previous levels')}</span>
             <select
-              aria-label="Prefetch previous levels"
+              aria-label={t('Prefetch previous levels')}
               value={prefetchDepth}
               onChange={(e) => setPrefetchDepth(Number(e.target.value) as 0 | 1 | 2)}
             >
-              <option value={0}>Previous: off</option>
-              <option value={1}>Previous: 1</option>
-              <option value={2}>Previous: 2</option>
+              <option value={0}>{t('Previous: off')}</option>
+              <option value={1}>{t('Previous: 1')}</option>
+              <option value={2}>{t('Previous: 2')}</option>
             </select>
           </label>
         )}
@@ -157,8 +163,8 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
       <div className="workspace-actions" data-tour="workspace-actions">
         <button
           className="icon-button workspace-undo"
-          aria-label={history.undoLabel}
-          title={history.undoLabel}
+          aria-label={undoLabel}
+          title={undoLabel}
           disabled={!history.canUndo || !!operation}
           onClick={history.undo}
         >
@@ -166,8 +172,8 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
         </button>
         <button
           className="icon-button workspace-redo"
-          aria-label={history.redoLabel}
-          title={history.redoLabel}
+          aria-label={redoLabel}
+          title={redoLabel}
           disabled={!history.canRedo || !!operation}
           onClick={history.redo}
         >
@@ -175,13 +181,13 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
         </button>
         <button
           className="export-button"
-          title="Export encrypted workspace backup"
-          aria-label="Export encrypted workspace backup"
+          title={t('Export encrypted workspace backup')}
+          aria-label={t('Export encrypted workspace backup')}
           onClick={() => void exportWorkspace()}
           disabled={!!operation}
         >
           <Download size={16} />
-          <span>Export workspace</span>
+          <span>{t('Export workspace')}</span>
         </button>
         <div
           className="workspace-menu"
@@ -193,7 +199,7 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
           <button
             ref={workspaceMenuTrigger}
             className="icon-button"
-            aria-label="Workspace menu"
+            aria-label={t('Workspace menu')}
             aria-expanded={menu}
             aria-controls={menu ? 'workspace-menu-actions' : undefined}
             onClick={() => setMenu(!menu)}
@@ -205,31 +211,55 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
               className="dropdown"
               id="workspace-menu-actions"
               role="group"
-              aria-label="Workspace actions"
+              aria-label={t('Workspace actions')}
             >
+              <select
+                aria-label={t('Investigation tools')}
+                value={
+                  ['graph', 'analysis', 'provenance'].includes(shownWorkbench) ? shownWorkbench : ''
+                }
+                onChange={(event) => {
+                  const mode = event.target.value;
+                  if (mode === 'graph' || mode === 'analysis' || mode === 'provenance') {
+                    switchWorkbench(mode);
+                    setMenu(false);
+                  }
+                }}
+              >
+                <option disabled value="">
+                  {t('Investigation tools')}
+                </option>
+                {(['graph', 'analysis', 'provenance'] as const).map((mode) => (
+                  <option key={mode} value={mode}>
+                    {t(WORKBENCH_LABELS[mode])}
+                  </option>
+                ))}
+              </select>
               <button
                 className="mobile-workspace-undo"
-                aria-label={history.undoLabel}
-                title={history.undoLabel}
+                aria-label={undoLabel}
+                title={undoLabel}
                 disabled={!history.canUndo || !!operation}
                 onClick={() => {
                   setMenu(false);
                   history.undo();
                 }}
               >
-                <Undo2 size={15} /> Undo
+                <Undo2 size={15} />
+                {' ' + t('Undo')}
               </button>
               <button
                 className="mobile-workspace-redo"
-                aria-label={history.redoLabel}
-                title={history.redoLabel}
+                aria-label={redoLabel}
+                title={redoLabel}
                 disabled={!history.canRedo || !!operation}
                 onClick={() => {
                   setMenu(false);
                   history.redo();
                 }}
               >
-                <Redo2 size={15} /> Redo
+                <Redo2 size={15} />
+                {' ' + t('Redo')}
               </button>
               <button
                 onClick={() => {
@@ -238,7 +268,7 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
                 }}
               >
                 <Pencil size={15} />
-                Workspace details
+                {t('Workspace details')}
               </button>
               <button
                 onClick={() => {
@@ -247,7 +277,7 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
                 }}
               >
                 <Download size={15} />
-                Export encrypted workspace
+                {t('Export encrypted workspace')}
               </button>
               <button
                 onClick={() => {
@@ -256,7 +286,7 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
                 }}
               >
                 <Upload size={15} />
-                Import BIP329 labels
+                {t('Import BIP329 labels')}
               </button>
               <button
                 onClick={() => {
@@ -265,7 +295,7 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
                 }}
               >
                 <Download size={15} />
-                Export BIP329 labels
+                {t('Export BIP329 labels')}
               </button>
               <button
                 onClick={() => {
@@ -279,7 +309,7 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
                 }}
               >
                 <LockKeyhole size={15} />
-                Lock workspace
+                {t('Lock workspace')}
               </button>
             </div>
           )}

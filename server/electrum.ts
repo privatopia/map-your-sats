@@ -1,7 +1,7 @@
 import net from 'node:net';
 import tls from 'node:tls';
 import type { NetworkConfig } from './config';
-import { SafeError } from './errors';
+import { SafeError, transportFailure } from './errors';
 import { Limiter } from './limit';
 import { logFailure } from './logging';
 
@@ -64,9 +64,9 @@ export class ElectrumClient {
         pending.cleanup();
         if (message.error) pending.reject(new SafeError('Electrum rejected the request'));
         else if (Object.hasOwn(message, 'result')) pending.resolve(message.result);
-        else pending.reject(new SafeError('Invalid Electrum response'));
+        else pending.reject(protocolError('Invalid Electrum response'));
       } catch {
-        this.fail(socket, new SafeError('Invalid Electrum response'));
+        this.fail(socket, protocolError('Invalid Electrum response'));
         return;
       }
     }
@@ -84,7 +84,8 @@ export class ElectrumClient {
         clearTimeout(timer);
       };
       const timer = setTimeout(
-        () => this.fail(socket, new SafeError('Electrum request timed out', 504)),
+        () =>
+          this.fail(socket, new SafeError('Electrum request timed out', 504, 'upstream_timeout')),
         this.config.requestTimeoutMs,
       );
       // Electrum has no per-request cancellation. Keep its concurrency slot until
@@ -97,7 +98,7 @@ export class ElectrumClient {
         cleanup,
       });
       socket.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`, (error) => {
-        if (error) this.fail(socket, new SafeError('Electrum connection failed'));
+        if (error) this.fail(socket, connectionError(error));
       });
     });
   }
@@ -121,13 +122,16 @@ export class ElectrumClient {
       socket.setKeepAlive(true, 30000);
       socket.on('data', (chunk) => this.receive(socket, String(chunk)));
       socket.on('error', (error) => {
+        const failure = connectionError(error);
         logFailure({
           component: 'electrum',
           operation: 'socket',
           network: this.config.network,
-          error,
+          // The categorised failure carries the transport code without the
+          // operating system's message, which can name the configured host.
+          error: this.config.chainSource === 'electrum' ? failure : error,
         });
-        this.fail(socket, new SafeError('Electrum connection failed'));
+        this.fail(socket, failure);
       });
       socket.on('close', () => this.fail(socket, new SafeError('Electrum disconnected')));
       try {
@@ -142,15 +146,15 @@ export class ElectrumClient {
             cleanup();
             resolve();
           };
-          const failed = () => {
+          const failed = (error?: unknown) => {
             cleanup();
-            reject(new SafeError('Electrum connection failed'));
+            reject(error ? connectionError(error) : new SafeError('Electrum connection failed'));
           };
           const event = encrypted ? 'secureConnect' : 'connect';
           const timer = setTimeout(() => {
             cleanup();
             socket.destroy();
-            reject(new SafeError('Electrum connection timed out', 504));
+            reject(new SafeError('Electrum connection timed out', 504, 'upstream_timeout'));
           }, this.config.connectTimeoutMs);
           socket.once(event, connected);
           socket.once('error', failed);
@@ -165,7 +169,11 @@ export class ElectrumClient {
           typeof version[1] !== 'string' ||
           !/^1\.4(?:\.\d+)?$/.test(version[1])
         )
-          throw new SafeError('Unsupported Electrum protocol negotiation', 503);
+          throw new SafeError(
+            'Unsupported Electrum protocol negotiation',
+            503,
+            'upstream_protocol_error',
+          );
         this.version = version;
         const features = (await this.raw('server.features', [])) as {
           genesis_hash?: unknown;
@@ -176,9 +184,13 @@ export class ElectrumClient {
           typeof features.genesis_hash !== 'string' ||
           !/^[0-9a-f]{64}$/i.test(features.genesis_hash)
         )
-          throw new SafeError('Invalid Electrum network identity');
+          throw protocolError('Invalid Electrum network identity');
         if (features.hash_function !== undefined && features.hash_function !== 'sha256')
-          throw new SafeError('Unsupported Electrum script hash function', 503);
+          throw new SafeError(
+            'Unsupported Electrum script hash function',
+            503,
+            'upstream_protocol_error',
+          );
         this.genesis = features.genesis_hash.toLowerCase();
       } catch (error) {
         this.fail(socket, new SafeError('Electrum connection failed'));
@@ -223,4 +235,12 @@ export class ElectrumClient {
     this.closed = true;
     if (this.socket) this.fail(this.socket, new SafeError('Server is shutting down', 503));
   }
+}
+
+function protocolError(message: string) {
+  return new SafeError(message, 502, 'upstream_protocol_error');
+}
+/** A categorised socket failure; never the upstream message, host or address. */
+function connectionError(error: unknown) {
+  return transportFailure('Electrum', error) ?? new SafeError('Electrum connection failed');
 }

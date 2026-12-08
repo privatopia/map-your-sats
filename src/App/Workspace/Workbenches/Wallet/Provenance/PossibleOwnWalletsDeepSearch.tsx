@@ -6,6 +6,7 @@ import {
   type DeepSearchRecords,
 } from '../../../../../Core/Workspace/Provenance/possibleOwnWalletsDeepSearchRecords';
 import type { PossibleOwnWalletDeepSearchController } from '../../../usePossibleOwnWalletsDeepSearch';
+import { usePrivateText } from '../../../../Controls/Display/usePrivateText';
 
 const count = (value: number, one: string, many = `${one}s`) =>
   `${value.toLocaleString()} ${value === 1 ? one : many}`;
@@ -41,6 +42,7 @@ export function DeepSearchPanel({
   /** Accepts actions (not locking, not previewing a tour). */
   active: boolean;
 }) {
+  const revealText = usePrivateText();
   const { snapshot } = search;
   const lastRun = records?.lastRun;
   const initial = snapshot.options ?? lastRun?.options;
@@ -147,7 +149,7 @@ export function DeepSearchPanel({
           transactions fetched · {count(progress.candidates, 'connection')} found
         </p>
       )}
-      {snapshot.notice && <p className="small provenance-notice">{snapshot.notice}</p>}
+      {snapshot.notice && <p className="small provenance-notice">{revealText(snapshot.notice)}</p>}
       {lastRun && !running && <p className="small muted">{lastRunText(lastRun)}</p>}
     </section>
   );

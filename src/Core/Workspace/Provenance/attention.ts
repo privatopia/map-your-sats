@@ -28,6 +28,8 @@ export interface AttentionItem {
   reason: AttentionReason;
   /** Accessible name of the marker, e.g. "Needs information: who sent this?". */
   label: string;
+  /** Counterparty names the label mentions, so a caller can rebuild it with `attentionLabel`. */
+  counterparties: readonly string[];
 }
 
 export interface ProvenanceAttention {
@@ -49,10 +51,36 @@ export function isInflowReason(reason: AttentionReason): boolean {
   return INFLOW_REASONS.has(reason);
 }
 
-function counterpartyNames(result: ProvenanceResult, ids: readonly string[]): string {
-  const names = ids.flatMap((id) => result.sources.get(`party:${id}`)?.name ?? []);
-  return names.length ? names.join(', ') : 'the account';
+function counterpartyNames(result: ProvenanceResult, ids: readonly string[]): string[] {
+  return ids.flatMap((id) => result.sources.get(`party:${id}`)?.name ?? []);
 }
+
+/**
+ * The marker's accessible name with its counterparty names passed through `formatName`, for
+ * example to hide them on screen. Other items keep their fixed label.
+ */
+export function attentionLabel(
+  item: Pick<AttentionItem, 'reason' | 'label' | 'counterparties'>,
+  formatName: (name: string) => string = (name) => name,
+): string {
+  const names = item.counterparties.length
+    ? item.counterparties.map(formatName).join(', ')
+    : 'the account';
+  if (item.reason === 'empty-pool')
+    return `Needs information: nothing was paid into ${names} before this withdrawal. Was it KYC or noKYC?`;
+  if (item.reason === 'disclosure')
+    return `Warning: noKYC coins were sent to ${names}, a KYC service`;
+  return item.label;
+}
+
+const named = (
+  kind: AttentionKind,
+  reason: AttentionReason,
+  counterparties: readonly string[],
+): AttentionItem => {
+  const item = { kind, reason, label: '', counterparties };
+  return { ...item, label: attentionLabel(item) };
+};
 
 const cache = new WeakMap<ProvenanceResult, ProvenanceAttention>();
 
@@ -73,24 +101,26 @@ export function provenanceAttention(result: ProvenanceResult): ProvenanceAttenti
         kind: 'question',
         reason: 'inflow-sender',
         label: 'Needs information: who sent this?',
+        counterparties: [],
       });
     else if (bridge?.kind === 'link')
       add(row.transactionId, {
         kind: 'question',
         reason: 'unresolved-link',
         label: 'Needs information: the linked payment is not loaded. Was this KYC or noKYC?',
+        counterparties: [],
       });
     else if (bridge?.emptyPoolIds.length)
-      add(row.transactionId, {
-        kind: 'question',
-        reason: 'empty-pool',
-        label: `Needs information: nothing was paid into ${counterpartyNames(result, bridge.emptyPoolIds)} before this withdrawal. Was it KYC or noKYC?`,
-      });
+      add(
+        row.transactionId,
+        named('question', 'empty-pool', counterpartyNames(result, bridge.emptyPoolIds)),
+      );
     else if (row.missingClassification)
       add(row.transactionId, {
         kind: 'question',
         reason: 'inflow-class',
         label: 'Needs information: was this KYC or noKYC?',
+        counterparties: [],
       });
   }
   for (const row of result.worklists.outflows)
@@ -98,19 +128,20 @@ export function provenanceAttention(result: ProvenanceResult): ProvenanceAttenti
       kind: 'question',
       reason: 'outflow-recipient',
       label: 'Needs information: who received this?',
+      counterparties: [],
     });
   for (const event of result.contaminationEvents)
     add(event.transactionId, {
       kind: 'warning',
       reason: 'contamination',
       label: 'Warning: KYC and noKYC coins were combined here',
+      counterparties: [],
     });
   for (const event of result.disclosureEvents)
-    add(event.transactionId, {
-      kind: 'warning',
-      reason: 'disclosure',
-      label: `Warning: noKYC coins were sent to ${counterpartyNames(result, event.counterpartyIds)}, a KYC service`,
-    });
+    add(
+      event.transactionId,
+      named('warning', 'disclosure', counterpartyNames(result, event.counterpartyIds)),
+    );
   const byTransaction = new Map<string, readonly AttentionItem[]>();
   const questions: string[] = [];
   // Processing order is time order; transactions outside it (none today) go last.

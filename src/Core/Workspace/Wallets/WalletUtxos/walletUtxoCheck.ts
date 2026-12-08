@@ -1,5 +1,5 @@
 import { verifiedWalletAddresses, type WalletUtxoRecord } from '../walletRecords';
-import type { Wallet } from '../wallets';
+import type { WalletAddress } from '../wallets';
 import type { Workspace } from '../../workspace';
 import { addressNeedsCoinCheck } from './fetchWalletUtxos';
 
@@ -20,7 +20,10 @@ export function readWalletUtxoCheck(
   workspace: Pick<Workspace, 'network'> & {
     chainData: Pick<Workspace['chainData'], 'addressUtxos'>;
   },
-  wallet: Pick<Wallet, 'addresses'> & Partial<Pick<Wallet, 'scannedAt'>>,
+  wallet: {
+    addresses: readonly Pick<WalletAddress, 'address' | 'scripthash' | 'history'>[];
+    scannedAt?: string;
+  },
 ): WalletUtxoCheck | undefined {
   const addresses = verifiedWalletAddresses(wallet, workspace.network);
   const records = new Map<string, WalletUtxoRecord>();

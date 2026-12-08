@@ -1,0 +1,63 @@
+import { getLocale, type Locale } from '../../../../i18n';
+
+const reasons: Record<string, string> = {
+  'Check the number format in the amount, fee and price columns':
+    'Zahlenformat in den Betrags-, Gebühren- und Kursspalten prüfen',
+  'Already imported': 'Bereits importiert',
+  'Repeated in this file': 'Mehrfach in dieser Datei',
+  'Same amount as a purchase you entered for a sale. Counted twice unless you replace it.':
+    'Gleicher Betrag wie ein Kauf, den du für einen Verkauf eingegeben hast. Ohne Ersetzen doppelt gezählt.',
+  'BTC amount not recognised': 'BTC-Betrag nicht erkannt',
+  'Check the signed amount of this movement': 'Betrag und Vorzeichen dieser Buchung prüfen',
+  'Review the fee amount and currency for this movement':
+    'Gebührenbetrag und Gebührenwährung dieser Buchung prüfen',
+  'Check whether the credited amount includes the separate fee before recording this credit':
+    'Vor dem Buchen prüfen, ob die separate Gebühr bereits in der Gutschrift enthalten ist',
+  'Check the settlement and quote currencies': 'Abrechnungswährung und Kurswährung prüfen',
+  'Check the cash amount and executed price': 'Geldbetrag und Ausführungskurs prüfen',
+  'Reconcile the BTC amount before and after the fee':
+    'BTC-Betrag vor und nach Gebühren abgleichen',
+  'Review the fee charged in another currency': 'Gebühr in Fremdwährung prüfen',
+  'Check the fee amount': 'Gebührenbetrag prüfen',
+  'Cash, quantity, quote price and fee do not reconcile':
+    'Geldbetrag, Menge, Kurs und Gebühr stimmen rechnerisch nicht überein',
+  'Review the asset of the returned deposit': 'Währung der zurücküberwiesenen Einzahlung prüfen',
+  'Check the signed movement of the returned deposit':
+    'Betrag und Vorzeichen der zurücküberwiesenen Einzahlung prüfen',
+  'Currency is missing': 'Währungsangabe fehlt',
+  'Fee currency is missing': 'Gebührenwährung fehlt',
+  'Not a BTC entry': 'Kein BTC-Umsatz',
+  'Check the signed BTC movement': 'BTC-Betrag und Vorzeichen prüfen',
+  'Check the settlement currency and amount after fees':
+    'Abrechnungswährung und Betrag nach Gebühren prüfen',
+  'Status is missing. Select this row only after confirming settlement in the exchange history.':
+    'Status fehlt. Diesen Umsatz erst auswählen, wenn die Börse die endgültige Buchung bestätigt.',
+  'Check the fiat amount and currency': 'Geldbetrag und Währung prüfen',
+  'No bitcoin amount': 'BTC-Betrag fehlt',
+  'No fiat amount': 'Geldbetrag fehlt',
+  'Date not recognised': 'Datum nicht erkannt',
+  'Row not recognised': 'Zeile nicht erkannt',
+  'Currency not supported; the amount is kept in the note':
+    'Währung nicht unterstützt. Der Betrag steht in der Notiz.',
+  'Bitcoin amount exceeds the supply.': 'BTC-Betrag übersteigt die maximale Bitcoin-Menge.',
+  'Fiat amount is too large.': 'Geldbetrag zu hoch.',
+};
+const prefixes: Record<string, string> = {
+  'Check transaction status: ': 'Buchungsstatus prüfen: ',
+  'Review Bitvavo entry type: ': 'Bitvavo-Buchungsart prüfen: ',
+  'Review Bitcoin.de entry type: ': 'Bitcoin.de-Buchungsart prüfen: ',
+  'Review the BTC side of this row. Other currency: ':
+    'BTC-Anteil dieser Buchung prüfen. Weitere Währung: ',
+  'Unsupported settlement currency: ': 'Nicht unterstützte Abrechnungswährung: ',
+  'Review the fee currency: ': 'Gebührenwährung prüfen: ',
+  'Unsupported asset: ': 'Nicht unterstützte Währung: ',
+};
+
+/** Only the application's explanation is translated. Source values keep their statement wording. */
+export function importReason(reason: string, locale: Locale = getLocale()): string {
+  if (locale !== 'de') return reason;
+  if (Object.hasOwn(reasons, reason)) return reasons[reason];
+  for (const [prefix, translation] of Object.entries(prefixes))
+    if (reason.startsWith(prefix)) return translation + reason.slice(prefix.length);
+  return reason;
+}

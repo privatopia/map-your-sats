@@ -3,3 +3,4 @@
 export { TransactionGraphExplorer } from './TransactionGraphExplorer';
 export type { TransactionGraphExplorerProps } from './TransactionGraphExplorer';
 export type { ExplorerNetwork } from './lib/network';
+export { GraphTranslationProvider, type GraphTranslator } from './lib/i18n';

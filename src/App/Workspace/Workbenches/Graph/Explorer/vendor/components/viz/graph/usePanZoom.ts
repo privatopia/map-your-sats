@@ -151,7 +151,7 @@ export function usePanZoom({
       const gx = (cx - vt.x) / vt.scale;
       const gy = (cy - vt.y) / vt.scale;
       const factor = e.deltaY > 0 ? 0.9 : 1.1;
-      const ns = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, vt.scale * factor));
+      const ns = Math.min(MAX_ZOOM, Math.max(Math.min(MIN_ZOOM, vt.scale), vt.scale * factor));
       onViewTransformChange({ x: cx - gx * ns, y: cy - gy * ns, scale: ns });
       latestRef.current.onWheel?.();
     };
@@ -221,7 +221,13 @@ export function usePanZoom({
         if (!t0 || !t1) return;
         const curDist = dist(t0, t1);
         const ratio = curDist / pinchRef.current.startDist;
-        const ns = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, pinchRef.current.startScale * ratio));
+        const ns = Math.min(
+          MAX_ZOOM,
+          Math.max(
+            Math.min(MIN_ZOOM, pinchRef.current.startScale),
+            pinchRef.current.startScale * ratio,
+          ),
+        );
         const { midX, midY } = pinchRef.current;
         const gx = (midX - vt.x) / vt.scale;
         const gy = (midY - vt.y) / vt.scale;

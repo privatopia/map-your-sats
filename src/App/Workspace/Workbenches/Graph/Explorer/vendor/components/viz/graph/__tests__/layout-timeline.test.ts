@@ -41,7 +41,7 @@ function timeline(
   } = {},
 ) {
   const root = graph.keys().next().value!;
-  return layoutGraph(graph, {
+  const result = layoutGraph(graph, {
     rootTxid: root,
     filter: ALL,
     rootTxids: new Set(graph.keys()),
@@ -50,6 +50,8 @@ function timeline(
     lanes,
     openPorts: opts.openPorts,
   });
+  if (!result.timeline) throw new Error('Expected timeline layout');
+  return { ...result, timeline: result.timeline };
 }
 
 type Box = { x: number; y: number; w: number; h: number };

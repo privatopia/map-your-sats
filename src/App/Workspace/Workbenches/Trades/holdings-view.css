@@ -1,0 +1,114 @@
+.workspace-with-holdings,
+.workspace-workbenches {
+  display: flex;
+  flex: 1;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+.workspace-with-holdings {
+  flex-direction: column-reverse;
+}
+.workspace-workbenches {
+  flex-direction: column;
+}
+.workspace-holdings {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  max-block-size: 45%;
+  background: var(--color-surface);
+  border-block-end: 1px solid var(--color-rule);
+}
+.workspace-holdings .holdings-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.5rem;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0.5rem 0.75rem;
+  font-weight: 600;
+  background: transparent;
+}
+.workspace-holdings .holdings-toggle:hover,
+.holdings-balances button:hover,
+.holdings-balances button:focus-visible {
+  color: var(--color-ink);
+  background: var(--color-tint);
+}
+.holdings-content {
+  overflow: auto;
+  padding: 0 0.75rem 0.75rem;
+  font-size: var(--text-sm);
+}
+.holdings-content section + section {
+  margin-block-start: 1rem;
+}
+.holdings-content h2 {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+@media (min-width: 68rem) {
+  .workspace-with-holdings {
+    flex-direction: row;
+  }
+  .workspace-holdings {
+    flex: 0 0 2.6rem;
+    max-block-size: none;
+    border-block-end: 0;
+    border-inline-start: 1px solid var(--color-rule);
+  }
+  .workspace-holdings[data-expanded='true'] {
+    flex-basis: clamp(15rem, 19%, 20rem);
+  }
+  .workspace-holdings[data-expanded='false'] .holdings-toggle span {
+    display: none;
+  }
+}
+.workspace-holdings p,
+.workspace-holdings small {
+  color: var(--color-muted);
+}
+.workspace-holdings p {
+  margin-block: 0.3rem 0.65rem;
+}
+.workspace-holdings details {
+  margin-block-start: 0.75rem;
+}
+.holdings-balances {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-block-start: 1px solid var(--color-rule);
+}
+.holdings-balances button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.15rem 0.4rem;
+  inline-size: 100%;
+  padding: 0.55rem 0.2rem;
+  border: 0;
+  border-block-end: 1px solid var(--color-rule);
+  border-radius: 0;
+  text-align: start;
+  background: transparent;
+  color: var(--color-ink);
+  white-space: normal;
+  font-size: inherit;
+}
+.holdings-balances button > span {
+  grid-column: 1;
+  overflow-wrap: anywhere;
+}
+.holdings-balances button > svg {
+  grid-area: 1 / 2 / span 2;
+  color: var(--color-muted);
+}
+.holdings-balances small {
+  display: block;
+}
+.holdings-amount {
+  font-variant-numeric: tabular-nums;
+}

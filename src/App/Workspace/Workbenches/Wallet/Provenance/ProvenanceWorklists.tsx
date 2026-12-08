@@ -28,6 +28,8 @@ import { short } from '../../../../../Core/Formatting';
 import { listCounterpartiesForRelationship } from '../../../../../Core/Workspace/Counterparties/counterparties';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { Amount } from '../../../../Controls/Display/Amount';
+import { Private } from '../../../../Controls/Display/Private';
+import { usePrivacyMode, usePrivate } from '../../../../privacyMode';
 import { BatchTagEditor, MetadataPopover } from '../../../../Controls/Metadata/MetadataEditors';
 import { CollapsedFiatFields } from '../../../../Controls/Metadata/FiatFields';
 import { CounterpartyPicker } from '../WalletCounterparties';
@@ -126,8 +128,9 @@ function RecordActions({
 }
 
 function PartyValue({ names, empty }: { names: string[]; empty: string }) {
+  const reveal = usePrivate();
   return names.length ? (
-    <span className="wallet-field-text">{names.join(', ')}</span>
+    <span className="wallet-field-text">{names.map(reveal).join(', ')}</span>
   ) : (
     <>
       <Plus size={13} aria-hidden="true" />
@@ -213,7 +216,7 @@ function TagList({ tags }: { tags: readonly string[] }) {
     <span className="provenance-tags">
       {tags.map((tag) => (
         <span key={tag} className="provenance-tag">
-          {tag}
+          <Private>{tag}</Private>
         </span>
       ))}
     </span>
@@ -351,6 +354,7 @@ function InflowRow({
   workspace: Workspace;
 }) {
   const { result } = editing;
+  const reveal = usePrivate();
   const bridge = result.bridges.get(row.transactionId);
   const senders = (result.transactions.get(row.transactionId)?.assignedSenderIds ?? []).map((id) =>
     counterpartyName(workspace, id),
@@ -358,7 +362,7 @@ function InflowRow({
   const tags = [
     ...new Set(row.ownOutputIds.flatMap((id) => result.outputs.get(id)?.tags ?? [])),
   ].sort();
-  const label = `inflow ${short(row.transactionId)}`;
+  const label = `inflow ${reveal(short(row.transactionId))}`;
   const ids = [`tx:${row.transactionId}`, ...row.ownOutputIds];
   const classify = (kind: ProvenanceClass) => {
     const classes = provenanceClassesOf(workspace, ids.slice(0, 1));
@@ -393,7 +397,9 @@ function InflowRow({
       <div className="provenance-row-summary">
         <span className="provenance-date">{transactionDate(workspace, row.transactionId)}</span>
         <Amount value={row.valueSats} as="strong" />
-        <span className="muted">{walletNames(workspace, row.walletIds)}</span>
+        <span className="muted">
+          <Private>{walletNames(workspace, row.walletIds)}</Private>
+        </span>
         <RecordActions ids={[`tx:${row.transactionId}`]} label={label} editing={editing} />
       </div>
       <div className="provenance-row-fields">
@@ -405,7 +411,9 @@ function InflowRow({
           {row.subjects.map((subject) => (
             <span key={subject.walletId} className="provenance-field">
               {row.subjects.length > 1 && (
-                <span className="muted">{walletNames(workspace, [subject.walletId])}</span>
+                <span className="muted">
+                  <Private>{walletNames(workspace, [subject.walletId])}</Private>
+                </span>
               )}
               <CounterpartyPicker
                 workspace={workspace}
@@ -415,7 +423,9 @@ function InflowRow({
                 disabled={!editing.active || editing.busy}
                 active={editing.active}
                 label={`Edit senders of ${label}${
-                  row.subjects.length > 1 ? ` in ${walletNames(workspace, [subject.walletId])}` : ''
+                  row.subjects.length > 1
+                    ? ` in ${reveal(walletNames(workspace, [subject.walletId]))}`
+                    : ''
                 }`}
               >
                 <PartyValue
@@ -533,7 +543,8 @@ function OutflowRow({
   );
   const recipients = (transaction?.recipientIds ?? []).map((id) => counterpartyName(workspace, id));
   const funded = sourceNames(result, transaction?.senderSourceIds ?? []);
-  const label = `outflow ${short(row.transactionId)}`;
+  const reveal = usePrivate();
+  const label = `outflow ${reveal(short(row.transactionId))}`;
   return (
     <li
       className="provenance-row"
@@ -552,7 +563,9 @@ function OutflowRow({
       <div className="provenance-row-summary">
         <span className="provenance-date">{transactionDate(workspace, row.transactionId)}</span>
         <Amount value={row.valueSats} as="strong" />
-        <span className="muted">From {walletNames(workspace, row.walletIds)}</span>
+        <span className="muted">
+          From <Private>{walletNames(workspace, row.walletIds)}</Private>
+        </span>
         {row.collaborative && (
           <span
             className="provenance-badge"
@@ -621,13 +634,14 @@ function Destinations({
   outputs: readonly { outputId: string; address?: string; vout: number; valueSats: number }[];
 }) {
   const [all, setAll] = useState(false);
+  const reveal = usePrivate();
   const shown = all ? outputs : outputs.slice(0, DESTINATIONS_SHOWN);
   return (
     <span className="provenance-destinations">
       {shown.map((output) => (
         <span key={output.outputId} className="provenance-destination">
-          <code title={output.address ?? output.outputId}>
-            {output.address ? short(output.address) : `Output ${output.vout}`}
+          <code title={reveal(output.address ?? output.outputId)}>
+            {output.address ? <Private>{short(output.address)}</Private> : `Output ${output.vout}`}
           </code>
           <Amount value={output.valueSats} as="small" />
         </span>
@@ -644,9 +658,10 @@ function Destinations({
 }
 
 export function Names({ names, max = 3 }: { names: readonly string[]; max?: number }) {
-  const shown = names.slice(0, max);
+  const reveal = usePrivate();
+  const shown = names.slice(0, max).map(reveal);
   return (
-    <span title={names.length > max ? names.join(', ') : undefined}>
+    <span title={names.length > max ? names.map(reveal).join(', ') : undefined}>
       {shown.join(', ')}
       {names.length > max && <span className="muted"> +{names.length - max}</span>}
     </span>
@@ -662,6 +677,7 @@ export function BridgeVia({
   bridge: ProvenanceBridge;
 }) {
   const { workspace, result } = editing;
+  const reveal = usePrivate();
   const outputIds = result.transactions.get(bridge.transactionId)?.ownOutputIds ?? [];
   const classOf = (tags: readonly string[] | undefined) => {
     const own = tags?.map(classifyProvenanceTag).find(Boolean);
@@ -675,12 +691,12 @@ export function BridgeVia({
   ].flatMap((id) => {
     if (isVenue(id)) return [];
     const source = result.sources.get(id);
-    return [`${source?.name ?? id}${classOf(source?.tags)}`];
+    return [`${reveal(source?.name ?? id)}${classOf(source?.tags)}`];
   });
   const venues = bridge.counterpartyIds
     .map(
       (id) =>
-        `${counterpartyName(workspace, id)}${classOf(result.sources.get(`party:${id}`)?.tags)}`,
+        `${reveal(counterpartyName(workspace, id))}${classOf(result.sources.get(`party:${id}`)?.tags)}`,
     )
     .join(', ');
   const named = !!bridge.provider && bridge.provider !== 'other';
@@ -707,7 +723,10 @@ export function BridgeVia({
               {named ? `${BRIDGE_PROVIDER_NAMES[bridge.provider!]}, from ` : 'From '}
               {bridge.fundingTransactionIds.length === 1 ? (
                 <>
-                  outflow <code>{short(bridge.fundingTransactionIds[0])}</code>
+                  outflow{' '}
+                  <code>
+                    <Private>{short(bridge.fundingTransactionIds[0])}</Private>
+                  </code>
                 </>
               ) : (
                 `${bridge.fundingTransactionIds.length} outflows`
@@ -749,6 +768,8 @@ export function BridgedList({
   toolbar: ReactNode;
 }) {
   const { workspace, result } = editing;
+  const reveal = usePrivate();
+  const privacy = usePrivacyMode();
   const [limit, setLimit] = useState(PAGE);
   const headingId = useId();
   const rows = ordered([...result.bridges.values()], newestFirst);
@@ -773,7 +794,7 @@ export function BridgedList({
           <ol className="provenance-list" aria-labelledby={headingId}>
             {shown.map((bridge) => {
               const transaction = result.transactions.get(bridge.transactionId);
-              const label = `inflow ${short(bridge.transactionId)}`;
+              const label = `inflow ${reveal(short(bridge.transactionId))}`;
               const valueSats = (transaction?.ownOutputIds ?? []).reduce(
                 (sum, id) => sum + (result.outputs.get(id)?.valueSats ?? 0),
                 0,
@@ -786,7 +807,9 @@ export function BridgedList({
                     </span>
                     <Amount value={valueSats} as="strong" />
                     <span className="muted">
-                      {walletNames(workspace, transaction?.outputWalletIds ?? [])}
+                      <Private>
+                        {walletNames(workspace, transaction?.outputWalletIds ?? [])}
+                      </Private>
                     </span>
                     <RecordActions
                       ids={[`tx:${bridge.transactionId}`]}
@@ -815,9 +838,11 @@ export function BridgedList({
                           }}
                         >
                           <option value="">No own account</option>
-                          {ownAccounts.map((party) => (
+                          {ownAccounts.map((party, index) => (
                             <option key={party.id} value={party.id}>
-                              {counterpartyName(workspace, party.id)}
+                              {privacy
+                                ? `Own account ${index + 1}`
+                                : counterpartyName(workspace, party.id)}
                             </option>
                           ))}
                         </select>

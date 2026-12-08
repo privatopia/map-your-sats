@@ -1,3 +1,6 @@
+import { venueStatementMatches } from './venueTransferMatching';
+import { isBtcCredit, isFiatMovement } from './tradeKinds';
+import { canonicalAddress } from '../entityReferences';
 import { counterpartyReference } from '../annotationReferences';
 import { fiatPrices, MIN_PREMIUM_PERCENT, type FiatCurrency } from '../Annotations/fiat';
 import type { RampKind } from '../Counterparties/counterpartyRecords';
@@ -10,7 +13,7 @@ import {
 } from '../Provenance/provenance';
 import type { Workspace } from '../workspace';
 import type { Trade, TradeKind } from './tradeRecords';
-import { priceAt as lookupPrice, type PriceSeries } from './prices/priceSeries';
+import { dayAveragePrice, priceAt as lookupPrice, type PriceSeries } from './prices/priceSeries';
 
 /**
  * The ledger: one row per trade with everything the Buys & sells table, filters, KPIs,
@@ -18,24 +21,58 @@ import { priceAt as lookupPrice, type PriceSeries } from './prices/priceSeries';
  * amount, date, wallet, counterparty, class) are derived here, never stored.
  */
 
-/** Market price per BTC on a date, from the user's price source; unknown is `undefined`. */
-export type PriceAt = (date: Date) => number | undefined;
+/** A market price and whether it is the market at the trade's own moment. */
+export interface MarketQuote {
+  price: number;
+  /** False for a trade recorded without a time or a price source whose points around it are
+   * more than a few hours apart. Only a precise quote yields a derived premium. */
+  precise: boolean;
+}
 
-/** A cached price series as a `PriceAt`; undefined without a series. A price implied by a
- * premium the user entered wins over it in `ledgerRow`, as in `resolvePrice`. */
+/** Market price per BTC on a date, from the user's price source; unknown is `undefined`.
+ * A series-backed source also answers `quote` for a trade, with a time or as a civil date
+ * (`YYYY-MM-DD`); without it every price counts as precise. */
+export type PriceAt = ((date: Date) => number | undefined) & {
+  quote?: (time: number, day?: string) => MarketQuote | undefined;
+};
+
+/** A cached price series as a `PriceAt`, interpolated at the requested moment; undefined
+ * without a series. A trade with only a date is compared with that day's average in
+ * Germany. A price implied by a premium the user entered wins over it in `ledgerRow`, as
+ * in `resolvePrice`. */
 export function seriesPriceAt(
   series: Pick<PriceSeries, 'points'> | undefined,
 ): PriceAt | undefined {
   if (!series?.points.length) return undefined;
-  return (date) => {
+  const at = (date: Date) => {
     const lookup = lookupPrice(series, date);
     return lookup ? lookup.cents / 100 : undefined;
   };
+  return Object.assign(at, {
+    quote: (time: number, day?: string): MarketQuote | undefined => {
+      const lookup = day ? dayAveragePrice(series, day) : lookupPrice(series, new Date(time));
+      return (
+        lookup && { price: lookup.cents / 100, precise: !day && lookup.resolution === 'hourly' }
+      );
+    },
+  });
 }
 
-/** Information a trade still needs; the ledger marks such a row with "?". */
-export type TradeIssue =
-  'link' | 'account' | 'kind' | 'sats' | 'date' | 'fiat' | 'transaction-not-loaded';
+function marketQuote(
+  priceAt: PriceAt | undefined,
+  time: number,
+  occurredAt: string | undefined,
+): MarketQuote | undefined {
+  if (!priceAt) return undefined;
+  if (priceAt.quote) return priceAt.quote(time, occurredAt?.length === 10 ? occurredAt : undefined);
+  const price = priceAt(new Date(time));
+  return price === undefined ? undefined : { price, precise: true };
+}
+
+/** Information a trade still needs; the ledger marks such a row with "?". Deposits and
+ * withdrawals move bitcoin between the user's own places and need nothing for tax, unless
+ * one was sent to someone else or paid a BTC fee. */
+export type TradeIssue = 'link' | 'kind' | 'sats' | 'date' | 'fiat' | 'transaction-not-loaded';
 
 /** Recorded facts that contradict each other; the ledger marks such a row with "!". */
 export type TradeWarning = 'direction';
@@ -44,6 +81,12 @@ export type KycGroup = 'kyc' | 'nokyc' | 'mixed' | 'unknown';
 
 export interface LedgerRow {
   trade: Trade;
+  /** Explicit pair or a unique matching entry in imported statements. */
+  transferPeerId?: string;
+  /** Who received a withdrawal: the trade's own "sent to someone else" mark (true or false)
+   * wins, then the decision about its reported address. `rejected` means someone else;
+   * absent or `confirmed`, the bitcoin stayed the user's. */
+  withdrawalOwner?: 'confirmed' | 'rejected' | 'unknown';
   id: string;
   kind?: TradeKind;
   /** Effective date: recorded, or the linked transaction's block time. */
@@ -61,7 +104,8 @@ export interface LedgerRow {
   price?: number;
   /** Fiat per BTC including a fiat fee (buys add it, sells subtract it). */
   netPrice?: number;
-  /** Market price per BTC: from the price source, or implied by an entered premium. */
+  /** Market price per BTC: from the price source, or implied by an entered premium. From the
+   * source it may be a day's average or come from coarse points; see `MarketQuote`. */
   marketPrice?: number;
   premiumPercent?: number;
   premiumSource?: 'entered' | 'derived';
@@ -135,7 +179,8 @@ export function paidSats(transaction: TransactionProvenance): number {
   );
 }
 
-const incoming = (kind: TradeKind | undefined) => kind === 'buy' || kind === 'withdrawal';
+const incoming = (kind: TradeKind | undefined) =>
+  isBtcCredit(kind) || kind === 'buy' || kind === 'withdrawal';
 
 function counterpartyProfile(workspace: LedgerWorkspace, id: string | undefined) {
   return id ? workspace.counterparties?.definitions.find((party) => party.id === id) : undefined;
@@ -165,14 +210,20 @@ export function ledgerRow(
   trade: Trade,
   provenance: ProvenanceResult | undefined,
   priceAt?: PriceAt,
+  transferPeer?: Trade,
+  destination?: { walletId?: string; owner: NonNullable<LedgerRow['withdrawalOwner']> },
 ): LedgerRow {
+  const transferPeerId = transferPeer?.id ?? trade.pairedTransferId;
   const transaction = trade.txid ? provenance?.transactions.get(trade.txid) : undefined;
   const loaded = trade.txid ? !!workspace.chainData.transactions[trade.txid] : false;
   const account = trade.accountId
     ? workspace.trades?.venueAccounts?.find((entry) => entry.id === trade.accountId)
     : undefined;
   const kind = trade.kind ?? (transaction ? transactionKind(transaction) : undefined);
+  // The deposit identifies the principal actually moved. Keep the original statement
+  // amount on the trade so editing or unlinking never changes the imported evidence.
   const sats =
+    (trade.kind === 'withdrawal' ? transferPeer?.sats : undefined) ??
     trade.sats ??
     (transaction && provenance
       ? incoming(kind)
@@ -191,7 +242,14 @@ export function ledgerRow(
     trade.feeCurrency && trade.feeCurrency !== 'BTC' && trade.feeCurrency === fiatCurrency
       ? trade.feeAmount
       : undefined;
-  const feeSats = trade.feeCurrency === 'BTC' ? trade.feeAmount : undefined;
+  // A fee booking's own BTC amount is a BTC fee, also beside a fee charged in fiat, which
+  // counts as well (`feeFiat`).
+  const feeSats =
+    trade.feeCurrency === 'BTC'
+      ? trade.feeAmount
+      : kind === 'fee' && (!!sats || trade.feeAmount === undefined)
+        ? sats
+        : undefined;
   const prices = fiatPrices(
     trade.fiatAmount === undefined
       ? undefined
@@ -205,13 +263,21 @@ export function ledgerRow(
     kind === 'sell' ? 'received' : 'paid',
   );
   const quoted =
-    time !== undefined && fiatCurrency === 'EUR' ? priceAt?.(new Date(time)) : undefined;
-  // A manual price (implied by an entered premium) wins over the price source.
-  const marketPrice = prices.marketPrice ?? (quoted && quoted > 0 ? quoted : undefined);
+    time !== undefined && !isFiatMovement(kind) && !isBtcCredit(kind) && fiatCurrency === 'EUR'
+      ? marketQuote(priceAt, time, occurredAt)
+      : undefined;
+  const quote = quoted && quoted.price > 0 ? quoted : undefined;
+  // A manual price (implied by an entered premium) wins over the price source. The premium
+  // compares the trade price without fees with the market at the trade's moment; a day's
+  // average or a coarse series is no basis for it.
+  const marketPrice = prices.marketPrice ?? quote?.price;
+  // A difference worth less than half a cent on the whole trade is rounding, not a premium.
   const premiumPercent =
     trade.premiumPercent ??
-    (prices.price !== undefined && marketPrice
-      ? (prices.price / marketPrice - 1) * 100
+    (prices.price !== undefined && quote?.precise
+      ? sats !== undefined && (Math.abs(prices.price - quote.price) * sats) / 1e8 < 0.005
+        ? 0
+        : (prices.price / quote.price - 1) * 100
       : undefined);
   const premiumFiat =
     trade.fiatAmount !== undefined &&
@@ -219,13 +285,16 @@ export function ledgerRow(
     premiumPercent > MIN_PREMIUM_PERCENT
       ? trade.fiatAmount - trade.fiatAmount / (1 + premiumPercent / 100)
       : undefined;
+  const receivingWallet = destination?.walletId;
   const walletIds = transaction
     ? incoming(kind)
       ? transaction.outputWalletIds
       : transaction.inputWalletIds
     : trade.walletId
       ? [trade.walletId]
-      : [];
+      : receivingWallet
+        ? [receivingWallet]
+        : [];
   const linkedParty = transaction
     ? incoming(kind)
       ? transaction.assignedSenderIds[0]
@@ -242,14 +311,36 @@ export function ledgerRow(
         )
       : (classStatus(workspace, account?.counterpartyId) ??
         classStatus(workspace, trade.counterpartyId));
+  // A withdrawal paired with a deposit on another own account stays the user's. Otherwise
+  // the trade's own mark wins: true is someone else, false is still the user's, and only an
+  // absent mark falls back to the decision about its address.
+  const marked = kind === 'withdrawal' && !transferPeerId ? trade.sentToSomeoneElse : undefined;
+  const withdrawalOwner =
+    marked === undefined
+      ? destination?.owner
+      : marked
+        ? ('rejected' as const)
+        : destination?.owner === 'confirmed'
+          ? ('confirmed' as const)
+          : undefined;
+  const gift = kind === 'withdrawal' && withdrawalOwner === 'rejected';
   const issues: TradeIssue[] = [];
   const movement = kind === 'withdrawal' || kind === 'deposit';
-  if (movement ? !trade.txid : !trade.txid && !trade.accountId) issues.push('link');
-  if ((movement || kind === 'fee') && !trade.accountId) issues.push('account');
-  if (trade.txid && !loaded) issues.push('transaction-not-loaded');
-  if (!kind) issues.push('kind');
-  if (kind === 'fee' ? trade.feeAmount === undefined : sats === undefined) issues.push('sats');
-  if (time === undefined) issues.push('date');
+  if (movement) {
+    // Only a gift's amount and date, or the date of a BTC fee, enter the tax calculation.
+    if (gift && sats === undefined) issues.push('sats');
+    if ((gift || feeSats) && time === undefined) issues.push('date');
+  } else {
+    // A purchase entered to cover a sale may predate every recorded account.
+    if (!trade.txid && !trade.accountId && trade.source !== 'manual') issues.push('link');
+    if (trade.txid && !loaded) issues.push('transaction-not-loaded');
+    if (!kind) issues.push('kind');
+    if (kind === 'fee' ? trade.feeAmount === undefined && !feeSats : sats === undefined)
+      issues.push('sats');
+    if (time === undefined) issues.push('date');
+  }
+  // A buy or sell without an amount needs one. German FIFO meanwhile values it at the market
+  // price of its date (`pooledFifo`), so the question never blocks the tax calculation.
   if ((kind === 'buy' || kind === 'sell') && trade.fiatAmount === undefined) issues.push('fiat');
   const warnings: TradeWarning[] = [];
   if (transaction && kind) {
@@ -262,6 +353,8 @@ export function ledgerRow(
   }
   return {
     trade,
+    ...(transferPeerId && { transferPeerId }),
+    ...(withdrawalOwner && { withdrawalOwner }),
     id: trade.id,
     kind,
     occurredAt,
@@ -299,12 +392,24 @@ export function ledgerRow(
 
 /** Rows in time order (undated last, then by ID) with the "Next missing" sequence. */
 export function buildTradeLedger(
-  workspace: LedgerWorkspace,
+  workspace: LedgerWorkspace & Pick<Workspace, 'network'>,
   provenance: ProvenanceResult | undefined,
   priceAt?: PriceAt,
 ): TradeLedger {
-  const rows = (workspace.trades?.entries ?? [])
-    .map((trade) => ledgerRow(workspace, trade, provenance, priceAt))
+  const entries = workspace.trades?.entries ?? [];
+  const { automatic, destinations } = venueStatementMatches(workspace);
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const rows = entries
+    .map((trade) =>
+      ledgerRow(
+        workspace,
+        trade,
+        provenance,
+        priceAt,
+        byId.get(trade.pairedTransferId ?? automatic.get(trade.id) ?? ''),
+        automatic.has(trade.id) ? undefined : destinations.get(trade.id),
+      ),
+    )
     .sort(
       (a, b) =>
         (a.time ?? Number.POSITIVE_INFINITY) - (b.time ?? Number.POSITIVE_INFINITY) ||
@@ -313,9 +418,48 @@ export function buildTradeLedger(
   return { rows, missing: rows.filter((row) => row.issues.length > 0) };
 }
 
+/** Withdrawals whose receiving address no decision covers, grouped by that exact address.
+ * Optional for tax; the Graph's address tool offers them for a decision. */
+export function withdrawalAddressQuestions(ledger: TradeLedger): Map<string, LedgerRow[]> {
+  const questions = new Map<string, LedgerRow[]>();
+  for (const row of ledger.rows) {
+    if (
+      !row.trade.address ||
+      row.kind !== 'withdrawal' ||
+      row.withdrawalOwner !== 'unknown' ||
+      row.trade.txid ||
+      row.transferPeerId ||
+      row.walletIds.length
+    )
+      continue;
+    const address = canonicalAddress(row.trade.address);
+    const group = questions.get(address);
+    if (group) group.push(row);
+    else questions.set(address, [row]);
+  }
+  return questions;
+}
+
 /** The row after `currentId` that needs information, wrapping around; the first without one. */
 export function nextMissing(ledger: TradeLedger, currentId?: string): LedgerRow | undefined {
   if (!ledger.missing.length) return undefined;
   const index = currentId ? ledger.missing.findIndex((row) => row.id === currentId) : -1;
   return ledger.missing[(index + 1) % ledger.missing.length];
+}
+
+/**
+ * The ledger rows in the order German FIFO receives them. Ties follow the order of the input.
+ * Trades are stored in import (statement row) order and edits keep their position, so that
+ * order is their position in the records.
+ */
+export function fifoInputRows(
+  workspace: Pick<Workspace, 'trades'>,
+  rows: readonly LedgerRow[],
+): LedgerRow[] {
+  const position = new Map((workspace.trades?.entries ?? []).map((t, i) => [t.id, i]));
+  return [...rows].sort(
+    (a, b) =>
+      (position.get(a.id) ?? Number.POSITIVE_INFINITY) -
+      (position.get(b.id) ?? Number.POSITIVE_INFINITY),
+  );
 }

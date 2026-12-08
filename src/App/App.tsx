@@ -1,3 +1,5 @@
+import { useEffect, useSyncExternalStore } from 'react';
+import { useTranslation, useLocale, setLocale } from './i18n';
 import './component-styles';
 import { TransactionFetchProvider } from './Workspace/TransactionFetchProvider';
 import { BookOpen, FolderOpen, Info, Plus } from 'lucide-react';
@@ -12,6 +14,9 @@ import { CreateWorkspaceDialog } from './Workspace/Dialogs/CreateWorkspaceDialog
 import { ImportWorkspaceDialog } from './Workspace/Dialogs/ImportWorkspaceDialog';
 import { UnlockWorkspaceDialog } from './Workspace/Dialogs/UnlockWorkspaceDialog';
 import { HelpMenu } from './Help/HelpMenu';
+import { PrivacyModeButton } from './Controls/PrivacyModeButton';
+import { Private } from './Controls/Display/Private';
+import { usePrivate } from './privacyMode';
 import { AboutDialog } from './Help/AboutDialog';
 import { WorkspaceHome } from './FrontPage/WorkspaceHome';
 
@@ -30,7 +35,46 @@ import {
 import { WorkspaceTour } from './Help/WorkspaceTour';
 import { BrandMark } from './Brand/BrandMark';
 
+const narrowQuery = '(max-width: 480px)';
+function subscribeNarrow(onChange: () => void) {
+  const media = window.matchMedia?.(narrowQuery);
+  media?.addEventListener('change', onChange);
+  return () => media?.removeEventListener('change', onChange);
+}
+const isNarrow = () => window.matchMedia?.(narrowQuery).matches ?? false;
+const LANGUAGES = [
+  { value: 'en', name: 'English', short: 'EN' },
+  { value: 'de', name: 'Deutsch', short: 'DE' },
+] as const;
+
+/** Narrow screens show short codes so the workspace tab keeps room; the full name stays accessible. */
+function LanguagePicker() {
+  const t = useTranslation();
+  const locale = useLocale();
+  const narrow = useSyncExternalStore(subscribeNarrow, isNarrow, () => false);
+  return (
+    <select
+      className="language-picker"
+      aria-label={t('Language')}
+      value={locale}
+      onChange={(event) => setLocale(event.target.value === 'de' ? 'de' : 'en')}
+    >
+      {LANGUAGES.map(({ value, name, short }) => (
+        <option key={value} value={value} lang={value} aria-label={narrow ? name : undefined}>
+          {narrow ? short : name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 export default function App() {
+  const t = useTranslation();
+  const locale = useLocale();
+  const reveal = usePrivate();
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
   const app = useAppState();
   const workspace = useWorkspace(app);
   const demo = useDemoWorkspace(app);
@@ -45,7 +89,7 @@ export default function App() {
             : `#${workspace.workbench}-workspace`
         }
       >
-        Skip to workspace
+        {t('Skip to workspace')}
       </a>
       <header className="topbar">
         <a
@@ -55,40 +99,42 @@ export default function App() {
             e.preventDefault();
             if (activeWorkspace) app.activateWorkspace(undefined);
           }}
-          aria-label="Map Your Sats home"
+          aria-label={t('Map Your Sats home')}
         >
           <BrandMark className="wordmark-icon" />
           <span className="wordmark-text">
             Map Your Sats
-            <small className="wordmark-byline">by Privatopia</small>
+            <small className="wordmark-byline">{t('by Privatopia')}</small>
           </span>
         </a>
         <nav
           ref={workspaceTabs}
           className="workspace-tabs"
           data-tour="workspace-tabs"
-          aria-label="Open workspaces"
+          aria-label={t('Open workspaces')}
         >
           <button
-            aria-label="Workspaces"
+            aria-label={t('Workspaces')}
             className={!activeWorkspace ? 'home-tab active' : 'home-tab'}
             onClick={() => app.activateWorkspace(undefined)}
           >
             <FolderOpen size={15} />
-            <span>Workspaces</span>
+            <span>{t('Workspaces')}</span>
           </button>
           {workspaces.unlocked.map((s) => (
             <button
               className={`workspace-tab ${s.data.id === activeWorkspace?.id ? 'active' : ''}`}
               key={s.data.id}
-              title={s.data.name}
+              title={reveal(s.data.name)}
               aria-current={s.data.id === activeWorkspace?.id ? 'page' : undefined}
               onClick={() => app.activateWorkspace(s.data.id)}
             >
               <span className="tab-network">{s.data.network === 'mainnet' ? 'M' : 'T'}</span>
-              <span>{s.data.name}</span>
+              <span>
+                <Private>{s.data.name}</Private>
+              </span>
               {s.revision !== s.savedRevision && (
-                <span aria-label="Unsaved changes" className="dirty-dot">
+                <span aria-label={t('Unsaved changes')} className="dirty-dot">
                   ●
                 </span>
               )}
@@ -97,8 +143,8 @@ export default function App() {
           <button
             className="icon-button"
             data-testid="new-workspace-button"
-            aria-label="New workspace"
-            title="New workspace"
+            aria-label={t('New workspace')}
+            title={t('New workspace')}
             onClick={app.startWorkspace}
           >
             <Plus size={16} />
@@ -107,40 +153,44 @@ export default function App() {
         {HOSTED_MODE ? (
           <button
             onClick={() => app.setAboutOpen('connection')}
-            aria-label="Browser-only mode details"
+            aria-label={t('Browser-only mode details')}
             className="connection connection-action browser-only"
-            title="Everything stays in this browser. No chain data is loaded."
+            title={t('Everything stays in this browser. No chain data is loaded.')}
           >
             <span className="status-dot" />
-            <span className="connection-text">Browser-only</span>
-            <span className="connection-network">{app.displayNetwork ?? 'Local'}</span>
+            <span className="connection-text">{t('Browser-only')}</span>
+            <span className="connection-network">{app.displayNetwork ?? t('Local')}</span>
           </button>
         ) : (
           <button
             onClick={() => app.setAboutOpen('connection')}
-            aria-label="Connection details"
-            className={`connection connection-action ${app.connected ? 'online' : ''}`}
-            title={app.status?.error || app.statusError || 'Your self-hosted backend'}
+            aria-label={t(
+              app.connected ? 'Connection details: online' : 'Connection details: offline',
+            )}
+            className={`connection connection-action ${app.connected ? 'online' : 'offline'}`}
+            title={t(app.status?.error || app.statusError || 'Your self-hosted backend')}
           >
             <span className="status-dot" />
             <span className="connection-text">
               {app.connected
-                ? `${app.status?.network} · ${app.status?.height?.toLocaleString() ?? 'connected'}`
-                : 'Offline'}
+                ? `${app.status?.network} · ${app.status?.height === undefined ? t('connected') : reveal(app.status.height.toLocaleString())}`
+                : t('Offline')}
             </span>
-            <span className="connection-network">{app.displayNetwork ?? 'Offline'}</span>
+            <span className="connection-network">{app.displayNetwork ?? t('Offline')}</span>
           </button>
         )}
+        <PrivacyModeButton />
+        <LanguagePicker />
         <HelpMenu
           actions={[
             {
-              label: activeWorkspace ? 'Show guided tour' : 'Getting started',
+              label: activeWorkspace ? t('Show guided tour') : t('Getting started'),
               icon: <BookOpen size={15} aria-hidden="true" />,
               onSelect: () =>
                 activeWorkspace ? workspace.tour.start() : app.setAboutOpen('guide'),
             },
             {
-              label: 'About Map Your Sats',
+              label: t('About Map Your Sats'),
               icon: <Info size={15} aria-hidden="true" />,
               onSelect: () => app.setAboutOpen('about'),
             },
@@ -182,13 +232,13 @@ export default function App() {
                       : 'status'
                   }
                 >
-                  {workspace.chainDataDisabledReason}{' '}
+                  {workspace.chainDataDisabledReason && t(workspace.chainDataDisabledReason)}{' '}
                   {HOSTED_MODE ? (
                     <a href={SELF_HOSTING_URL} target="_blank" rel="noreferrer">
-                      How to self-host
+                      {t('How to self-host')}
                     </a>
                   ) : (
-                    'Saved data remains available for offline analysis.'
+                    t('Saved data remains available for offline analysis.')
                   )}
                 </span>
               )
@@ -211,14 +261,23 @@ export default function App() {
         />
       )}
       {app.deleteEntry && (
-        <Modal title="Delete saved workspace?" onClose={() => app.setDeleteEntry(undefined)}>
+        <Modal title={t('Delete saved workspace?')} onClose={() => app.setDeleteEntry(undefined)}>
           <p>
-            Delete <strong>{app.deleteEntry.publicName ?? 'this encrypted workspace'}</strong> from
-            this browser? Keep an encrypted export if you may need it again. This deletion cannot be
-            undone.
+            {t('Delete') + ' '}
+            <strong>
+              {app.deleteEntry.publicName ? (
+                <Private>{app.deleteEntry.publicName}</Private>
+              ) : (
+                'this encrypted workspace'
+              )}
+            </strong>
+            {' ' +
+              t(
+                'from this browser? Keep an encrypted export if you may need it again. This deletion cannot be undone.',
+              )}
           </p>
           <div className="button-row">
-            <button onClick={() => app.setDeleteEntry(undefined)}>Keep workspace</button>
+            <button onClick={() => app.setDeleteEntry(undefined)}>{t('Keep workspace')}</button>
             <button
               className="danger"
               onClick={() =>
@@ -231,7 +290,7 @@ export default function App() {
                   .catch((error) => app.setError(error.message))
               }
             >
-              Delete from this browser
+              {t('Delete from this browser')}
             </button>
           </div>
         </Modal>

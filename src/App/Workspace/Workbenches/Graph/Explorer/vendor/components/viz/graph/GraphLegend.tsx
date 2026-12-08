@@ -90,10 +90,10 @@ export function GraphLegend({
               hostLegend,
               t('graphLegend.provenance', { defaultValue: 'Provenance' }),
             ).map(([heading, entries]) => (
-              <section key={heading} aria-label={heading}>
-                <div className="cgx-legend__heading">{heading}</div>
+              <section key={heading} aria-label={t(heading)}>
+                <div className="cgx-legend__heading">{t(heading)}</div>
                 <ul
-                  className={`cgx-legend__grid${entries.some((entry) => entry.label.length > 14) ? ' cgx-legend__grid--single' : ''}`}
+                  className={`cgx-legend__grid${entries.some((entry) => t(entry.label).length > 14) ? ' cgx-legend__grid--single' : ''}`}
                 >
                   {entries.map((entry) => (
                     <li key={entry.label} className="cgx-legend__item">
@@ -110,7 +110,7 @@ export function GraphLegend({
                       ) : (
                         <LineSwatch color={entry.color} dash={entry.dash} width={entry.width} />
                       )}
-                      {entry.label}
+                      {t(entry.label)}
                     </li>
                   ))}
                 </ul>
@@ -149,7 +149,7 @@ export function GraphLegend({
                 {changeOutputs.size > 0 && (
                   <li className="cgx-legend__item">
                     <LineSwatch color={changeMarkedColor()} />
-                    {t('graphLegend.change', { defaultValue: 'Change' })}
+                    {t('graphLegend.change', { defaultValue: 'Change output' })}
                   </li>
                 )}
               </ul>

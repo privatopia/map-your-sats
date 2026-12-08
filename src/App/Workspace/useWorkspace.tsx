@@ -1,3 +1,6 @@
+import { useGlobalAddressScan } from './useGlobalAddressScan';
+import { useStatementPaths } from './useStatementPaths';
+import type { StatementPath } from '../../Core/Workspace/Trades/statementPaths';
 import { resolveWalletUtxoObservation } from '../../Core/Workspace/Wallets/WalletUtxos/walletUtxoObservation';
 import { useWalletUtxos } from './Wallets/WalletUtxos';
 import type { WalletUtxoRecord } from '../../Core/Workspace/Wallets/walletRecords';
@@ -125,6 +128,7 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
   const analysisWorkspaceRef = useRef<HTMLElement>(null);
   const walletWorkspaceRef = useRef<HTMLElement>(null);
   const provenanceWorkspaceRef = useRef<HTMLElement>(null);
+  const [bookingRequest, setBookingRequest] = useState<{ workspaceId: string; id: string }>();
   const tradesWorkspaceRef = useRef<HTMLElement>(null);
   const returnPoint = useRef<WorkbenchReturnPoint | undefined>(undefined);
   const [workbenchEntry, setWorkbenchEntry] = useState<WorkbenchEntryRequest>();
@@ -301,13 +305,11 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
         ? activeWorkspace.view.selectedWallet
         : activeWorkspace?.wallets.definitions[0]?.id,
     );
+    const savedView = activeWorkspace?.view.workbench;
     setWorkbench(
-      activeWorkspace?.view.workbench === 'wallet' && activeWorkspace.wallets.definitions.length
-        ? 'wallet'
-        : activeWorkspace?.view.workbench === 'analysis'
-          ? 'analysis'
-          : 'graph',
+      savedView === 'transactions' || savedView === 'trace' ? 'graph' : (savedView ?? 'graph'),
     );
+    setBookingRequest(undefined);
     setReturnWorkbench(undefined);
     returnPoint.current = undefined;
     setWorkbenchEntry(undefined);
@@ -342,9 +344,7 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
         selectionId: selectedId,
         selectedWallet,
         filters: presentationFilters,
-        // Provenance and Buys & sells reopen in Wallet, keeping the saved view schema unchanged.
-        workbench:
-          workbench === 'provenance' || workbench === 'trades' ? ('wallet' as const) : workbench,
+        workbench: workbench === 'provenance' ? ('wallet' as const) : workbench,
         prefetchDepth,
       };
       // Compare only these UI settings, never the saved graph geometry or membership.
@@ -390,7 +390,8 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
             : !status
               ? `Checking ${activeWorkspace?.network ?? displayNetwork ?? 'Bitcoin'} connection…`
               : !connected
-                ? `${activeWorkspace?.network ?? displayNetwork ?? 'Bitcoin'} backend is unavailable.`
+                ? status.error ||
+                  `${activeWorkspace?.network ?? displayNetwork ?? 'Bitcoin'} backend is unavailable.`
                 : undefined));
   const canTraceAncestry = canLoadChainData;
   const transactionEvidence = app.chainDataAcquisition;
@@ -495,6 +496,7 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     backgroundHistoryLoad: addressEvidence.backgroundAddressHistoryLoad,
     actions: {
       openHistory: addressNavigation.openAddressHistory,
+      loadHistory: addressEvidence.startAddressHistoryLoad,
       refreshBalance: addressEvidence.refreshAddressBalance,
       loadUtxos: addressEvidence.loadAddressUtxos,
       openHistoryTransaction: addressNavigation.openAddressHistoryTransaction,
@@ -720,7 +722,56 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
       analysisCommands.showFindingOnGraph(analysisActionRuntime(), ...args),
   };
 
+  const search = useStatementPaths(
+    activeWorkspace,
+    fetchScope,
+    canLoadChainData && viewOwner === workspaceId && !lockingWorkspace && !tourStep,
+    transactionEvidence,
+  );
+  const globalScan = useGlobalAddressScan(
+    activeWorkspace,
+    fetchScope,
+    canLoadChainData && viewOwner === workspaceId && !lockingWorkspace && !tourStep,
+    transactionEvidence,
+    search.report?.paths,
+  );
+  function openStatementPath(path: StatementPath) {
+    if (
+      !workspaceId ||
+      !search.report?.paths.includes(path) ||
+      !fetchScope ||
+      fetchScope.closed ||
+      workspaces.getUnlocked(workspaceId)?.fetchScope !== fetchScope
+    )
+      return;
+    if (!transactionEvidence.observe.transactions(workspaceId, path.transactions)) return;
+    if (graphActions.showOnGraph(path.transactions.map((tx) => 'tx:' + tx.txid))) {
+      if (workbench !== 'graph')
+        workbenchActionSwitch(workbench)('graph', { interaction: 'handoff' });
+    }
+  }
   return {
+    globalScan,
+    statementPaths: {
+      ...search,
+      open: openStatementPath,
+      offlineReason:
+        buildChainDataUnavailableReason() ??
+        (activeWorkspace?.demo
+          ? 'Live lookups are disabled in this demo.'
+          : unsupportedNetwork
+            ? 'This server does not support the workspace network.'
+            : discoveryError ||
+              (!networks || !status
+                ? 'Checking the connection…'
+                : status.error || chainDataDisabledReason)),
+      recheck:
+        !buildChainDataUnavailableReason() &&
+        !activeWorkspace?.demo &&
+        (discoveryError || status?.error)
+          ? () => app.setConnectionCheck((n) => n + 1)
+          : undefined,
+    },
     graph: {
       projection: graphProjection,
       flow: flowFocus,
@@ -754,6 +805,12 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
       deepSearch: possibleOwnWalletSearch,
     },
     trades: {
+      bookingRequest,
+      openBooking(id: string) {
+        if (!activeWorkspace?.trades?.entries.some((entry) => entry.id === id)) return;
+        setBookingRequest({ workspaceId: activeWorkspace.id, id });
+        switchWorkbench('trades', { interaction: 'handoff' });
+      },
       sectionRef: tradesWorkspaceRef,
       actions: {
         openRecord: (...args: Tail<Parameters<typeof provenanceCommands.openRecord>>) =>

@@ -6,7 +6,10 @@ import {
   PROVENANCE_STATUS_NAMES,
   provenanceSourceNames,
 } from '../../../../../../Core/Workspace/Provenance/provenanceLabels';
-import { provenanceAttention } from '../../../../../../Core/Workspace/Provenance/attention';
+import {
+  attentionLabel,
+  provenanceAttention,
+} from '../../../../../../Core/Workspace/Provenance/attention';
 import {
   isUnknownWalletId,
   unknownWalletId,
@@ -18,6 +21,7 @@ import {
   provenanceStatusColor,
 } from '../../../../../Controls/Display/provenanceStatus';
 import { currentColorTheme, type ColorTheme } from '../../../../../colorTheme';
+import { t } from '../../../../../i18n';
 import type { PossibleOwnWalletResult } from '../../../../../../Core/Workspace/Provenance/possibleOwnWallets';
 import { blackBoxLanes, type BlackBox } from '../../../../../../Core/Workspace/Trades/blackBoxes';
 import { BLACK_BOX_KIND_NAMES } from '../../../../../../Core/Workspace/Counterparties/ownAccounts';
@@ -56,6 +60,8 @@ export interface ProvenanceStyleOptions {
   possible?: PossibleOwnWalletResult;
   /** The user's own accounts outside the chain: one black box lane each, before the wallets. */
   boxes?: readonly BlackBox[];
+  /** Replaces sender, recipient and counterparty names in titles and markers, for privacy mode. */
+  mask?: (name: string) => string;
 }
 
 const PARTIAL_DASH = '4 3';
@@ -140,12 +146,19 @@ export function provenanceExplorerLegend(
   return legend;
 }
 
-function edgeTitle(result: ProvenanceResult, combined: OutputClassification) {
-  if (!combined.status) return 'Outside wallets';
-  const names = provenanceSourceNames(combined.sourceIds, result.sources);
-  const status = PROVENANCE_STATUS_NAMES[combined.status];
+function edgeTitle(
+  result: ProvenanceResult,
+  combined: OutputClassification,
+  mask: (name: string) => string = (name) => name,
+) {
+  if (!combined.status) return t('Outside wallets');
+  const named = new Set(namedSources(result, combined.sourceIds));
+  const names = provenanceSourceNames(combined.sourceIds, result.sources).map((name) =>
+    named.has(name) ? mask(name) : name,
+  );
+  const status = t(PROVENANCE_STATUS_NAMES[combined.status]);
   const title = names.length ? `${status}: ${names.join(' | ')}` : status;
-  return combined.unknownWallet ? `Your unknown wallet, ${title}` : title;
+  return combined.unknownWallet ? t('Your unknown wallet, {title}', { title }) : title;
 }
 
 /** Modest width scaling: about 1 for dust, capped at 4 from 1 BTC. */
@@ -194,7 +207,7 @@ export function provenanceLanes(
         group: 'account' as const,
         box: {
           kind: lane.kind,
-          kindName: BLACK_BOX_KIND_NAMES[lane.kind],
+          kindName: t(BLACK_BOX_KIND_NAMES[lane.kind]),
           inSats: box.inSats,
           outSats: box.outSats,
           netSats: box.netSats,
@@ -202,13 +215,15 @@ export function provenanceLanes(
           receivedInsideSats: box.receivedInsideSats,
           balanceSats: box.balanceSats,
           incomplete: box.incomplete,
-          events: lane.events.map(({ time, direction, sats, balanceSats, txid }) => ({
-            ...(time !== undefined ? { time } : {}),
-            direction,
-            sats,
-            balanceSats,
-            ...(txid ? { txid } : {}),
-          })),
+          events: lane.events
+            .filter((e) => e.kind === 'deposit' || e.kind === 'withdrawal')
+            .map(({ time, direction, sats, balanceSats, txid }) => ({
+              ...(time !== undefined ? { time } : {}),
+              direction,
+              sats,
+              balanceSats,
+              ...(txid ? { txid } : {}),
+            })),
         },
       };
     },
@@ -227,7 +242,7 @@ export function provenanceLanes(
       const id = unknownWalletId(decision);
       lanes.push({
         id,
-        label: `Unknown wallet: ${decision.name ?? shortAddress(decision.id)}`,
+        label: decision.name ?? t('My wallet · {address}', { address: shortAddress(decision.id) }),
         color: THEME_MARKS[theme].unknownWallet,
         group: 'unknown-wallet',
         ...balance(id),
@@ -333,7 +348,7 @@ export function createProvenanceStyleProvider(
               ? UNKNOWN_WALLET_DASH
               : '',
         opacity: combined.edgeClass === 'outside' ? marks.outsideOpacity : 0.9,
-        title: edgeTitle(result, combined),
+        title: edgeTitle(result, combined, opts.mask),
       };
     },
     nodeStyle: ({ txid, tx }) => {
@@ -363,9 +378,9 @@ export function createProvenanceStyleProvider(
     },
     nodeTitle: ({ txid }) => opts.transactionLabel?.(txid.toLowerCase())?.trim() || undefined,
     nodeAttention: ({ txid }) =>
-      (attention.byTransaction.get(txid.toLowerCase()) ?? []).map(({ kind, label }) => ({
-        kind,
-        label,
+      (attention.byTransaction.get(txid.toLowerCase()) ?? []).map((item) => ({
+        kind: item.kind,
+        label: attentionLabel(item, opts.mask),
       })),
     nodeLabel: ({ txid }) => {
       const transaction = result.transactions.get(txid.toLowerCase());

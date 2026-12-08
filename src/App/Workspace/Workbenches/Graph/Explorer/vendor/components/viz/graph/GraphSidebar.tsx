@@ -8,6 +8,7 @@ import { formatSats, calcVsize } from '../../../lib/format';
 import { truncateId } from '../../../lib/constants';
 import { isRbfSignaling } from '../../../lib/analysis/heuristics/tx-utils';
 import { CopyButton } from '../../ui/CopyButton';
+import { usePrivate } from '../../../../../../../../privacyMode';
 import { IOTab } from './IOTab';
 import type { MempoolTransaction, MempoolOutspend } from '../../../lib/api/types';
 
@@ -66,6 +67,7 @@ export function GraphSidebar({
   panel,
 }: GraphSidebarProps) {
   const { t } = useTranslation();
+  const mask = usePrivate();
   const [activeTab, setActiveTab] = useState<Tab>('io');
 
   const vsize = calcVsize(tx.weight);
@@ -79,7 +81,7 @@ export function GraphSidebar({
     >
       <div className="cgx-panel__header">
         <div className="cgx-row cgx-min0">
-          <span className="cgx-mono cgx-truncate">{truncateId(tx.txid, 10)}</span>
+          <span className="cgx-mono cgx-truncate">{mask(truncateId(tx.txid, 10))}</span>
           <CopyButton
             text={tx.txid}
             variant="inline"
@@ -138,7 +140,7 @@ export function GraphSidebar({
           outputs: tx.vout.length,
           defaultValue: '{{inputs}} in / {{outputs}} out',
         })}
-        <span>{formatSats(totalValue)}</span>
+        <span>{mask(formatSats(totalValue))}</span>
       </div>
 
       {panel}
@@ -222,6 +224,7 @@ function TechnicalTab({
   vsize: number;
 }) {
   const { t } = useTranslation();
+  const mask = usePrivate();
   const hasSegwit = tx.vin.some((v) => v.witness && v.witness.length > 0);
   const hasTaproot =
     tx.vin.some((v) => v.prevout?.scriptpubkey_type === 'v1_p2tr') ||
@@ -235,8 +238,8 @@ function TechnicalTab({
         tx.locktime === 0
           ? t('graph.technical.locktimeNone', { defaultValue: '0 (none)' })
           : tx.locktime < 500_000_000
-            ? `${tx.locktime} ${t('graph.technical.locktimeBlockHeight', { defaultValue: '(block height)' })}`
-            : `${tx.locktime} ${t('graph.technical.locktimeTimestamp', { defaultValue: '(timestamp)' })}`,
+            ? `${mask(String(tx.locktime))} ${t('graph.technical.locktimeBlockHeight', { defaultValue: '(block height)' })}`
+            : `${mask(String(tx.locktime))} ${t('graph.technical.locktimeTimestamp', { defaultValue: '(timestamp)' })}`,
     },
     {
       label: t('graph.technical.size', { defaultValue: 'Size' }),
@@ -253,13 +256,13 @@ function TechnicalTab({
     {
       label: t('graph.technical.fee', { defaultValue: 'Fee' }),
       value: tx.feeKnown
-        ? formatSats(tx.fee)
+        ? mask(formatSats(tx.fee))
         : t('graph.technical.unknown', { defaultValue: 'Unknown' }),
     },
     {
       label: t('graph.technical.feeRate', { defaultValue: 'Fee rate' }),
       value: tx.feeKnown
-        ? `${feeRate} ${t('graph.technical.satVb', { defaultValue: 'sat/vB' })}`
+        ? `${mask(feeRate)} ${t('graph.technical.satVb', { defaultValue: 'sat/vB' })}`
         : t('graph.technical.unknown', { defaultValue: 'Unknown' }),
     },
     {
@@ -279,7 +282,7 @@ function TechnicalTab({
       label: t('graph.technical.confirmed', { defaultValue: 'Confirmed' }),
       value: tx.status?.confirmed
         ? t('graph.technical.confirmedBlock', {
-            height: tx.status.block_height,
+            height: mask(String(tx.status.block_height)),
             defaultValue: 'Block {{height}}',
           })
         : t('graph.technical.unconfirmed', { defaultValue: 'Unconfirmed' }),

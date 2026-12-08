@@ -1,12 +1,15 @@
 import { TransactionFiatFields } from '../../../../Controls/Metadata/FiatFields';
 import { SelectedTags } from '../TagsPanel';
 import { ChevronRight, Eye } from 'lucide-react';
+import { useTranslation } from '../../../../i18n';
+import { Private } from '../../../../Controls/Display/Private';
 import { NodeInspector, WalletInspector } from './Inspector';
 import { AddressHistoryView } from '../Address/AddressHistoryView';
 import { pruneWalletReviews } from '../../../../../Core/Workspace/Wallets/walletReview';
 import type { WorkspaceController } from '../../../useWorkspace';
 
 export function InspectorPanelDetail({ workspace }: { workspace: WorkspaceController }) {
+  const t = useTranslation();
   const {
     activeWorkspace,
     switchWorkbench,
@@ -208,19 +211,22 @@ export function InspectorPanelDetail({ workspace }: { workspace: WorkspaceContro
   ) : (
     <div className="inspector-empty">
       <Eye size={29} />
-      <h3>A closer look</h3>
+      <h3>{t('A closer look')}</h3>
       {activeWorkspace.description && (
-        <p className="workspace-description">{activeWorkspace.description}</p>
+        <p className="workspace-description">
+          <Private>{activeWorkspace.description}</Private>
+        </p>
       )}
       <p>
-        Select a transaction in Flow or an item in Entities to inspect it, add labels and notes, and
-        follow its paths.
+        {t(
+          'Select a transaction in Flow or an item in Entities to inspect it, add labels and notes, and follow its paths.',
+        )}
       </p>
       <button
         className="text-button"
         onClick={() => switchWorkbench('analysis', { interaction: 'handoff', focus: 'workbench' })}
       >
-        Scan loaded data <ChevronRight size={15} />
+        {t('Scan loaded data')} <ChevronRight size={15} />
       </button>
     </div>
   );

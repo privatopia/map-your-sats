@@ -1,3 +1,4 @@
+import { isFiatMovement, isBtcCredit } from './tradeKinds';
 import { formatBitcoinAmount } from '../../Formatting';
 import type { BridgeProvider } from '../Annotations/bridges';
 import type { BalanceCheck } from '../Counterparties/counterpartyRecords';
@@ -14,7 +15,8 @@ import {
   type ProvenanceStatus,
 } from '../Provenance/provenance';
 import type { Workspace } from '../workspace';
-import { counterpartyLabel, receivedSats, type LedgerRow } from './ledger';
+import { counterpartyLabel, fifoInputRows, receivedSats, type LedgerRow } from './ledger';
+import { creditFeeBookings } from './pooledFifo';
 import type { VenueAccount } from './tradeRecords';
 
 /**
@@ -27,7 +29,15 @@ import type { VenueAccount } from './tradeRecords';
  */
 
 export type AccountMovementKind =
-  'buy' | 'sell' | 'fee' | 'deposit' | 'withdrawal' | 'spent-inside' | 'received-inside';
+  | 'affiliate-credit'
+  | 'rebate-credit'
+  | 'buy'
+  | 'sell'
+  | 'fee'
+  | 'deposit'
+  | 'withdrawal'
+  | 'spent-inside'
+  | 'received-inside';
 
 export interface AccountMovement {
   /** Trade ID, `tx:<txid>` for an on-chain movement no trade describes, or `check:<date>`
@@ -87,6 +97,7 @@ export interface BlackBox {
   /** Balance after each placed movement, for a chart. */
   series: { time: number; balanceSats: number }[];
   boughtSats: number;
+  creditedSats: number;
   soldSats: number;
   depositedSats: number;
   /** Including BTC withdrawal fees. */
@@ -132,12 +143,16 @@ function chainAndTradeMovements(
   account: VenueAccount | undefined,
   rows: readonly LedgerRow[],
   provenance: ProvenanceResult | undefined,
+  withheld: ReadonlySet<string>,
 ): { movements: AccountMovement[]; unknownAmounts: number; unloadedLink: boolean } {
   const movements: AccountMovement[] = [];
   const tradeTxids = new Set<string>();
   let unknownAmounts = 0;
   for (const row of account ? rows : []) {
-    if (row.accountId !== account!.id || !row.kind) continue;
+    if (row.accountId !== account!.id || !row.kind || isFiatMovement(row.kind)) continue;
+    // A BTC fee booking tied to a credit was withheld from the credit's booked net amount, as
+    // German FIFO reads it, so it debits nothing more.
+    if (withheld.has(row.id)) continue;
     if (row.trade.txid) tradeTxids.add(row.trade.txid);
     const fee = row.feeSats ?? 0;
     if (row.kind !== 'fee' && row.sats === undefined) {
@@ -146,9 +161,11 @@ function chainAndTradeMovements(
     }
     const sats = row.sats ?? 0;
     // Buys and deposits credit the BTC amount; sells and withdrawals debit it plus a BTC fee.
+    // Bitvavo buys carry the executed (gross) BTC quantity and a separate withheld fee.
+    const credited = row.kind === 'buy' && row.trade.source === 'bitvavo' ? sats - fee : sats;
     const change =
-      row.kind === 'buy' || row.kind === 'deposit'
-        ? sats
+      isBtcCredit(row.kind) || row.kind === 'buy' || row.kind === 'deposit'
+        ? credited
         : row.kind === 'fee'
           ? -fee
           : -(sats + fee);
@@ -312,9 +329,12 @@ export function blackBoxes(
       ...accounts.keys(),
     ]),
   ];
+  const withheld = accounts.size
+    ? creditFeeBookings(fifoInputRows(workspace, rows))
+    : new Set<string>();
   return ids
     .map((counterpartyId) =>
-      blackBox(workspace, counterpartyId, accounts.get(counterpartyId), rows, provenance),
+      blackBox(workspace, counterpartyId, accounts.get(counterpartyId), rows, provenance, withheld),
     )
     .sort(
       (a, b) => a.name.localeCompare(b.name) || a.counterpartyId.localeCompare(b.counterpartyId),
@@ -327,9 +347,17 @@ function blackBox(
   account: VenueAccount | undefined,
   rows: readonly LedgerRow[],
   provenance: ProvenanceResult | undefined,
+  withheld: ReadonlySet<string>,
 ): BlackBox {
   const party = workspace.counterparties?.definitions.find((entry) => entry.id === counterpartyId);
-  const raw = chainAndTradeMovements(workspace, counterpartyId, account, rows, provenance);
+  const raw = chainAndTradeMovements(
+    workspace,
+    counterpartyId,
+    account,
+    rows,
+    provenance,
+    withheld,
+  );
   const reconciled = reconcile(raw.movements, party?.balanceChecks ?? []);
   const total = (...kinds: AccountMovementKind[]) =>
     reconciled.movements.reduce(
@@ -340,7 +368,8 @@ function blackBox(
   const soldSats = total('sell');
   const depositedSats = total('deposit');
   const withdrawnSats = total('withdrawal');
-  const inSats = boughtSats + depositedSats;
+  const creditedSats = total('affiliate-credit', 'rebate-credit');
+  const inSats = boughtSats + creditedSats + depositedSats;
   const outSats = soldSats + withdrawnSats + total('fee');
   // The venue's class (KYC venue: every withdrawal is KYC) plus what was deposited.
   const venue = counterpartyClass(workspace, counterpartyId);
@@ -348,7 +377,7 @@ function blackBox(
   const combined = {
     kyc: venue === 'kyc',
     noKyc: venue === 'noKyc',
-    unclassified: !venue && boughtSats > 0,
+    unclassified: !venue && boughtSats + creditedSats > 0,
   };
   for (const entry of reconciled.movements) {
     if (entry.kind !== 'deposit' || !entry.txid || !provenance) continue;
@@ -373,6 +402,7 @@ function blackBox(
     movements: reconciled.movements,
     series: reconciled.series,
     boughtSats,
+    creditedSats,
     soldSats,
     depositedSats,
     withdrawnSats,

@@ -4,17 +4,7 @@
 // drafts into persisted trades after the user reviews them. Nothing here is persisted as is.
 
 /** What happened, from the user's point of view. */
-export type TradeDraftKind =
-  /** Bitcoin bought (on a venue, from a person, ...). */
-  | 'buy'
-  /** Bitcoin sold. */
-  | 'sell'
-  /** Bitcoin withdrawn from a venue account to an on-chain address. */
-  | 'withdrawal'
-  /** Bitcoin deposited from an on-chain address into a venue account. */
-  | 'deposit'
-  /** A fee charged by the venue that is not part of a buy, sell or withdrawal row. */
-  | 'fee';
+export type TradeDraftKind = import('./tradeKinds').TradeKind;
 
 export type FiatCurrency = 'EUR' | 'USD' | 'CHF' | 'GBP';
 
@@ -24,9 +14,12 @@ export interface TradeDraft {
   /** Venue-side id of the row (order id, ledger id, refid), for duplicate detection. */
   externalRef?: string;
   kind: TradeDraftKind;
-  /** ISO 8601 timestamp in UTC. */
+  /** UTC timestamp or a civil YYYY-MM-DD when the source supplied no clock. */
   occurredAt: string;
-  /** Bitcoin amount in integer sats, always positive; `kind` gives the direction. */
+  /** Source zone used to recognise legacy imports that converted this date to midnight. */
+  dateOnlyTimeZone?: string;
+  /** Bitcoin amount in integer sats, always positive; `kind` gives the direction. 0 for a fiat
+   * movement, and for a fee charged in fiat only, which is saved without a BTC amount. */
   sats: number;
   /** Fiat paid (buy) or received (sell), excluding fees, when the row has one. */
   fiatAmount?: number;
@@ -38,6 +31,9 @@ export interface TradeDraft {
   txid?: string;
   /** Destination (withdrawal) or source (deposit) address when the export includes it. */
   address?: string;
+  reportedBankLast4?: string;
+  /** Draft requires verification of settlement before the user opts in. */
+  confirmSettlement?: boolean;
   /** Free text from the export worth keeping (e.g. Coinbase notes). */
   note?: string;
   /** Premium over the market price in percent, when a mapped column has it. */
@@ -57,6 +53,8 @@ export interface SkippedImportRow {
   reason: string;
   /** The user chose to leave rows like this out; not an error. */
   ignored?: boolean;
+  /** Outside a bitcoin ledger, not an error: another asset, or an account entry without an amount. */
+  leftOut?: { asset: string } | { accountEntry: string };
 }
 
 /** Result of parsing one file. Unrecognised rows are reported, never dropped silently. */
@@ -72,6 +70,8 @@ export interface TradeImportResult {
 
 /** One venue importer. `detect` must be cheap and work on the header line(s) alone. */
 export interface TradeImporter {
+  /** Exchange name when the format label also describes an export type. */
+  venueName?: string;
   id: string;
   /** Human name, e.g. "Kraken (ledger export)". */
   label: string;

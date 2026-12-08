@@ -22,6 +22,7 @@ export function AnchoredPopover({
   anchor,
   title,
   headingAccessory,
+  closeLabel,
   width = 300,
   className = '',
   onClose,
@@ -31,6 +32,7 @@ export function AnchoredPopover({
   anchor: HTMLElement;
   title: string;
   headingAccessory?: ReactNode;
+  closeLabel?: string;
   width?: number;
   className?: string;
   onClose: () => void;
@@ -100,7 +102,7 @@ export function AnchoredPopover({
           <button
             type="button"
             className="icon-button"
-            aria-label={`Close ${title.toLowerCase()}`}
+            aria-label={closeLabel ?? `Close ${title.toLowerCase()}`}
             onClick={onClose}
           >
             <X size={15} />

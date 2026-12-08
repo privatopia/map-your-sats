@@ -1,7 +1,9 @@
+import { getLocale, useTranslation, useLocale } from '../../../i18n';
 import { useState, type ReactNode } from 'react';
 import { Text } from '@visx/text';
 import type { ChartPoint, LedgerCharts } from '../../../../Core/Workspace/Trades/ledgerQuery';
-import { fiat, percent } from './tradesView';
+import { displayDay, fiat as fiatText, percent } from './tradesView';
+import { useTradesFormat } from './useTradesFormat';
 
 /**
  * Three small charts drawn as plain SVG with visx text: net BTC bought over time, trade
@@ -14,6 +16,8 @@ const HEIGHT = 168;
 const PAD = { top: 12, right: 12, bottom: 24, left: 56 };
 const PLOT_W = WIDTH - PAD.left - PAD.right;
 const PLOT_H = HEIGHT - PAD.top - PAD.bottom;
+/** The premium chart spans at least one percentage point. */
+const PREMIUM_MIN_SPAN = 1;
 
 interface Scale {
   x: (time: number) => number;
@@ -33,12 +37,21 @@ function niceTicks(min: number, max: number, count = 4): number[] {
   return ticks;
 }
 
-function scaleFor(times: number[], values: number[], includeZero: boolean): Scale {
+/** `minSpan`: the smallest value range shown, so tiny differences are not magnified to fill
+ * the plot. The range widens around its midpoint and so keeps zero when it held it. */
+function scaleFor(times: number[], values: number[], includeZero: boolean, minSpan = 0): Scale {
   const t0 = Math.min(...times);
   const t1 = Math.max(...times);
   let v0 = Math.min(...values, ...(includeZero ? [0] : []));
   let v1 = Math.max(...values, ...(includeZero ? [0] : []));
-  if (v0 === v1) {
+  if (v1 - v0 < minSpan) {
+    const middle = (v0 + v1) / 2;
+    v0 = middle - minSpan / 2;
+    v1 = middle + minSpan / 2;
+  }
+  // Prices derived from different trade sizes can differ only by rounding. Expand
+  // that range so the tick interval can be represented at this magnitude.
+  if (v1 - v0 <= 8 * Number.EPSILON * Math.max(Math.abs(v0), Math.abs(v1))) {
     v0 -= Math.abs(v0) * 0.1 || 1;
     v1 += Math.abs(v1) * 0.1 || 1;
   }
@@ -53,9 +66,31 @@ function scaleFor(times: number[], values: number[], includeZero: boolean): Scal
   };
 }
 
+// `|| 0` turns a negative zero tick into "0", never "-0".
+const fixed = (value: number, digits: number) =>
+  (value || 0).toLocaleString(getLocale(), {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    useGrouping: false,
+  });
 const yearMonth = (time: number) => new Date(time).toISOString().slice(0, 7);
 
-function Axes({ scale, format }: { scale: Scale; format: (value: number) => string }) {
+/** Decimals that tell the ticks apart, so 0.5% and 1% never both read "1%". Works on the
+ * value, not its string, which is in exponent notation below 1e-6 (12 sats: "2e-8"). */
+function tickDigits(ticks: readonly number[]) {
+  for (let digits = 0; digits < 8; digits++)
+    if (ticks.every((tick) => Math.abs(Number(tick.toFixed(digits)) - tick) < 1e-12)) return digits;
+  return 8;
+}
+
+function Axes({
+  scale,
+  format,
+}: {
+  scale: Scale;
+  format: (value: number, digits: number) => string;
+}) {
+  const digits = tickDigits(scale.ticks);
   return (
     <g className="trade-chart-axes">
       {scale.ticks.map((tick) => (
@@ -74,7 +109,7 @@ function Axes({ scale, format }: { scale: Scale; format: (value: number) => stri
             textAnchor="end"
             verticalAnchor="middle"
           >
-            {format(tick)}
+            {format(tick, digits)}
           </Text>
         </g>
       ))}
@@ -142,24 +177,28 @@ function ChartFrame({
 }
 
 const compactFiat = (value: number) =>
-  Math.abs(value) >= 1000
-    ? `€${(value / 1000).toFixed(value >= 10_000 ? 0 : 1)}k`
-    : fiat(value, 'EUR', 0);
+  getLocale() === 'de' && Math.abs(value) >= 1000
+    ? (value / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' Tsd. €'
+    : Math.abs(value) >= 1000
+      ? `€${(value / 1000).toFixed(value >= 10_000 ? 0 : 1)}k`
+      : fiatText(value, 'EUR', 0);
 
 function Empty({ title, text }: { title: string; text: string }) {
+  const t = useTranslation();
   return (
     <figure className="trade-chart is-empty">
       <figcaption>
         <span>{title}</span>
       </figcaption>
-      <p className="small muted">{text}</p>
+      <p className="small muted">{t(text)}</p>
     </figure>
   );
 }
 
-const describeDate = (time: number) => new Date(time).toISOString().slice(0, 10);
+const describeDate = (time: number) => displayDay(new Date(time).toISOString());
 
-type HoverProps = (text: string) => { onPointerEnter: () => void; onPointerLeave: () => void };
+/** Pointer handlers that make the point at `index` the chart's hovered one. */
+type HoverProps = (index: number) => { onPointerEnter: () => void; onPointerLeave: () => void };
 
 function HoldingsChart({
   holdings,
@@ -167,9 +206,17 @@ function HoldingsChart({
   point,
 }: {
   holdings: LedgerCharts['holdings'];
-  hover?: string;
+  /** The hovered point's index. */
+  hover?: number;
   point: HoverProps;
 }) {
+  const t = useTranslation();
+  // BTC amounts are masked while privacy mode is on.
+  const { privateText } = useTradesFormat();
+  const btcValue = (value: number, digits: number) => privateText(fixed(value, digits));
+  const describe = (entry: ChartPoint) =>
+    `${describeDate(entry.time)}: ${btcValue(entry.value, 8)} BTC`;
+  const hovered = hover === undefined ? undefined : holdings[hover];
   const scale = scaleFor(
     holdings.map((entry) => entry.time),
     holdings.map((entry) => entry.value),
@@ -178,11 +225,16 @@ function HoldingsChart({
   const last = holdings.at(-1)!;
   return (
     <ChartFrame
-      title="Net BTC bought"
-      summary={`${last.value.toFixed(8)} BTC after ${holdings.length} trades`}
-      hover={hover}
+      title={t('Net BTC bought')}
+      summary={t(
+        holdings.length === 1
+          ? '{amount} BTC after one trade'
+          : '{amount} BTC after {count} trades',
+        { amount: btcValue(last.value, 8), count: holdings.length },
+      )}
+      hover={hovered && describe(hovered)}
     >
-      <Axes scale={scale} format={(value) => value.toFixed(value >= 1 ? 1 : 2)} />
+      <Axes scale={scale} format={btcValue} />
       <path className="trade-chart-line" d={path(holdings, scale, true)} />
       {holdings.map((entry, index) => (
         <circle
@@ -191,7 +243,7 @@ function HoldingsChart({
           cx={scale.x(entry.time)}
           cy={scale.y(entry.value)}
           r={8}
-          {...point(`${describeDate(entry.time)}: ${entry.value.toFixed(8)} BTC`)}
+          {...point(index)}
         />
       ))}
     </ChartFrame>
@@ -204,6 +256,7 @@ function MarkerChart({
   entries,
   market = [],
   zero,
+  minSpan,
   format,
   describe,
   hover,
@@ -215,9 +268,11 @@ function MarkerChart({
   entries: LedgerCharts['trades'];
   market?: readonly ChartPoint[];
   zero: boolean;
-  format: (value: number) => string;
+  minSpan?: number;
+  format: (value: number, digits: number) => string;
   describe: (entry: LedgerCharts['trades'][number]) => string;
-  hover?: string;
+  /** The hovered entry's index. */
+  hover?: number;
   point: HoverProps;
   legend: ReactNode;
 }) {
@@ -226,9 +281,16 @@ function MarkerChart({
     all.map((entry) => entry.time),
     all.map((entry) => entry.value),
     zero,
+    minSpan,
   );
+  const hovered = hover === undefined ? undefined : entries[hover];
   return (
-    <ChartFrame title={title} summary={summary} hover={hover} legend={legend}>
+    <ChartFrame
+      title={title}
+      summary={summary}
+      hover={hovered && describe(hovered)}
+      legend={legend}
+    >
       <Axes scale={scale} format={format} />
       {zero && (
         <line
@@ -240,8 +302,8 @@ function MarkerChart({
         />
       )}
       {market.length > 1 && <path className="trade-chart-market" d={path(market, scale)} />}
-      {entries.map((entry) => (
-        <g key={entry.id} {...point(describe(entry))}>
+      {entries.map((entry, index) => (
+        <g key={entry.id} {...point(index)}>
           <Marker x={scale.x(entry.time)} y={scale.y(entry.value)} kind={entry.kind} />
           <circle
             className="trade-chart-hit"
@@ -256,38 +318,43 @@ function MarkerChart({
 }
 
 export function TradeCharts({ charts }: { charts: LedgerCharts }) {
-  const [hover, setHover] = useState<{ chart: string; text: string }>();
-  const hoverFor = (chart: string) => (hover?.chart === chart ? hover.text : undefined);
+  const locale = useLocale();
+  const t = useTranslation();
+  // Amounts and prices are masked while privacy mode is on; percentages stay.
+  const { fiat, privateText } = useTradesFormat();
+  // The hovered point, not its text, so the text follows privacy mode and the language.
+  const [hover, setHover] = useState<{ chart: string; index: number }>();
+  const hoverFor = (chart: string) => (hover?.chart === chart ? hover.index : undefined);
   const { holdings, trades, market, premiums } = charts;
   const pointFor =
     (chart: string): HoverProps =>
-    (text) => ({
-      onPointerEnter: () => setHover({ chart, text }),
+    (index) => ({
+      onPointerEnter: () => setHover({ chart, index }),
       onPointerLeave: () => setHover(undefined),
     });
-  const legend = (
-    <p className="trade-chart-legend small">
-      <span>
-        <svg width="10" height="10" aria-hidden="true">
+  const legend = (withMarket: boolean) => (
+    <ul className="trade-chart-legend small">
+      <li>
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
           <circle className="trade-chart-mark is-buy" cx="5" cy="5" r="4" />
         </svg>
-        Buy
-      </span>
-      <span>
-        <svg width="10" height="10" aria-hidden="true">
+        {t('Buy')}
+      </li>
+      <li>
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
           <path className="trade-chart-mark is-sell" d="M5,0.5L9.5,5L5,9.5L0.5,5Z" />
         </svg>
-        Sell
-      </span>
-      {market.length > 0 && (
-        <span>
-          <svg width="14" height="10" aria-hidden="true">
+        {t('Sell')}
+      </li>
+      {withMarket && (
+        <li>
+          <svg width="14" height="10" viewBox="0 0 14 10" aria-hidden="true">
             <line className="trade-chart-market" x1="0" x2="14" y1="5" y2="5" />
           </svg>
-          Market price
-        </span>
+          {t('Market price')}
+        </li>
       )}
-    </p>
+    </ul>
   );
   return (
     <div className="trade-charts">
@@ -298,41 +365,56 @@ export function TradeCharts({ charts }: { charts: LedgerCharts }) {
           point={pointFor('holdings')}
         />
       ) : (
-        <Empty title="Net BTC bought" text="Appears once dated trades have a BTC amount." />
+        <Empty title={t('Net BTC bought')} text="Appears once dated trades have a BTC amount." />
       )}
       {trades.length ? (
         <MarkerChart
-          title="Price per BTC"
-          summary={`${trades.length} trades${market.length ? ' with the market price' : ''}`}
+          title={t('Price per BTC')}
+          summary={
+            t(trades.length === 1 ? '{count} trade' : '{count} trades', { count: trades.length }) +
+            (market.length ? t(' with the market price') : '')
+          }
           entries={trades}
           market={market}
           zero={false}
-          format={compactFiat}
+          format={(value) => privateText(compactFiat(value))}
           describe={(entry) =>
-            `${describeDate(entry.time)}: ${entry.kind === 'buy' ? 'bought' : 'sold'} at ${fiat(entry.value, 'EUR', 0)}`
+            t(entry.kind === 'buy' ? '{date}: bought at {price}' : '{date}: sold at {price}', {
+              date: describeDate(entry.time),
+              price: fiat(entry.value, 'EUR', 0, locale),
+            })
           }
           hover={hoverFor('prices')}
           point={pointFor('prices')}
-          legend={legend}
-        />
-      ) : (
-        <Empty title="Price per BTC" text="Appears once trades have a fiat and a BTC amount." />
-      )}
-      {premiums.length ? (
-        <MarkerChart
-          title="Premium"
-          summary={`${premiums.length} trades with a premium`}
-          entries={premiums}
-          zero
-          format={(value) => `${value.toFixed(0)}%`}
-          describe={(entry) => `${describeDate(entry.time)}: ${percent(entry.value)}`}
-          hover={hoverFor('premiums')}
-          point={pointFor('premiums')}
-          legend={legend}
+          legend={legend(market.length > 0)}
         />
       ) : (
         <Empty
-          title="Premium"
+          title={t('Price per BTC')}
+          text="Appears once trades have a fiat and a BTC amount."
+        />
+      )}
+      {premiums.length ? (
+        <MarkerChart
+          title={t('Premium')}
+          summary={t(
+            premiums.length === 1
+              ? '{count} trade with a premium'
+              : '{count} trades with a premium',
+            { count: premiums.length },
+          )}
+          entries={premiums}
+          zero
+          minSpan={PREMIUM_MIN_SPAN}
+          format={(value, digits) => `${fixed(value, digits)}%`}
+          describe={(entry) => `${describeDate(entry.time)}: ${percent(entry.value, locale)}`}
+          hover={hoverFor('premiums')}
+          point={pointFor('premiums')}
+          legend={legend(false)}
+        />
+      ) : (
+        <Empty
+          title={t('Premium')}
           text="Appears once trades have a premium, entered or derived from a price source."
         />
       )}

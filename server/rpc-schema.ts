@@ -62,7 +62,10 @@ const methods: Record<string, z.ZodType> = {
     z.strictObject({ mempool_only: z.literal(false), return_spending_tx: z.literal(false) }),
   ]),
   'electrum:server.version': empty,
-  'electrum:blockchain.scripthash.get_history': z.tuple([hash]),
+  'electrum:blockchain.scripthash.get_history': z.tuple([
+    hash,
+    z.string().min(1).max(100).optional(),
+  ]),
   'electrum:blockchain.scripthash.get_balance': z.tuple([hash]),
   'electrum:blockchain.scripthash.listunspent': z.tuple([hash]),
   'electrum:blockchain.transaction.get': z.tuple([hash, z.boolean().optional()]),

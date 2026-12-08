@@ -1,7 +1,14 @@
 import { useId, useMemo, useState } from 'react';
 import { CheckSquare, Eye, EyeOff, Focus, Plus, Tag, Type, Undo2, X } from 'lucide-react';
 import type { Workspace } from '../../../Core/Workspace/workspace';
-import { labelBatchPlan } from '../../../Core/Workspace/Annotations/batchEdits';
+import { verifiedWalletAddresses } from '../../../Core/Workspace/Wallets/walletRecords';
+import { canonicalAddress } from '../../../Core/Workspace/entityReferences';
+import { setAddressOwnership } from '../../../Core/Workspace/Annotations/ownWallets';
+import {
+  appendBatchComment,
+  bookmarkBatch,
+  labelBatchPlan,
+} from '../../../Core/Workspace/Annotations/batchEdits';
 import { applyBatchIcon, planBatchIcon } from '../../../Core/Workspace/Annotations/batchMetadata';
 import {
   BatchLabelEditor,
@@ -10,6 +17,8 @@ import {
 } from '../../Controls/Metadata/MetadataEditors';
 import { IconPickerControl } from '../../Controls/Metadata/IconPicker';
 import type { EntitySelection } from './useEntitySelection';
+import { usePrivate } from '../../privacyMode';
+import { usePrivateText } from '../../Controls/Display/usePrivateText';
 import './selection-toolbar.css';
 
 export interface SelectionToolbarProps {
@@ -48,8 +57,9 @@ export function SelectionToolbar({
   onIsolate,
   onUndo,
 }: SelectionToolbarProps) {
-  const [editor, setEditor] = useState<'label' | 'tag' | 'icon'>();
+  const [editor, setEditor] = useState<'label' | 'tag' | 'icon' | 'comment'>();
   const [replaceIcons, setReplaceIcons] = useState(false);
+  const revealText = usePrivateText(workspace);
   const [undoable, setUndoable] = useState<{
     summary: string;
     token: number;
@@ -61,6 +71,33 @@ export function SelectionToolbar({
   const tagId = useId();
   const ids = selection.ids;
   const count = ids.length;
+  const [comment, setComment] = useState('');
+  const [commentButton, setCommentButton] = useState<HTMLButtonElement | null>(null);
+  const eligibleAddresses = useMemo(() => {
+    const selected = ids.filter((id) => id.startsWith('addr:')).map((id) => id.slice(5));
+    if (!selected.length) return [];
+    const imported = new Set(
+      workspace.wallets.definitions.flatMap((w) =>
+        verifiedWalletAddresses(w, workspace.network).map((a) => canonicalAddress(a.address)),
+      ),
+    );
+    return selected.filter((a) => !imported.has(a));
+  }, [ids, workspace.wallets, workspace.network]);
+  const ownership = useMemo(() => {
+    const addresses = new Set(eligibleAddresses);
+    const counts = { confirmed: 0, rejected: 0, unknown: addresses.size };
+    for (const decision of workspace.annotations.ownWallets ?? []) {
+      for (const address of decision.addresses) {
+        if (addresses.has(address)) {
+          counts[decision.status]++;
+          counts.unknown--;
+        }
+      }
+    }
+    return counts;
+  }, [eligibleAddresses, workspace.annotations.ownWallets]);
+  const allBookmarked = ids.every((id) => workspace.annotations.entities[id]?.bookmarked);
+  const factual = ids.every((id) => /^(tx|out|addr):/.test(id));
   const firstIcon = workspace.annotations.entities[ids[0]]?.icon ?? '';
   const mixedIcons = ids.some(
     (id) => (workspace.annotations.entities[id]?.icon ?? '') !== firstIcon,
@@ -83,7 +120,12 @@ export function SelectionToolbar({
     });
     // A batch that changed nothing, or failed, never advertises an undo step.
     setUndoable(token === undefined ? undefined : { summary, token, workspaceId: workspace.id });
-    return token !== undefined || update(workspace) === workspace;
+    if (token !== undefined) return true;
+    try {
+      return update(workspace) === workspace;
+    } catch {
+      return false;
+    }
   };
   // Adjusting during render rather than in an effect: losing the toolbar closes
   // its editor in the same pass, with no extra render showing it still open.
@@ -146,6 +188,52 @@ export function SelectionToolbar({
           >
             <Tag size={13} /> Tags
           </button>
+          <button
+            type="button"
+            ref={setCommentButton}
+            aria-haspopup="dialog"
+            aria-expanded={editor === 'comment'}
+            onClick={() => {
+              setComment('');
+              setEditor(editor === 'comment' ? undefined : 'comment');
+            }}
+          >
+            Comment
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              apply(allBookmarked ? 'Bookmarks removed' : 'Selection bookmarked', (w) =>
+                bookmarkBatch(w, ids, !allBookmarked),
+              )
+            }
+          >
+            {allBookmarked ? 'Remove bookmarks' : 'Bookmark'}
+          </button>
+          {eligibleAddresses.length > 0 && (
+            <span className="batch-ownership" role="group" aria-label="Address ownership">
+              <span>
+                {eligibleAddresses.length}{' '}
+                {eligibleAddresses.length === 1 ? 'address' : 'addresses'} · {ownership.confirmed}{' '}
+                Mine
+              </span>
+              {(['confirmed', 'rejected', 'unknown'] as const).map((status) => (
+                <button
+                  type="button"
+                  key={status}
+                  aria-pressed={ownership[status] === eligibleAddresses.length}
+                  disabled={ownership[status] === eligibleAddresses.length}
+                  onClick={() =>
+                    apply('Address ownership updated', (w) =>
+                      setAddressOwnership(w, eligibleAddresses, status),
+                    )
+                  }
+                >
+                  {status === 'confirmed' ? 'Mine' : status === 'rejected' ? 'Not mine' : 'Unknown'}
+                </button>
+              ))}
+            </span>
+          )}
           <span className="selection-toolbar-icon">
             <IconPickerControl
               open={editor === 'icon'}
@@ -175,6 +263,7 @@ export function SelectionToolbar({
           </label>
           <button
             type="button"
+            disabled={!factual}
             title="Hide the selected entities from the Entities list. Their data and annotations remain."
             onClick={() => onSetHidden(ids, true)}
           >
@@ -191,6 +280,7 @@ export function SelectionToolbar({
           )}
           <button
             type="button"
+            disabled={!factual}
             title="List only the selected entities and start Flow from their transactions. Clearing the filter lists everything again."
             onClick={() => onIsolate(ids)}
           >
@@ -205,8 +295,8 @@ export function SelectionToolbar({
         <button
           type="button"
           className="selection-toolbar-undo"
-          aria-label={`Undo: ${undoDescription ?? owned.summary}`}
-          title={`Undo: ${undoDescription ?? owned.summary}`}
+          aria-label={`Undo: ${revealText(undoDescription ?? owned.summary)}`}
+          title={`Undo: ${revealText(undoDescription ?? owned.summary)}`}
           onClick={() => {
             onUndo();
             setUndoable(undefined);
@@ -214,6 +304,39 @@ export function SelectionToolbar({
         >
           <Undo2 size={13} /> Undo
         </button>
+      )}
+      {editor === 'comment' && commentButton && (
+        <MetadataPopover anchor={commentButton} onClose={() => setEditor(undefined)}>
+          <form
+            role="dialog"
+            aria-label="Add comment"
+            className="metadata-editor compact-controls"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (
+                apply('Comment added to ' + count + ' records', (w) =>
+                  appendBatchComment(w, ids, comment),
+                )
+              )
+                setEditor(undefined);
+            }}
+          >
+            <label>
+              Add comment to {count} selected
+              <textarea
+                autoFocus
+                value={comment}
+                onChange={(event) => setComment(event.target.value)}
+              />
+            </label>
+            <button type="submit" disabled={!comment.trim()}>
+              Add comment
+            </button>
+            <button type="button" onClick={() => setEditor(undefined)}>
+              Cancel
+            </button>
+          </form>
+        </MetadataPopover>
       )}
       {editor === 'label' && labelButton && (
         <MetadataPopover anchor={labelButton} onClose={() => setEditor(undefined)}>
@@ -253,11 +376,12 @@ export function SelectionCheckbox({
   checked: boolean;
   onToggle: (id: string) => void;
 }) {
+  const shown = usePrivate()(label);
   return (
-    <label className="selection-checkbox" title={`Select ${label} for batch actions`}>
+    <label className="selection-checkbox" title={`Select ${shown} for batch actions`}>
       <input
         type="checkbox"
-        aria-label={`Select ${label} for batch actions`}
+        aria-label={`Select ${shown} for batch actions`}
         checked={checked}
         onChange={() => onToggle(id)}
       />

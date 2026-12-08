@@ -66,7 +66,52 @@ import { prepareNeighbourScanTargets } from './connectionScanNeighbours';
 import { WalletHelp } from '../../../../Controls/Display/WalletHelp';
 import { CopyButton } from '../../../../Controls/CopyButton';
 import { ResponsiveIdentifier } from '../../../../Controls/Display/ResponsiveIdentifier';
+import { usePrivate } from '../../../../privacyMode';
 import './connection-scan.css';
+
+import { addressToScriptHash } from '../../../../../Core/Bitcoin';
+import { verifiedWalletAddresses } from '../../../../../Core/Workspace/Wallets/walletRecords';
+import { indexAddressHistoryTransactions } from '../Address/addressHistory';
+import { addressBalanceSats } from '../../../../../Core/ChainData/observations';
+import { useTranslation } from '../../../../i18n';
+
+function boardScanSources(workspace: Workspace, refs: readonly string[]) {
+  const addresses = new Set<string>();
+  const sources = new Set<string>();
+  for (const ref of refs) {
+    if (ref.startsWith('tx:') || ref.startsWith('out:')) sources.add(ref);
+    else if (ref.startsWith('addr:')) addresses.add(ref.slice(5));
+    else if (ref.startsWith('wallet:unknown:')) {
+      const wallet = workspace.annotations.ownWallets?.find(
+        (w) => w.id === ref.slice(15) && w.status === 'confirmed',
+      );
+      for (const address of wallet?.addresses ?? []) addresses.add(address);
+    } else if (ref.startsWith('wallet:')) {
+      const wallet = workspace.wallets.definitions.find((w) => w.id === ref.slice(7));
+      if (wallet)
+        for (const item of verifiedWalletAddresses(wallet, workspace.network))
+          addresses.add(item.address);
+    } else if (ref.startsWith('booking:')) {
+      const trade = workspace.trades?.entries.find((t) => t.id === ref.slice(8));
+      if (trade?.address) addresses.add(trade.address);
+      if (trade?.txid && workspace.chainData.transactions[trade.txid])
+        sources.add('tx:' + trade.txid);
+    }
+  }
+  if (addresses.size) {
+    const index = indexAddressHistoryTransactions(workspace);
+    for (const address of addresses) {
+      try {
+        const script = addressToScriptHash(address, workspace.network);
+        for (const id of index.matchesByScripthash.get(script)?.keys() ?? [])
+          sources.add('tx:' + id);
+      } catch {
+        addresses.delete(address);
+      }
+    }
+  }
+  return { addresses: [...addresses], sources: [...sources] };
+}
 
 const titles: Record<ScanResultFinding, string> = {
   'upstream-connection': 'Funding path',
@@ -84,15 +129,19 @@ const titles: Record<ScanResultFinding, string> = {
   'conflicting-evidence': 'Conflicting evidence',
 };
 const eligible = (id?: string): id is string => !!id && /^(tx|out):/.test(id);
-const nameFor = (workspace: Workspace, id: string) =>
-  workspace.annotations.entities[id]?.label || short(id);
+/** The user's label or the shortened identifier; `mask` hides either in privacy mode. */
+const nameFor = (workspace: Workspace, id: string, mask: (text: string) => string) =>
+  mask(workspace.annotations.entities[id]?.label || short(id));
 
 type Props = {
   workspace: Workspace;
   selectionId?: string;
+  boardSelection?: readonly string[];
+  onLoadAddress?: (address: string) => void;
+  onCheckBalance?: (address: string) => void;
   customTargetIds: readonly string[];
   pickingTargets: boolean;
-  onPickTargets: (invoker: HTMLButtonElement) => void;
+  onPickTargets: (invoker: HTMLButtonElement, source: string) => void;
   onCancelPicking: () => void;
   onRemoveTarget: (id: string) => void;
   visibleNodeIds: string[];
@@ -111,6 +160,8 @@ type Props = {
 /** A run owns its source and targets. Selection only supplies an explicit new run. */
 export function ConnectionScanPanel(props: Props) {
   const { workspace, selectionId, active, scope, canLoadChainData, onChange } = props;
+  const mask = usePrivate();
+  const t = useTranslation();
   const [settings, setSettings] = useState<ScanSettings>(() => ({
     ...(workspace.connectionScans?.runs.at(-1)?.settings ?? DEFAULT_SCAN_SETTINGS),
   }));
@@ -124,7 +175,8 @@ export function ConnectionScanPanel(props: Props) {
     'findings',
   );
   const [retrying, setRetrying] = useState<{ runId: string; resultId: string }>();
-  const [retryNotice, setRetryNotice] = useState('');
+  // English copy, or the endpoint whose lookup resolved; both are translated and masked at render.
+  const [retryNotice, setRetryNotice] = useState<{ message: string } | { resolved: string }>();
   const retryController = useRef<AbortController | undefined>(undefined);
   const dismissedGroups = useRef(new Set<string>());
   const controller = useRef<AbortController | undefined>(undefined);
@@ -145,13 +197,52 @@ export function ConnectionScanPanel(props: Props) {
     presentScanRun(item, dismissed.get(item.id) ?? new Set()),
   );
   const run = scanRuns.at(-1);
-  const source = selectionId;
+  const selection = useMemo(
+    () =>
+      boardScanSources(
+        workspace,
+        !active
+          ? []
+          : props.pickingTargets && selectionId
+            ? [selectionId]
+            : props.boardSelection?.length
+              ? props.boardSelection
+              : selectionId
+                ? [selectionId]
+                : [],
+      ),
+    [workspace, active, props.pickingTargets, props.boardSelection, selectionId],
+  );
+  const [pickedSource, setPickedSource] = useState('');
+  const [pickedAddress, setPickedAddress] = useState('');
+  const source = selection.sources.includes(pickedSource)
+    ? pickedSource
+    : selection.sources.length === 1
+      ? selection.sources[0]
+      : undefined;
+  const address = selection.addresses.includes(pickedAddress)
+    ? pickedAddress
+    : selection.addresses[0];
+  const balance = address ? workspace.chainData.addressBalances?.[address] : undefined;
+  const [useBoardTargets, setUseBoardTargets] = useState(false);
+  const chosenTargets = useMemo(
+    () =>
+      useBoardTargets
+        ? [
+            ...new Set([
+              ...props.customTargetIds,
+              ...selection.sources.filter((id) => id !== source),
+            ]),
+          ]
+        : props.customTargetIds,
+    [props.customTargetIds, selection.sources, source, useBoardTargets],
+  );
   const customTargetPlan = useMemo(() => {
     if (settings.targetScope !== 'custom' || !eligible(source)) return { ids: [], error: '' };
     try {
       return {
         ids: prepareCustomScanTargets({
-          pickedNodeIds: props.customTargetIds,
+          pickedNodeIds: chosenTargets,
           source,
         }),
         error: '',
@@ -162,7 +253,7 @@ export function ConnectionScanPanel(props: Props) {
         error: cause instanceof Error ? cause.message : 'Targets could not be prepared.',
       };
     }
-  }, [props.customTargetIds, source, settings.targetScope]);
+  }, [chosenTargets, source, settings.targetScope]);
   const neighbourTargetPlan = useMemo(() => {
     if (!active || settings.targetScope !== 'neighbours' || !eligible(source))
       return { ids: [], capped: false, error: '' };
@@ -212,7 +303,7 @@ export function ConnectionScanPanel(props: Props) {
     retryController.current?.abort();
     retryController.current = undefined;
     setRetrying(undefined);
-    setRetryNotice('');
+    setRetryNotice(undefined);
     dismissedGroups.current.clear();
     setBusy(false);
     setLiveRuns([]);
@@ -347,7 +438,7 @@ export function ConnectionScanPanel(props: Props) {
           ? prepareNeighbourScanTargets({ source: startSource, neighbours: props.neighbours }).ids
           : frozenSettings.targetScope === 'custom'
             ? prepareCustomScanTargets({
-                pickedNodeIds: props.customTargetIds,
+                pickedNodeIds: chosenTargets,
                 source: startSource,
               })
             : [
@@ -408,7 +499,7 @@ export function ConnectionScanPanel(props: Props) {
     const abort = new AbortController();
     controller.current = abort;
     setBusy(true);
-    setRetryNotice('');
+    setRetryNotice(undefined);
     latestProgress.current = { run: initial, evidence: {} };
     setSettings(frozenSettings);
     showRun(initial);
@@ -493,7 +584,7 @@ export function ConnectionScanPanel(props: Props) {
     const abort = new AbortController();
     retryController.current = abort;
     setRetrying({ runId: owner.id, resultId: result.id });
-    setRetryNotice('');
+    setRetryNotice(undefined);
     const runId = owner.id;
     const finishRetry = () => {
       if (retryController.current === abort) {
@@ -534,13 +625,14 @@ export function ConnectionScanPanel(props: Props) {
         return;
       }
       if (checked.globalReason) {
-        setRetryNotice(
-          checked.globalReason === 'rate-limited'
-            ? 'Backend rate limit reached. Retry later.'
-            : checked.globalReason === 'offline'
-              ? 'Connect the backend to retry this lookup.'
-              : 'Lookup could not finish. Retry when the backend is available.',
-        );
+        setRetryNotice({
+          message:
+            checked.globalReason === 'rate-limited'
+              ? 'Backend rate limit reached. Retry later.'
+              : checked.globalReason === 'offline'
+                ? 'Connect the backend to retry this lookup.'
+                : 'Lookup could not finish. Retry when the backend is available.',
+        });
         finishRetry();
         return;
       }
@@ -553,9 +645,7 @@ export function ConnectionScanPanel(props: Props) {
         run: applyScanRecheck(latest, result, checked.observation),
         evidence: { ...currentEvidence, ...checked.evidence },
       });
-      setRetryNotice(
-        checked.observation ? '' : `Lookup resolved for ${nameFor(workspace, result.endpoint)}.`,
-      );
+      setRetryNotice(checked.observation ? undefined : { resolved: result.endpoint });
     } catch {
       if (
         !abort.signal.aborted &&
@@ -563,7 +653,7 @@ export function ConnectionScanPanel(props: Props) {
         mounted.current &&
         current.current.isCurrent()
       )
-        setRetryNotice('Lookup could not finish. Retry with the backend connected.');
+        setRetryNotice({ message: 'Lookup could not finish. Retry with the backend connected.' });
     }
     finishRetry();
   }
@@ -583,26 +673,82 @@ export function ConnectionScanPanel(props: Props) {
           <div className="selection-top">
             <span className="eyebrow">
               {source?.startsWith('tx:')
-                ? 'TRANSACTION'
+                ? t('TRANSACTION')
                 : source?.startsWith('out:')
-                  ? 'TRANSACTION OUTPUT'
-                  : 'SELECTION'}
+                  ? t('TRANSACTION OUTPUT')
+                  : t('SELECTION')}
             </span>
           </div>
           <div className="connection-scan-source-identity">
-            <h2 title={source}>
+            <h2 title={source && mask(source)}>
               {source && eligible(source)
-                ? nameFor(workspace, source)
-                : 'Select a transaction or output'}
+                ? nameFor(workspace, source, mask)
+                : t('Select a transaction or output')}
             </h2>
             {source && eligible(source) && (
               <CopyButton
                 value={source.replace(/^(tx|out):/, '')}
-                label={source.startsWith('tx:') ? 'Copy transaction ID' : 'Copy outpoint'}
+                label={source.startsWith('tx:') ? t('Copy transaction ID') : t('Copy outpoint')}
               />
             )}
           </div>
         </div>
+        {address && (
+          <div className="connection-scan-fields">
+            <label>
+              {t('Selected address')}
+              <select value={address} onChange={(e) => setPickedAddress(e.target.value)}>
+                {selection.addresses.map((a) => (
+                  <option key={a} value={a}>
+                    {mask(a)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {balance && (
+              <p>
+                {t('{sats} sats · checked {time}', {
+                  sats: mask(addressBalanceSats(balance)?.toLocaleString() ?? ''),
+                  time: formatLocalTimestamp(balance.checkedAt) ?? '',
+                })}
+              </p>
+            )}
+            {!selection.sources.length && (
+              <p>{t('Load the address history to choose a transaction for the scan.')}</p>
+            )}
+            <div>
+              {props.onLoadAddress && (
+                <button
+                  disabled={!canLoadChainData || busy}
+                  onClick={() => props.onLoadAddress?.(address)}
+                >
+                  {t('Load address history')}
+                </button>
+              )}{' '}
+              {props.onCheckBalance && (
+                <button
+                  disabled={!canLoadChainData || busy}
+                  onClick={() => props.onCheckBalance?.(address)}
+                >
+                  {t('Check balance')}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {selection.sources.length > 1 && (
+          <label>
+            {t('Scan from')}
+            <select value={source ?? ''} onChange={(e) => setPickedSource(e.target.value)}>
+              <option value="">{t('Choose a transaction or output')}</option>
+              {selection.sources.map((id) => (
+                <option key={id} value={id}>
+                  {nameFor(workspace, id, mask)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -611,7 +757,7 @@ export function ConnectionScanPanel(props: Props) {
         >
           <fieldset disabled={busy || !!retrying} className="connection-scan-fields">
             <label>
-              Direction
+              {t('Direction')}
               <select
                 value={settings.direction}
                 onChange={(event) =>
@@ -621,13 +767,13 @@ export function ConnectionScanPanel(props: Props) {
                   })
                 }
               >
-                <option value="both">Both</option>
-                <option value="upstream">Sources</option>
-                <option value="downstream">Destinations</option>
+                <option value="both">{t('Both')}</option>
+                <option value="upstream">{t('Sources')}</option>
+                <option value="downstream">{t('Destinations')}</option>
               </select>
             </label>
             <label>
-              Targets
+              {t('Targets')}
               <select
                 value={settings.targetScope}
                 onChange={(event) => {
@@ -639,10 +785,10 @@ export function ConnectionScanPanel(props: Props) {
                   });
                 }}
               >
-                <option value="neighbours">Neighbours</option>
-                <option value="visible">Listed entities</option>
-                <option value="added">All workspace entities</option>
-                <option value="custom">Custom targets</option>
+                <option value="neighbours">{t('Neighbours')}</option>
+                <option value="visible">{t('Listed entities')}</option>
+                <option value="added">{t('All workspace entities')}</option>
+                <option value="custom">{t('Custom targets')}</option>
               </select>
             </label>
             {settings.targetScope === 'neighbours' &&
@@ -654,39 +800,61 @@ export function ConnectionScanPanel(props: Props) {
               ) : (
                 <span
                   className="small muted"
-                  title="Nearest nodes connected by loaded transaction links, including hidden and filtered nodes."
+                  title={t(
+                    'Nearest nodes connected by loaded transaction links, including hidden and filtered nodes.',
+                  )}
                 >
                   {neighbourTargetPlan.capped
-                    ? `Nearest ${neighbourTargetPlan.ids.length.toLocaleString()} loaded nodes`
+                    ? t('Nearest {count} loaded nodes', {
+                        count: neighbourTargetPlan.ids.length.toLocaleString(),
+                      })
                     : neighbourTargetPlan.ids.length
-                      ? `${neighbourTargetPlan.ids.length.toLocaleString()} nearby loaded nodes`
-                      : 'No loaded neighbours'}
+                      ? t('{count} nearby loaded nodes', {
+                          count: neighbourTargetPlan.ids.length.toLocaleString(),
+                        })
+                      : t('No loaded neighbours')}
                 </span>
               ))}
             {settings.targetScope === 'custom' && (
               <div className="connection-scan-custom-targets">
+                {selection.sources.length > 1 && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={useBoardTargets}
+                      onChange={(e) => setUseBoardTargets(e.target.checked)}
+                    />
+                    {t('Include the other transactions and outputs in this selection ({count})', {
+                      count: selection.sources.filter((id) => id !== source).length,
+                    })}
+                  </label>
+                )}
                 <button
                   type="button"
                   disabled={!eligible(source) || props.pickingTargets}
-                  onClick={(event) => props.onPickTargets(event.currentTarget)}
+                  onClick={(event) => source && props.onPickTargets(event.currentTarget, source)}
                 >
-                  <Crosshair size={14} /> Pick target(s)
+                  <Crosshair size={14} /> {t('Pick target(s)')}
                 </button>
                 {props.customTargetIds.length > 0 && (
                   <>
                     <span className="small muted">
-                      {props.customTargetIds.length} picked
-                      {!customTargetPlan.error && ` · ${customTargetPlan.ids.length} targets`}
+                      {t('{count} picked', { count: props.customTargetIds.length })}
+                      {!customTargetPlan.error &&
+                        ` · ${t('{count} targets', { count: customTargetPlan.ids.length })}`}
                     </span>
-                    <div className="connection-scan-picked-list" aria-label="Custom scan targets">
+                    <div
+                      className="connection-scan-picked-list"
+                      aria-label={t('Custom scan targets')}
+                    >
                       {props.customTargetIds.map((id) => (
                         <button
                           key={id}
                           type="button"
                           className="text-button"
                           disabled={props.pickingTargets}
-                          title={`Remove ${id}`}
-                          aria-label={`Remove target ${id}`}
+                          title={t('Remove {name}', { name: mask(id) })}
+                          aria-label={t('Remove target {id}', { id: mask(id) })}
                           onClick={() => props.onRemoveTarget(id)}
                         >
                           <ResponsiveIdentifier value={id} /> <X size={12} />
@@ -703,7 +871,7 @@ export function ConnectionScanPanel(props: Props) {
               </div>
             )}
             <label>
-              Max transaction hops
+              {t('Max transaction hops')}
               <input
                 type="number"
                 min={1}
@@ -716,9 +884,9 @@ export function ConnectionScanPanel(props: Props) {
               />
             </label>
             <details className="connection-scan-advanced">
-              <summary>Advanced limits</summary>
+              <summary>{t('Advanced limits')}</summary>
               <label>
-                Transactions examined
+                {t('Transactions examined')}
                 <input
                   type="number"
                   min={1}
@@ -731,7 +899,7 @@ export function ConnectionScanPanel(props: Props) {
                 />
               </label>
               <label>
-                Time limit (seconds)
+                {t('Time limit (seconds)')}
                 <input
                   type="number"
                   min={1}
@@ -744,7 +912,7 @@ export function ConnectionScanPanel(props: Props) {
                 />
               </label>
               <label>
-                Stop at branch size
+                {t('Stop at branch size')}
                 <input
                   type="number"
                   min={1}
@@ -769,7 +937,7 @@ export function ConnectionScanPanel(props: Props) {
                 }}
               >
                 <Square size={13} />
-                Cancel
+                {t('Cancel')}
               </button>
             ) : (
               <button
@@ -784,7 +952,7 @@ export function ConnectionScanPanel(props: Props) {
                 type="submit"
               >
                 <ScanLine size={15} />
-                Scan selection
+                {t('Scan selection')}
               </button>
             )}
           </div>
@@ -803,61 +971,72 @@ export function ConnectionScanPanel(props: Props) {
               ) : (
                 <TriangleAlert size={15} />
               )}
-              <strong>{status.label}</strong>
+              <strong>{t(status.label)}</strong>
             </div>
             <details className="connection-scan-run-details">
               <summary
-                title="Scan details"
-                aria-label={`Scan details: ${run.examined} of ${run.settings.maxTransactions} transactions checked${run.deepestHop === undefined ? '' : `, deepest hop ${run.deepestHop}`}`}
+                title={t('Scan details')}
+                aria-label={`${t('Scan details: {examined} of {max} transactions checked', {
+                  examined: run.examined,
+                  max: run.settings.maxTransactions,
+                })}${run.deepestHop === undefined ? '' : t(', deepest hop {hop}', { hop: run.deepestHop })}`}
               >
-                <Info size={13} /> {run.examined} / {run.settings.maxTransactions} checked
-                {run.deepestHop !== undefined && <> · deepest hop {run.deepestHop}</>}
+                <Info size={13} />{' '}
+                {t('{examined} / {max} checked', {
+                  examined: run.examined,
+                  max: run.settings.maxTransactions,
+                })}
+                {run.deepestHop !== undefined && (
+                  <> {t('· deepest hop {hop}', { hop: run.deepestHop })}</>
+                )}
               </summary>
               <dl>
-                <dt>Connections found</dt>
+                <dt>{t('Connections found')}</dt>
                 <dd>{connectionsFound}</dd>
-                <dt>Targets</dt>
+                <dt>{t('Targets')}</dt>
                 <dd>
-                  {run.targetIds.length}{' '}
-                  {run.settings.targetScope === 'custom'
-                    ? 'custom targets'
-                    : run.settings.targetScope === 'neighbours'
-                      ? 'nearby loaded nodes'
-                      : run.settings.targetScope === 'visible'
-                        ? 'listed entities'
-                        : 'workspace entities'}
+                  {t(
+                    run.settings.targetScope === 'custom'
+                      ? '{count} custom targets'
+                      : run.settings.targetScope === 'neighbours'
+                        ? '{count} nearby loaded nodes'
+                        : run.settings.targetScope === 'visible'
+                          ? '{count} listed entities'
+                          : '{count} workspace entities',
+                    { count: run.targetIds.length },
+                  )}
                 </dd>
-                <dt>Direction</dt>
+                <dt>{t('Direction')}</dt>
                 <dd>
                   {run.settings.direction === 'both'
-                    ? 'Sources and destinations'
+                    ? t('Sources and destinations')
                     : run.settings.direction === 'upstream'
-                      ? 'Sources'
-                      : 'Destinations'}
+                      ? t('Sources')
+                      : t('Destinations')}
                 </dd>
-                <dt>Max hops</dt>
+                <dt>{t('Max hops')}</dt>
                 <dd>{run.settings.maxHops}</dd>
-                <dt>Time limit</dt>
-                <dd>{run.settings.maxMilliseconds / 1000} seconds</dd>
-                <dt>Stop at</dt>
-                <dd>{run.settings.fanOut} branches</dd>
+                <dt>{t('Time limit')}</dt>
+                <dd>{t('{count} seconds', { count: run.settings.maxMilliseconds / 1000 })}</dd>
+                <dt>{t('Stop at')}</dt>
+                <dd>{t('{count} branches', { count: run.settings.fanOut })}</dd>
                 {!!run.omittedResults?.endpoints && (
                   <>
-                    <dt>Other endpoints</dt>
-                    <dd>{run.omittedResults.endpoints} omitted</dd>
+                    <dt>{t('Other endpoints')}</dt>
+                    <dd>{t('{count} omitted', { count: run.omittedResults.endpoints })}</dd>
                   </>
                 )}
                 {!!run.omittedResults?.issues && (
                   <>
-                    <dt>Other issues</dt>
-                    <dd>{run.omittedResults.issues} omitted</dd>
+                    <dt>{t('Other issues')}</dt>
+                    <dd>{t('{count} omitted', { count: run.omittedResults.issues })}</dd>
                   </>
                 )}
               </dl>
             </details>
           </>
         )}
-        {!canLoadChainData && <p className="small muted">Offline: loaded evidence only.</p>}
+        {!canLoadChainData && <p className="small muted">{t('Offline: loaded evidence only.')}</p>}
         {error && (
           <p className="connection-scan-error" role="alert">
             {error}
@@ -865,36 +1044,50 @@ export function ConnectionScanPanel(props: Props) {
         )}
       </section>
       {run && status && (
-        <section className="panel-section connection-scan-results" aria-label="Scan results">
+        <section className="panel-section connection-scan-results" aria-label={t('Scan results')}>
           {retryNotice && (
             <p className="small muted" role="status">
-              {retryNotice}
+              {'resolved' in retryNotice
+                ? t('Lookup resolved for {name}.', {
+                    name: nameFor(workspace, retryNotice.resolved, mask),
+                  })
+                : t(retryNotice.message)}
             </p>
           )}
           {!busy && !run.results.some((item) => item.kind === 'connection') && (
-            <p className="small muted">Latest scan found no connection within its limits.</p>
+            <p className="small muted">{t('Latest scan found no connection within its limits.')}</p>
           )}
           <div className="connection-scan-results-toolbar">
             <label className="connection-scan-result-filter">
-              Results
+              {t('Results')}
               <select
                 value={filter}
                 onChange={(event) => setFilter(event.target.value as typeof filter)}
               >
                 <option value="findings">
-                  Findings ({groups.filter((g) => g.category !== 'endpoint').length})
+                  {t('Findings ({count})', {
+                    count: groups.filter((g) => g.category !== 'endpoint').length,
+                  })}
                 </option>
                 <option value="connection">
-                  Connections ({groups.filter((g) => g.category === 'connection').length})
+                  {t('Connections ({count})', {
+                    count: groups.filter((g) => g.category === 'connection').length,
+                  })}
                 </option>
                 <option value="branch">
-                  Branch choices ({groups.filter((g) => g.category === 'branch').length})
+                  {t('Branch choices ({count})', {
+                    count: groups.filter((g) => g.category === 'branch').length,
+                  })}
                 </option>
                 <option value="issue">
-                  Evidence problems ({groups.filter((g) => g.category === 'issue').length})
+                  {t('Evidence problems ({count})', {
+                    count: groups.filter((g) => g.category === 'issue').length,
+                  })}
                 </option>
                 <option value="endpoint">
-                  Endpoints ({groups.filter((g) => g.category === 'endpoint').length})
+                  {t('Endpoints ({count})', {
+                    count: groups.filter((g) => g.category === 'endpoint').length,
+                  })}
                 </option>
               </select>
             </label>
@@ -902,10 +1095,10 @@ export function ConnectionScanPanel(props: Props) {
               type="button"
               className="text-button connection-scan-clear"
               onClick={clearResults}
-              aria-label="Clear all results"
-              title="Clear all results"
+              aria-label={t('Clear all results')}
+              title={t('Clear all results')}
             >
-              <Trash2 size={14} /> Clear
+              <Trash2 size={14} /> {t('Clear')}
             </button>
           </div>
           {shownGroups.map((group) => (
@@ -956,7 +1149,7 @@ export function ConnectionScanPanel(props: Props) {
             />
           ))}
           {!shownGroups.length && groups.length > 0 && (
-            <p className="small muted">No results match this filter.</p>
+            <p className="small muted">{t('No results match this filter.')}</p>
           )}
         </section>
       )}
@@ -1001,6 +1194,8 @@ function ScanResultGroup({
 }
 
 function ScanPathNodeLabel({ workspace, id }: { workspace: Workspace; id: string }) {
+  const mask = usePrivate();
+  const t = useTranslation();
   const transaction = id.startsWith('tx:')
     ? (workspace.chainData.transactions[id.slice(3)] ??
       workspace.connectionScans?.evidence[id.slice(3)])
@@ -1008,15 +1203,19 @@ function ScanPathNodeLabel({ workspace, id }: { workspace: Workspace; id: string
   return (
     <>
       <span className="connection-scan-path-name">
-        {workspace.annotations.entities[id]?.label || <ResponsiveIdentifier value={id} />}
+        {(workspace.annotations.entities[id]?.label &&
+          mask(workspace.annotations.entities[id].label)) || <ResponsiveIdentifier value={id} />}
       </span>
       {id.startsWith('tx:') && (
         <span
           className="connection-scan-path-counts"
           title={
             transaction
-              ? `${transaction.vin.length} inputs / ${transaction.vout.length} outputs`
-              : 'Input/output counts unavailable'
+              ? t('{inputs} inputs / {outputs} outputs', {
+                  inputs: transaction.vin.length,
+                  outputs: transaction.vout.length,
+                })
+              : t('Input/output counts unavailable')
           }
         >
           {' '}
@@ -1043,6 +1242,8 @@ function ScanResultRow({
   actionBusy,
   activeAction,
 }: ResultRowProps) {
+  const mask = usePrivate();
+  const t = useTranslation();
   const finding = resultFinding(result)!;
   const category = resultCategory(result);
   const hasDirection = !!(result.scanDirection ?? result.directions[0]);
@@ -1088,14 +1289,18 @@ function ScanResultRow({
     setError('');
     void onSelect(id).catch((cause) => {
       if (cause instanceof DOMException && cause.name === 'AbortError') return;
-      setError(cause instanceof Error ? cause.message : 'Could not open this node.');
+      setError(cause instanceof Error ? cause.message : t('Could not open this node.'));
     });
   };
   const connection = category === 'connection';
   const relation = scanRelationPresentation(result);
-  const title = relation?.title ?? titles[finding];
+  const title = t(relation?.title ?? titles[finding]);
   const isPrefix = prefixLength < result.path.length;
-  const addLabel = isPrefix ? 'Add prefix' : result.context ? 'Add reconnection' : 'Add path';
+  const addLabel = isPrefix
+    ? t('Add prefix')
+    : result.context
+      ? t('Add reconnection')
+      : t('Add path');
   const visible = new Set(visibleNodeIds);
   const obscured = plan.nodeIds.some((id) => !visible.has(id) && !plan.newNodeIds.includes(id));
   const meeting = relation?.meeting ?? scanMeetingNode(result);
@@ -1111,7 +1316,7 @@ function ScanResultRow({
   return (
     <article
       className={`connection-scan-result ${connection ? 'is-connection' : finding === 'lookup-failed' || conflict ? 'is-failure' : category === 'endpoint' ? 'is-endpoint' : 'is-boundary'}`}
-      aria-label={`${title}: ${nameFor(workspace, result.endpoint)}`}
+      aria-label={`${title}: ${nameFor(workspace, result.endpoint, mask)}`}
     >
       <div className="connection-scan-result-heading">
         <WalletHelp
@@ -1134,8 +1339,8 @@ function ScanResultRow({
           type="button"
           className="text-button connection-scan-dismiss"
           onClick={onDismiss}
-          title="Dismiss finding and its paths"
-          aria-label={`Dismiss ${nameFor(workspace, result.endpoint)}`}
+          title={t('Dismiss finding and its paths')}
+          aria-label={t('Dismiss {name}', { name: nameFor(workspace, result.endpoint, mask) })}
         >
           <X size={15} />
         </button>
@@ -1144,12 +1349,16 @@ function ScanResultRow({
         {[
           {
             id: relation?.branches?.[0] ?? result.path[0],
-            label: relation?.branches ? `First ${relation.branchLabel}` : 'Source',
+            label: relation?.branches
+              ? t(relation.branchLabel === 'input' ? 'First input' : 'First output')
+              : t('Source'),
             Icon: CircleDot,
           },
           {
             id: relation?.branches?.[1] ?? result.endpoint,
-            label: relation?.branches ? `Second ${relation.branchLabel}` : 'Target',
+            label: relation?.branches
+              ? t(relation.branchLabel === 'input' ? 'Second input' : 'Second output')
+              : t('Target'),
             Icon: Crosshair,
           },
         ].map(({ id, label, Icon }, index) => (
@@ -1160,10 +1369,13 @@ function ScanResultRow({
               disabled={actionBusy}
               title={
                 traceSourceExists(workspace.chainData, id)
-                  ? `${label}: ${id}`
-                  : `Add and select ${label}: ${id}`
+                  ? `${label}: ${mask(id)}`
+                  : t('Add and select {label}: {id}', { label, id: mask(id) })
               }
-              aria-label={`Select scan ${label}: ${nameFor(workspace, id)}`}
+              aria-label={t('Select scan {label}: {name}', {
+                label,
+                name: nameFor(workspace, id, mask),
+              })}
               onClick={() => openNode(id)}
             >
               <Icon size={14} />
@@ -1173,7 +1385,7 @@ function ScanResultRow({
             </button>
             {index === 1 && (
               <small>
-                {result.hops} {result.hops === 1 ? 'hop' : 'hops'}
+                {t(result.hops === 1 ? '{count} hop' : '{count} hops', { count: result.hops })}
               </small>
             )}
           </div>
@@ -1181,23 +1393,26 @@ function ScanResultRow({
       </div>
       <div className="connection-scan-result-body">
         {workspace.annotations.entities[result.endpoint]?.label && (
-          <p className="small">{workspace.annotations.entities[result.endpoint].label}</p>
+          <p className="small">{mask(workspace.annotations.entities[result.endpoint].label)}</p>
         )}
         {category === 'issue' && !hasDirection && (
-          <p className="small muted">Start a new scan to refresh this older result.</p>
+          <p className="small muted">{t('Start a new scan to refresh this older result.')}</p>
         )}
         {meeting && (
           <div className="connection-scan-meeting">
-            <span className="muted">Meeting point</span>
+            <span className="muted">{t('Meeting point')}</span>
             <button
               type="button"
               className="text-button"
               disabled={actionBusy}
-              title={meeting}
-              aria-label={`Select meeting point: ${nameFor(workspace, meeting)}`}
+              title={mask(meeting)}
+              aria-label={t('Select meeting point: {name}', {
+                name: nameFor(workspace, meeting, mask),
+              })}
               onClick={() => openNode(meeting)}
             >
-              {workspace.annotations.entities[meeting]?.label || (
+              {(workspace.annotations.entities[meeting]?.label &&
+                mask(workspace.annotations.entities[meeting].label)) || (
                 <ResponsiveIdentifier value={meeting} />
               )}
             </button>
@@ -1206,32 +1421,40 @@ function ScanResultRow({
         {(outsideChain || unconfirmed) && (
           <p className="small connection-scan-evidence-status">
             {outsideChain
-              ? 'Path includes an observation outside the active chain.'
-              : 'Path includes an unconfirmed transaction.'}
+              ? t('Path includes an observation outside the active chain.')
+              : t('Path includes an unconfirmed transaction.')}
           </p>
         )}
         {result.checkedAt && (
           <p
             className="small muted"
-            title={result.bestBlock ? `Observed at block ${result.bestBlock}` : undefined}
+            title={
+              result.bestBlock
+                ? t('Observed at block {height}', { height: mask(String(result.bestBlock)) })
+                : undefined
+            }
           >
-            Checked{' '}
+            {t('Checked')}{' '}
             <time dateTime={result.checkedAt}>
-              {formatLocalTimestamp(result.checkedAt) ?? 'Unknown time'}
+              {formatLocalTimestamp(result.checkedAt) ?? t('Unknown time')}
             </time>
           </p>
         )}
         {plan.missingTxids.length > 0 && (
-          <p className="small connection-scan-error">Add loads the missing transaction evidence.</p>
+          <p className="small connection-scan-error">
+            {t('Add loads the missing transaction evidence.')}
+          </p>
         )}
         {plan.blockedByConflict && (
           <p className="small connection-scan-error">
-            Refresh the conflicting evidence before adding.
+            {t('Refresh the conflicting evidence before adding.')}
           </p>
         )}
         {obscured && (
           <p className="small muted">
-            Adding reveals hidden entities, clears the entity filters and starts Flow from the path.
+            {t(
+              'Adding reveals hidden entities, clears the entity filters and starts Flow from the path.',
+            )}
           </p>
         )}
         {error && (
@@ -1241,20 +1464,23 @@ function ScanResultRow({
         )}
         <details className="connection-scan-path-section">
           <summary className="connection-scan-path-heading">
-            <strong>Path</strong>{' '}
+            <strong>{t('Path')}</strong>{' '}
             <span>
-              {prefixLength + (creatorId ? 1 : 0)}{' '}
-              {prefixLength + (creatorId ? 1 : 0) === 1 ? 'node' : 'nodes'}
-              {alternatives.length > 1 ? ` · ${alternatives.length} alternatives` : ''}
+              {t(prefixLength + (creatorId ? 1 : 0) === 1 ? '{count} node' : '{count} nodes', {
+                count: prefixLength + (creatorId ? 1 : 0),
+              })}
+              {alternatives.length > 1
+                ? ` · ${t('{count} alternatives', { count: alternatives.length })}`
+                : ''}
             </span>
           </summary>
           {alternatives.length > 1 && (
             <label>
-              Alternative path
+              {t('Alternative path')}
               <select value={result.id} onChange={(event) => onPathChange(event.target.value)}>
                 {alternatives.map((path, index) => (
                   <option key={path.id} value={path.id}>
-                    Path {index + 1}: {path.hops} hops
+                    {t('Path {index}: {count} hops', { index: index + 1, count: path.hops })}
                   </option>
                 ))}
               </select>
@@ -1262,21 +1488,21 @@ function ScanResultRow({
           )}
           <ol className="connection-scan-path">
             {result.path.slice(0, prefixLength).map((id, index) => (
-              <li key={`${id}:${index}`} title={id}>
-                <span aria-label={index ? result.directions[index - 1] : 'Source'}>
+              <li key={`${id}:${index}`} title={mask(id)}>
+                <span aria-label={index ? result.directions[index - 1] : t('Source')}>
                   {index ? (result.directions[index - 1] === 'upstream' ? '↑' : '↓') : '●'}
                 </span>
                 <button
                   type="button"
                   className="text-button"
                   disabled={actionBusy}
-                  aria-label={`Select path node: ${nameFor(workspace, id)}`}
-                  title={id}
+                  aria-label={t('Select path node: {name}', { name: nameFor(workspace, id, mask) })}
+                  title={mask(id)}
                   onClick={() => openNode(id)}
                 >
                   <ScanPathNodeLabel workspace={workspace} id={id} />
                 </button>
-                {plan.newNodeIds.includes(id) && <small>New</small>}
+                {plan.newNodeIds.includes(id) && <small>{t('New')}</small>}
               </li>
             ))}
           </ol>
@@ -1284,8 +1510,8 @@ function ScanResultRow({
             <div className="connection-scan-path-creator">
               <span
                 className="muted"
-                title="Creating transaction"
-                aria-label="Creating transaction"
+                title={t('Creating transaction')}
+                aria-label={t('Creating transaction')}
               >
                 {activeAction === `node:${creatorId}` ? (
                   <LoaderCircle size={14} />
@@ -1297,13 +1523,15 @@ function ScanResultRow({
                 type="button"
                 className="text-button"
                 disabled={actionBusy}
-                aria-label={`Select creating transaction: ${nameFor(workspace, creatorId)}`}
-                title={creatorId}
+                aria-label={t('Select creating transaction: {name}', {
+                  name: nameFor(workspace, creatorId, mask),
+                })}
+                title={mask(creatorId)}
                 onClick={() => openNode(creatorId)}
               >
                 <ScanPathNodeLabel workspace={workspace} id={creatorId} />
               </button>
-              {plan.newNodeIds.includes(creatorId) && <small>New</small>}
+              {plan.newNodeIds.includes(creatorId) && <small>{t('New')}</small>}
             </div>
           )}
         </details>
@@ -1315,11 +1543,11 @@ function ScanResultRow({
             disabled={retryDisabled || !hasDirection}
             onClick={() => onRetry(result)}
             className="connection-scan-recheck"
-            aria-label={retrying === result.id ? 'Rechecking endpoint' : 'Recheck endpoint'}
+            aria-label={retrying === result.id ? t('Rechecking endpoint') : t('Recheck endpoint')}
             title={
               hasDirection
-                ? 'Recheck this endpoint without replacing other findings'
-                : 'Start a new scan to recheck this older result'
+                ? t('Recheck this endpoint without replacing other findings')
+                : t('Start a new scan to recheck this older result')
             }
           >
             {retrying === result.id ? <LoaderCircle size={14} /> : <RotateCw size={14} />}
@@ -1328,19 +1556,26 @@ function ScanResultRow({
         <button
           type="button"
           disabled={actionBusy || plan.blockedByConflict}
-          title={`${addLabel}: ${plan.newNodeIds.length} new nodes`}
-          aria-label={`${addLabel}: ${plan.newNodeIds.length} new nodes`}
+          title={t('{action}: {count} new nodes', {
+            action: addLabel,
+            count: plan.newNodeIds.length,
+          })}
+          aria-label={t('{action}: {count} new nodes', {
+            action: addLabel,
+            count: plan.newNodeIds.length,
+          })}
           onClick={() => {
             setError('');
             void onAdd(result, prefixLength).catch((cause) => {
               if (cause instanceof DOMException && cause.name === 'AbortError') return;
-              setError(cause instanceof Error ? cause.message : 'Path could not be added.');
+              setError(cause instanceof Error ? cause.message : t('Path could not be added.'));
             });
           }}
         >
           {activeAction === `path:${result.id}` ? <LoaderCircle size={13} /> : <Plus size={13} />}{' '}
-          {isPrefix ? 'Add prefix' : 'Add'} (+
-          {plan.newNodeIds.length})
+          {t(isPrefix ? 'Add prefix (+{count})' : 'Add (+{count})', {
+            count: plan.newNodeIds.length,
+          })}
         </button>
       </footer>
     </article>

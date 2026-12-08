@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Network, ScriptType } from '../../../../Core/Bitcoin';
 import { short } from '../../../../Core/Formatting';
+import { Private } from '../../../Controls/Display/Private';
+import { usePrivate } from '../../../privacyMode';
 import {
   BulkImportPrivateKeyError,
   bulkWalletStatuses,
@@ -58,7 +60,7 @@ interface Row extends BulkWalletCandidate {
   activity?: ScriptType[];
 }
 
-function statusText(status: BulkWalletStatus, row: Row): string {
+function statusText(status: BulkWalletStatus, row: Row, reveal: (text: string) => string): string {
   switch (status.kind) {
     case 'private-key':
       return 'Private key rejected · not kept';
@@ -66,8 +68,8 @@ function statusText(status: BulkWalletStatus, row: Row): string {
       return status.message;
     case 'duplicate':
       return status.existing
-        ? `Already in workspace as ${status.existing}`
-        : `Same wallet as ${status.earlier || 'an earlier row'}`;
+        ? `Already in workspace as ${reveal(status.existing)}`
+        : `Same wallet as ${status.earlier ? reveal(status.earlier) : 'an earlier row'}`;
     case 'needs-type':
       return row.detection === 'checking'
         ? 'Checking activity…'
@@ -97,6 +99,7 @@ export function BulkWalletImport({
   onAdd: (wallets: Wallet[]) => void;
 }) {
   const [text, setText] = useState('');
+  const reveal = usePrivate();
   const [rows, setRows] = useState<Row[]>();
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -307,7 +310,7 @@ export function BulkWalletImport({
                 row.scriptType && row.bip32Key
                   ? firstReceiveAddress(row.key, network, row.scriptType)
                   : undefined;
-              const label = row.name.trim() || `row ${index + 1}`;
+              const label = (row.name.trim() && reveal(row.name.trim())) || `row ${index + 1}`;
               const choices = typeChoices(row);
               const choice = row.scriptType
                 ? walletScriptPolicyKey({
@@ -342,8 +345,8 @@ export function BulkWalletImport({
                       />
                     )}
                   </td>
-                  <td className="mono" title={row.key || undefined}>
-                    {row.key ? short(row.key) : '—'}
+                  <td className="mono" title={row.key ? reveal(row.key) : undefined}>
+                    {row.key ? <Private>{short(row.key)}</Private> : '—'}
                   </td>
                   <td>
                     {row.bip32Key && usable ? (
@@ -385,11 +388,11 @@ export function BulkWalletImport({
                       '—'
                     )}
                   </td>
-                  <td className="mono" title={address}>
-                    {address ? short(address) : '—'}
+                  <td className="mono" title={address && reveal(address)}>
+                    {address ? <Private>{short(address)}</Private> : '—'}
                   </td>
                   <td className={status.kind === 'ready' ? undefined : 'muted'}>
-                    {statusText(status, row)}
+                    {statusText(status, row, reveal)}
                   </td>
                 </tr>
               );

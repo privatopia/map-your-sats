@@ -11,6 +11,7 @@ import { Modal } from '../../../Dialogs/Modal';
 import { BulkWalletImport } from './BulkWalletImport';
 import { LndWalletImport } from './LndWalletImport';
 import './wallet-dialog.css';
+import { Private } from '../../../Controls/Display/Private';
 
 export function WalletDialog({
   network,
@@ -174,7 +175,11 @@ export function WalletDialog({
             <button type="button" onClick={inspect}>
               Preview first receive address
             </button>
-            {preview && <p className="mono wrap preview-address">{preview}</p>}
+            {preview && (
+              <p className="mono wrap preview-address">
+                <Private>{preview}</Private>
+              </p>
+            )}
             <p className="muted small">
               Single-key account public keys only. Confirm the preview against your wallet.
               Descriptors and multisig are not supported yet.

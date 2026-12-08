@@ -53,8 +53,7 @@ The screenshots show the made-up [test workspace](docs/test-workspace.md).
 - **Explore the Flow timeline.** One lane per wallet, coloured by coin origin,
   with **?** markers for quick labelling and **!** for warnings.
 - **Keep a ledger of buys and sells.** Record venue accounts, payment accounts
-  and premiums, import exchange CSV files, compare with prices from your own
-  mempool, and optionally work out FIFO or moving-average cost basis.
+  and premiums, import exchange CSV files, compare with historical market prices, and optionally work out FIFO or moving-average cost basis.
 - **Export.** Download BIP-329 labels for coin control, a ledger CSV, and files
   for Kassiber and dali-rp2.
 
@@ -68,8 +67,7 @@ The screenshots show the made-up [test workspace](docs/test-workspace.md).
   server and, optionally, mempool instance. It keeps no database and no copy of
   what you look up. Your node sees which addresses and transactions you ask
   about, just as it does for your wallet software.
-- **No third parties.** No block explorer, price service, analytics or
-  telemetry is contacted.
+- **Public market prices are optional.** The laptop price package fetches the full BTC/EUR history from mempool.space. The provider sees the server IP and currency. Addresses, transaction IDs and trade dates stay out of price requests.
 - **The browser-only version** at <https://map.privatopia.de> has no server
   behind it. Nothing you enter is sent anywhere, but it also cannot load chain
   data. The site still sees your IP address when you open it, so use a VPN if
@@ -84,7 +82,8 @@ ownership. Read [Privacy and threat model](docs/privacy.md) for the details.
 
 - A **Bitcoin Core** node and an **Electrum server** (Fulcrum is tested;
   electrs also speaks the protocol) for mainnet, testnet4 or both.
-- Optional: your own **mempool** instance for historical prices.
+- On Mainnet you can also connect through your own **TLS Electrum** and **HTTPS mempool** services. See [Mainnet via Electrum and mempool](docs/deployment.md#mainnet-via-electrum-and-mempool).
+- Your own **mempool** instance or **mempool.space** can supply historical prices.
 - **Docker** with Compose v2, or **Node.js 24** or newer.
 - A current browser on `localhost` or HTTPS, because encrypted storage needs a
   secure context.

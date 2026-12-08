@@ -12,6 +12,7 @@ import {
 import {
   isTransactionTrade,
   sameTrade,
+  withCurrentEurSource,
   withTradeRecords,
   type Trade,
   type TradeRecords,
@@ -129,16 +130,19 @@ export function transactionFiat(workspace: WithTrades, txid: string): FiatRecord
  * Record, change or clear a transaction's fiat values in one update, on the trade linked to
  * it. Fields left out keep their value; `undefined` clears a field. A trade left with nothing
  * but its link is removed; other details it holds (kind, BTC amount, payment account) stay.
+ * The currency defaults to the recorded one (EUR with none). The trade keeps its position,
+ * which decides its order among trades at the same time.
  */
 export function setTransactionFiat<T extends WithTrades>(
   workspace: T,
   txid: string,
   change: FiatChange,
-  currency: FiatCurrency = 'EUR',
+  requestedCurrency?: FiatCurrency,
 ): T {
   if (!/^[0-9a-f]{64}$/.test(txid)) throw new Error('Fiat values belong to a transaction.');
   const previousTrade = transactionTrade(workspace, txid);
   const previous = previousTrade && tradeFiatRecord(previousTrade);
+  const currency = requestedCurrency ?? previousTrade?.fiatCurrency ?? 'EUR';
   const merged: FiatRecord = { ...previous, currency, ...change };
   if ('feeAmount' in change && change.feeAmount === undefined) merged.feeCurrency = undefined;
   if (merged.feeAmount !== undefined && merged.feeCurrency === undefined)
@@ -159,10 +163,18 @@ export function setTransactionFiat<T extends WithTrades>(
   const kept = Object.fromEntries(
     Object.entries(base).filter(([key]) => !(FIAT_TRADE_FIELDS as readonly string[]).includes(key)),
   ) as Trade;
-  const trade: Trade = { ...kept, ...fiatTradeFields(next, previousTrade) };
+  const trade = withCurrentEurSource(previousTrade, {
+    ...kept,
+    ...fiatTradeFields(next, previousTrade),
+  });
   if (previousTrade && sameTrade(trade, previousTrade)) return workspace;
-  const entries = (workspace.trades?.entries ?? []).filter((entry) => entry !== previousTrade);
-  if (recorded || hasOwnDetails(trade)) entries.push(trade);
+  const keep = recorded || hasOwnDetails(trade);
+  const current = workspace.trades?.entries ?? [];
+  const entries = previousTrade
+    ? current.flatMap((entry) => (entry !== previousTrade ? [entry] : keep ? [trade] : []))
+    : keep
+      ? [...current, trade]
+      : current;
   return withTradeRecords(workspace, { ...workspace.trades, entries });
 }
 

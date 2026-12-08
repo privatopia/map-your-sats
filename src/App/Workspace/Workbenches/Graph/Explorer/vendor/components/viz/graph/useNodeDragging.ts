@@ -10,8 +10,8 @@ interface UseNodeDraggingParams {
 
 interface UseNodeDraggingReturn {
   draggingTxid: string | null;
-  handleNodeMouseDown: (e: React.MouseEvent, node: LayoutNode) => void;
-  handleNodeTouchStart: (e: React.TouchEvent, node: LayoutNode) => void;
+  handleNodeMouseDown: (e: React.MouseEvent, node: Pick<LayoutNode, 'txid' | 'x' | 'y'>) => void;
+  handleNodeTouchStart: (e: React.TouchEvent, node: Pick<LayoutNode, 'txid' | 'x' | 'y'>) => void;
   justDraggedRef: React.RefObject<boolean>;
 }
 
@@ -20,6 +20,7 @@ export function useNodeDragging({
   viewTransform,
   annotateMode,
 }: UseNodeDraggingParams): UseNodeDraggingReturn {
+  const transformed = !!viewTransform;
   const nodeDragRef = useRef<{
     txid: string;
     startMouseX: number;
@@ -32,9 +33,9 @@ export function useNodeDragging({
   const justDraggedRef = useRef(false);
 
   const handleNodeMouseDown = useCallback(
-    (e: React.MouseEvent, node: LayoutNode) => {
+    (e: React.MouseEvent, node: Pick<LayoutNode, 'txid' | 'x' | 'y'>) => {
       if (e.shiftKey) e.preventDefault(); // Shift+click selects a node, not page text
-      if (!onNodePositionChange || !viewTransform || annotateMode) return;
+      if (!onNodePositionChange || !transformed || annotateMode) return;
       if (e.button !== 0) return; // left click only
       e.stopPropagation();
       nodeDragRef.current = {
@@ -46,13 +47,13 @@ export function useNodeDragging({
         isDragging: false,
       };
     },
-    [onNodePositionChange, viewTransform, annotateMode],
+    [onNodePositionChange, transformed, annotateMode],
   );
 
   // Touch support: long-press initiates drag on mobile
   const handleNodeTouchStart = useCallback(
-    (e: React.TouchEvent, node: LayoutNode) => {
-      if (!onNodePositionChange || !viewTransform || annotateMode) return;
+    (e: React.TouchEvent, node: Pick<LayoutNode, 'txid' | 'x' | 'y'>) => {
+      if (!onNodePositionChange || !transformed || annotateMode) return;
       if (e.touches.length !== 1) return; // single finger only
       const touch = e.touches[0];
       if (!touch) return;
@@ -65,7 +66,7 @@ export function useNodeDragging({
         isDragging: false,
       };
     },
-    [onNodePositionChange, viewTransform, annotateMode],
+    [onNodePositionChange, transformed, annotateMode],
   );
 
   // Keep a ref to the latest viewTransform so drag handlers always use current scale
@@ -75,7 +76,7 @@ export function useNodeDragging({
   }, [viewTransform]);
 
   useEffect(() => {
-    if (!onNodePositionChange || !viewTransform) return;
+    if (!onNodePositionChange || !transformed) return;
 
     const handleMouseMove = (e: MouseEvent) => {
       const drag = nodeDragRef.current;
@@ -146,7 +147,7 @@ export function useNodeDragging({
       window.removeEventListener('touchmove', handleTouchMove);
       window.removeEventListener('touchend', handleTouchEnd);
     };
-  }, [onNodePositionChange, viewTransform]);
+  }, [onNodePositionChange, transformed]);
 
   return { draggingTxid, handleNodeMouseDown, handleNodeTouchStart, justDraggedRef };
 }

@@ -14,6 +14,11 @@ import { FingerprintIcon, GraphIcon, UndoIcon, ResetIcon } from './icons';
 import type { EdgeMode } from './useGraphExplorerState';
 
 interface GraphToolbarProps {
+  compact: boolean;
+  onLayoutChange: (compact: boolean) => void;
+  recordCount?: number;
+  contextTransactions?: number;
+  onShowRecords: () => void;
   nodeCount: number;
   maxNodes: number;
   hiddenCount: number;
@@ -83,11 +88,53 @@ export function GraphToolbar(props: GraphToolbarProps) {
       role="toolbar"
       aria-label={t('graph.toolbar', { defaultValue: 'Graph tools' })}
     >
+      <div
+        className="cgx-layout-switch"
+        role="group"
+        aria-label={t('graph.layout', { defaultValue: 'Graph layout' })}
+      >
+        {(['Timeline', 'Compact'] as const).map((label) => (
+          <button
+            key={label}
+            type="button"
+            className="cgx-tool"
+            aria-pressed={props.compact === (label === 'Compact')}
+            onClick={() => props.onLayoutChange(label === 'Compact')}
+          >
+            {t(`graph.layout${label}`, { defaultValue: label })}
+          </button>
+        ))}
+      </div>
       <div className="cgx-toolbar__count">
         <GraphIcon />
         <span className={atCapacity ? 'cgx-warn' : undefined}>
-          {nodeCount}/{maxNodes}
+          {props.contextTransactions === undefined ? (
+            <>
+              {nodeCount}/{maxNodes}
+              {!!props.recordCount && ' ' + t('graph.txUnit', { defaultValue: 'tx' })}
+            </>
+          ) : (
+            t('graph.contextTransactions', {
+              count: props.contextTransactions,
+              defaultValue: '{{count}} scanned transaction',
+              defaultValue_other: '{{count}} scanned transactions',
+            })
+          )}
         </span>
+        {!!props.recordCount && (
+          <button
+            type="button"
+            className="cgx-tool"
+            title={t('graph.showRecords', { defaultValue: 'Show records from this workspace' })}
+            onClick={props.onShowRecords}
+          >
+            {t('graph.records', {
+              count: props.recordCount,
+              defaultValue: '{{count}} record',
+              defaultValue_other: '{{count}} records',
+            })}
+          </button>
+        )}
         {hiddenCount > 0 && (
           <span className="cgx-faint">
             +{hiddenCount} {t('graph.hidden', { defaultValue: 'hidden' })}

@@ -2951,3 +2951,36 @@ details[open] > summary > .wallet-section-toggle {
   border-color: var(--color-accent);
   color: var(--color-accent);
 }
+
+.your-wallets {
+  padding: var(--space-md, 1rem);
+  overflow-wrap: anywhere;
+}
+.your-wallets h2,
+.your-wallets h3 {
+  margin: 0 0 var(--space-xs, 0.25rem);
+}
+.your-wallets h3 {
+  margin-top: var(--space-sm, 0.5rem);
+  font-size: var(--text-sm, 0.875rem);
+}
+.your-wallets-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.your-wallets-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs, 0.25rem) var(--space-sm, 0.5rem);
+  padding-block: var(--space-xs, 0.25rem);
+}
+.your-wallets-list .bitcoin-amount {
+  font-variant-numeric: tabular-nums;
+}
+.your-wallets-actions {
+  display: inline-flex;
+  gap: var(--space-xs, 0.25rem);
+  margin-inline-start: auto;
+}

@@ -1,4 +1,6 @@
 import { formatBitcoinAmount, formatSats } from '../../../Core/Formatting';
+import { usePrivacyMode } from '../../privacyMode';
+import { PrivateMask } from './Private';
 
 /** Shared amount text and exact satoshi tooltip, without adding an interactive control. */
 export function Amount({
@@ -14,8 +16,15 @@ export function Amount({
   unknown?: string;
   signed?: boolean;
 }) {
+  const hidden = usePrivacyMode();
   const amount = formatBitcoinAmount(value);
   const known = amount !== 'Unknown value';
+  if (hidden && known)
+    return (
+      <Element className={['bitcoin-amount', className].filter(Boolean).join(' ')}>
+        <PrivateMask />
+      </Element>
+    );
   return (
     <Element
       className={['bitcoin-amount', className].filter(Boolean).join(' ')}

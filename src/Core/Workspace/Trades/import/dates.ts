@@ -1,7 +1,7 @@
 // Portions adapted from BTC-Tracker (https://github.com/wilqq-the/BTC-Tracker) @ f7c63dfa.
 // MIT License, Copyright (c) 2025 wilqq-the. See VENDOR.md.
 //
-// Timestamp readers for exchange exports. Every result is an ISO 8601 UTC string. A time without
+// Timestamp readers for exchange exports. A date without a clock stays a civil date. A time without
 // a zone is read as UTC; venues that export local time without saying so are noted per importer.
 // Month names (English and Polish) follow BTC-Tracker's Revolut X parser.
 
@@ -67,10 +67,11 @@ function iso(
   second: number,
   offsetMinutes: number | undefined,
   timeZone: string,
+  millisecond = 0,
 ): string | undefined {
   if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 60)
     return undefined;
-  const local = Date.UTC(year, month - 1, day, hour, minute, Math.min(second, 59));
+  const local = Date.UTC(year, month - 1, day, hour, minute, Math.min(second, 59), millisecond);
   const check = new Date(local);
   if (check.getUTCDate() !== day || check.getUTCMonth() !== month - 1) return undefined;
   if (offsetMinutes === undefined)
@@ -78,16 +79,23 @@ function iso(
   return new Date(local - offsetMinutes * 60_000).toISOString();
 }
 
-function clock(text: string): { hour: number; minute: number; second: number } | undefined {
-  const match = /(\d{1,2}):(\d{2})(?::(\d{2}))?(?:[.,]\d+)?\s*([ap]\.?m\.?)?/i.exec(text);
+function clock(
+  text: string,
+): { hour: number; minute: number; second: number; millisecond: number } | undefined {
+  const match = /(\d{1,2}):(\d{2})(?::(\d{2})(?:[.,](\d+))?)?\s*([ap]\.?m\.?)?/i.exec(text);
   if (!match) return undefined;
   let hour = Number(match[1]);
-  const meridiem = match[4]?.toLowerCase().replace(/\./g, '');
+  const meridiem = match[5]?.toLowerCase().replace(/\./g, '');
   if (meridiem) {
     if (hour < 1 || hour > 12) return undefined;
     hour = (hour % 12) + (meridiem === 'pm' ? 12 : 0);
   }
-  return { hour, minute: Number(match[2]), second: Number(match[3] ?? 0) };
+  return {
+    hour,
+    minute: Number(match[2]),
+    second: Number(match[3] ?? 0),
+    millisecond: Number((match[4] ?? '').slice(0, 3).padEnd(3, '0')),
+  };
 }
 
 function zoneOffset(text: string): number | undefined {
@@ -140,6 +148,8 @@ export function detectDateOrder(values: readonly string[]): DateOrder | undefine
 export interface TimestampOptions {
   /** Read `01/03/2025` as January 3 rather than 1 March. */
   monthFirst?: boolean;
+  /** Preserve CSV fractions when the venue provides a stable row identifier. */
+  milliseconds?: boolean;
   /** Zone of times written without one; UTC when absent. */
   timeZone?: string;
 }
@@ -167,45 +177,42 @@ export function parseTimestamp(raw: string, options: TimestampOptions = {}) {
     const ms = text.split('.')[0].length > 11 ? value : value * 1000;
     return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
   }
-  const time = clock(text.replace(/^\S+/, '')) ?? { hour: 0, minute: 0, second: 0 };
-  const offset = zoneOffset(text.replace(/^\d{4}-\d{2}-\d{2}/, ''));
+  const parse = (year: number, month: number, day: number, rest: string) => {
+    if (!rest.trim()) {
+      // Validate in UTC before taking the civil day. Applying the venue's zone
+      // to a date without a clock could move it to a different calendar day.
+      return iso(year, month, day, 0, 0, 0, 0, 'UTC')?.slice(0, 10);
+    }
+    const time = clock(rest);
+    return (
+      time &&
+      iso(
+        year,
+        month,
+        day,
+        time.hour,
+        time.minute,
+        time.second,
+        zoneOffset(rest),
+        zone,
+        options.milliseconds ? time.millisecond : 0,
+      )
+    );
+  };
   let match = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
-  if (match)
-    return iso(+match[1], +match[2], +match[3], time.hour, time.minute, time.second, offset, zone);
+  if (match) return parse(+match[1], +match[2], +match[3], text.slice(match[0].length));
   match = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})/.exec(text);
   if (match) {
     const [first, second] = [+match[1], +match[2]];
     const [day, month] = options.monthFirst ? [second, first] : [first, second];
-    return iso(+match[3], month, day, time.hour, time.minute, time.second, offset, zone);
+    return parse(+match[3], month, day, text.slice(match[0].length));
   }
   const words = text.replace(/,/g, ' ');
   match = /^(\d{1,2})\s+([^\d\s]+)\s+(\d{4})/.exec(words);
   if (match && monthNumber(match[2]))
-    return iso(
-      +match[3],
-      monthNumber(match[2]),
-      +match[1],
-      time.hour,
-      time.minute,
-      time.second,
-      offset,
-      zone,
-    );
+    return parse(+match[3], monthNumber(match[2]), +match[1], words.slice(match[0].length));
   match = /^([^\d\s]+)\s+(\d{1,2})\s+(\d{4})/.exec(words);
-  if (match && monthNumber(match[1])) {
-    const rest = words.slice(match[0].length);
-    const restTime = clock(rest) ?? { hour: 0, minute: 0, second: 0 };
-    const restOffset = zoneOffset(rest);
-    return iso(
-      +match[3],
-      monthNumber(match[1]),
-      +match[2],
-      restTime.hour,
-      restTime.minute,
-      restTime.second,
-      restOffset,
-      zone,
-    );
-  }
+  if (match && monthNumber(match[1]))
+    return parse(+match[3], monthNumber(match[1]), +match[2], words.slice(match[0].length));
   return undefined;
 }

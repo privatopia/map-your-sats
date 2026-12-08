@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adjacentQuestion, isInflowReason, provenanceAttention } from './attention';
+import { adjacentQuestion, attentionLabel, isInflowReason, provenanceAttention } from './attention';
 import type {
   InflowWorkItem,
   OutflowWorkItem,
@@ -118,6 +118,12 @@ describe('provenance attention', () => {
     expect(reasons(6)).toEqual([['warning', 'contamination']]);
     expect(reasons(7)).toEqual([['warning', 'disclosure']]);
     expect(attention.byTransaction.get(id(7))![0]!.label).toContain('Kraken');
+    // A caller can hide the counterparty names, for example in privacy mode.
+    const hidden = (n: number) =>
+      attentionLabel(attention.byTransaction.get(id(n))![0]!, () => '#');
+    expect(hidden(3)).not.toContain('Phoenix');
+    expect(hidden(7)).not.toContain('Kraken');
+    expect(hidden(1)).toBe(attention.byTransaction.get(id(1))![0]!.label);
     expect(attention.questions).toEqual([1, 2, 3, 4, 5].map(id));
     expect(attention.byTransaction.get(id(5))!.every((item) => item.label)).toBe(true);
     expect(isInflowReason('empty-pool')).toBe(true);

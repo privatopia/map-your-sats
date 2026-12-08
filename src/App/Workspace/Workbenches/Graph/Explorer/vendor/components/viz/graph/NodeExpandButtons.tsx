@@ -63,7 +63,8 @@ export function NodeExpandButtons({
             node.tx.vin.flatMap((v, i) => (!v.is_coinbase && !graphNodes.has(v.txid) ? [i] : [])),
           );
           if (!choice) return null;
-          const label = choice.blocked ?? 'Follow these coins back';
+          const label =
+            choice.blocked ?? t('graph.followBack', { defaultValue: 'Follow these coins back' });
           return (
             <SvgCircleButton
               {...expandProps}
@@ -106,7 +107,8 @@ export function NodeExpandButtons({
             node.tx.vout.flatMap((_, i) => (nonExpandable.has(i) ? [] : [i])),
           );
           if (!choice) return null;
-          const label = choice.blocked ?? 'Follow these coins';
+          const label =
+            choice.blocked ?? t('graph.followForward', { defaultValue: 'Follow these coins' });
           return (
             <SvgCircleButton
               {...expandProps}

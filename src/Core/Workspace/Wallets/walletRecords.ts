@@ -166,11 +166,11 @@ function transactionEffect(
 }
 
 /** An address claim must agree with its network and recorded Electrum hash. */
-export function verifiedWalletAddresses(
-  wallet: Pick<Wallet, 'addresses'>,
+export function verifiedWalletAddresses<T extends Pick<WalletAddress, 'address' | 'scripthash'>>(
+  wallet: { addresses: readonly T[] },
   network: Network,
-): WalletAddress[] {
-  const unique = new Map<string, WalletAddress>();
+): T[] {
+  const unique = new Map<string, T>();
   for (const address of wallet.addresses) {
     try {
       if (addressToScriptHash(address.address, network) === address.scripthash)

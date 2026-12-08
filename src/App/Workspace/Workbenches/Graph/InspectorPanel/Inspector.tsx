@@ -6,6 +6,7 @@ import {
 } from '../../../../../Core/Workspace/Wallets/WalletUtxos/walletUtxoObservation';
 import { useUtxoStatus } from './useUtxoStatus';
 import './utxo-status.css';
+import { useTranslation } from '../../../../i18n';
 import {
   TransactionBlockTime,
   TransactionFeeLabel,
@@ -53,6 +54,7 @@ import { indexLoadedSpends } from '../TransactionFlow/transactionFlow';
 import type { WalletMatch } from '../../../../../Core/Workspace/Wallets/walletMatches';
 import { WalletHelp } from '../../../../Controls/Display/WalletHelp';
 import { ResponsiveIdentifier } from '../../../../Controls/Display/ResponsiveIdentifier';
+import { usePrivate } from '../../../../privacyMode';
 
 export function AnnotationEditor({
   annotation,
@@ -69,6 +71,7 @@ export function AnnotationEditor({
   onSave: (a: Annotation, group?: string) => void;
   children?: ReactNode;
 }) {
+  const t = useTranslation();
   const editGroup = useRef('');
   const labelRef = useRef<HTMLInputElement>(null);
   const previousEditToken = useRef<number | undefined>(undefined);
@@ -84,13 +87,13 @@ export function AnnotationEditor({
     <section
       className="panel-section annotation-editor"
       data-tour="annotation-editor"
-      aria-label="Annotations"
+      aria-label={t('Annotations')}
       onFocusCapture={() => {
         editGroup.current = crypto.randomUUID();
       }}
     >
       <div className="annotation-heading">
-        <h3>Annotations</h3>
+        <h3>{t('Annotations')}</h3>
         <div className="annotation-utilities">
           <IconPicker
             compact
@@ -109,17 +112,17 @@ export function AnnotationEditor({
                 onSave({ ...annotation, bookmarked: e.target.checked }, editGroup.current);
               }}
             />
-            Bookmark
+            {t('Bookmark')}
           </label>
         </div>
       </div>
       <label>
-        Label
+        {t('Label')}
         <input
           ref={labelRef}
-          aria-label="Node label"
+          aria-label={t('Node label')}
           maxLength={MAX_ANNOTATION_LABEL_LENGTH}
-          placeholder="Add a label"
+          placeholder={t('Add a label')}
           value={annotation.label}
           onChange={(e) => {
             onSave({ ...annotation, label: e.target.value }, editGroup.current);
@@ -127,12 +130,12 @@ export function AnnotationEditor({
         />
       </label>
       <label>
-        Notes
+        {t('Notes')}
         <textarea
-          aria-label="Node notes"
+          aria-label={t('Node notes')}
           rows={3}
           maxLength={MAX_ANNOTATION_NOTE_LENGTH}
-          placeholder="Add notes"
+          placeholder={t('Add notes')}
           value={annotation.note}
           onChange={(e) => {
             onSave({ ...annotation, note: e.target.value }, editGroup.current);
@@ -162,6 +165,8 @@ export function WalletInspector({
   onEdit: () => void;
   onRemove: () => void;
 }) {
+  const t = useTranslation();
+  const mask = usePrivate();
   const [confirmRemove, setConfirmRemove] = useState(false);
   const removeButton = useRef<HTMLButtonElement>(null);
   const keepButton = useRef<HTMLButtonElement>(null);
@@ -182,33 +187,37 @@ export function WalletInspector({
   const pendingCount = wallet.pendingTransactionIds?.length ?? 0;
   const coverage =
     wallet.scanComplete === true
-      ? 'Gap limit reached on both branches.'
+      ? t('Gap limit reached on both branches.')
       : wallet.scanComplete === false
-        ? 'Partial scan. Refresh, or raise the limits in Discovery settings.'
-        : 'Scan coverage not recorded.';
+        ? t('Partial scan. Refresh, or raise the limits in Discovery settings.')
+        : t('Scan coverage not recorded.');
   return (
     <div className="wallet-inspector">
       <section className="panel-section">
         <div className="wallet-inspector-heading compact-controls">
-          <h2>{wallet.name}</h2>
+          <h2>{mask(wallet.name)}</h2>
           <button
             type="button"
             className="icon-button"
-            aria-label={`Edit wallet name: ${wallet.name}`}
-            title="Edit wallet name"
+            aria-label={t('Edit wallet name: {name}', { name: mask(wallet.name) })}
+            title={t('Edit wallet name')}
             onClick={onEdit}
           >
             <Pencil size={13} aria-hidden="true" />
           </button>
         </div>
         <p className="wallet-inspector-kind">
-          Watch-only · {wallet.scriptType.toUpperCase()}
-          {wallet.changeScriptType ? `, change ${wallet.changeScriptType.toUpperCase()}` : ''}
+          {wallet.changeScriptType
+            ? t('Watch-only · {type}, change {change}', {
+                type: wallet.scriptType.toUpperCase(),
+                change: wallet.changeScriptType.toUpperCase(),
+              })
+            : t('Watch-only · {type}', { type: wallet.scriptType.toUpperCase() })}
         </p>
         <div className="wallet-refresh-summary compact-controls">
           <button className="primary" disabled={busy || !canLoadChainData} onClick={onScan}>
             <RefreshCw size={13} aria-hidden="true" />
-            {wallet.scannedAt ? 'Refresh wallet' : 'Scan wallet'}
+            {t(wallet.scannedAt ? 'Refresh wallet' : 'Scan wallet')}
           </button>
           <p
             className="wallet-inspector-check-age"
@@ -218,14 +227,16 @@ export function WalletInspector({
           </p>
           {!!wallet.lastActivity?.missingTransactionCount && (
             <p className="wallet-inspector-notice">
-              {wallet.lastActivity.missingTransactionCount} previously recorded transactions were
-              absent from the latest histories. Saved transactions and annotations are retained.
+              {t(
+                '{count} previously recorded transactions were absent from the latest histories. Saved transactions and annotations are retained.',
+                { count: wallet.lastActivity.missingTransactionCount },
+              )}
             </p>
           )}
         </div>
       </section>
-      <section className="panel-section" aria-label="Discovery">
-        <h3>Discovery</h3>
+      <section className="panel-section" aria-label={t('Discovery')}>
+        <h3>{t('Discovery')}</h3>
         {wallet.scannedAt && (
           <p
             className={
@@ -239,28 +250,33 @@ export function WalletInspector({
         )}
         {pendingCount > 0 && (
           <p className="wallet-inspector-notice" role="status">
-            {pendingCount} {pendingCount === 1 ? 'transaction waiting' : 'transactions waiting'} to
-            load. Refresh to continue.
+            {t(
+              pendingCount === 1
+                ? '{count} transaction waiting to load. Refresh to continue.'
+                : '{count} transactions waiting to load. Refresh to continue.',
+              { count: pendingCount },
+            )}
           </p>
         )}
         <dl className="details">
           <div>
-            <dt>Discovered addresses</dt>
+            <dt>{t('Discovered addresses')}</dt>
             <dd>{wallet.addresses.length}</dd>
           </div>
           <div>
-            <dt>Transactions in this wallet</dt>
+            <dt>{t('Transactions in this wallet')}</dt>
             <dd>
-              {knownHistory ? histories.size : wallet.scannedAt ? 'Not recorded' : 'Not checked'}
+              {knownHistory ? histories.size : t(wallet.scannedAt ? 'Not recorded' : 'Not checked')}
             </dd>
           </div>
           <div>
             <dt>
-              Loaded received outputs{' '}
-              <WalletHelp title="About received outputs">
+              {t('Loaded received outputs')}{' '}
+              <WalletHelp title={t('About received outputs')}>
                 <p>
-                  Loaded outputs matching this wallet, including spent outputs. This count is not an
-                  unspent balance.
+                  {t(
+                    'Loaded outputs matching this wallet, including spent outputs. This count is not an unspent balance.',
+                  )}
                 </p>
               </WalletHelp>
             </dt>
@@ -269,18 +285,18 @@ export function WalletInspector({
         </dl>
         {onShowWallet && (
           <button className="text-button wallet-inspector-show" onClick={onShowWallet}>
-            Show wallet matches
+            {t('Show wallet matches')}
           </button>
         )}
       </section>
       {(wallet.scannedAt || wallet.lastActivity) && (
-        <section className="panel-section wallet-inspector-last-check" aria-label="Last check">
-          <h3>Last check</h3>
+        <section className="panel-section wallet-inspector-last-check" aria-label={t('Last check')}>
+          <h3>{t('Last check')}</h3>
           {wallet.scannedAt && (
             <p className="wallet-inspector-timestamp">
-              Last checked{' '}
+              {t('Last checked')}{' '}
               <time dateTime={wallet.scannedAt}>
-                {formatLocalTimestamp(wallet.scannedAt) ?? 'Unknown time'}
+                {formatLocalTimestamp(wallet.scannedAt) ?? t('Unknown time')}
               </time>
             </p>
           )}
@@ -288,25 +304,25 @@ export function WalletInspector({
             {wallet.lastActivity && (
               <>
                 <div>
-                  <dt>Added to workspace</dt>
+                  <dt>{t('Added to workspace')}</dt>
                   <dd>{wallet.lastActivity.addedTransactionCount}</dd>
                 </div>
                 <div>
-                  <dt>Transactions refreshed</dt>
+                  <dt>{t('Transactions refreshed')}</dt>
                   <dd>{wallet.lastActivity.refreshedTransactionCount}</dd>
                 </div>
               </>
             )}
             {wallet.scanGap !== undefined && (
               <div>
-                <dt>Gap limit used</dt>
+                <dt>{t('Gap limit used')}</dt>
                 <dd>{wallet.scanGap}</dd>
               </div>
             )}
             {wallet.scanLimit !== undefined && (
               <div>
-                <dt>Address limit used</dt>
-                <dd>{wallet.scanLimit.toLocaleString()} per branch</dd>
+                <dt>{t('Address limit used')}</dt>
+                <dd>{t('{count} per branch', { count: wallet.scanLimit.toLocaleString() })}</dd>
               </div>
             )}
           </dl>
@@ -314,7 +330,7 @@ export function WalletInspector({
       )}
       <details className="panel-section selection-evidence wallet-inspector-key">
         <summary>
-          <span>Extended public key</span>
+          <span>{t('Extended public key')}</span>
           <ChevronDown size={15} aria-hidden="true" />
         </summary>
         <div className="evidence-body">
@@ -334,14 +350,16 @@ export function WalletInspector({
         {confirmRemove ? (
           <>
             <p className="small">
-              Remove {wallet.name}? Loaded transactions and annotations stay in the workspace.
+              {t('Remove {name}? Loaded transactions and annotations stay in the workspace.', {
+                name: mask(wallet.name),
+              })}
             </p>
             <div className="wallet-inspector-remove-actions">
               <button ref={keepButton} onClick={() => setConfirmRemove(false)}>
-                Keep wallet
+                {t('Keep wallet')}
               </button>
               <button className="danger" disabled={busy} onClick={onRemove}>
-                Remove wallet
+                {t('Remove wallet')}
               </button>
             </div>
           </>
@@ -352,7 +370,7 @@ export function WalletInspector({
             disabled={busy}
             onClick={() => setConfirmRemove(true)}
           >
-            Remove wallet
+            {t('Remove wallet')}
           </button>
         )}
       </div>
@@ -418,7 +436,9 @@ export function NodeInspector({
   onRemove,
   onSave,
 }: NodeInspectorProps) {
+  const t = useTranslation();
   const [evidenceOpen, setEvidenceOpen] = useState(false);
+  const mask = usePrivate();
   const loadedSpends = useMemo(
     () => indexLoadedSpends(activeWorkspace.chainData.transactions),
     [activeWorkspace.chainData.transactions],
@@ -452,12 +472,12 @@ export function NodeInspector({
   const selectedHidden = hiddenNodeIds.includes(selected.id);
   const selectedNotOnGraph = graphNodeIds !== undefined && !graphNodeIds.includes(selected.id);
   const unavailable = busy
-    ? 'Wait for the current operation to finish.'
+    ? t('Wait for the current operation to finish.')
     : chainDataDisabledReason ||
       (!canLoadChainData
         ? activeWorkspace.demo
-          ? 'Live lookups are disabled for this legacy synthetic workspace.'
-          : 'Connect to a node on this workspace network to expand its paths.'
+          ? t('Live lookups are disabled for this legacy synthetic workspace.')
+          : t('Connect to a node on this workspace network to expand its paths.')
         : undefined);
   const hasPrevious = !tx || tx.vin.some((input) => !!input.txid);
   const hasSavedFunding =
@@ -467,9 +487,9 @@ export function NodeInspector({
   const previousReason =
     (hasSavedFunding && !busy ? undefined : unavailable) ||
     (selected.kind === 'address' || !selected.txid
-      ? 'Select a transaction or output to load its previous transactions.'
+      ? t('Select a transaction or output to load its previous transactions.')
       : !hasPrevious && selected.kind !== 'output'
-        ? 'Coinbase transactions do not have previous transactions.'
+        ? t('Coinbase transactions do not have previous transactions.')
         : undefined);
   const selectedOutput =
     selected.kind === 'output' ? tx?.vout.find((output) => output.n === selected.vout) : undefined;
@@ -501,29 +521,29 @@ export function NodeInspector({
       : !!tx?.vout.some((output) => loadedSpends.has(outpointReference(tx.txid, output.n)));
   const spendingReason =
     (hasSavedSpending && !busy ? undefined : unavailable) ||
-    (unspendable ? 'OP_RETURN outputs are unspendable.' : undefined) ||
+    (unspendable ? t('OP_RETURN outputs are unspendable.') : undefined) ||
     (selected.kind === 'address'
-      ? 'Select a transaction or output to find spending transactions.'
+      ? t('Select a transaction or output to find spending transactions.')
       : !tx
-        ? 'Load the transaction that created this output before finding its spends.'
+        ? t('Load the transaction that created this output before finding its spends.')
         : undefined);
   const spendingCount = spendingNodes.length;
   const identifier = selected.id.replace(/^(tx|out|addr):/, '');
   const previousHint = !tx
-    ? 'Load the transaction that created this output.'
+    ? t('Load the transaction that created this output.')
     : selected.kind === 'output'
-      ? 'Open only the transaction that created this output.'
-      : "Load the source transactions of this transaction's inputs.";
+      ? t('Open only the transaction that created this output.')
+      : t("Load the source transactions of this transaction's inputs.");
   const spendingHint =
     selected.kind === 'output'
-      ? 'Find transactions that spend this specific output.'
-      : 'Find transactions that spend any output of this transaction.';
+      ? t('Find transactions that spend this specific output.')
+      : t('Find transactions that spend any output of this transaction.');
   const traceReasons = [...new Set([previousReason, spendingReason].filter(Boolean) as string[])];
   const cautions: string[] = [];
   if (tx) {
-    if ((tx.status?.confirmations ?? 0) < 0) cautions.push('Conflicted at fetch');
+    if ((tx.status?.confirmations ?? 0) < 0) cautions.push(t('Conflicted at fetch'));
     const equal = equalOutputCount(tx);
-    if (equal >= 3) cautions.push(`${equal} equal outputs, inspect carefully`);
+    if (equal >= 3) cautions.push(t('{count} equal outputs, inspect carefully', { count: equal }));
   }
   const relatedNav = !!onSelectNode && spendingCount > 0;
   const hasEvidence = selected.kind === 'output' || !!tx || !!selected.address;
@@ -554,33 +574,41 @@ export function NodeInspector({
               <button
                 type="button"
                 className="icon-button"
-                aria-label="Check current UTXO status"
+                aria-label={t('Check current UTXO status')}
                 aria-busy={!!utxo.loading}
                 disabled={!!unavailable || utxo.loading}
                 title={
                   unavailable ||
                   (utxo.loading
-                    ? 'Checking UTXO status…'
-                    : 'Check current UTXO status, including mempool spends')
+                    ? t('Checking UTXO status…')
+                    : t('Check current UTXO status, including mempool spends'))
                 }
                 onClick={async () => {
                   const result = await utxo.check();
                   if (!result) return;
+                  // The toast masks the outpoint as a whole while privacy mode is on.
                   const outpoint = `${short(selected.txid!)}:${selected.vout}`;
                   if (result.error) {
-                    onNotify(`${outpoint}: UTXO status check failed. Try again.`);
+                    onNotify(t('{outpoint}: UTXO status check failed. Try again.', { outpoint }));
                   } else if (result.observation) {
                     const observation = result.observation;
-                    const status =
+                    const status = t(
                       observation.status === 'unspent'
                         ? 'Unspent at check'
-                        : 'Not in current UTXO set';
-                    const detail =
+                        : 'Not in current UTXO set',
+                    );
+                    const detail = t(
                       observation.status === 'unspent'
                         ? 'Status can change.'
-                        : 'May be spent or absent from this node’s chain and mempool. This does not identify a spending transaction.';
+                        : 'May be spent or absent from this node’s chain and mempool. This does not identify a spending transaction.',
+                    );
                     onNotify(
-                      `${outpoint}: ${status} (${formatLocalTimestamp(observation.checkedAt) ?? 'Unknown time'}). Mempool included. ${detail}`,
+                      t('{outpoint}: {status} ({time}). Mempool included. {detail}', {
+                        outpoint,
+                        status,
+                        time: formatLocalTimestamp(observation.checkedAt) ?? t('Unknown time'),
+                        detail,
+                      }),
                     );
                   }
                 }}
@@ -599,8 +627,8 @@ export function NodeInspector({
               <button
                 type="button"
                 className="icon-button"
-                title="Show in Flow"
-                aria-label="Show in Flow"
+                title={t('Show in Flow')}
+                aria-label={t('Show in Flow')}
                 onClick={onShowInFlow}
               >
                 <Crosshair size={15} />
@@ -611,56 +639,63 @@ export function NodeInspector({
         {(selectedHidden || selectedNotOnGraph) && (
           <div className="selection-hidden-state">
             <span className="entity-hidden-badge">
-              <EyeOff size={12} /> {selectedNotOnGraph ? 'Not in workspace' : 'Hidden'}
+              <EyeOff size={12} /> {t(selectedNotOnGraph ? 'Not in workspace' : 'Hidden')}
             </span>
             {onShowInFlow && (
               <button type="button" className="text-button" onClick={onShowInFlow}>
-                {selectedNotOnGraph ? 'Add and show in Flow' : 'Unhide and show in Flow'}
+                {t(selectedNotOnGraph ? 'Add and show in Flow' : 'Unhide and show in Flow')}
               </button>
             )}
           </div>
         )}
         {activeWorkspace.annotations.entities[selected.id]?.label && (
-          <h2>{activeWorkspace.annotations.entities[selected.id].label}</h2>
+          <h2>{mask(activeWorkspace.annotations.entities[selected.id].label)}</h2>
         )}
         <dl className="selection-facts">
           <div>
             <dt>
-              {selected.kind === 'output'
-                ? 'Outpoint'
-                : selected.kind === 'address'
-                  ? 'Address'
-                  : 'Transaction'}
+              {t(
+                selected.kind === 'output'
+                  ? 'Outpoint'
+                  : selected.kind === 'address'
+                    ? 'Address'
+                    : 'Transaction',
+              )}
             </dt>
             <dd>
               <code
-                title={identifier}
+                title={mask(identifier)}
                 className={selected.kind === 'output' ? 'outpoint-identity' : undefined}
               >
                 <ResponsiveIdentifier value={identifier} preferFull />
               </code>
               <CopyButton
                 value={identifier}
-                label={
+                label={t(
                   selected.kind === 'output'
                     ? 'Copy outpoint'
                     : selected.kind === 'address'
                       ? 'Copy address'
-                      : 'Copy transaction ID'
-                }
+                      : 'Copy transaction ID',
+                )}
               />
             </dd>
           </div>
           {selected.kind === 'output' && selected.txid && (
             <div>
-              <dt>Transaction</dt>
+              <dt>{t('Transaction')}</dt>
               <dd>
                 <button
                   type="button"
                   className="text-button"
                   disabled={!!previousReason}
-                  title={previousReason || `Open creating transaction: ${selected.txid}`}
-                  aria-label={`Open creating transaction: ${selected.txid}`}
+                  title={
+                    previousReason ||
+                    t('Open creating transaction: {txid}', { txid: mask(selected.txid) })
+                  }
+                  aria-label={t('Open creating transaction: {txid}', {
+                    txid: mask(selected.txid),
+                  })}
                   onClick={() => {
                     if (tx && onSelectNode) onSelectNode(transactionReference(tx.txid));
                     else onExpand('funding');
@@ -670,13 +705,13 @@ export function NodeInspector({
                     <ResponsiveIdentifier value={selected.txid} preferFull />
                   </code>
                 </button>
-                <CopyButton value={selected.txid} label="Copy transaction ID" />
+                <CopyButton value={selected.txid} label={t('Copy transaction ID')} />
               </dd>
             </div>
           )}
           {selected.kind !== 'address' && (selected.kind === 'output' || address) && (
             <div>
-              <dt>Address</dt>
+              <dt>{t('Address')}</dt>
               <dd>
                 {address ? (
                   <>
@@ -684,35 +719,37 @@ export function NodeInspector({
                       type="button"
                       className="text-button"
                       disabled={!onSelectNode}
-                      title={`Add and select address: ${address}`}
-                      aria-label={`Add and select address: ${address}`}
+                      title={t('Add and select address: {address}', { address: mask(address) })}
+                      aria-label={t('Add and select address: {address}', {
+                        address: mask(address),
+                      })}
                       onClick={() => onSelectNode?.(addressReference(address))}
                     >
                       <code>
                         <ResponsiveIdentifier value={address} preferFull />
                       </code>
                     </button>
-                    <CopyButton value={address} label="Copy address" />
+                    <CopyButton value={address} label={t('Copy address')} />
                   </>
                 ) : (
-                  <span className="muted">{selectedOutput ? 'None' : 'Unknown'}</span>
+                  <span className="muted">{t(selectedOutput ? 'None' : 'Unknown')}</span>
                 )}
               </dd>
             </div>
           )}
           {(tx || selected.kind === 'output') && (
             <div>
-              <dt>Block</dt>
+              <dt>{t('Block')}</dt>
               <dd>
                 <TransactionBlockTime transaction={tx} workspace={activeWorkspace} />
               </dd>
             </div>
           )}
           <div>
-            <dt>{selected.kind === 'address' ? 'Balance' : 'Value'}</dt>
+            <dt>{t(selected.kind === 'address' ? 'Balance' : 'Value')}</dt>
             {selected.kind === 'address' ? (
               <dd>
-                <Amount value={addressBalanceSats(addressBalance)} unknown="Unknown" />
+                <Amount value={addressBalanceSats(addressBalance)} unknown={t('Unknown')} />
                 {onRefreshAddressBalance && (
                   <>
                     <span aria-hidden="true">·</span>
@@ -722,7 +759,7 @@ export function NodeInspector({
                       disabled={!!unavailable}
                       onClick={onRefreshAddressBalance}
                     >
-                      Refresh
+                      {t('Refresh')}
                     </button>
                   </>
                 )}
@@ -737,7 +774,9 @@ export function NodeInspector({
               <span className="selection-observation">
                 {addressBalance && (
                   <small className="selection-observation-time">
-                    Checked {formatLocalTimestamp(addressBalance.checkedAt) ?? 'Unknown time'}
+                    {t('Checked {time}', {
+                      time: formatLocalTimestamp(addressBalance.checkedAt) ?? t('Unknown time'),
+                    })}
                   </small>
                 )}
               </span>
@@ -745,7 +784,7 @@ export function NodeInspector({
           )}
           {selected.kind === 'transaction' && tx && transactionStatus(tx).kind === 'confirmed' && (
             <div>
-              <dt>Fee</dt>
+              <dt>{t('Fee')}</dt>
               <dd>
                 <TransactionFeeLabel transaction={tx} workspace={activeWorkspace} />
               </dd>
@@ -768,7 +807,7 @@ export function NodeInspector({
                 onClick={() => onExpand('funding')}
               >
                 <ArrowDownLeft size={13} />
-                {selected.kind === 'output' ? 'Open creating tx' : 'Load previous txs'}
+                {t(selected.kind === 'output' ? 'Open creating tx' : 'Load previous txs')}
               </button>
               <button
                 disabled={!!spendingReason}
@@ -776,7 +815,7 @@ export function NodeInspector({
                 onClick={() => onExpand('spending')}
               >
                 <ArrowUpRight size={13} />
-                Find spending txs
+                {t('Find spending txs')}
               </button>
             </div>
             {traceReasons.map((reason) => (
@@ -793,10 +832,10 @@ export function NodeInspector({
                 key={id}
                 type="button"
                 className="text-button"
-                title={id.slice(3)}
+                title={mask(id.slice(3))}
                 onClick={() => onSelectNode?.(id)}
               >
-                <span>Spending tx:</span>{' '}
+                <span>{t('Spending tx:')}</span>{' '}
                 <code>
                   <ResponsiveIdentifier value={id.slice(3)} preferFull />
                 </code>
@@ -804,7 +843,9 @@ export function NodeInspector({
             ))}
             {spendingCount > 5 && (
               <small className="muted">
-                Showing 5 of {spendingCount} loaded spending transactions.
+                {t('Showing 5 of {count} loaded spending transactions.', {
+                  count: spendingCount,
+                })}
               </small>
             )}
           </div>
@@ -821,19 +862,23 @@ export function NodeInspector({
         {tagsPanel}
       </AnnotationEditor>
       {walletMatch && (
-        <section className="panel-section selection-wallet" aria-label="Wallet">
+        <section className="panel-section selection-wallet" aria-label={t('Wallet')}>
           <div className="section-title">
-            <h3>Wallet</h3>
-            <WalletHelp title="About wallet association">
-              {walletMatch.kind === 'transaction'
-                ? 'A loaded input or output matches a derived address in a listed watch-only wallet. This does not assign the whole transaction to that wallet.'
-                : 'This address or output script matches a derived address in a listed watch-only wallet. This is a local script match, independent of labels and tags.'}
+            <h3>{t('Wallet')}</h3>
+            <WalletHelp title={t('About wallet association')}>
+              {t(
+                walletMatch.kind === 'transaction'
+                  ? 'A loaded input or output matches a derived address in a listed watch-only wallet. This does not assign the whole transaction to that wallet.'
+                  : 'This address or output script matches a derived address in a listed watch-only wallet. This is a local script match, independent of labels and tags.',
+              )}
             </WalletHelp>
           </div>
           <span className="small muted">
-            {walletMatch.kind === 'transaction'
-              ? 'Matching input or output'
-              : 'Address/script match'}
+            {t(
+              walletMatch.kind === 'transaction'
+                ? 'Matching input or output'
+                : 'Address/script match',
+            )}
           </span>
           {activeWorkspace.wallets.definitions
             .filter((wallet) => walletMatch.walletIds.includes(wallet.id))
@@ -845,7 +890,7 @@ export function NodeInspector({
                 onClick={() => onSelectWallet(wallet.id)}
               >
                 <span className="tag-dot" style={{ backgroundColor: wallet.color }} />
-                <span>{wallet.name}</span>
+                <span>{mask(wallet.name)}</span>
                 <ArrowRight size={14} aria-hidden="true" />
               </button>
             ))}
@@ -858,41 +903,47 @@ export function NodeInspector({
           onToggle={(event) => setEvidenceOpen((event.currentTarget as HTMLDetailsElement).open)}
         >
           <summary>
-            <span>More details</span>
+            <span>{t('More details')}</span>
             <ChevronDown size={15} aria-hidden="true" />
           </summary>
           <div className="evidence-body">
             {(walletObservation || utxo.observation) && (
-              <section className="utxo-status" aria-label="Current UTXO status">
+              <section className="utxo-status" aria-label={t('Current UTXO status')}>
                 {showWalletObservation && walletObservation ? (
                   <div>
-                    <strong>Unspent at wallet check</strong>
+                    <strong>{t('Unspent at wallet check')}</strong>
                     <small>
                       <time dateTime={walletObservation.checkedAt}>
-                        {formatLocalTimestamp(walletObservation.checkedAt) ?? 'Unknown time'}
+                        {formatLocalTimestamp(walletObservation.checkedAt) ?? t('Unknown time')}
                       </time>
-                      {' · Status can change'}
+                      {' · '}
+                      {t('Status can change')}
                     </small>
                   </div>
                 ) : (
                   utxo.observation && (
                     <div>
                       <strong>
-                        {utxo.observation.status === 'unspent'
-                          ? 'Unspent at check'
-                          : 'Not in current UTXO set'}
+                        {t(
+                          utxo.observation.status === 'unspent'
+                            ? 'Unspent at check'
+                            : 'Not in current UTXO set',
+                        )}
                       </strong>
                       <small>
-                        Checked{' '}
+                        {t('Checked')}{' '}
                         <time dateTime={utxo.observation.checkedAt}>
-                          {formatLocalTimestamp(utxo.observation.checkedAt) ?? 'Unknown time'}
+                          {formatLocalTimestamp(utxo.observation.checkedAt) ?? t('Unknown time')}
                         </time>
-                        {' · Mempool included'}
+                        {' · '}
+                        {t('Mempool included')}
                       </small>
                       <small>
-                        {utxo.observation.status === 'unspent'
-                          ? 'Snapshot from your node; status can change.'
-                          : 'May be spent or absent from this node’s chain and mempool. This does not identify a spending transaction.'}
+                        {t(
+                          utxo.observation.status === 'unspent'
+                            ? 'Snapshot from your node; status can change.'
+                            : 'May be spent or absent from this node’s chain and mempool. This does not identify a spending transaction.',
+                        )}
                       </small>
                     </div>
                   )
@@ -902,41 +953,46 @@ export function NodeInspector({
             {selected.kind === 'output' && (
               <dl className="details">
                 <div>
-                  <dt>Output index</dt>
-                  <dd>{selected.vout ?? 'Unknown'}</dd>
+                  <dt>{t('Output index')}</dt>
+                  <dd>{selected.vout ?? t('Unknown')}</dd>
                 </div>
                 <div>
-                  <dt>Script type</dt>
-                  <dd>{selectedOutput?.scriptPubKey.type ?? 'Unknown'}</dd>
+                  <dt>{t('Script type')}</dt>
+                  <dd>{selectedOutput?.scriptPubKey.type ?? t('Unknown')}</dd>
                 </div>
               </dl>
             )}
             {tx && (
               <dl className="details">
                 <div>
-                  <dt>Inputs / outputs</dt>
+                  <dt>{t('Inputs / outputs')}</dt>
                   <dd>
                     {tx.vin.length} / {tx.vout.length}
                   </dd>
                 </div>
                 <div>
-                  <dt>State at fetch</dt>
+                  <dt>{t('State at fetch')}</dt>
+                  {/* A block height identifies the transaction; a plain status does not. */}
                   <dd title={transactionStatus(tx).title}>
                     {tx.status?.confirmations && tx.status?.confirmations > 0
-                      ? `${tx.status?.confirmations} confirmations`
-                      : transactionStatus(tx).label}
+                      ? t('{count} confirmations', {
+                          count: mask(String(tx.status?.confirmations)),
+                        })
+                      : transactionStatus(tx).label.startsWith('#')
+                        ? mask(transactionStatus(tx).label)
+                        : t(transactionStatus(tx).label)}
                   </dd>
                 </div>
                 {typeof tx.vsize === 'number' ? (
                   <div>
-                    <dt>Virtual size</dt>
+                    <dt>{t('Virtual size')}</dt>
                     <dd>{tx.vsize.toLocaleString()} vB</dd>
                   </div>
                 ) : null}
                 {equalOutputCount(tx) >= 3 && (
                   <div>
-                    <dt>Equal outputs</dt>
-                    <dd>{equalOutputCount(tx)} · inspect carefully</dd>
+                    <dt>{t('Equal outputs')}</dt>
+                    <dd>{t('{count} · inspect carefully', { count: equalOutputCount(tx) })}</dd>
                   </div>
                 )}
               </dl>
@@ -954,14 +1010,16 @@ export function NodeInspector({
               onClick={onRefresh}
             >
               <RefreshCw size={13} />
-              Refresh transaction
+              {t('Refresh transaction')}
             </button>
           )}
           {showRemove && (
             <button className="text-button danger" disabled={busy} onClick={onRemove}>
-              {selected.kind === 'address'
-                ? 'Stop watching address'
-                : 'Remove transaction from workspace'}
+              {t(
+                selected.kind === 'address'
+                  ? 'Stop watching address'
+                  : 'Remove transaction from workspace',
+              )}
             </button>
           )}
         </div>

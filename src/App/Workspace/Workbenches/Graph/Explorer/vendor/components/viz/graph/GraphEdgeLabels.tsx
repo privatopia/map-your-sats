@@ -8,6 +8,7 @@ import type { LayoutEdge } from './types';
 import type { EditingLabel } from './useLabelEditor';
 import { SvgCircleButton } from './SvgCircleButton';
 import { edgeMidpoint } from './edge-utils';
+import { usePrivate } from '../../../../../../../../privacyMode';
 
 interface GraphEdgeLabelsProps {
   edges: LayoutEdge[];
@@ -33,6 +34,7 @@ export function GraphEdgeLabels({
   onSetEdgeLabel,
 }: GraphEdgeLabelsProps) {
   const { t } = useTranslation();
+  const mask = usePrivate();
   useTheme(); // re-render on theme change for SVG_COLORS
   return (
     <>
@@ -139,7 +141,7 @@ export function GraphEdgeLabels({
                 fontWeight={500}
                 style={{ pointerEvents: 'none' }}
               >
-                {label}
+                {label && mask(label)}
               </Text>
             )}
             {/* Delete button in annotate mode */}

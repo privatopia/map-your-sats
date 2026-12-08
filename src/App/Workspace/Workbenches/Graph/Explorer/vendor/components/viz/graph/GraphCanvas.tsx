@@ -5,6 +5,8 @@ import { ChartDefs } from '../shared/ChartDefs';
 import { SCROLL_MARGIN_X, SCROLL_MARGIN_Y } from './constants';
 import { GraphSvgDefs } from './GraphSvgDefs';
 import { GraphMinimap } from './GraphMinimap';
+import { compactRecordPositions, placeCompactCenters } from './compactRecordLayout';
+import { CompactRecordBoxes } from './CompactRecordBoxes';
 import { GraphEdges } from './GraphEdges';
 import { GraphEdgeLabels } from './GraphEdgeLabels';
 import { usePanZoom } from './usePanZoom';
@@ -68,6 +70,10 @@ export function GraphCanvas({
   onExpandPortOutput,
   outspendCache,
   onLayoutComplete,
+  compact,
+  compactRecords,
+  onOpenBooking,
+  onSelectArea,
   nodePositionOverrides,
   onNodePositionChange,
   annotations,
@@ -113,7 +119,7 @@ export function GraphCanvas({
   // ─── Node dragging ──────────────────────────────────────────────
   const { draggingTxid, handleNodeMouseDown, handleNodeTouchStart, justDraggedRef } =
     useNodeDragging({
-      onNodePositionChange,
+      onNodePositionChange: selectMode ? undefined : onNodePositionChange,
       viewTransform,
       annotateMode,
     });
@@ -180,11 +186,13 @@ export function GraphCanvas({
     timeline,
     openPorts,
   } = useGraphLayout({
+    compactRecords,
     nodes,
     rootTxid,
     filter,
     rootTxids,
     expandedNodeTxid,
+    compact,
     nodePositionOverrides,
     styleProvider,
     styleVersion,
@@ -194,6 +202,68 @@ export function GraphCanvas({
     allPorts: !!expandedNodeTxid && allPortsOf === expandedNodeTxid,
   });
 
+  const recordCenters = useMemo(
+    () =>
+      compact && compactRecords?.nodes.length ? compactRecordPositions(compactRecords) : undefined,
+    [compact, compactRecords],
+  );
+  const recordDrag = useMemo(
+    () => ({ handleNodeMouseDown, handleNodeTouchStart, justDraggedRef }),
+    [handleNodeMouseDown, handleNodeTouchStart, justDraggedRef],
+  );
+  const recordLayout = useMemo(
+    () =>
+      recordCenters
+        ? placeCompactCenters(
+            recordCenters,
+            nodePositions,
+            compactRecords!.nodes,
+            nodePositionOverrides,
+          )
+        : undefined,
+    [recordCenters, nodePositions, compactRecords, nodePositionOverrides],
+  );
+  const skipAreaClick = useRef(false);
+  const [marquee, setMarquee] = useState<{
+    x: number;
+    y: number;
+    endX: number;
+    endY: number;
+    pointer: number;
+    add: boolean;
+  }>();
+  const selectingArea = !!(selectMode && onSelectArea && !annotateMode && onToggleSelect);
+  const localPoint = (event: React.PointerEvent<SVGElement>) => {
+    const bounds = svgRef.current!.getBoundingClientRect();
+    return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+  };
+  function finishMarquee(event: React.PointerEvent<SVGSVGElement>) {
+    if (!marquee || marquee.pointer !== event.pointerId) return;
+    setMarquee(undefined);
+    if (!selectingArea) return;
+    const end = localPoint(event),
+      transform = viewTransform ?? { x: 0, y: 0, scale: 1 };
+    const moved = Math.hypot(end.x - marquee.x, end.y - marquee.y) > 3;
+    if (
+      !moved &&
+      !(event.target instanceof Element && event.target.hasAttribute('data-board-background'))
+    )
+      return;
+    skipAreaClick.current = moved;
+    const minX = (Math.min(end.x, marquee.x) - transform.x) / transform.scale;
+    const maxX = (Math.max(end.x, marquee.x) - transform.x) / transform.scale;
+    const minY = (Math.min(end.y, marquee.y) - transform.y) / transform.scale;
+    const maxY = (Math.max(end.y, marquee.y) - transform.y) / transform.scale;
+    const hits = (b: { x: number; y: number; w: number; h: number }) =>
+      b.x <= maxX && b.x + b.w >= minX && b.y <= maxY && b.y + b.h >= minY;
+    const ids: string[] = [];
+    for (const [txid, box] of nodePositions) if (hits(box)) ids.push('tx:' + txid);
+    for (const n of compactRecords?.nodes ?? []) {
+      const box = recordLayout?.positions.get(n.id);
+      if (n.reference && box && hits(box)) ids.push(n.reference);
+    }
+    onSelectArea?.(ids, marquee.add);
+  }
   // Report visible count to parent (eliminates redundant layout call)
   useEffect(() => {
     onLayoutComplete?.({
@@ -201,8 +271,12 @@ export function GraphCanvas({
       nodePositions,
       containerWidth,
       containerHeight: containerHeight ?? 0,
-      timelineBounds: timeline.bounds,
-      timelineMarks: timeline.boxes.flatMap((box) => {
+      timelineBounds: timeline?.bounds,
+      recordBounds: recordLayout?.bounds,
+      focusRecordBox: compactRecords?.focusRecord
+        ? recordLayout?.positions.get(compactRecords.focusRecord)
+        : undefined,
+      timelineMarks: timeline?.boxes.flatMap((box) => {
         const band = timeline.bands.find((entry) => entry.id === box.laneId)!;
         return box.edges.map((edge) => ({ x: edge.to.x - 2, y: band.y, w: 4, h: band.height }));
       }),
@@ -211,6 +285,8 @@ export function GraphCanvas({
     layoutNodes.length,
     nodePositions,
     onLayoutComplete,
+    recordLayout,
+    compactRecords?.focusRecord,
     containerWidth,
     containerHeight,
     timeline,
@@ -452,9 +528,40 @@ export function GraphCanvas({
         style={{
           userSelect: 'none',
           WebkitUserSelect: 'none',
-          cursor: isPanning ? 'grabbing' : 'grab',
+          cursor: selectingArea ? 'crosshair' : isPanning ? 'grabbing' : 'grab',
           ...(viewTransform ? { touchAction: 'none' } : {}),
         }}
+        onPointerDownCapture={(event) => {
+          if (!selectingArea || event.button !== 0 || event.pointerType === 'touch') return;
+          event.preventDefault();
+          const target = event.target;
+          if (!(target instanceof SVGElement)) return;
+          skipAreaClick.current = false;
+          target.setPointerCapture(event.pointerId);
+          const point = localPoint(event);
+          setMarquee({
+            ...point,
+            endX: point.x,
+            endY: point.y,
+            pointer: event.pointerId,
+            add: event.shiftKey || event.ctrlKey || event.metaKey,
+          });
+        }}
+        onClickCapture={(event) => {
+          if (skipAreaClick.current) {
+            event.stopPropagation();
+            skipAreaClick.current = false;
+          }
+        }}
+        onPointerMove={(event) => {
+          if (marquee?.pointer === event.pointerId && marquee) {
+            const end = localPoint(event);
+            setMarquee({ ...marquee, endX: end.x, endY: end.y });
+          }
+        }}
+        onPointerUp={finishMarquee}
+        onPointerCancel={() => setMarquee(undefined)}
+        onLostPointerCapture={() => setMarquee(undefined)}
         onClick={(e) => {
           if (e.target === e.currentTarget) setSelectedNode(null);
         }}
@@ -468,7 +575,8 @@ export function GraphCanvas({
           fill="black"
           fillOpacity={0}
           pointerEvents={annotateMode ? 'none' : 'all'}
-          onMouseDown={handlePanStart}
+          data-board-background=""
+          onMouseDown={selectingArea ? undefined : handlePanStart}
         />
 
         <g
@@ -488,7 +596,43 @@ export function GraphCanvas({
             pointerEvents="none"
           />
 
-          <TimelineBackground timeline={timeline} />
+          {compactRecords && recordLayout && (
+            <CompactRecordBoxes
+              records={compactRecords}
+              positions={recordLayout.positions}
+              transactions={nodePositions}
+              formatAmount={formatAmount}
+              onOpenBooking={onOpenBooking}
+              onLaneActivate={onLaneActivate}
+              drag={recordDrag}
+              overview={(viewTransform?.scale ?? 1) < 0.38}
+              left={
+                viewTransform
+                  ? Math.floor(-viewTransform.x / viewTransform.scale / 512) * 512
+                  : -Infinity
+              }
+              top={
+                viewTransform
+                  ? Math.floor(-viewTransform.y / viewTransform.scale / 512) * 512
+                  : -Infinity
+              }
+              right={
+                viewTransform
+                  ? Math.ceil((containerWidth - viewTransform.x) / viewTransform.scale / 512) * 512
+                  : Infinity
+              }
+              bottom={
+                viewTransform
+                  ? Math.ceil(
+                      ((containerHeight ?? svgHeight) - viewTransform.y) /
+                        viewTransform.scale /
+                        512,
+                    ) * 512
+                  : Infinity
+              }
+            />
+          )}
+          {timeline && <TimelineBackground timeline={timeline} />}
 
           {/* Edges (main edges and flow particles) */}
           <GraphEdges
@@ -511,8 +655,8 @@ export function GraphCanvas({
             onToggleBundle={onToggleBundle}
           />
 
-          <TimelineBoxLanes timeline={timeline} formatAmount={formatAmount} />
-          <TimelineChipLines timeline={timeline} formatAmount={formatAmount} />
+          {timeline && <TimelineBoxLanes timeline={timeline} formatAmount={formatAmount} />}
+          {timeline && <TimelineChipLines timeline={timeline} formatAmount={formatAmount} />}
 
           {/* Annotations layer (between edges and nodes) */}
           {annotations && annotations.length > 0 && (
@@ -642,6 +786,20 @@ export function GraphCanvas({
             labelInset={timelineLabelInset}
             formatAmount={formatAmount}
             onLaneActivate={onLaneActivate}
+          />
+        )}
+        {marquee && selectingArea && (
+          <rect
+            aria-hidden="true"
+            pointerEvents="none"
+            x={Math.min(marquee.x, marquee.endX)}
+            y={Math.min(marquee.y, marquee.endY)}
+            width={Math.abs(marquee.endX - marquee.x)}
+            height={Math.abs(marquee.endY - marquee.y)}
+            fill="var(--color-accent)"
+            fillOpacity={0.12}
+            stroke="var(--color-accent)"
+            strokeDasharray="4 3"
           />
         )}
       </svg>

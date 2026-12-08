@@ -20,6 +20,7 @@ const FILL_HEADERS = ['trade id', 'product', 'side', 'created at', 'size'];
  */
 export const coinbaseFillsImporter: TradeImporter = {
   id: 'coinbase-fills',
+  venueName: 'Coinbase',
   label: 'Coinbase Advanced (fills)',
   detect: (text) => hasHeaders(text, FILL_HEADERS),
   parse(text) {
@@ -72,6 +73,7 @@ function historyKind(type: string): TradeDraftKind | undefined {
  */
 export const coinbaseHistoryImporter: TradeImporter = {
   id: 'coinbase-history',
+  venueName: 'Coinbase',
   label: 'Coinbase (transaction history)',
   detect: (text) => hasHeaders(text, HISTORY_HEADERS),
   parse(text) {

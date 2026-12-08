@@ -24,6 +24,8 @@ import { applyBatchTag } from '../../../../../Core/Workspace/Annotations/batchMe
 import { Modal } from '../../../../Dialogs';
 import { useDialogFocus } from '../../../../Controls/useDialogFocus';
 import { ResponsiveIdentifier } from '../../../../Controls/Display/ResponsiveIdentifier';
+import { usePrivate } from '../../../../privacyMode';
+import { useTranslation } from '../../../../i18n';
 
 type Change = (update: (workspace: Workspace) => Workspace) => void;
 type TagValue = { name: string; color: string; description: string };
@@ -39,6 +41,7 @@ function TagForm({
   onClose: () => void;
   onDelete?: () => void;
 }) {
+  const t = useTranslation();
   const [name, setName] = useState(tag?.name ?? '');
   const [color, setColor] = useState(tag?.color ?? DEFAULT_TAG_COLOR);
   const [description, setDescription] = useState(tag?.description ?? '');
@@ -72,16 +75,16 @@ function TagForm({
       }}
     >
       <label>
-        Tag name
+        {t('Tag name')}
         <input
           ref={input}
-          aria-label="Tag name"
+          aria-label={t('Tag name')}
           aria-invalid={!!error}
           aria-describedby={error ? errorId : undefined}
           maxLength={100}
           required
           value={name}
-          placeholder="Exchange, shop, savings…"
+          placeholder={t('Exchange, shop, savings…')}
           onChange={(event) => {
             setName(event.target.value);
             if (tag) save({ name: event.target.value.trim(), color, description });
@@ -95,7 +98,7 @@ function TagForm({
         </p>
       )}
       <div className="tag-color-field">
-        <span>Color</span>
+        <span>{t('Color')}</span>
         <ColorPicker
           value={color}
           onChange={(next) => {
@@ -105,9 +108,9 @@ function TagForm({
         />
       </div>
       <label>
-        Description <span className="tag-optional">Optional</span>
+        {t('Description')} <span className="tag-optional">{t('Optional')}</span>
         <textarea
-          aria-label="Tag description"
+          aria-label={t('Tag description')}
           rows={4}
           maxLength={2000}
           value={description}
@@ -117,7 +120,7 @@ function TagForm({
           }}
         />
       </label>
-      {tag && <p className="small muted">Changes apply automatically.</p>}
+      {tag && <p className="small muted">{t('Changes apply automatically.')}</p>}
       <div className="tag-form-actions">
         {onDelete && (
           <button
@@ -125,17 +128,17 @@ function TagForm({
             className="text-button danger tag-delete-trigger"
             onClick={onDelete}
           >
-            <Trash2 size={13} aria-hidden="true" /> Delete tag…
+            <Trash2 size={13} aria-hidden="true" /> {t('Delete tag…')}
           </button>
         )}
         {!tag && (
           <button type="button" onClick={onClose}>
-            Cancel
+            {t('Cancel')}
           </button>
         )}
         <button className={tag ? undefined : 'primary'} type="submit">
           {tag ? <Check size={13} aria-hidden="true" /> : <Plus size={13} aria-hidden="true" />}
-          {tag ? 'Done' : 'Create tag'}
+          {tag ? t('Done') : t('Create tag')}
         </button>
       </div>
     </form>
@@ -156,6 +159,8 @@ export function SelectedTags({
   openToken?: number;
   onOpenHandled?: () => void;
 }) {
+  const mask = usePrivate();
+  const t = useTranslation();
   const effective = listTagsForNode(workspace, selected);
   const [open, setOpen] = useState(false);
   const [removal, setRemoval] = useState<{ tag: WorkspaceTag; anchor: HTMLElement } | null>(null);
@@ -182,14 +187,14 @@ export function SelectedTags({
   }, [openToken]);
   const id = useId();
   return (
-    <section className="selected-tags" aria-label="Tags">
+    <section className="selected-tags" aria-label={t('Tags')}>
       <div className="selected-tags-heading">
-        <span>Tags</span>
+        <span>{t('Tags')}</span>
         <button
           ref={trigger}
           type="button"
           className="selected-tag-add"
-          aria-label="Add or choose tags"
+          aria-label={t('Add or choose tags')}
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-controls={open ? id : undefined}
@@ -198,7 +203,7 @@ export function SelectedTags({
             setOpen((current) => !current);
           }}
         >
-          <Plus size={13} /> Add
+          <Plus size={13} /> {t('Add')}
         </button>
       </div>
       {effective.length > 0 && (
@@ -208,8 +213,8 @@ export function SelectedTags({
               <button
                 type="button"
                 className="selected-tag-edit"
-                title={tag.name}
-                aria-label={`Edit assignment for ${tag.name}`}
+                title={mask(tag.name)}
+                aria-label={t('Edit assignment for {name}', { name: mask(tag.name) })}
                 onClick={() => {
                   const currentTrigger = trigger.current;
                   currentTrigger?.focus();
@@ -218,13 +223,13 @@ export function SelectedTags({
                 }}
               >
                 <span className="tag-dot" style={{ backgroundColor: tag.color }} />
-                <span>{tag.name}</span>
+                <span>{mask(tag.name)}</span>
               </button>
               <button
                 type="button"
                 className="selected-tag-remove"
-                title={`Remove ${tag.name} from selection`}
-                aria-label={`Remove ${tag.name} from selection`}
+                title={t('Remove {name} from selection', { name: mask(tag.name) })}
+                aria-label={t('Remove {name} from selection', { name: mask(tag.name) })}
                 onClick={(event) => {
                   const addressId = selected.address
                     ? addressReference(canonicalAddress(selected.address))
@@ -289,25 +294,29 @@ function RemoveAddressTag({
   onClose: () => void;
   onRemove: () => void;
 }) {
+  const t = useTranslation();
   const ref = useDialogFocus(onClose, undefined, false);
+  const mask = usePrivate();
   return (
     <div
       ref={ref}
       className="metadata-editor compact-controls"
       role="dialog"
       aria-modal="false"
-      aria-label="Remove address tag"
+      aria-label={t('Remove address tag')}
     >
-      <strong>Remove {tag.name}?</strong>
+      <strong>{t('Remove {name}?', { name: mask(tag.name) })}</strong>
       <p>
-        This tag is applied to the address. Removing it also affects the address’s other outputs.
+        {t(
+          'This tag is applied to the address. Removing it also affects the address’s other outputs.',
+        )}
       </p>
       <div className="button-row">
         <button type="button" data-autofocus onClick={onClose}>
-          Cancel
+          {t('Cancel')}
         </button>
         <button type="button" onClick={onRemove}>
-          <Minus size={13} /> Remove from address + outputs
+          <Minus size={13} /> {t('Remove from address + outputs')}
         </button>
       </div>
     </div>
@@ -331,6 +340,7 @@ function TagAssignmentPicker({
   onClose: () => void;
   onManage: () => void;
 }) {
+  const t = useTranslation();
   const [scope, setScope] = useState<'node' | 'address'>('node');
   const effective = listTagsForNode(workspace, selected);
   const target =
@@ -350,32 +360,32 @@ function TagAssignmentPicker({
             tag.nodeIds.includes(addressReference(selected.address));
           const viaOutput = selected.kind === 'output' && tag.nodeIds.includes(selected.id);
           return scope === 'node' && viaAddress ? (
-            <small>Applied to address too</small>
+            <small>{t('Applied to address too')}</small>
           ) : scope === 'address' && viaOutput ? (
-            <small>Applied to this output too</small>
+            <small>{t('Applied to this output too')}</small>
           ) : !tag.nodeIds.includes(target) && effective.some((item) => item.id === tag.id) ? (
-            <small>Applied through a related entity</small>
+            <small>{t('Applied through a related entity')}</small>
           ) : null;
         }}
         footer={
           <div className="metadata-editor-footer">
             <button type="button" onClick={onManage}>
-              <Tag size={13} /> Manage tags
+              <Tag size={13} /> {t('Manage tags')}
             </button>
           </div>
         }
       >
         {selected.kind === 'output' && selected.address && (
-          <div className="tag-scope" role="group" aria-label="Tag assignment scope">
+          <div className="tag-scope" role="group" aria-label={t('Tag assignment scope')}>
             <button type="button" aria-pressed={scope === 'node'} onClick={() => setScope('node')}>
-              This output
+              {t('This output')}
             </button>
             <button
               type="button"
               aria-pressed={scope === 'address'}
               onClick={() => setScope('address')}
             >
-              Address + outputs
+              {t('Address + outputs')}
             </button>
           </div>
         )}
@@ -385,10 +395,12 @@ function TagAssignmentPicker({
 }
 
 function TagDescription({ description }: { description: string }) {
+  const mask = usePrivate();
+  const t = useTranslation();
   return (
     <details className="tag-description">
-      <summary title="Expand or collapse description">
-        <span>{description}</span>
+      <summary title={t('Expand or collapse description')}>
+        <span>{mask(description)}</span>
         <ChevronDown size={13} aria-hidden="true" />
       </summary>
     </details>
@@ -408,6 +420,9 @@ function TagMembers({
   onChange: Change;
   onSelect: (id: string) => void;
 }) {
+  const mask = usePrivate();
+  const name = mask(tag.name);
+  const t = useTranslation();
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);
   const summary = useRef<HTMLElement>(null);
@@ -420,24 +435,27 @@ function TagMembers({
     >
       <summary ref={summary}>
         <span>
-          Members <span className="muted">({tag.nodeIds.length})</span>
+          {t('Members')} <span className="muted">({tag.nodeIds.length})</span>
         </span>
         <ChevronDown size={13} aria-hidden="true" />
       </summary>
       {open && (
         <>
-          <ul className="tag-members" aria-label={`Members of ${tag.name}`}>
+          <ul className="tag-members" aria-label={t('Members of {name}', { name })}>
             {tag.nodeIds.slice(activePage * 25, (activePage + 1) * 25).map((id) => (
               <li key={id}>
                 <div className="tag-member-identity">
                   <button
                     className="text-button"
                     disabled={!loadedIds.has(id)}
-                    title={id}
-                    aria-label={`Inspect ${workspace.annotations.entities[id]?.label || id}`}
+                    title={mask(id)}
+                    aria-label={t('Inspect {name}', {
+                      name: mask(workspace.annotations.entities[id]?.label || id),
+                    })}
                     onClick={() => onSelect(id)}
                   >
-                    {workspace.annotations.entities[id]?.label || (
+                    {(workspace.annotations.entities[id]?.label &&
+                      mask(workspace.annotations.entities[id].label)) || (
                       <code>
                         <ResponsiveIdentifier value={id} />
                       </code>
@@ -446,26 +464,26 @@ function TagMembers({
                   <small>
                     {workspace.annotations.entities[id]?.label && (
                       <>
-                        <code title={id}>
+                        <code title={mask(id)}>
                           <ResponsiveIdentifier value={id} />
                         </code>{' '}
                         ·{' '}
                       </>
                     )}
                     {id.startsWith('tx:')
-                      ? 'Transaction'
+                      ? t('Transaction')
                       : id.startsWith('out:')
-                        ? 'Output'
+                        ? t('Output')
                         : id.startsWith('party:')
-                          ? 'Counterparty'
-                          : 'Address'}
-                    {!loadedIds.has(id) && ' · Unavailable in graph'}
+                          ? t('Counterparty')
+                          : t('Address')}
+                    {!loadedIds.has(id) && ` · ${t('Unavailable in graph')}`}
                   </small>
                 </div>
                 <button
                   className="icon-button"
-                  title={`Remove ${id} from ${tag.name}`}
-                  aria-label={`Remove ${id} from ${tag.name}`}
+                  title={t('Remove {id} from {name}', { id: mask(id), name })}
+                  aria-label={t('Remove {id} from {name}', { id: mask(id), name })}
                   onClick={() => {
                     onChange((current) => applyBatchTag(current, [id], tag.id, false));
                     summary.current?.focus();
@@ -478,33 +496,34 @@ function TagMembers({
           </ul>
           {!tag.nodeIds.length && (
             <p className="small muted">
-              No members. Select an entity, then choose Add to selection.
+              {t('No members. Select an entity, then choose Add to selection.')}
             </p>
           )}
           {tag.nodeIds.some((id) => id.startsWith('addr:')) && (
             <p className="small muted">
-              Address members also tag their outputs. Removing an address removes that inherited
-              tag.
+              {t(
+                'Address members also tag their outputs. Removing an address removes that inherited tag.',
+              )}
             </p>
           )}
           {pages > 1 && (
-            <nav className="tag-pagination" aria-label={`Members of ${tag.name}`}>
+            <nav className="tag-pagination" aria-label={t('Members of {name}', { name })}>
               <button
-                aria-label={`Previous members of ${tag.name}`}
+                aria-label={t('Previous members of {name}', { name })}
                 disabled={!activePage}
                 onClick={() => setPage(activePage - 1)}
               >
-                Previous
+                {t('Previous')}
               </button>
               <span role="status">
                 {activePage + 1} / {pages}
               </span>
               <button
-                aria-label={`Next members of ${tag.name}`}
+                aria-label={t('Next members of {name}', { name })}
                 disabled={activePage + 1 >= pages}
                 onClick={() => setPage(activePage + 1)}
               >
-                Next
+                {t('Next')}
               </button>
             </nav>
           )}
@@ -531,12 +550,14 @@ export default function TagsPanel({
   onShow: (tag: WorkspaceTag) => void;
   onSelect: (id: string) => void;
 }) {
+  const t = useTranslation();
   const loadedIds = useMemo(() => new Set(graph.nodes.map((node) => node.id)), [graph]);
   const selectedId = selected?.id;
   const targetIds = useMemo(
     () => [...new Set(selectedIds?.length ? selectedIds : selectedId ? [selectedId] : [])],
     [selectedIds, selectedId],
   );
+  const mask = usePrivate();
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<string>();
@@ -568,17 +589,17 @@ export default function TagsPanel({
     setEditing(undefined);
   };
   const save = (value: TagValue, id?: string): string | undefined => {
-    if (!value.name.trim()) return 'Enter a tag name.';
+    if (!value.name.trim()) return t('Enter a tag name.');
     if (!id && tags.length >= MAX_WORKSPACE_TAGS)
-      return 'Tag limit reached. Delete a tag before creating another.';
+      return t('Tag limit reached. Delete a tag before creating another.');
     if (
       !id &&
       tags.reduce((total, tag) => total + tag.nodeIds.length, 0) + targetIds.length >
         MAX_TAG_MEMBERS
     )
-      return 'Member limit reached. Remove a tag assignment before adding another.';
+      return t('Member limit reached. Remove a tag assignment before adding another.');
     if (tags.some((tag) => tag.id !== id && tag.name.toLowerCase() === value.name.toLowerCase()))
-      return 'A tag with this name already exists.';
+      return t('A tag with this name already exists.');
     const existing = tags.find((tag) => tag.id === id);
     if (
       existing &&
@@ -607,10 +628,10 @@ export default function TagsPanel({
     <div className="tags-panel compact-controls">
       <div className="panel-section tags-toolbar">
         <div className="tags-heading">
-          <h2 className="panel-title">Workspace tags</h2>
+          <h2 className="panel-title">{t('Workspace tags')}</h2>
           <button
             ref={newButton}
-            aria-label="New tag"
+            aria-label={t('New tag')}
             aria-expanded={creating}
             disabled={creating}
             onClick={() => {
@@ -619,23 +640,23 @@ export default function TagsPanel({
               setActionError(undefined);
             }}
           >
-            <Plus size={13} aria-hidden="true" /> New tag
+            <Plus size={13} aria-hidden="true" /> {t('New tag')}
           </button>
         </div>
         <div className="tags-search">
           <input
             ref={search}
             type="search"
-            aria-label="Search tags"
-            placeholder="Search tags…"
+            aria-label={t('Search tags')}
+            placeholder={t('Search tags…')}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
           {query && (
             <button
               className="icon-button"
-              aria-label="Clear tag search"
-              title="Clear tag search"
+              aria-label={t('Clear tag search')}
+              title={t('Clear tag search')}
               onClick={() => {
                 setQuery('');
                 search.current?.focus();
@@ -647,16 +668,21 @@ export default function TagsPanel({
         </div>
         <p className="tag-result-count" role="status">
           {query.trim()
-            ? `${visibleTags.length} of ${tags.length} tags`
-            : `${tags.length} ${tags.length === 1 ? 'tag' : 'tags'}`}
+            ? t('{shown} of {total} tags', { shown: visibleTags.length, total: tags.length })
+            : t(tags.length === 1 ? '{count} tag' : '{count} tags', { count: tags.length })}
         </p>
       </div>
       {creating && (
-        <section className="panel-section tag-create" aria-label="New tag">
-          <h3>New tag</h3>
+        <section className="panel-section tag-create" aria-label={t('New tag')}>
+          <h3>{t('New tag')}</h3>
           {targetIds.length > 0 && (
             <p className="small muted">
-              Includes {targetIds.length} selected {targetIds.length === 1 ? 'entity' : 'entities'}.
+              {t(
+                targetIds.length === 1
+                  ? 'Includes {count} selected entity.'
+                  : 'Includes {count} selected entities.',
+                { count: targetIds.length },
+              )}
             </p>
           )}
           <TagForm onSave={(value) => save(value)} onClose={closeEditor} />
@@ -664,18 +690,20 @@ export default function TagsPanel({
       )}
       <details className="panel-section tags-label-import">
         <summary>
-          <span>Group existing labels</span>
+          <span>{t('Group existing labels')}</span>
           <ChevronDown size={13} aria-hidden="true" />
         </summary>
         <p className="small muted">
-          Create a tag for each distinct label. Existing tags, labels and notes stay unchanged.
+          {t(
+            'Create a tag for each distinct label. Existing tags, labels and notes stay unchanged.',
+          )}
         </p>
         <button
           onClick={() => {
             try {
               const proposals = tagsFromLabels(workspace);
               if (!proposals.length) {
-                setImportStatus('No new tags to create from labels.');
+                setImportStatus(t('No new tags to create from labels.'));
                 setActionError(undefined);
                 return;
               }
@@ -687,7 +715,9 @@ export default function TagsPanel({
                 },
               }));
               setImportStatus(
-                `Created ${proposals.length} ${proposals.length === 1 ? 'tag' : 'tags'}.`,
+                t(proposals.length === 1 ? 'Created {count} tag.' : 'Created {count} tags.', {
+                  count: proposals.length,
+                }),
               );
               setActionError(undefined);
               setQuery('');
@@ -695,13 +725,14 @@ export default function TagsPanel({
               setImportStatus('');
               setActionError({
                 id: 'import',
-                message:
+                message: t(
                   'Tag or member limit reached. Create tags individually or remove unused assignments, then try again.',
+                ),
               });
             }
           }}
         >
-          Create tags from labels
+          {t('Create tags from labels')}
         </button>
         {importStatus && (
           <p role="status" className="small muted">
@@ -728,7 +759,7 @@ export default function TagsPanel({
                     style={{ backgroundColor: tag.color }}
                     aria-hidden="true"
                   />
-                  {tag.name}
+                  {mask(tag.name)}
                 </h3>
                 <button
                   ref={(button) => {
@@ -736,7 +767,7 @@ export default function TagsPanel({
                     else editButtons.current.delete(tag.id);
                   }}
                   className="text-button"
-                  aria-label={`Edit tag ${tag.name}`}
+                  aria-label={t('Edit tag {name}', { name: mask(tag.name) })}
                   aria-expanded={editing === tag.id}
                   disabled={creating}
                   onClick={() => {
@@ -747,7 +778,7 @@ export default function TagsPanel({
                     }
                   }}
                 >
-                  Edit
+                  {t('Edit')}
                 </button>
               </div>
               {editing === tag.id ? (
@@ -761,23 +792,30 @@ export default function TagsPanel({
                 <>
                   {tag.description && <TagDescription description={tag.description} />}
                   <p className="tag-count">
-                    {ids.length} loaded {ids.length === 1 ? 'entity' : 'entities'}
+                    {t(ids.length === 1 ? '{count} loaded entity' : '{count} loaded entities', {
+                      count: ids.length,
+                    })}
                   </p>
                   <div className="tag-card-actions">
                     <button
                       disabled={!ids.length}
-                      title="Show on graph"
+                      title={t('Show on graph')}
                       onClick={() => onShow(tag)}
                     >
-                      <Network size={14} aria-hidden="true" /> Show on graph
+                      <Network size={14} aria-hidden="true" /> {t('Show on graph')}
                     </button>
                     {targetIds.length > 0 && (
                       <button
                         disabled={assigned}
                         title={
                           assigned
-                            ? 'Already assigned to every selected entity'
-                            : `Add tag to ${targetIds.length} selected ${targetIds.length === 1 ? 'entity' : 'entities'}`
+                            ? t('Already assigned to every selected entity')
+                            : t(
+                                targetIds.length === 1
+                                  ? 'Add tag to {count} selected entity'
+                                  : 'Add tag to {count} selected entities',
+                                { count: targetIds.length },
+                              )
                         }
                         onClick={() => {
                           try {
@@ -787,20 +825,22 @@ export default function TagsPanel({
                           } catch {
                             setActionError({
                               id: tag.id,
-                              message:
+                              message: t(
                                 'Could not add selection. Check the tag member limit and try again.',
+                              ),
                             });
                           }
                         }}
                       >
                         {assigned ? (
                           <>
-                            <Check size={13} aria-hidden="true" /> Assigned ({targetIds.length})
+                            <Check size={13} aria-hidden="true" />{' '}
+                            {t('Assigned ({count})', { count: targetIds.length })}
                           </>
                         ) : (
                           <>
-                            <Plus size={13} aria-hidden="true" /> Add to selection (
-                            {targetIds.length})
+                            <Plus size={13} aria-hidden="true" />{' '}
+                            {t('Add to selection ({count})', { count: targetIds.length })}
                           </>
                         )}
                       </button>
@@ -827,37 +867,39 @@ export default function TagsPanel({
       {!tags.length && !creating && (
         <div className="panel-section tag-empty">
           <Tag size={20} aria-hidden="true" />
-          <h3>No tags yet</h3>
-          <p>Create a tag to group transactions, outputs or addresses.</p>
+          <h3>{t('No tags yet')}</h3>
+          <p>{t('Create a tag to group transactions, outputs or addresses.')}</p>
         </div>
       )}
       {!!tags.length && !visibleTags.length && (
         <div className="panel-section tag-empty">
-          <h3>No matching tags</h3>
-          <p>Search by name or description.</p>
+          <h3>{t('No matching tags')}</h3>
+          <p>{t('Search by name or description.')}</p>
           <button
             onClick={() => {
               setQuery('');
               search.current?.focus();
             }}
           >
-            Clear search
+            {t('Clear search')}
           </button>
         </div>
       )}
       {deletion && (
         <Modal
-          title={`Delete ${deletion.name}?`}
+          title={t('Delete {name}?', { name: mask(deletion.name) })}
           className="tag-delete-dialog compact-controls"
           fallbackFocusSelector=".tags-panel input[type='search']"
           onClose={() => setDeleting(undefined)}
         >
           <p>
-            All tag assignments will be removed. Entities, labels and notes stay in the workspace.
+            {t(
+              'All tag assignments will be removed. Entities, labels and notes stay in the workspace.',
+            )}
           </p>
           <div className="tag-form-actions">
             <button data-autofocus onClick={() => setDeleting(undefined)}>
-              Cancel
+              {t('Cancel')}
             </button>
             <button
               className="danger"
@@ -873,7 +915,7 @@ export default function TagsPanel({
                 setEditing(undefined);
               }}
             >
-              <Trash2 size={13} aria-hidden="true" /> Delete tag
+              <Trash2 size={13} aria-hidden="true" /> {t('Delete tag')}
             </button>
           </div>
         </Modal>

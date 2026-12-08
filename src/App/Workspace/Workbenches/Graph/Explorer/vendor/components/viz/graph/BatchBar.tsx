@@ -4,6 +4,7 @@ import { useTranslation } from '../../../lib/i18n';
 import { MAX_LABEL_LENGTH } from '../../../lib/labels/bip329';
 
 interface BatchBarProps {
+  graphActionsOnly?: boolean;
   count: number;
   onLabel: (label: string) => void;
   onHide: () => void;
@@ -17,6 +18,7 @@ const btn = 'cgx-btn';
 
 /** Floating actions for the multi-selection, at the bottom of the canvas. */
 export function BatchBar({
+  graphActionsOnly,
   count,
   onLabel,
   onHide,
@@ -75,9 +77,11 @@ export function BatchBar({
         </form>
       ) : (
         <>
-          <button type="button" className={btn} onClick={() => setLabelText('')}>
-            {t('graph.batch.label', { defaultValue: 'Label' })}
-          </button>
+          {!graphActionsOnly && (
+            <button type="button" className={btn} onClick={() => setLabelText('')}>
+              {t('graph.batch.label', { defaultValue: 'Label' })}
+            </button>
+          )}
           <button type="button" className={btn} onClick={onHide}>
             {t('graph.batch.hide', { defaultValue: 'Hide' })}
           </button>
@@ -90,12 +94,16 @@ export function BatchBar({
           <button type="button" className={`${btn} cgx-btn--danger`} onClick={onRemove}>
             {t('graph.batch.remove', { defaultValue: 'Remove' })}
           </button>
-          <button type="button" className={btn} onClick={onSelectAll}>
-            {t('graph.batch.selectAll', { defaultValue: 'Select all visible' })}
-          </button>
-          <button type="button" className={btn} onClick={onClear}>
-            {t('graph.batch.clear', { defaultValue: 'Clear' })}
-          </button>
+          {!graphActionsOnly && (
+            <>
+              <button type="button" className={btn} onClick={onSelectAll}>
+                {t('graph.batch.selectAll', { defaultValue: 'Select all visible' })}
+              </button>
+              <button type="button" className={btn} onClick={onClear}>
+                {t('graph.batch.clear', { defaultValue: 'Clear' })}
+              </button>
+            </>
+          )}
         </>
       )}
     </div>

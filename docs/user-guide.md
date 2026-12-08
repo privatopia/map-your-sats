@@ -10,7 +10,7 @@ key. Amounts are shown in BTC with eight decimals grouped for reading, for
 example `0.00 025 000 BTC`; hover an amount for its exact satoshi value. Amount
 inputs take whole satoshis and fee rates use sat/vB.
 
-The app has five workbenches, chosen in the bar below the header:
+New workspaces open in **Transaction view**. Use the workspace bar to switch between **Transaction view**, **Buys & sells** and **Wallets**. In the workspace menu (…), **Investigation tools** opens **Graph**, **Analysis** or **Provenance**.
 
 | Workbench        | What it is for                                                                |
 | ---------------- | ----------------------------------------------------------------------------- |
@@ -189,6 +189,10 @@ is saved with the workspace.
 The **Wallet** workbench shows one wallet at a time, with the wallet picker,
 the observed balance, **Refresh** and **Last refresh** in its header. Problems
 and incomplete checks appear in a notice with the available recovery action.
+**Your wallets** lists every imported wallet and, under **Your addresses**,
+every address you confirmed as yours outside them, wherever you confirmed it.
+Each address shows its last checked balance and loaded history when known,
+opens in the Transaction view, and **Remove** withdraws the confirmation.
 Five tabs share one list and one detail panel:
 
 - **Transactions** lists known history, newest first. Received, Sent, Transfer
@@ -439,6 +443,22 @@ replace labels you set there.
 
 ## Graph and Flow
 
+**Transaction view** opens Flow. Choose **Timeline** for wallet and exchange lanes or **Compact** for connected boxes. Compact opens with the transfer rows expanded. Each exchange deposit or withdrawal with a reported Bitcoin address or transaction ID has its own venue star. Deposits enter the star from the left and withdrawals leave it to the right. A CSV booking is a statement record. Dotted lines identify its reported address and wallet associations. A dashed transfer arrow identifies a statement pair. The board expands the observed outputs between a matched withdrawal and deposit. Solid arrows connect successive spends. You can inspect the path under **On-chain paths**. Loaded wallet payments also show sender and recipient stars, including identified on-chain movements into or out of a Lightning account. Buys, sells, fees and other internal exchange entries are available in **Buys & sells**. Click a booking star to inspect it. Browser Back returns to the previous board or address list and Forward reopens the booking. Yellow **?** markers identify missing information. Use **Show** to find reported addresses with an open ownership question or a positive balance at their most recent check. In the **Scan** tab, select an address or wallet, load its address history and choose a transaction. Use **Check balance** for a fresh observation when connected. **My wallet** can represent an address you marked as yours without naming a wallet. Choose **Fit** to frame the whole board. When the graph also has Bitcoin transactions, use the **records** count in the toolbar to move to the imported records. The toolbar remembers your choice in this browser. In Timeline, an imported exchange account has its own lane even before a Bitcoin transaction has been loaded. Click its name to see the recorded movements. Over the canvas, Ctrl + mouse wheel zooms around the pointer. Open **Address list** for statement addresses, bookings, ownership decisions and address lookups. **Import CSV** adds another statement. Once transaction data is available, follow its inputs and outputs on the same canvas.
+
+Choose **Pan** to move the whiteboard. Choose **Select** and drag across the canvas to select the cards your rectangle touches. Shift-drag adds another area. Click individual cards to toggle them, or use **Select all on board**. In **Address list**, **Select all addresses** includes every page. A search or location filter narrows that action to the matching addresses. Choose **Mine**, **Not mine** or **Unknown** to update the selected addresses with editable ownership. Addresses derived from an imported wallet keep their wallet association. **Label**, **Tags**, **Bookmark** and **Comment** apply to the full selection. Comments append to each existing note. Undo reverses a batch in one step.
+
+With a connected node, opening the view automatically checks the recorded BTC outputs and searches
+backwards from each deposit to the withdrawals. It uses blockchain IDs when available, or a unique
+output matching the network-valid address, BTC amount and a block time within 72 hours of
+the booking. A Bitcoin.de booking reference can narrow this search when the address history contains the same transaction ID. The app still checks the output, amount and timing. If Electrum cannot serve historical data, the node-enabled laptop package can use the configured mempool instance. The failed-lookup group identifies which operation needs another attempt.
+An address lookup covers up to 100 history transactions per address. Each path scan
+covers up to six transaction steps (including five intermediate transactions), 200 examined
+transactions and 30 seconds per target group. If part of an address history fails to load,
+**Bookings without an on-chain match** groups the bookings by reason and shows any single matching output found so far. **Retry lookup** checks
+the node again. The search needs a uniquely matched output for both ends of a path. Select **Open path in Flow** to inspect the actual
+spent outputs. No custody decision, trade linkage or cost basis is recorded by this search.
+In **Address list**, filter by exchange or search by address or wallet name. Reused addresses appear once. Each address shows its dated bookings, amounts and exchange references. A deposit can list the exchange's receiving address. Open a loaded transaction to follow its inputs and outputs in Flow. Bookings without a network-valid address have a separate list.
+
 The **Graph** workbench puts **Flow**, the transaction timeline, in the centre.
 **Entities**, **Tags**, **Wallets** and **Bookmarks** sit on the left, and the
 Inspector and **Scan** on the right. **Hide panels** in the Flow toolbar gives
@@ -619,11 +639,20 @@ while keeping new observations.
 
 **Buys & sells** lists every purchase and sale you recorded: the EUR values
 entered in Provenance or a transaction's details, trades on your exchange
-accounts and trades you add by hand. Each row is linked to a transaction (chain
-icon), booked on a venue account (bank icon) or marked **?** when something is
-missing, such as the BTC amount, the date or the link. **!** means the recorded
+accounts and trades you add by hand. The Tax view counts only trades from
+imported files and purchases you enter to answer **Sold more than bought**; other
+trades you enter by hand stay in this list and, with their fee bookings, appear
+in the Tax view's notes as not counted. Each row is linked to a transaction (chain
+icon), booked on a venue account (bank icon) or marked **?** when a buy or sale
+is missing something, such as the BTC amount, the date or the link. Deposits and
+withdrawals between your own places need nothing. **!** means the recorded
 type does not match the linked transaction. **Next missing** opens the next
 **?** row in its editor.
+
+Select a balance in the **Holdings** sidebar to open the address list for that exchange or wallet in Flow. The sidebar can be hidden and reopened across the workspace. Under **Buys & sells**, **Trades overview** and **Tax** are sections you can collapse by their heading; both start open and the workspace remembers your choice. The section links jump to a section and open it. In the profit chart, **Review unresolved sales** opens the affected bookings and any identified source records. The panel lists each exchange account and the wallets with a positive recorded BTC balance.
+Exchange balances use the account activity in the workspace. Wallet balances use the last saved
+address checks. The view also lists wallets with incomplete or missing checks. If you only imported
+exchange files, add your watch-only wallets and refresh them in **Wallet** to see their balances.
 
 **The table.** Columns cover date, type, BTC, fiat amount, fee, price per BTC,
 premium, wallet or account, counterparty with its kind, class, payment account
@@ -662,10 +691,36 @@ account and never include them.
 ### Import CSV
 
 **Import CSV** recognises exports from Kraken, Binance, Coinbase, Strike,
-21bitcoin, River, Cash App, Revolut X, Bitpanda and Bitstamp. Choose the venue
+21bitcoin, River, Cash App, Revolut X, Bitpanda, Bitstamp, Bitcoin.de and Bitvavo. Choose the venue
 account or wallet the rows belong to under **Add to**; **Counterparty and
 payment account** links every row to one of yours or a new one. **Map columns
 instead** treats the file like any other CSV.
+
+For a recognised exchange the app selects its matching venue account. If it has none,
+the preview suggests a new account with the exchange name. You can edit the name or
+choose an existing destination under **Add to**. The account is created when you
+confirm the import. If several accounts match, choose which one to use. An existing
+import template can supply a different destination. Reopening a file marks
+previously imported rows as duplicates when you add it to the same account or to a
+new one. Rows with the same reference on another existing account are not
+duplicates, since two exchanges can use the same order number.
+
+For an exchange import, review the KYC classification of the destination account. New exchange accounts default to KYC. Existing accounts keep their recorded class unless you choose another. The classification applies to the exchange account and its withdrawals.
+
+Bitvavo deposits and withdrawals record the asset, amount, separate fee and any
+reported bitcoin address. Fiat funding, affiliate credits and rebates have
+their own ledger types. A reported bank IBAN is reduced to its last four
+characters. Open the entry to select its payment account once you have
+verified the bank statement. A blank status requires you to verify settlement
+and select the row. Pending movements stay out of the ledger. Review any
+rebate applicable to an earlier purchase or sale when reconciling that trade's
+cost or proceeds. The statement alone cannot identify which bank deposit funded
+a particular purchase. A bitcoin address alone does not establish wallet ownership.
+
+Bitcoin.de's **Rücküberweisung der Einzahlung** keeps its original description.
+The signed account movement and currency determine whether bitcoin or fiat
+came in or went out. The reference distinguishes the return from the original
+deposit and any separate fee.
 
 Any other CSV is mapped by hand:
 
@@ -687,7 +742,14 @@ Any other CSV is mapped by hand:
 
 The preview shows every row as ready, to check (such as a buy without a fiat
 amount, or a duplicate), error with the reason, or ignored. Rows already in the
-ledger start unchecked, and errors are never imported. **Import** adds the
+ledger start unchecked, and errors are never imported. A buy of the same BTC
+amount as a purchase you entered to answer **Sold more than bought**, dated on or
+before that sale, is marked to check but stays chosen; tick **Replace the purchase
+entered for a sale** to remove your entered purchase when the import adds the
+imported one, so it is not counted twice. Rows for other assets and
+Bitcoin.de account entries without an amount, such as Registrierung, are left out
+and listed in one line with their row counts; they are not errors. A row where an
+other asset was traded against bitcoin stays an error to review. Open **Why rows were skipped** to see the reason and source line numbers across the entire CSV, including rows beyond the preview limit. **Import** adds the
 chosen rows, creates the new counterparties, payment accounts and venue
 accounts, and saves the template, all as one Undo step.
 
@@ -699,34 +761,167 @@ renames or deletes them.
 
 ### Prices, totals and charts
 
-**Refresh prices** loads the EUR price history from your own mempool instance
-through your server, once for all trades, and keeps it in the workspace. If no
-mempool is configured, a note links to the
+Opening the trade overview in the node-enabled app loads missing EUR market prices.
+**Refresh prices** fetches one EUR history for all trades and saves it in the workspace. The laptop price package uses mempool.space. **Market prices** shows the source and available date range. Older observations can be weekly. A self-hosted installation can use its own mempool instead. If no price source is configured, a note links to the
 [setup](deployment.md#optional-historical-prices-from-your-mempool-instance).
 **Import prices** reads a price file instead: a mempool price JSON, a Kraken
 OHLCVT CSV or a plain `date,price` CSV. A market price implied by a premium you
 entered always wins.
 
 The totals show BTC bought, sold and net, euros spent and received, average buy
-price with and without fees, average sell price, premiums, fees and the share
+price with and without fees, average sell price, recorded fees and the share
 bought as KYC and noKYC. Trades in other currencies count in BTC but not in the
 euro figures. The charts show net BTC bought over time, the price of each trade
 and each trade's premium; with market prices, trades without an entered
-premium get one derived from them, marked with \*.
+premium get one derived from them, marked with \*. A premium is derived only
+for a trade with a time and hourly market prices around it; a trade with only
+a date, or in a period with daily or weekly prices, shows no derived premium.
+**Refresh prices** replaces a saved history with the finest prices the source
+offers.
+
+Use the information button at the top right of a metric for its calculation.
+**Fees & execution prices** shows recorded fees. Its information button compares purchases
+and sales separately with their reference price and shows how many EUR trades could be compared.
+
+**Profit or loss on BTC sales** shows an annual EUR result. Expand a year to see the months
+in which sales were recorded. FIFO uses the full history, including trades you
+entered by hand, which the Tax view leaves out. An incomplete period shows the
+reason and, when available, a subtotal for sales with complete amounts.
+
+### Withdrawals sent to someone else
+
+A withdrawal stays yours unless you say otherwise. In the trades table, check
+**Sent to someone else** on a withdrawal that paid, sold or gave BTC to another
+person. The Tax view then counts it as a sale at the market price on that day.
+Uncheck it to undo. A withdrawal matched to a deposit on another of your
+exchange accounts has no checkbox.
+
+On the transaction board you can also record whether a withdrawal address
+belongs to you. This is optional. An address marked as not yours counts its
+withdrawals as sent to someone else, and their checkbox shows as checked.
+Uncheck a withdrawal to keep it as yours; its own checkbox takes precedence. Times entered in the editor use UTC.
 
 ### Cost basis
 
-Off by default. **FIFO** matches each sale with the oldest coins still held.
-Each exchange account has its own queue and all your wallets share one, so
-moves between your wallets keep the purchase date and a withdrawal carries the
-account's oldest coins. Each disposal shows proceeds, cost, gain, the shortest
-holding period and whether the coins were held for more than a year, counted by
-calendar as German private sale rules do: coins bought on 10 March 2024 pass
-the year when sold on 11 March 2025 or later. **Moving average (Austria)** uses
-the average cost of each account and of the wallets instead. Inflows nobody
-recorded as buys, such as gifts, have an unknown cost, and unrecorded sales have
-unknown proceeds; unknown is never counted as zero. Trades marked **?** are left
-out until complete. This is a working aid, not tax advice.
+Choose **Deutsch** in the header for German ledger and tax labels, help, dates and amounts.
+Open **Buys & sells → Tax** (German: **Käufe & Verkäufe → Steuern**) for the German FIFO calculation. The year table shows the profit or loss on BTC sold within one year, and the BTC quantity covered.
+Select a year to see each dated BTC sale. Expand **BTC sold after one year** for the older quantity, or an individual sale for its euro result.
+Open a sale to see which purchases supplied its BTC, how long each portion was held,
+and its share of the proceeds, cost and gain.
+
+**Show FIFO step by step** (German: **FIFO Schritt für Schritt anzeigen**) next to
+**Tax years** opens every buy, sale, BTC credit, BTC fee and withdrawal sent to
+someone else in the order the calculation processes them. Each step shows its EUR
+value, where that value comes from and the fees it includes; a sale also lists the
+lots it used with their cost, share of the proceeds, gain, holding period and the
+date from which each lot is tax-free. Below each step, the pool after it lists the
+remaining lots, oldest first, and marks lots that are new, reduced or used up. Its
+average cost is for information only; FIFO does not use it. Filter by year or to
+sales and other disposals, download the steps as an unencrypted CSV, or choose
+**Show in FIFO steps** on an opened sale to go to its step. The view is read-only;
+**Open entry** closes it and opens the booking in the editor.
+
+FIFO runs over one pool for all your BTC, across every imported exchange. Only
+buys, sales and BTC credits from imported files and the BTC fees of those trades
+count, plus purchases you enter to answer **Sold more than bought** and
+withdrawals sent to someone else. A trade you enter by hand, in Buys & sells or as
+trade details on a transaction, stays in Buys & sells but does not count; the
+notes on the calculation list it and any fee booking tied to it. A fee paid in BTC disposes of those BTC at the
+trade's own EUR price, not at the market price; only a trade without a EUR value
+is valued at the market price, its fee included. A separate fee booking, in BTC or EUR, counts exactly like a
+fee on the trade when it has the trade's reference on the same account or wallet,
+or the trade's account and exact time of day, unless the two carry different
+references; a shared date alone does not link it. A CSV fee row with an EUR fee
+and no BTC amount is imported as such a fee booking. It is then part of the
+trade's cost or proceeds, and its BTC leave the pool at the trade's moment,
+directly after it, also for a trade with a date only. A fee booking that belongs
+to no buy, sale or BTC credit, or an EUR fee on a BTC credit, is left out and
+listed in the notes on the calculation.
+Deposits, withdrawals and transfers between your own wallets and accounts are no
+disposals. The BTC network fee of a withdrawal, on it or as a separate network
+fee booking, leaves the pool from the oldest lots at the withdrawal's moment
+without proceeds and without a taxable disposal, so the pool matches what you
+hold. Bookings with the same time keep the order of the imported files.
+
+**Sold more than bought** appears at the top of the Tax view when a sale needs
+more BTC than you bought before it. Until you answer, those BTC count with
+purchase cost 0 and within one year, and the year shows a warning icon. Answer
+**Where did these BTC come from?** with **Import the missing CSV**, **Enter the
+purchase** (its date, on or before the sale, and the total EUR cost; it becomes a
+manual buy with its own holding period and, on the sale's day, counts before the
+sale) or **Count with purchase cost 0**, which
+keeps the assumption and moves the sale to the notes. The answer covers that
+booking and that quantity: a separate fee booking of the sale is asked about on
+its own, and the question returns when the booking later needs more BTC.
+
+**Questions** lists each buy, sale or BTC credit without a EUR value, with the
+market price on that day times the BTC amount as the proposal. Until you answer,
+the calculation uses that value and marks the year and sale **Market price used,
+please confirm**. **Use market price** stores the proposal, **Enter amount** stores
+the actual amount (Enter saves), and **Use market price for all** answers every
+proposal at once; each is one undo step. The stored value no longer changes with
+the price series, and the trades table marks it **market price**. A BTC credit's
+answer covers its gross BTC; when a BTC fee booking tied to it is added later, the
+question returns. For a trade in
+another currency, the trade details show the stored value as **Value in EUR**,
+where you can correct or clear it. Without a
+market price for the day, enter the amount; until then the result for that
+booking stays incomplete.
+
+**Notes on the calculation** lists the remaining gaps and assumptions: a booking
+without a EUR value and without a market price, including a BTC credit without a
+known cost, stays incomplete; a booking without a date or BTC amount is left out,
+and the report withholds the annual assessment for its year and later years, or
+every year when its date is missing, also for an undated withdrawal network fee;
+acknowledged sales beyond the recorded purchases count with cost 0; trades
+entered by hand are listed as not counted. The year CSV
+then states **Incomplete**. **Download all years, unencrypted (CSV)** saves every tax year in one
+unencrypted file: the same rows and summary per year as the year CSV, keyed by year.
+Import the missing file or complete the booking to correct a note. Sales with missing details remain visible with
+the reason. Other disposals, such as BTC spent on fees, also contribute to the
+annual calculation. A partial subtotal includes only calculable lots. The table distinguishes an unmatched period, an
+unvalued disposal and a measured gain of €0.
+
+For example, buy 0.10 BTC for €2,000 in 2022 and another 0.10 BTC for €4,000 in
+March 2024 at the same venue. Sell 0.15 BTC in June 2024 for €9,000, with no fees.
+FIFO allocates €6,000 of proceeds to the older lot (gain €4,000) and €3,000 to
+half of the newer lot (gain €1,000). The remaining 0.05 BTC cost €2,000, or
+€40,000 per BTC. The historical purchase average across both buys is €30,000 per BTC.
+
+For private German holdings the BMF starts with individual identification. Where
+individual assignment is unavailable it describes FIFO for the holding period
+and permits FIFO for valuation as a simplification. This view calculates that
+FIFO scenario over all your recorded BTC together. [BMF guidance, paragraphs 53–62](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Einkommensteuer/2025-03-06-einzelfragen-kryptowerte.html)
+
+A direct BTC transfer between two of your own exchange accounts does not affect
+the Tax view. For the moving average and the account balances, the app pairs a
+withdrawal with its deposit automatically when both imported bookings uniquely
+match in BTC quantity, share a valid Bitcoin address or reported blockchain
+transaction ID, and have compatible timestamps within 72 hours. If both bookings
+give only the same calendar date, the pair must also be unique among the
+matching records. Exchange booking references alone cannot establish a match.
+For Bitvavo or mapped CSV withdrawals with a recorded BTC fee, the app also
+checks whether the debit includes the fee. A matched deposit supplies the
+transferred amount; the withdrawal retains its original statement amount and
+fee. Open the booking in **Trades overview** to inspect or unlink the match.
+Use **Trades overview → Type → Fiat deposits and withdrawals** for bank
+funding, or **BTC deposits and withdrawals** for bitcoin movements.
+
+For an unmatched transfer, open the withdrawal or deposit. Under
+**Direct venue transfer** (German **Direkter Transfer zwischen Börsenkonten**),
+choose the matching entry on the other account, check both statements, then
+choose **Confirm direct transfer**. A match requires the same transferred BTC
+quantity and compatible booking dates. Confirm the pair only if the records
+identify it as one transfer. A documented EUR cost can be entered on an
+affiliate or rebate credit, including an explicit zero when supported by the
+records.
+
+The holding period uses the Berlin calendar. For a purchase on 10 March 2024,
+11 March 2025 is the first sale date beyond one year.
+
+The **Cost basis** control on the trades overview also provides a moving
+average calculation and can be switched off independently of the Tax view. Its
+disposals and **Realised gain** include trades you entered by hand.
 
 ### Export
 
@@ -735,7 +930,9 @@ filters show as:
 
 - **Ledger (CSV)** with every column, naming payment accounts only;
 - **Kassiber (CSV)**, its generic import columns (Kassiber imports per wallet,
-  so filter to one wallet or account first);
+  so filter to one wallet or account first). Its fee column is BTC only: fee
+  bookings charged only in fiat are left out, and a trade's fiat fees are named
+  in its description, not added to its fiat value;
 - **dali-rp2 manual**, three CSV files for in, out and intra;
 - **BIP-329 rates (JSONL)**, with the exchange `rate` and fair market value
   `fmv` of linked purchases and sales and the outputs a purchase received.
@@ -767,6 +964,12 @@ The [analysis notes](analysis-heuristics.md) explain what each tool can and
 cannot claim.
 
 ## Connection scans
+
+In **Transaction view → Connections**, **Scan all connections** checks the histories of known addresses through the configured backend. The default is three transaction hops upstream and three downstream per address. Choose one to five. The search follows observed spends and reports address pairs whose neighborhoods meet in a transaction. A meeting can be a shared ancestor or a shared later transaction. It does not establish who owns another address or which input paid a particular output. A partial result means some histories or branches could not be checked. The search admits up to 1,200 transactions and lists up to 200 address pairs.
+
+When a scan finds transactions, the whiteboard switches to Compact and shows the hops around every scanned address. Statement addresses without observed transactions get their own box. Gray boxes are addresses and transactions you have not confirmed as yours. Click a gray address and choose **This is mine** or **Not mine**; one Undo reverts the answer. A confirmed address and the transactions it touches are no longer gray. Addresses of an imported wallet share that wallet's color and name; an address you confirmed outside an imported wallet stays plain. To narrow the view, choose a **Focus address**, or select a connected pair to open both neighborhoods. Clear **Show hop context on whiteboard** or choose **Hide hop context** to return to the ordinary board. When you select several addresses, the toolbar counts those already marked **Mine** and offers **Mine**, **Not mine** and **Unknown** for all of them. The scan report lasts for this unlocked workspace session.
+
+Under **Address balances**, choose **Check all balances** to refresh known addresses, including addresses found in the current scan. Funded addresses show their last check time and balance in sats, including pending changes. A failed refresh leaves the previous dated observation in place. Successful checks are saved in the encrypted workspace.
 
 Select a transaction or output and open **Scan** in the Graph inspector. Choose
 a direction (**Both**, **Sources**, **Destinations**) and targets:

@@ -1,11 +1,15 @@
+import { useTranslation } from '../../../../i18n';
+import { useTradesFormat } from '../useTradesFormat';
 import { useRef, useState } from 'react';
 import type { TradeDraft } from '../../../../../Core/Workspace/Trades/tradeDraft';
 import { MAX_TRADE_IMPORT_BYTES } from '../../../../../Core/Workspace/Trades/import/csv';
 import { detectDateOrder } from '../../../../../Core/Workspace/Trades/import/dates';
-import type {
-  ImportLinks,
-  KnownEntities,
+import {
+  draftScopes,
+  type ImportLinks,
+  type KnownEntities,
 } from '../../../../../Core/Workspace/Trades/import/entityLinks';
+import type { EnteredCoveringPurchase } from '../../../../../Core/Workspace/Trades/addTradeDrafts';
 import {
   distinctValues,
   type ColumnMapping,
@@ -20,7 +24,7 @@ import type { ImportTemplateInput } from '../../../../../Core/Workspace/Trades/i
 import { Modal } from '../../../../Dialogs/Modal';
 import { ImportColumnsTable, ImportFormatFields, ImportTypeValues } from './ImportColumnMapping';
 import { ImportLinkTable, LINK_FIELD_LABELS } from './ImportLinkFields';
-import { ImportPreviewTable, previewSummary } from './ImportPreviewTable';
+import { ImportPreviewTable, leftOutSummary, previewSummary } from './ImportPreviewTable';
 import { ImportTemplateBar, ImportTemplateList } from './ImportTemplates';
 import {
   effectiveLinks,
@@ -29,6 +33,7 @@ import {
   linkFields,
   loadFile,
   MAPPED,
+  NEW_VENUE,
   templateNameFor,
   unnamedLinks,
   type ImportSetup,
@@ -47,8 +52,12 @@ export type { TradeImportTarget } from './tradeImportPreview';
 /** What the dialog hands over besides the drafts and the default target. */
 export interface TradeImportExtras {
   links: ImportLinks;
+  newVenueName?: string;
+  kycClass?: 'kyc' | 'noKyc';
   /** Save the setup as a template for files with the same header row. */
   template?: Omit<ImportTemplateInput, 'links'>;
+  /** Purchases entered to cover a sale that chosen imported buys replace. */
+  replace?: string[];
 }
 
 const NO_ENTITIES: KnownEntities = {
@@ -69,6 +78,7 @@ const NO_ENTITIES: KnownEntities = {
 export function ImportTradesDialog({
   targets,
   existing = [],
+  covering = [],
   known = NO_ENTITIES,
   templates = [],
   onRenameTemplate,
@@ -80,6 +90,8 @@ export function ImportTradesDialog({
   targets: readonly TradeImportTarget[];
   /** Trades already in the ledger, for duplicate flags. */
   existing?: readonly TradeDraftIdentity[];
+  /** Purchases entered to cover a sale, which an imported buy may repeat. */
+  covering?: readonly EnteredCoveringPurchase[];
   /** Counterparties, payment accounts, wallets and venue accounts values can link to. */
   known?: KnownEntities;
   templates?: readonly TradeImportTemplate[];
@@ -92,6 +104,10 @@ export function ImportTradesDialog({
   ) => void | Promise<void>;
   onClose: () => void;
 }) {
+  const t = useTranslation();
+  // The file and account names are masked while privacy mode is on.
+  const { privateText } = useTradesFormat();
+  const [newVenueId] = useState(() => crypto.randomUUID());
   const fileInput = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<LoadedFile>();
   const [setup, setSetup] = useState<ImportSetup>();
@@ -99,6 +115,8 @@ export function ImportTradesDialog({
   const [showLinks, setShowLinks] = useState(false);
   const [saveTemplate, setSaveTemplate] = useState(false);
   const [templateName, setTemplateName] = useState('');
+  const [venueClass, setVenueClass] = useState<{ id: string; value: 'kyc' | 'noKyc' }>();
+  const [replaceCovering, setReplaceCovering] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -108,7 +126,14 @@ export function ImportTradesDialog({
       setError('The file exceeds 5 MB.');
       return;
     }
-    const text = await chosen.text().catch(() => undefined);
+    let text = await chosen.text().catch(() => undefined);
+    if (text?.includes('\uFFFD')) {
+      // Older German exports use Windows-1252 for characters such as ä and ü in the headers.
+      text = await chosen
+        .arrayBuffer()
+        .then((bytes) => new TextDecoder('windows-1252').decode(bytes))
+        .catch(() => undefined);
+    }
     if (text === undefined) {
       setError('Could not read the file.');
       return;
@@ -116,8 +141,10 @@ export function ImportTradesDialog({
     const loaded = loadFile(chosen.name, text);
     const next = initialSetup(loaded, templates, targets);
     setFile(loaded);
+    setVenueClass(undefined);
     setSetup(next);
     setOverrides(new Map());
+    setReplaceCovering(false);
     setShowLinks(!!next.template?.links && next.formatId !== MAPPED);
     setSaveTemplate(next.template ? true : next.formatId === MAPPED);
     setTemplateName(next.template?.name ?? templateNameFor(loaded.name));
@@ -128,12 +155,45 @@ export function ImportTradesDialog({
   const format: TradeImportFormat | undefined =
     setup && (mapped ? { mapping: setup.mapping } : { id: setup.formatId });
   const mappingReady = !mapped || (!!mapping?.date && !!mapping.btc);
+  const creatingVenue = setup?.targetId === NEW_VENUE;
+  const name = setup?.newVenueName.trim() ?? '';
+  const nameTaken =
+    creatingVenue &&
+    targets.some(
+      (item) => item.kind === 'venue' && item.label.trim().toLowerCase() === name.toLowerCase(),
+    );
+  const target =
+    creatingVenue && name && !nameTaken
+      ? { id: newVenueId, kind: 'venue' as const, label: name }
+      : targets.find((item) => item.id === setup?.targetId);
+  // Only trades on the existing account or wallet a row goes to count as already imported.
+  const base =
+    target && !creatingVenue
+      ? target.kind === 'venue'
+        ? { accountId: target.id }
+        : { walletId: target.id }
+      : undefined;
   const preview =
-    file && format && mappingReady ? previewTradeImport(file.text, format, existing) : undefined;
+    file && format && mappingReady && setup
+      ? previewTradeImport(file.text, format, existing, {
+          scopes: (parsed) => draftScopes(parsed, effectiveLinks(setup, parsed, known).links, base),
+          covering,
+        })
+      : undefined;
   const drafts = preview?.result.drafts ?? [];
-  const included = (index: number) => overrides.get(index) ?? !preview?.duplicates[index];
+  const included = (index: number) =>
+    overrides.get(index) ?? (!preview?.duplicates[index] && !drafts[index]?.confirmSettlement);
   const chosen = preview ? selectedDrafts(preview, included) : [];
-  const target = targets.find((item) => item.id === setup?.targetId);
+  // Entered covering purchases that a chosen imported buy may repeat.
+  const replaceable = (preview?.rows ?? []).flatMap((row) =>
+    row.covers && row.draftIndex !== undefined && included(row.draftIndex) ? [row.covers] : [],
+  );
+  const kycClass =
+    target?.kind === 'venue'
+      ? venueClass?.id === target.id
+        ? venueClass.value
+        : (target.kycClass ?? 'kyc')
+      : undefined;
   const resolved = setup ? effectiveLinks(setup, drafts, known) : undefined;
   const typeValues = file && mapped && mapping?.kind ? distinctValues(file.text, mapping.kind) : [];
   const dateValues = file && mapped && mapping?.date ? distinctValues(file.text, mapping.date) : [];
@@ -172,6 +232,9 @@ export function ImportTradesDialog({
     setError('');
     const extras: TradeImportExtras = {
       links: resolved.links,
+      ...(kycClass && { kycClass }),
+      ...(creatingVenue && { newVenueName: name }),
+      ...(replaceCovering && replaceable.length && { replace: replaceable }),
       ...(saveTemplate && {
         template: {
           id: setup.template?.id,
@@ -186,7 +249,11 @@ export function ImportTradesDialog({
     Promise.resolve()
       .then(() => onConfirm(chosen, target, extras))
       .then(onClose, (cause: unknown) =>
-        setError(cause instanceof Error ? `Import failed: ${cause.message}` : 'Import failed.'),
+        setError(
+          cause instanceof Error
+            ? t('Import failed: {reason}', { reason: t(cause.message) })
+            : t('Import failed.'),
+        ),
       )
       .finally(() => setBusy(false));
   }
@@ -211,7 +278,7 @@ export function ImportTradesDialog({
         data-autofocus
         onClick={() => fileInput.current?.click()}
       >
-        {file ? 'Choose another file' : 'Choose CSV file'}
+        {file ? t('Choose another file') : t('Choose CSV file')}
       </button>
     </>
   );
@@ -232,19 +299,22 @@ export function ImportTradesDialog({
       : null;
 
   return (
-    <Modal title="Import CSV" onClose={onClose} className="trade-import-dialog">
+    <Modal title={t('Import CSV')} onClose={onClose} className="trade-import-dialog">
       <div className="stack">
         {!file && (
           <p className="muted small">
-            Exports from {TRADE_IMPORTERS.map((importer) => importer.label).join(', ')} are
-            recognised. Any other CSV can be mapped column by column, and the mapping is kept for
-            the next file with the same columns.
+            {t('Exports from') + ' '}
+            {TRADE_IMPORTERS.map((importer) => importer.label).join(', ')}
+            {' ' +
+              t(
+                'are recognised. Any other CSV can be mapped column by column, and the mapping is kept for the next file with the same columns.',
+              )}
           </p>
         )}
         {file && setup && (
           <div className="trade-import-source">
-            <span className="trade-import-file mono" title={file.name}>
-              {file.name}
+            <span className="trade-import-file mono" title={privateText(file.name)}>
+              {privateText(file.name)}
             </span>
             <label>
               Format
@@ -257,27 +327,57 @@ export function ImportTradesDialog({
                 {TRADE_IMPORTERS.map((importer) => (
                   <option key={importer.id} value={importer.id}>
                     {importer.label}
-                    {importer.id === file.detected ? ' (detected)' : ''}
+                    {importer.id === file.detected ? ' (' + t('detected') + ')' : ''}
                   </option>
                 ))}
-                <option value={MAPPED}>Other CSV (map columns)</option>
+                <option value={MAPPED}>{t('Other CSV (map columns)')}</option>
               </select>
             </label>
             <label>
-              Add to
+              {t('Add to')}
               <select
                 value={setup.targetId}
-                disabled={!targets.length}
                 onChange={(event) => update({ targetId: event.target.value })}
               >
-                {!targets.length && <option value="">No venue accounts or wallets</option>}
+                {!setup.targetId && <option value="">{t('Choose an account')}</option>}
                 {targets.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.label}
+                    {privateText(item.label)}
                   </option>
                 ))}
+                <option value={NEW_VENUE}>{t('New venue account')}</option>
               </select>
             </label>
+            {creatingVenue && (
+              <label>
+                {t('Account name')}
+                <input
+                  value={setup.newVenueName}
+                  maxLength={100}
+                  onChange={(event) => setSetup({ ...setup, newVenueName: event.target.value })}
+                />
+              </label>
+            )}
+            {target && kycClass && (
+              <label>
+                {t('Exchange account classification')}
+                <select
+                  value={kycClass}
+                  onChange={(event) =>
+                    setVenueClass({
+                      id: target.id,
+                      value: event.target.value === 'noKyc' ? 'noKyc' : 'kyc',
+                    })
+                  }
+                >
+                  <option value="kyc">KYC</option>
+                  <option value="noKyc">noKYC</option>
+                </select>
+              </label>
+            )}
+            {nameTaken && (
+              <p role="status">{t('Choose the existing account or enter another name.')}</p>
+            )}
           </div>
         )}
         {setup?.template && (
@@ -292,11 +392,11 @@ export function ImportTradesDialog({
           />
         )}
         {file && setup && !file.detected && mapped && !setup.template && (
-          <p className="small">Format not recognised. Map its columns to import it.</p>
+          <p className="small">{t('Format not recognised. Map its columns to import it.')}</p>
         )}
         {file && setup && mapping && mapped && editing && (
-          <section className="trade-import-step" aria-label="Columns">
-            <h3>Columns</h3>
+          <section className="trade-import-step" aria-label={t('Columns')}>
+            <h3>{t('Columns')}</h3>
             <div className="trade-import-mapping-grid">
               <ImportColumnsTable
                 columns={file.columns}
@@ -312,8 +412,8 @@ export function ImportTradesDialog({
           </section>
         )}
         {file && setup && mapped && editing && mappingReady && (
-          <section className="trade-import-step" aria-label="Values">
-            <h3>Values</h3>
+          <section className="trade-import-step" aria-label={t('Values')}>
+            <h3>{t('Values')}</h3>
             <div className="trade-import-values-grid">
               {mapping?.kind && typeValues.length > 0 && (
                 <ImportTypeValues
@@ -336,14 +436,15 @@ export function ImportTradesDialog({
               aria-expanded={showLinks}
               onClick={() => setShowLinks(!showLinks)}
             >
-              {LINK_FIELD_LABELS.counterparty} and payment account
+              {t(LINK_FIELD_LABELS.counterparty)}
+              {' ' + t('and payment account')}
             </button>
             <button
               type="button"
               className="text-button"
               onClick={() => update({ formatId: MAPPED, editing: true })}
             >
-              Map columns instead
+              {t('Map columns instead')}
             </button>
           </div>
         )}
@@ -351,13 +452,33 @@ export function ImportTradesDialog({
           <div className="trade-import-values-grid">{linkSections}</div>
         )}
         {file && mapped && !mappingReady && (
-          <p className="small warning">Map a column to Date and time and one to BTC amount.</p>
+          <p className="small warning">
+            {t('Map a column to Date and time and one to BTC amount.')}
+          </p>
         )}
         {preview && (
           <>
             <p className="small trade-import-summary" aria-live="polite">
-              {previewSummary(preview, chosen.length)}
+              {previewSummary(preview, chosen.length, t)}
             </p>
+            {leftOutSummary(preview, t) && (
+              <p className="small muted">{leftOutSummary(preview, t)}</p>
+            )}
+            {replaceable.length > 0 && (
+              <label className="small">
+                <input
+                  type="checkbox"
+                  checked={replaceCovering}
+                  onChange={(event) => setReplaceCovering(event.target.checked)}
+                />{' '}
+                {t(
+                  replaceable.length === 1
+                    ? 'Replace the purchase entered for a sale with the imported buy of the same amount'
+                    : 'Replace the {count} purchases entered for a sale with the imported buys of the same amount',
+                  { count: replaceable.length },
+                )}
+              </label>
+            )}
             {preview.rows.length > 0 && (
               <ImportPreviewTable
                 preview={preview}
@@ -370,11 +491,13 @@ export function ImportTradesDialog({
           </>
         )}
         {missingName && (
-          <p className="small warning">Name each new counterparty, payment account or account.</p>
+          <p className="small warning">
+            {t('Name each new counterparty, payment account or account.')}
+          </p>
         )}
         {error && (
           <p role="alert" className="error-text">
-            {error}
+            {t(error)}
           </p>
         )}
         <div className="button-row trade-import-footer">
@@ -386,11 +509,11 @@ export function ImportTradesDialog({
                   checked={saveTemplate}
                   onChange={(event) => setSaveTemplate(event.target.checked)}
                 />
-                {setup.template ? 'Update template' : 'Save as template'}
+                {setup.template ? t('Update template') : t('Save as template')}
               </label>
               {saveTemplate && (
                 <input
-                  aria-label="Template name"
+                  aria-label={t('Template name')}
                   maxLength={100}
                   value={templateName}
                   onChange={(event) => setTemplateName(event.target.value)}
@@ -400,7 +523,7 @@ export function ImportTradesDialog({
           )}
           {fileControl}
           <button type="button" onClick={onClose}>
-            Cancel
+            {t('Cancel')}
           </button>
           {file && (
             <button
@@ -409,7 +532,8 @@ export function ImportTradesDialog({
               disabled={busy || !target || !chosen.length || missingName}
               onClick={confirm}
             >
-              Import {chosen.length}
+              {t('Import') + ' '}
+              {chosen.length}
             </button>
           )}
         </div>

@@ -5,6 +5,8 @@ import { analysis, type EntityMatch } from '../../../analysisStubs';
 import {
   NODE_W,
   NODE_H,
+  ROW_GAP,
+  COL_GAP,
   MARGIN,
   ENTITY_CATEGORY_COLORS,
   HEAT_TIERS,
@@ -13,7 +15,7 @@ import {
   MIN_ZOOM,
 } from './constants';
 import { calcExpandedHeight, type PortView } from './portLayout';
-import type { GraphNode, LayoutNode, LayoutEdge, NodeFilter, ViewTransform } from './types';
+import type { Box, GraphNode, LayoutNode, LayoutEdge, NodeFilter, ViewTransform } from './types';
 import type { MempoolTransaction } from '../../../lib/api/types';
 import {
   placeTimeline,
@@ -84,6 +86,8 @@ export function timeColumnKeys(
 }
 
 export interface LayoutOptions {
+  compact?: boolean;
+  endpointRows?: ReadonlyMap<string, { left: number; right: number }>;
   rootTxid: string;
   rootTxids?: Set<string>;
   filter: NodeFilter;
@@ -111,6 +115,8 @@ export function layoutGraph(
     excluded,
     lanes,
     openPorts,
+    compact = false,
+    endpointRows,
   }: LayoutOptions,
 ): {
   layoutNodes: LayoutNode[];
@@ -118,7 +124,7 @@ export function layoutGraph(
   width: number;
   height: number;
   nodePositions: Map<string, { x: number; y: number; w: number; h: number }>;
-  timeline: TimelineLayout;
+  timeline?: TimelineLayout;
 } {
   const layoutNodes: LayoutNode[] = [];
   const edges: LayoutEdge[] = [];
@@ -164,26 +170,90 @@ export function layoutGraph(
     });
   };
 
-  // Timeline: time columns and lanes (see timelineLayout.ts)
   const visible = [...graphNodes.values()].filter((node) => !isFiltered(node));
-  const placed = placeTimeline(
-    visible,
-    timeColumnKeys(graphNodes),
-    (node) =>
-      node.txid === expandedNodeTxid
-        ? { w: EXPANDED_NODE_W, h: calcExpandedHeight(node.tx, openPorts) }
-        : { w: NODE_W, h: NODE_H },
-    lanes,
-  );
-  const timeline = placed.timeline;
-  const timelineCols = placed.colOf;
-  // Left to right, then top to bottom
-  const order = [...visible].sort((a, b) => {
-    const pa = placed.positions.get(a.txid)!;
-    const pb = placed.positions.get(b.txid)!;
-    return pa.x - pb.x || pa.y - pb.y;
-  });
-  for (const node of order) addNode(node, placed.positions.get(node.txid)!);
+  const sizeOf = (node: GraphNode) =>
+    node.txid === expandedNodeTxid
+      ? { w: EXPANDED_NODE_W, h: calcExpandedHeight(node.tx, openPorts) }
+      : { w: NODE_W, h: NODE_H };
+  const placed = compact
+    ? undefined
+    : placeTimeline(visible, timeColumnKeys(graphNodes), sizeOf, lanes);
+  const timeline = placed?.timeline;
+  if (placed) {
+    const order = [...visible].sort((a, b) => {
+      const pa = placed.positions.get(a.txid)!;
+      const pb = placed.positions.get(b.txid)!;
+      return pa.x - pb.x || pa.y - pb.y;
+    });
+    for (const node of order) addNode(node, placed.positions.get(node.txid)!);
+  } else {
+    // Equal-width steps by block order, then by spending order within each block.
+    const times = timeColumnKeys(graphNodes);
+    const columnOf = (node: GraphNode) => times.get(node.txid)!;
+    const columns = new Map<string, GraphNode[]>();
+    for (const node of visible) {
+      const { height, level } = columnOf(node);
+      const key = height + ':' + level;
+      const column = columns.get(key);
+      if (column) column.push(node);
+      else columns.set(key, [node]);
+    }
+    const ordered = [...columns.values()].sort((a, b) => {
+      const first = columnOf(a[0]!);
+      const second = columnOf(b[0]!);
+      return first.height - second.height || first.level - second.level;
+    });
+    // Leave room for backward expansion so adding a parent does not move the root column.
+    const root = graphNodes.get(rootTxid);
+    const rootKey = root && columnOf(root);
+    const rootColumn = rootKey
+      ? ordered.findIndex(([first]) => {
+          const key = columnOf(first!);
+          return key.height === rootKey.height && key.level === rootKey.level;
+        })
+      : 0;
+    const halfViewport = typeof window === 'undefined' ? 700 : window.innerWidth / 2;
+    let x = MARGIN.left + Math.max(0, halfViewport - Math.max(0, rootColumn) * (NODE_W + COL_GAP));
+    // Reserve a continuous lane for each independent root. A single child
+    // inherits that lane, splits and unrelated roots take a free row.
+    let nextLaneY = MARGIN.top;
+    const usedParents = new Set<string>();
+    for (const column of ordered) {
+      if (column.some((n) => endpointRows?.get(n.txid)?.left)) x += NODE_W + 64;
+
+      let width = NODE_W;
+      // Keep a single continuation on its parent's lane. Siblings need separate rows.
+      const parentY = (node: GraphNode) => {
+        for (const input of node.tx.vin) {
+          const parent = nodePositions.get(input.txid);
+          if (parent) return parent.y;
+        }
+        return MARGIN.top;
+      };
+      column.sort((a, b) => parentY(a) - parentY(b) || a.txid.localeCompare(b.txid));
+      for (const node of column) {
+        const parent = node.tx.vin.find(
+          (input) => nodePositions.has(input.txid) && !usedParents.has(input.txid),
+        );
+        let y = nextLaneY;
+        if (parent) {
+          y = nodePositions.get(parent.txid)!.y;
+          usedParents.add(parent.txid);
+        }
+        const endpoints = endpointRows?.get(node.txid);
+        const laneHeight =
+          Math.max(1, endpoints?.left ?? 0, endpoints?.right ?? 0) * (NODE_H + ROW_GAP + 20);
+        if (parent && (laneHeight > NODE_H + ROW_GAP + 20 || sizeOf(node).h > NODE_H))
+          y = nextLaneY;
+        const size = sizeOf(node);
+        addNode(node, { x, y, ...size });
+        nextLaneY = Math.max(nextLaneY, y + Math.max(laneHeight, size.h + ROW_GAP));
+        width = Math.max(width, size.w);
+      }
+      x +=
+        width + COL_GAP + (column.some((n) => endpointRows?.get(n.txid)?.right) ? NODE_W + 64 : 0);
+    }
+  }
 
   // Apply user-defined position overrides (node dragging)
   if (positionOverrides) {
@@ -280,7 +350,8 @@ export function layoutGraph(
   }
 
   // Timeline edges that cross columns go around the boxes in between
-  {
+  if (placed && timeline) {
+    const timelineCols = placed.colOf;
     const moved = positionOverrides
       ? new Set([...positionOverrides.keys()].filter((txid) => nodePositions.has(txid)))
       : undefined;
@@ -295,9 +366,17 @@ export function layoutGraph(
   }
 
   // Total dimensions
-  const { bounds } = timeline;
-  const maxX = Math.max(...layoutNodes.map((n) => n.x + n.width), bounds.x + bounds.w, 0);
-  const maxY = Math.max(...layoutNodes.map((n) => n.y + n.height), bounds.y + bounds.h, 0);
+  const bounds = timeline?.bounds;
+  const maxX = Math.max(
+    ...layoutNodes.map((n) => n.x + n.width),
+    bounds ? bounds.x + bounds.w : 0,
+    0,
+  );
+  const maxY = Math.max(
+    ...layoutNodes.map((n) => n.y + n.height),
+    bounds ? bounds.y + bounds.h : 0,
+    0,
+  );
 
   return {
     layoutNodes,
@@ -357,8 +436,7 @@ export function getViewportDims(dims?: ContainerDims) {
   return { cw: window.innerWidth - padX, ch: window.innerHeight - FALLBACK_PAD_Y };
 }
 
-/** A laid-out node box, as reported in layoutGraph's nodePositions. */
-export type Box = { x: number; y: number; w: number; h: number };
+export type { Box } from './types';
 
 /** Screen padding kept around fitted nodes (room for the +/x buttons overhanging node edges). */
 const FIT_PAD = 28;
@@ -371,6 +449,7 @@ export function computeFitView(
   boxes: Box[],
   dims?: ContainerDims,
   maxScale = MAX_FIT_SCALE,
+  minScale = MIN_ZOOM,
 ): ViewTransform | null {
   if (boxes.length === 0) return null;
   const { cw, ch } = getViewportDims(dims);
@@ -379,7 +458,7 @@ export function computeFitView(
   const nodesW = Math.max(...boxes.map((n) => n.x + n.w)) - minX;
   const nodesH = Math.max(...boxes.map((n) => n.y + n.h)) - minY;
   const fit = Math.min((cw - 2 * FIT_PAD) / nodesW, (ch - 2 * FIT_PAD) / nodesH, maxScale);
-  const s = Math.max(MIN_ZOOM, fit);
+  const s = Math.max(minScale, fit);
   // At the zoom floor the graph can still overflow: then keep its left edge in view
   const x = nodesW * s > cw - 2 * FIT_PAD ? FIT_PAD - minX * s : (cw - nodesW * s) / 2 - minX * s;
   return { x, y: (ch - nodesH * s) / 2 - minY * s, scale: s };
@@ -405,6 +484,24 @@ export function computeAutoFitView(
 
 /** The opening view does not zoom out past this to show more transactions. */
 const MIN_OPENING_SCALE = 0.8;
+
+/** Open Compact at readable scale on as many of its newest root boxes as fit. */
+export function computeNewestFitView(
+  roots: Box[],
+  all: Box[],
+  dims: ContainerDims,
+): ViewTransform | null {
+  const whole = computeFitView(all, dims, 1);
+  if (!whole || whole.scale >= MIN_OPENING_SCALE || !roots.length) return whole;
+  const newest = [...roots].sort((a, b) => b.x - a.x);
+  let fitted = computeFitView(newest.slice(0, 1), dims, 1);
+  for (let count = 2; count <= newest.length; count++) {
+    const next = computeFitView(newest.slice(0, count), dims, 1);
+    if (!next || next.scale < MIN_OPENING_SCALE) break;
+    fitted = next;
+  }
+  return fitted;
+}
 
 /** Fit on the timeline never zooms out past this, so lane names and boxes stay legible. */
 const MIN_TIMELINE_FIT_SCALE = 0.5;

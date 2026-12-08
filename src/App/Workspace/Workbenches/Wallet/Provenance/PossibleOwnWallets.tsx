@@ -16,6 +16,9 @@ import type {
 import { Amount } from '../../../../Controls/Display/Amount';
 import { Names, type ProvenanceEditing } from './ProvenanceWorklists';
 import { transactionDate, walletNames } from './provenanceView';
+import { Private } from '../../../../Controls/Display/Private';
+import { usePrivateText } from '../../../../Controls/Display/usePrivateText';
+import { usePrivate } from '../../../../privacyMode';
 import { ConfidenceBadge, confirmOwnWallet, ownWalletConfidence } from '../../ownWalletSuggestions';
 import { DeepSearchPanel } from './PossibleOwnWalletsDeepSearch';
 import type { PossibleOwnWalletDeepSearchController } from '../../../usePossibleOwnWalletsDeepSearch';
@@ -74,10 +77,12 @@ function ClusterRow({
   editing: ProvenanceEditing;
 }) {
   const { workspace } = editing;
+  const reveal = usePrivate();
+  const revealText = usePrivateText(workspace);
   const [name, setName] = useState('');
   const [why, setWhy] = useState(false);
   const whyId = useId();
-  const label = `possible own wallet ${short(cluster.id)}`;
+  const label = `possible own wallet ${reveal(short(cluster.id))}`;
   const likely = ownWalletConfidence(cluster.score) === 'Very likely';
   const supporting = cluster.factors.filter((factor) => factor.logOdds >= 0);
   const against = cluster.factors.filter((factor) => factor.logOdds < 0);
@@ -89,8 +94,8 @@ function ClusterRow({
         <ConfidenceBadge score={cluster.score} />
         <Amount value={paidIn} as="strong" />
         <span className="muted">
-          {walletNames(workspace, cluster.sourceWalletIds)} to{' '}
-          {walletNames(workspace, cluster.destinationWalletIds)}
+          <Private>{walletNames(workspace, cluster.sourceWalletIds)}</Private> to{' '}
+          <Private>{walletNames(workspace, cluster.destinationWalletIds)}</Private>
         </span>
         {cluster.mixed && <span className="provenance-badge warning">Outside input</span>}
         {cluster.foundByDeepSearch && (
@@ -135,7 +140,9 @@ function ClusterRow({
                 {path.transactionIds.map((txid, index) => (
                   <span key={txid}>
                     {index > 0 && <span aria-hidden="true"> → </span>}
-                    <code title={`${transactionDate(workspace, txid)} ${txid}`}>{short(txid)}</code>
+                    <code title={`${transactionDate(workspace, txid)} ${reveal(txid)}`}>
+                      <Private>{short(txid)}</Private>
+                    </code>
                   </span>
                 ))}
                 {cluster.foundByDeepSearch && (
@@ -171,7 +178,7 @@ function ClusterRow({
               <span className="provenance-field-label">Points to you</span>
               <ul aria-label={`Reasons for ${label}`}>
                 {supporting.map((factor) => (
-                  <li key={factor.id}>{factor.label}</li>
+                  <li key={factor.id}>{revealText(factor.label)}</li>
                 ))}
               </ul>
             </div>
@@ -181,7 +188,7 @@ function ClusterRow({
               <span className="provenance-field-label">Points against</span>
               <ul aria-label={`Reasons against ${label}`}>
                 {against.map((factor) => (
-                  <li key={factor.id}>{factor.label}</li>
+                  <li key={factor.id}>{revealText(factor.label)}</li>
                 ))}
               </ul>
             </div>
@@ -228,6 +235,7 @@ function DecisionList({
   editing: ProvenanceEditing;
 }) {
   const disabled = !editing.active || editing.busy;
+  const reveal = usePrivate();
   return (
     <section aria-label="Decided own wallets" className="provenance-decisions">
       <h2 className="provenance-subheading">Decided</h2>
@@ -235,8 +243,8 @@ function DecisionList({
         {decisions.map((decision) => {
           const label =
             decision.status === 'confirmed'
-              ? unknownWalletName(decisions, unknownWalletId(decision))!
-              : `Rejected ${short(decision.id)}`;
+              ? reveal(unknownWalletName(decisions, unknownWalletId(decision))!)
+              : `Rejected ${reveal(short(decision.id))}`;
           return (
             <li key={decision.id} className="provenance-row" aria-label={label}>
               <div className="provenance-row-summary">
@@ -255,7 +263,7 @@ function DecisionList({
                 <span className="muted">
                   {decision.status === 'confirmed' ? 'Yours' : 'Not yours'} ·{' '}
                   {decision.addresses.length === 1
-                    ? short(decision.addresses[0])
+                    ? reveal(short(decision.addresses[0]))
                     : `${decision.addresses.length} addresses`}
                 </span>
                 <span className="provenance-actions">

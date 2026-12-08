@@ -2,6 +2,7 @@
 import { useLayoutEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { WorkspaceToolbar } from '../../../src/App/Workspace/WorkspaceToolbar';
 import { DeepLinkBanner } from '../../../src/App/DeepLinkBanner';
 import { ToastNotification } from '../../../src/App/Controls/ToastNotification';
 import { useAppState } from '../../../src/App/useAppState';
@@ -52,7 +53,7 @@ vi.mock('../../../src/App/appServices', async () => {
 });
 
 let current: { app: ReturnType<typeof useAppState>; workspace: ReturnType<typeof useWorkspace> };
-function Harness() {
+function Harness({ toolbar = false }: { toolbar?: boolean }) {
   const app = useAppState();
   const workspace = useWorkspace(app);
   useLayoutEffect(() => {
@@ -60,6 +61,7 @@ function Harness() {
   });
   return (
     <>
+      {toolbar && <WorkspaceToolbar workspace={workspace} />}
       <DeepLinkBanner app={app} workspace={workspace} />
       <ToastNotification app={app} workspace={workspace} />
     </>
@@ -403,4 +405,21 @@ it('consumes the startup fragment, preserves anchors and can dismiss without an 
   expect(current.app.deepLinkRef).toBe(TX_FUNDING);
   fireEvent.click(screen.getByRole('button', { name: /dismiss linked lookup/i }));
   expect(screen.queryByTestId('deep-link-banner')).toBeNull();
+});
+
+it('keeps the investigation selector in sync with workspace navigation and record handoffs', async () => {
+  const view = setup({ cached: true, workbench: 'analysis' });
+  view.rerender(<Harness toolbar />);
+  const menu = screen.getByRole('button', { name: 'Workspace menu' });
+  fireEvent.click(menu);
+  const select = screen.getByRole('combobox', { name: 'Investigation tools' });
+  expect(select).toHaveProperty('value', 'analysis');
+  fireEvent.change(select, { target: { value: 'provenance' } });
+  expect(current.workspace.shownWorkbench).toBe('provenance');
+  fireEvent.click(screen.getByRole('button', { name: 'Buys & sells' }));
+  expect(screen.getByRole('button', { name: 'Buys & sells', pressed: true })).toBeTruthy();
+  expect(current.workspace.shownWorkbench).toBe('trades');
+  receive(TX_FUNDING);
+  await clickReference();
+  await waitFor(() => expect(current.workspace.shownWorkbench).toBe('graph'));
 });

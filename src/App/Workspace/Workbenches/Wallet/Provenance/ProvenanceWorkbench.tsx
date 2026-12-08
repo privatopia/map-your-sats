@@ -1,3 +1,4 @@
+import { useTranslation } from '../../../../i18n';
 import { useId, useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import { download } from '../../../../../Core/Browser/download';
@@ -100,6 +101,7 @@ export function ProvenanceWorkbenchView({
   sectionRequest,
   deepSearch,
 }: ProvenanceWorkbenchViewProps) {
+  const t = useTranslation();
   const [section, setSection] = useState<ProvenanceSection>('overview');
   const [appliedRequest, setAppliedRequest] = useState(sectionRequest?.token);
   if (sectionRequest && sectionRequest.token !== appliedRequest) {
@@ -131,10 +133,10 @@ export function ProvenanceWorkbenchView({
     return (
       <div className="provenance-body">
         <p className="provenance-empty">
-          Add your wallets to see where their coins came from and where they went.
+          {t('Add your wallets to see where their coins came from and where they went.')}
         </p>
         <button className="primary" disabled={!active} onClick={onAddWallet}>
-          Add wallet
+          {t('Add wallet')}
         </button>
       </div>
     );
@@ -187,34 +189,37 @@ export function ProvenanceWorkbenchView({
   return (
     <div className="provenance-body">
       <header className="provenance-header">
-        <h1>Provenance</h1>
+        <h1>{t('Provenance')}</h1>
         <button
           disabled={!active}
           aria-haspopup="dialog"
           aria-expanded={!!exportAnchor}
           onClick={(event) => setExportAnchor(event.currentTarget)}
         >
-          <Download size={14} aria-hidden="true" /> Export inherited labels
+          <Download size={14} aria-hidden="true" /> {t('Export inherited labels')}
         </button>
         {exportAnchor && (
           <AnchoredPopover
             id={exportId}
             anchor={exportAnchor}
-            title="Export inherited labels"
+            title={t('Export inherited labels')}
             width={340}
             className="compact-controls"
             onClose={() => setExportAnchor(undefined)}
           >
             <div className="provenance-export">
               <p>
-                Saves the KYC or noKYC class and sources of your wallet coins as a label file
-                (BIP329 JSONL) that Sparrow and other wallets can import.
+                {t(
+                  'Saves the KYC or noKYC class and sources of your wallet coins as a label file (BIP329 JSONL) that Sparrow and other wallets can import.',
+                )}
               </p>
               <p className="provenance-export-warning">
-                The file is not encrypted. Anyone who gets it can see where your coins came from.
+                {t(
+                  'The file is not encrypted. Anyone who gets it can see where your coins came from.',
+                )}
               </p>
               <div className="provenance-export-actions">
-                <button onClick={() => setExportAnchor(undefined)}>Cancel</button>
+                <button onClick={() => setExportAnchor(undefined)}>{t('Cancel')}</button>
                 <button
                   className="primary"
                   onClick={() => {
@@ -222,14 +227,14 @@ export function ProvenanceWorkbenchView({
                     exportLabels();
                   }}
                 >
-                  <Download size={14} aria-hidden="true" /> Download file
+                  <Download size={14} aria-hidden="true" /> {t('Download file')}
                 </button>
               </div>
             </div>
           </AnchoredPopover>
         )}
       </header>
-      <nav className="provenance-tabs" aria-label="Provenance sections">
+      <nav className="provenance-tabs" aria-label={t('Provenance sections')}>
         {SECTIONS.map(({ id, label }) => (
           <button
             key={id}
@@ -238,7 +243,7 @@ export function ProvenanceWorkbenchView({
             className={section === id ? 'active' : ''}
             onClick={() => setSection(id)}
           >
-            {label}
+            {t(label)}
             {id !== 'overview' && (
               <span className="wallet-count">{counts[id].toLocaleString()}</span>
             )}
@@ -246,11 +251,13 @@ export function ProvenanceWorkbenchView({
         ))}
       </nav>
       <p className="provenance-description small muted" id={descriptionId}>
-        {current.description}
+        {t(current.description)}
       </p>
       {result.incomplete && (
         <p className="provenance-notice small">
-          Some funding transactions are not loaded, so some coins may have more sources than shown.
+          {t(
+            'Some funding transactions are not loaded, so some coins may have more sources than shown.',
+          )}
         </p>
       )}
       {section === 'overview' ? (
@@ -310,6 +317,7 @@ export function ProvenanceWorkbenchView({
 
 /** Binds the workspace controller to the view Workspace mounts. */
 export function ProvenanceWorkbench({ workspace }: { workspace: WorkspaceController }) {
+  const t = useTranslation();
   const {
     activeWorkspace,
     shownWorkbench,
@@ -331,7 +339,7 @@ export function ProvenanceWorkbench({ workspace }: { workspace: WorkspaceControl
       ref={sectionRef}
       id="provenance-workspace"
       tabIndex={-1}
-      aria-label="Provenance workspace"
+      aria-label={t('Provenance workspace')}
     >
       <ProvenanceWorkbenchView
         key={activeWorkspace.id}

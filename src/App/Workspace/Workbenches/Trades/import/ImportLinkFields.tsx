@@ -1,3 +1,5 @@
+import { useTranslation } from '../../../../i18n';
+import { useTradesFormat } from '../useTradesFormat';
 import {
   RAMP_KINDS,
   RAMP_KIND_NAMES,
@@ -69,16 +71,19 @@ export function ImportLinkTable({
   known: KnownEntities;
   onChange: (key: string, link: AnyLink) => void;
 }) {
+  const t = useTranslation();
+  // Values from the file and entity names are masked while privacy mode is on.
+  const { privateText } = useTradesFormat();
   const label = LINK_FIELD_LABELS[field];
   return (
     <table className="trade-import-values">
       <thead>
         <tr>
-          <th scope="col">{column ? `Value in ${column}` : label}</th>
+          <th scope="col">{column ? t('Value in {column}', { column }) : t(label)}</th>
           <th scope="col" className="numeric">
-            Rows
+            {t('Rows')}
           </th>
-          <th scope="col">Links to</th>
+          <th scope="col">{t('Links to')}</th>
         </tr>
       </thead>
       <tbody>
@@ -89,13 +94,15 @@ export function ImportLinkTable({
           return (
             <tr key={key}>
               <th scope="row" className={column ? 'mono' : undefined}>
-                {column ? value || <span className="muted">empty</span> : 'All rows'}
+                {column
+                  ? privateText(value) || <span className="muted">{t('empty')}</span>
+                  : t('All rows')}
               </th>
               <td className="numeric mono">{rows}</td>
               <td>
                 <div className="trade-import-link">
                   <select
-                    aria-label={`${label} for ${column ? value || 'empty value' : 'all rows'}`}
+                    aria-label={`${label} for ${column ? privateText(value) || 'empty value' : 'all rows'}`}
                     value={linkValue(link)}
                     onChange={(event) =>
                       onChange(key, linkFromValue(field, event.target.value, name, link))
@@ -121,15 +128,17 @@ export function ImportLinkTable({
 }
 
 function LinkOptions({ field, known }: { field: LinkField; known: KnownEntities }) {
+  const t = useTranslation();
+  const { privateText } = useTradesFormat();
   if (field === 'account')
     return (
       <>
-        <option value="ignore">Use Add to</option>
+        <option value="ignore">{t('Use Add to')}</option>
         {known.venueAccounts.length > 0 && (
-          <optgroup label="Venue accounts">
+          <optgroup label={t('Venue accounts')}>
             {known.venueAccounts.map((account) => (
               <option key={account.id} value={`venue:${account.id}`}>
-                {account.name}
+                {privateText(account.name)}
               </option>
             ))}
           </optgroup>
@@ -138,29 +147,29 @@ function LinkOptions({ field, known }: { field: LinkField; known: KnownEntities 
           <optgroup label="Wallets">
             {known.wallets.map((wallet) => (
               <option key={wallet.id} value={`wallet:${wallet.id}`}>
-                {wallet.name}
+                {privateText(wallet.name)}
               </option>
             ))}
           </optgroup>
         )}
-        <option value="new">New venue account</option>
+        <option value="new">{t('New venue account')}</option>
       </>
     );
   const list = field === 'counterparty' ? known.counterparties : known.paymentAccounts;
   return (
     <>
-      <option value="ignore">None</option>
+      <option value="ignore">{t('None')}</option>
       {list.length > 0 && (
-        <optgroup label={field === 'counterparty' ? 'Counterparties' : 'Payment accounts'}>
+        <optgroup label={field === 'counterparty' ? t('Counterparties') : t('Payment accounts')}>
           {list.map((entry) => (
             <option key={entry.id} value={`existing:${entry.id}`}>
-              {entry.name}
+              {privateText(entry.name)}
             </option>
           ))}
         </optgroup>
       )}
       <option value="new">
-        {field === 'counterparty' ? 'New counterparty' : 'New payment account'}
+        {field === 'counterparty' ? t('New counterparty') : t('New payment account')}
       </option>
     </>
   );
@@ -175,17 +184,18 @@ function NewEntityFields({
   link: Extract<AnyLink, { to: 'new' }>;
   onChange: (link: AnyLink) => void;
 }) {
+  const t = useTranslation();
   return (
     <>
       <input
-        aria-label="New name"
+        aria-label={t('New name')}
         maxLength={100}
         value={link.name}
         onChange={(event) => onChange({ ...link, name: event.target.value })}
       />
       {field === 'counterparty' && 'name' in link && (
         <select
-          aria-label="Ramp kind"
+          aria-label={t('Ramp kind')}
           value={(link as Extract<CounterpartyLink, { to: 'new' }>).rampKind ?? ''}
           onChange={(event) =>
             onChange({
@@ -195,17 +205,17 @@ function NewEntityFields({
             })
           }
         >
-          <option value="">Ramp kind</option>
+          <option value="">{t('Ramp kind')}</option>
           {RAMP_KINDS.filter((kind) => kind !== 'own-account').map((kind) => (
             <option key={kind} value={kind}>
-              {RAMP_KIND_NAMES[kind]}
+              {t(RAMP_KIND_NAMES[kind])}
             </option>
           ))}
         </select>
       )}
       {field === 'paymentAccount' && (
         <select
-          aria-label="Payment account type"
+          aria-label={t('Payment account type')}
           value={(link as Extract<PaymentAccountLink, { to: 'new' }>).type}
           onChange={(event) =>
             onChange({
@@ -217,7 +227,7 @@ function NewEntityFields({
         >
           {PAYMENT_ACCOUNT_TYPES.map((type) => (
             <option key={type} value={type}>
-              {PAYMENT_TYPE_NAMES[type]}
+              {t(PAYMENT_TYPE_NAMES[type])}
             </option>
           ))}
         </select>

@@ -93,6 +93,7 @@ const stores: WorkspaceStore[] = [];
 export function installFlowHarness() {
   beforeEach(() => {
     localStorage.setItem('chaingraph.tour.seen', '1');
+    localStorage.setItem('map-your-sats.flow-layout', 'timeline');
     vi.stubGlobal(
       'ResizeObserver',
       class {

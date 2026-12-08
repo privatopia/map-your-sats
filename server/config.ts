@@ -7,7 +7,8 @@ export const NETWORKS = ['mainnet', 'testnet4'] as const;
 export type Network = (typeof NETWORKS)[number];
 export interface NetworkConfig {
   readonly network: Network;
-  readonly coreUrl: string;
+  readonly chainSource?: 'electrum';
+  readonly coreUrl?: string;
   readonly coreUser?: string;
   readonly corePassword?: string;
   readonly coreCookieFile?: string;
@@ -26,6 +27,8 @@ export interface NetworkConfig {
   readonly maxHistory: number;
   /** The user's own mempool instance for historical prices, ending in `/`; absent when unset. */
   readonly mempoolUrl?: string;
+  /** Optional public market-data provider. Never used for chain queries. */
+  readonly priceProvider?: 'mempool.space';
 }
 export interface ServerConfig {
   readonly networks: Readonly<Partial<Record<Network, NetworkConfig>>>;
@@ -56,13 +59,7 @@ function required(env: NodeJS.ProcessEnv, name: string) {
   if (!value?.length) throw new Error(`Missing configuration: ${name}`);
   return value;
 }
-/** Parses one isolated file's values. Never consults or mutates process.env. */
-export function loadNetworkConfig(network: Network, env: NodeJS.ProcessEnv): NetworkConfig {
-  if (
-    !NETWORKS.includes(network) ||
-    (env.BITCOIN_NETWORK !== undefined && env.BITCOIN_NETWORK !== network)
-  )
-    throw new Error('Invalid configuration: BITCOIN_NETWORK does not match its configuration file');
+function coreSettings(env: NodeJS.ProcessEnv) {
   let coreUrl: URL;
   try {
     coreUrl = new URL(required(env, 'BITCOIN_RPC_URL'));
@@ -83,6 +80,19 @@ export function loadNetworkConfig(network: Network, env: NodeJS.ProcessEnv): Net
   const passwordAuth = coreUser !== undefined || corePassword !== undefined;
   if (coreCookieFile ? passwordAuth : !coreUser || !corePassword)
     throw new Error('Configure exactly one Bitcoin RPC authentication mode');
+  return { coreUrl: coreUrl.href, coreUser, corePassword, coreCookieFile };
+}
+/** Parses one isolated file's values. Never consults or mutates process.env. */
+export function loadNetworkConfig(network: Network, env: NodeJS.ProcessEnv): NetworkConfig {
+  if (
+    !NETWORKS.includes(network) ||
+    (env.BITCOIN_NETWORK !== undefined && env.BITCOIN_NETWORK !== network)
+  )
+    throw new Error('Invalid configuration: BITCOIN_NETWORK does not match its configuration file');
+  const source = productEnv(env, 'CHAIN_SOURCE') ?? 'core';
+  if (source !== 'core' && source !== 'electrum')
+    throw new Error('Invalid configuration: MAPYOURSATS_CHAIN_SOURCE');
+  const core = source === 'core' ? coreSettings(env) : {};
   if (!['true', 'false'].includes(env.FULCRUM_TLS ?? 'false'))
     throw new Error('Invalid configuration: FULCRUM_TLS');
   const useTxoSpenderIndex = productEnv(env, 'USE_TXOSPENDERINDEX') ?? 'false';
@@ -92,13 +102,24 @@ export function loadNetworkConfig(network: Network, env: NodeJS.ProcessEnv): Net
   if (electrumHost.length > 253 || /[\s/@?#]/.test(electrumHost))
     throw new Error('Invalid configuration: FULCRUM_HOST');
   required(env, 'FULCRUM_PORT');
+  const priceProvider = productEnv(env, 'PRICE_PROVIDER') ?? 'local';
+  if (priceProvider !== 'local' && priceProvider !== 'mempool.space')
+    throw new Error('Invalid configuration: MAPYOURSATS_PRICE_PROVIDER');
   const mempoolUrl = mempoolBaseUrl(productEnv(env, 'MEMPOOL_URL'));
+  if (
+    source === 'electrum' &&
+    (network !== 'mainnet' ||
+      env.FULCRUM_TLS !== 'true' ||
+      !mempoolUrl?.startsWith('https://') ||
+      useTxoSpenderIndex === 'true')
+  )
+    throw new Error(
+      'Electrum chain source requires mainnet, TLS Electrum and HTTPS mempool without a Core spender index',
+    );
   return Object.freeze({
     network,
-    coreUrl: coreUrl.href,
-    coreUser,
-    corePassword,
-    coreCookieFile,
+    ...(source === 'electrum' && { chainSource: source }),
+    ...core,
     electrumHost,
     electrumPort: integer(env, 'FULCRUM_PORT', 0, 1, 65535),
     electrumTls: env.FULCRUM_TLS === 'true',
@@ -113,6 +134,7 @@ export function loadNetworkConfig(network: Network, env: NodeJS.ProcessEnv): Net
     maxResponseBytes: integer(env, 'MAX_RESPONSE_BYTES', 5242880, 1024, 67108864),
     maxHistory: integer(env, 'MAX_ADDRESS_HISTORY_TXS', 1000, 1, 1000000),
     ...(mempoolUrl ? { mempoolUrl } : {}),
+    ...(priceProvider === 'mempool.space' && { priceProvider }),
   });
 }
 /** Validates MAPYOURSATS_MEMPOOL_URL: http(s), no credentials, query or fragment. */

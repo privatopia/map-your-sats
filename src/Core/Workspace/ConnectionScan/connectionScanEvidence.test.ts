@@ -152,6 +152,10 @@ describe('safe scan transport classifications', () => {
     [502, undefined, 'lookup-failed'],
     [503, 'core_spender_unavailable', 'lookup-failed'],
     [502, 'private-unknown-code', 'lookup-failed'],
+    [502, 'upstream_tls_failed', 'backend-unavailable'],
+    [502, 'upstream_unreachable', 'backend-unavailable'],
+    [504, 'upstream_timeout', 'timeout'],
+    [502, 'upstream_protocol_error', 'invalid-response'],
   ] as const)(
     'classifies status %s and code %s without copying error text',
     async (status, code, expected) => {

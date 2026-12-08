@@ -1,3 +1,5 @@
+import { useTranslation, useLocale } from '../../../i18n';
+import { isFiatMovement, isBtcCredit } from '../../../../Core/Workspace/Trades/tradeKinds';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Link2, Trash2, Unlink, X } from 'lucide-react';
 import {
@@ -11,16 +13,20 @@ import {
 } from '../../../../Core/Workspace/Annotations/fiat';
 import type { ProvenanceResult } from '../../../../Core/Workspace/Provenance/provenance';
 import type { LedgerRow } from '../../../../Core/Workspace/Trades/ledger';
+import { currentCreditGross } from '../../../../Core/Workspace/Trades/ledgerLots';
 import {
   suggestTradeMatches,
   type MatchReason,
 } from '../../../../Core/Workspace/Trades/tradeMatching';
 import {
+  pairVenueTransfers,
+  unpairVenueTransfer,
   linkTradeToTransaction,
   removeTrade,
   saveTrade,
   unlinkTrade,
 } from '../../../../Core/Workspace/Trades/tradeEdits';
+import { venueTransferChoices } from '../../../../Core/Workspace/Trades/venueTransferMatching';
 import {
   MAX_TRADE_SATS,
   TRADE_KINDS,
@@ -33,13 +39,14 @@ import type { Workspace } from '../../../../Core/Workspace/workspace';
 import {
   KIND_NAMES,
   METHOD_NAMES,
-  btc,
   btcInput,
-  fiat,
+  displayDay,
+  numberInput,
   issueSummary,
   parseBtcAmount,
   percent,
 } from './tradesView';
+import { useTradesFormat } from './useTradesFormat';
 
 const REASON_TEXT: Record<MatchReason, string> = {
   txid: 'reported txid',
@@ -57,7 +64,15 @@ export interface TradeEditing {
   onOpenRecord: (ids: string[]) => void;
 }
 
-type TextField = 'sats' | 'fiatAmount' | 'premiumPercent' | 'feeAmount' | 'externalRef' | 'note';
+type TextField =
+  | 'sats'
+  | 'fiatAmount'
+  | 'creditBasisEur'
+  | 'eurValue'
+  | 'premiumPercent'
+  | 'feeAmount'
+  | 'externalRef'
+  | 'note';
 
 /** Editor for one trade, shown under its ledger row. Every change is one undoable edit. */
 export function TradeEditor({
@@ -69,11 +84,16 @@ export function TradeEditor({
   editing: TradeEditing;
   onClose: () => void;
 }) {
+  const locale = useLocale();
+  const t = useTranslation();
+  // Amounts, names and identifiers below are masked while privacy mode is on.
+  const { btc, fiat, privateText } = useTradesFormat();
   const { workspace, provenance, names, active, onChange } = editing;
   const trade = row.trade;
   const [draft, setDraft] = useState<{ field: TextField; text: string }>();
   const [error, setError] = useState('');
   const [manualTxid, setManualTxid] = useState('');
+  const [peerId, setPeerId] = useState('');
   const headingId = useId();
   const disabled = !active;
   const update = (next: Partial<Trade>, group?: string) => {
@@ -92,7 +112,7 @@ export function TradeEditor({
       setError(
         cause instanceof Error && !cause.message.startsWith('[')
           ? cause.message
-          : 'Check this value.',
+          : t('Check this value.'),
       );
       return false;
     }
@@ -103,7 +123,7 @@ export function TradeEditor({
       onChange(change);
       setError('');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not change the trade.');
+      setError(cause instanceof Error ? cause.message : t('Could not change the trade.'));
     }
   };
   const [feeChoice, setFeeChoice] = useState<TradeFeeCurrency>();
@@ -112,21 +132,39 @@ export function TradeEditor({
   const shown = (field: TextField): string => {
     switch (field) {
       case 'sats':
-        return trade.sats === undefined ? '' : btcInput(trade.sats);
+        return trade.sats === undefined ? '' : btcInput(trade.sats, locale);
       case 'feeAmount':
         return trade.feeAmount === undefined
           ? ''
           : feeCurrency === 'BTC'
-            ? btcInput(trade.feeAmount)
-            : String(trade.feeAmount);
+            ? btcInput(trade.feeAmount, locale)
+            : numberInput(trade.feeAmount, locale);
       default:
-        return trade[field] === undefined ? '' : String(trade[field]);
+        const value = trade[field];
+        return typeof value === 'number' ? numberInput(value, locale) : (value ?? '');
     }
   };
   const parse = (field: TextField, text: string): Partial<Trade> => {
     switch (field) {
       case 'sats':
         return { sats: parseBtcAmount(text) };
+      // A EUR value typed here is the user's own entry, like an answered EUR question. It covers
+      // the credit's current gross receipt, fee bookings tied to it included.
+      case 'creditBasisEur': {
+        const creditBasisEur = parseFiatAmount(text);
+        return {
+          creditBasisEur,
+          creditBasisSats:
+            creditBasisEur === undefined
+              ? undefined
+              : currentCreditGross(workspace, provenance, trade.id),
+          fiatAmountSource: creditBasisEur === undefined ? undefined : 'entered',
+        };
+      }
+      case 'eurValue': {
+        const eurValue = parseFiatAmount(text);
+        return { eurValue, fiatAmountSource: eurValue === undefined ? undefined : 'entered' };
+      }
       case 'fiatAmount': {
         const amount = parseFiatAmount(text);
         return {
@@ -154,18 +192,19 @@ export function TradeEditor({
     try {
       change = parse(field, text);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Check this value.');
+      setError(cause instanceof Error ? cause.message : t('Check this value.'));
       return;
     }
     if (text === shown(field) || update(change, `trade:${trade.id}:${field}`)) setDraft(undefined);
   };
   const input = (field: TextField, label: string, placeholder = '', wide = false): ReactNode => (
     <label className={`trade-field${wide ? ' wide' : ''}`}>
-      <span>{label}</span>
+      <span>{t(label)}</span>
       <input
-        aria-label={label}
+        aria-label={t(label)}
         inputMode={field === 'externalRef' || field === 'note' ? 'text' : 'decimal'}
-        placeholder={placeholder}
+        data-private-field
+        placeholder={t(placeholder)}
         disabled={disabled}
         maxLength={field === 'note' ? 1000 : 200}
         aria-invalid={draft?.field === field && !!error}
@@ -185,24 +224,49 @@ export function TradeEditor({
       />
     </label>
   );
-  const date = trade.occurredAt?.slice(0, 10) ?? '';
-  const time =
+  const instant =
     trade.occurredAt && trade.occurredAt.length > 10
-      ? new Date(Date.parse(trade.occurredAt)).toISOString().slice(11, 16)
-      : '';
+      ? new Date(trade.occurredAt).toISOString()
+      : undefined;
+  const date = (instant ?? trade.occurredAt)?.slice(0, 10) ?? '';
+  const time = instant?.slice(11, -1) ?? '';
   const setDate = (nextDate: string, nextTime: string) => {
     if (!nextDate) return update({ occurredAt: undefined });
     update({
-      occurredAt: nextTime ? new Date(`${nextDate}T${nextTime}:00Z`).toISOString() : nextDate,
+      occurredAt: nextTime ? new Date(`${nextDate}T${nextTime}Z`).toISOString() : nextDate,
     });
   };
   const parties = workspace.counterparties?.definitions ?? [];
-  const partyName = (id: string) => names.counterparty(id) || 'Unnamed counterparty';
-  const sortedParties = [...parties].sort((a, b) => partyName(a.id).localeCompare(partyName(b.id)));
+  const sortName = (id: string) => names.counterparty(id) || t('Unnamed counterparty');
+  const partyName = (id: string) =>
+    privateText(names.counterparty(id)) || t('Unnamed counterparty');
+  const sortedParties = [...parties].sort((a, b) => sortName(a.id).localeCompare(sortName(b.id)));
   const counterparty = parties.find(
     (party) => party.id === (trade.counterpartyId ?? row.counterpartyId),
   );
   const accounts = workspace.trades?.venueAccounts ?? [];
+  const paired =
+    row.transferPeerId &&
+    workspace.trades?.entries.find((entry) => entry.id === row.transferPeerId);
+  const candidates = useMemo(() => venueTransferChoices(workspace, trade), [trade, workspace]);
+  const nearbyCount = candidates.filter((choice) => choice.nearby).length;
+  const describeTransfer = (entry: Trade) => {
+    const withdrawal = entry.kind === 'withdrawal' ? entry : trade;
+    const deposit = entry.kind === 'deposit' ? entry : trade;
+    return [
+      privateText(names.account(entry.accountId)),
+      entry.occurredAt,
+      btc(entry.sats, locale) + ' BTC',
+      withdrawal.sats !== deposit.sats &&
+        t('Received {amount} BTC after the recorded fee of {fee} BTC', {
+          amount: btc(deposit.sats, locale),
+          fee: btc(withdrawal.feeAmount, locale),
+        }),
+      privateText(entry.externalRef || entry.id),
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  };
   const holder = trade.accountId
     ? `account:${trade.accountId}`
     : trade.walletId
@@ -222,18 +286,20 @@ export function TradeEditor({
     } catch (cause) {
       setError(
         cause instanceof Error && cause.message
-          ? `Could not add the evidence file: ${cause.message}`
-          : 'Could not add the evidence file.',
+          ? t('Could not add the evidence file: {reason}', { reason: t(cause.message) })
+          : t('Could not add the evidence file.'),
       );
     }
   };
-  const derivedKind = !trade.kind && row.kind ? ` (${KIND_NAMES[row.kind]})` : '';
+  const fiatOnly = isFiatMovement(row.kind);
+  const credit = isBtcCredit(row.kind);
+  const derivedKind = !trade.kind && row.kind ? ` (${t(KIND_NAMES[row.kind])})` : '';
   return (
     <section className="trade-editor compact-controls" aria-labelledby={headingId}>
       <header className="trade-editor-header">
         <h3 id={headingId}>
-          {row.kind ? KIND_NAMES[row.kind] : 'Trade'}
-          {row.occurredAt ? ` on ${row.occurredAt.slice(0, 10)}` : ''}
+          {row.kind ? t(KIND_NAMES[row.kind]) : t('Trade')}
+          {row.occurredAt ? ' ' + t('on {date}', { date: displayDay(row.occurredAt, locale) }) : ''}
         </h3>
         {row.issues.length > 0 && (
           <p className="trade-editor-issues small">
@@ -246,8 +312,8 @@ export function TradeEditor({
         <button
           type="button"
           className="icon-button"
-          aria-label="Close editor"
-          title="Close"
+          aria-label={t('Close editor')}
+          title={t('Close')}
           onClick={onClose}
         >
           <X size={14} />
@@ -255,68 +321,120 @@ export function TradeEditor({
       </header>
       <div className="trade-editor-grid">
         <label className="trade-field">
-          <span>Type</span>
+          <span>{t('Type')}</span>
           <select
-            aria-label="Type"
+            aria-label={t('Type')}
             value={trade.kind ?? ''}
             disabled={disabled}
-            onChange={(event) =>
-              update({ kind: (event.target.value || undefined) as TradeKind | undefined })
-            }
+            onChange={(event) => {
+              const kind = (event.target.value || undefined) as TradeKind | undefined;
+              if (trade.creditBasisEur !== undefined && !isBtcCredit(kind)) {
+                setError(t('Clear the credit acquisition basis before changing the type.'));
+                return;
+              }
+              if (isFiatMovement(kind)) {
+                if (!trade.fiatAmount) {
+                  setError('Enter the fiat amount before choosing this type.');
+                  return;
+                }
+                if (trade.sats || trade.feeCurrency === 'BTC' || trade.txid) {
+                  setError(
+                    'Remove the BTC amount, BTC fee and transaction link before choosing a fiat movement.',
+                  );
+                  return;
+                }
+                update({ kind, sats: 0, fiatCurrency: trade.fiatCurrency ?? 'EUR' });
+              } else update({ kind, ...(fiatOnly && { sats: undefined }) });
+            }}
           >
-            {trade.txid && <option value="">From the transaction{derivedKind}</option>}
-            {!trade.txid && !trade.kind && <option value="">Not recorded</option>}
+            {trade.txid && (
+              <option value="">
+                {t('From the transaction')}
+                {derivedKind}
+              </option>
+            )}
+            {!trade.txid && !trade.kind && <option value="">{t('Not recorded')}</option>}
             {TRADE_KINDS.map((kind) => (
               <option key={kind} value={kind}>
-                {KIND_NAMES[kind]}
+                {t(KIND_NAMES[kind])}
               </option>
             ))}
           </select>
         </label>
         <label className="trade-field">
-          <span>Date</span>
+          <span>{t('Date')}</span>
           <input
             type="date"
-            aria-label="Date"
+            aria-label={t('Date')}
             value={date}
             disabled={disabled}
             onChange={(event) => setDate(event.target.value, time)}
           />
         </label>
         <label className="trade-field">
-          <span>Time (UTC)</span>
+          <span>{t('Time (UTC)')}</span>
           <input
             type="time"
-            aria-label="Time (UTC)"
+            step="0.001"
+            aria-label={t('Time (UTC)')}
             value={time}
             disabled={disabled || !date}
             onChange={(event) => setDate(date, event.target.value)}
           />
         </label>
-        {input(
-          'sats',
-          'BTC',
-          trade.txid && row.sats !== undefined
-            ? `${btcInput(row.sats)} from transaction`
-            : '0.00000000',
+        {!fiatOnly &&
+          input(
+            'sats',
+            credit ? t('BTC credited after fees') : 'BTC',
+            trade.txid && row.sats !== undefined
+              ? t('{amount} from transaction', {
+                  amount: privateText(btcInput(row.sats, locale)),
+                })
+              : btcInput(0, locale),
+          )}
+        {credit && (
+          <div className="trade-field">
+            {input('creditBasisEur', t('Acquisition basis (EUR)'), t('Unknown'))}
+            <small className="muted">
+              {t(
+                'Total for the full credit before any BTC fee, including applicable acquisition fees. Leave blank if unknown.',
+              )}
+            </small>
+          </div>
         )}
-        <span className="trade-field trade-field-pair">
-          {input('fiatAmount', row.kind === 'sell' ? 'Received' : 'Paid', 'Not recorded')}
-          <select
-            aria-label="Fiat currency"
-            value={trade.fiatCurrency ?? 'EUR'}
-            disabled={disabled}
-            onChange={(event) => update({ fiatCurrency: event.target.value as FiatCurrency })}
-          >
-            {FIAT_CURRENCIES.map((currency) => (
-              <option key={currency}>{currency}</option>
-            ))}
-          </select>
-        </span>
+        {!credit && (
+          <span className="trade-field trade-field-pair">
+            {input(
+              'fiatAmount',
+              fiatOnly ? t('Fiat amount') : row.kind === 'sell' ? t('Received') : t('Paid'),
+              'Not recorded',
+            )}
+            <select
+              aria-label={t('Fiat currency')}
+              value={trade.fiatCurrency ?? 'EUR'}
+              disabled={disabled}
+              onChange={(event) => update({ fiatCurrency: event.target.value as FiatCurrency })}
+            >
+              {FIAT_CURRENCIES.map((currency) => (
+                <option key={currency}>{currency}</option>
+              ))}
+            </select>
+          </span>
+        )}
+        {(row.kind === 'buy' || row.kind === 'sell') &&
+          trade.fiatAmount !== undefined &&
+          (trade.fiatCurrency ?? 'EUR') !== 'EUR' && (
+            <div className="trade-field">
+              {input('eurValue', t('Value in EUR'), t('Not confirmed'))}
+              {trade.fiatAmountSource === 'market-price' && (
+                <small className="muted">{t('market price')}</small>
+              )}
+            </div>
+          )}
         <span className="trade-field trade-field-pair">
           {input('feeAmount', 'Fee', 'None recorded')}
           <select
-            aria-label="Fee currency"
+            aria-label={t('Fee currency')}
             value={feeCurrency}
             disabled={disabled}
             onChange={(event) => {
@@ -329,32 +447,45 @@ export function TradeEditor({
               else update({ feeCurrency: next });
             }}
           >
-            {[...FIAT_CURRENCIES, 'BTC' as const].map((currency) => (
+            {(fiatOnly ? FIAT_CURRENCIES : [...FIAT_CURRENCIES, 'BTC' as const]).map((currency) => (
               <option key={currency}>{currency}</option>
             ))}
           </select>
         </span>
-        {input(
-          'premiumPercent',
-          'Premium %',
-          row.premiumSource === 'derived' ? `${percent(row.premiumPercent)} from market price` : '',
-        )}
-        <span className="trade-field trade-derived">
-          <span>Price</span>
-          <output>
-            {row.price === undefined ? 'Unknown' : fiat(row.price, row.fiatCurrency, 0)}
-            {row.premiumFiat !== undefined && (
-              <small className="muted"> · premium {fiat(row.premiumFiat, row.fiatCurrency)}</small>
+        {!fiatOnly && !credit && (
+          <>
+            {' '}
+            {input(
+              'premiumPercent',
+              'Premium %',
+              row.premiumSource === 'derived'
+                ? t('{amount} from market price', { amount: percent(row.premiumPercent, locale) })
+                : '',
             )}
-          </output>
-        </span>
+            <span className="trade-field trade-derived">
+              <span>{t('Price')}</span>
+              <output>
+                {row.price === undefined
+                  ? t('Unknown')
+                  : fiat(row.price, row.fiatCurrency, 0, locale)}
+                {row.premiumFiat !== undefined && (
+                  <small className="muted">
+                    {' '}
+                    {t('· premium') + ' '}
+                    {fiat(row.premiumFiat, row.fiatCurrency, undefined, locale)}
+                  </small>
+                )}
+              </output>
+            </span>
+          </>
+        )}
         <label className="trade-field">
-          <span>Wallet or account</span>
+          <span>{t('Wallet or account')}</span>
           {trade.txid ? (
-            <output>{names.holder(row) || 'Unknown'}</output>
+            <output>{privateText(names.holder(row)) || t('Unknown')}</output>
           ) : (
             <select
-              aria-label="Wallet or account"
+              aria-label={t('Wallet or account')}
               value={holder}
               disabled={disabled}
               onChange={(event) => {
@@ -365,12 +496,12 @@ export function TradeEditor({
                 });
               }}
             >
-              <option value="">Not recorded</option>
+              <option value="">{t('Not recorded')}</option>
               {accounts.length > 0 && (
-                <optgroup label="Venue accounts">
+                <optgroup label={t('Venue accounts')}>
                   {accounts.map((account) => (
                     <option key={account.id} value={`account:${account.id}`}>
-                      {names.account(account.id)}
+                      {privateText(names.account(account.id))}
                     </option>
                   ))}
                 </optgroup>
@@ -378,25 +509,132 @@ export function TradeEditor({
               <optgroup label="Wallets">
                 {workspace.wallets.definitions.map((wallet) => (
                   <option key={wallet.id} value={`wallet:${wallet.id}`}>
-                    {wallet.name}
+                    {privateText(wallet.name)}
                   </option>
                 ))}
               </optgroup>
             </select>
           )}
         </label>
+        {trade.accountId &&
+          !trade.txid &&
+          !paired &&
+          (row.kind === 'withdrawal' || row.kind === 'deposit') && (
+            <label className="trade-field">
+              <span>{row.kind === 'withdrawal' ? t('Receiving wallet') : t('Sending wallet')}</span>
+              <select
+                disabled={disabled}
+                value={trade.walletId ?? ''}
+                onChange={(event) => update({ walletId: event.target.value || undefined })}
+              >
+                <option value="">{t('Choose wallet or link transaction')}</option>
+                {workspace.wallets.definitions.map((wallet) => (
+                  <option key={wallet.id} value={wallet.id}>
+                    {privateText(wallet.name)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        {trade.skipAutomaticTransfer && !paired && (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => update({ skipAutomaticTransfer: undefined })}
+          >
+            {t('Allow automatic transfer matching')}
+          </button>
+        )}
+        {(paired || candidates.length > 0) && (
+          <div className="trade-field wide">
+            {paired ? (
+              <>
+                <span>
+                  {t(
+                    trade.pairedTransferId
+                      ? 'Direct venue transfer'
+                      : 'Automatically matched from the statements',
+                  )}
+                </span>
+                <output>{describeTransfer(paired)}</output>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() =>
+                    trade.pairedTransferId
+                      ? run((current) => unpairVenueTransfer(current, trade.id))
+                      : update({ skipAutomaticTransfer: true })
+                  }
+                >
+                  {t('Unlink venue transfer')}
+                </button>
+              </>
+            ) : (
+              <>
+                <label>
+                  <span>{t('Direct venue transfer')}</span>
+                  {nearbyCount > 0 && (
+                    <small>
+                      {t(
+                        nearbyCount === 1
+                          ? '{account}, {date}: the amount matches within 72 hours. Check both statements.'
+                          : 'Several bookings match the amount within 72 hours. Check which one belongs to this transfer.',
+                        {
+                          account: privateText(names.account(candidates[0].entry.accountId)),
+                          date: candidates[0].entry.occurredAt ?? '',
+                        },
+                      )}
+                    </small>
+                  )}
+                  <select
+                    aria-label={t('Direct venue transfer')}
+                    value={candidates.some(({ entry }) => entry.id === peerId) ? peerId : ''}
+                    disabled={disabled}
+                    onChange={(event) => setPeerId(event.target.value)}
+                  >
+                    <option value="">{t('Choose the corresponding booking')}</option>
+                    {[true, false].map((nearby) => {
+                      const choices = candidates.filter((choice) => choice.nearby === nearby);
+                      return (
+                        choices.length > 0 && (
+                          <optgroup
+                            key={String(nearby)}
+                            label={t(nearby ? 'Within 72 hours' : 'Other matching bookings')}
+                          >
+                            {choices.map(({ entry }) => (
+                              <option key={entry.id} value={entry.id}>
+                                {describeTransfer(entry)}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )
+                      );
+                    })}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  disabled={disabled || !candidates.some(({ entry }) => entry.id === peerId)}
+                  onClick={() => run((current) => pairVenueTransfers(current, trade.id, peerId))}
+                >
+                  {t('Confirm direct transfer')}
+                </button>
+              </>
+            )}
+          </div>
+        )}
         <label className="trade-field">
-          <span>Counterparty</span>
+          <span>{t('Counterparty')}</span>
           <select
-            aria-label="Counterparty"
+            aria-label={t('Counterparty')}
             value={trade.counterpartyId ?? ''}
             disabled={disabled}
             onChange={(event) => update({ counterpartyId: event.target.value || undefined })}
           >
             <option value="">
               {row.counterpartyId && !trade.counterpartyId
-                ? `${partyName(row.counterpartyId)} (from the transaction)`
-                : 'Not recorded'}
+                ? t('{name} (from the transaction)', { name: partyName(row.counterpartyId) })
+                : t('Not recorded')}
             </option>
             {sortedParties.map((party) => (
               <option key={party.id} value={party.id}>
@@ -407,14 +645,14 @@ export function TradeEditor({
         </label>
         {counterparty?.rampKind === 'p2p-online' && (
           <label className="trade-field">
-            <span>Trade partner</span>
+            <span>{t('Trade partner')}</span>
             <select
-              aria-label="Trade partner"
+              aria-label={t('Trade partner')}
               value={trade.partnerId ?? ''}
               disabled={disabled}
               onChange={(event) => update({ partnerId: event.target.value || undefined })}
             >
-              <option value="">Not recorded</option>
+              <option value="">{t('Not recorded')}</option>
               {sortedParties
                 .filter((party) => party.id !== counterparty.id)
                 .map((party) => (
@@ -426,36 +664,47 @@ export function TradeEditor({
           </label>
         )}
         <label className="trade-field">
-          <span>Payment account</span>
+          <span>
+            {t('Payment account')}
+            {trade.reportedBankLast4 && (
+              <small>
+                {' '}
+                ·{' '}
+                {t('Reported bank ending {suffix}', {
+                  suffix: privateText(trade.reportedBankLast4),
+                })}
+              </small>
+            )}
+          </span>
           <select
-            aria-label="Payment account"
+            aria-label={t('Payment account')}
             value={trade.paymentAccountId ?? ''}
             disabled={disabled}
             onChange={(event) => update({ paymentAccountId: event.target.value || undefined })}
           >
-            <option value="">Not recorded</option>
+            <option value="">{t('Not recorded')}</option>
             {(workspace.trades?.paymentAccounts ?? []).map((account) => (
               <option key={account.id} value={account.id}>
-                {account.name}
-                {account.ibanLast4 ? ` ··${account.ibanLast4}` : ''}
+                {privateText(account.name)}
+                {account.ibanLast4 ? ` ··${privateText(account.ibanLast4)}` : ''}
               </option>
             ))}
           </select>
         </label>
         <label className="trade-field">
-          <span>Method</span>
+          <span>{t('Method')}</span>
           <select
-            aria-label="Method"
+            aria-label={t('Method')}
             value={trade.method ?? ''}
             disabled={disabled}
             onChange={(event) =>
               update({ method: (event.target.value || undefined) as Trade['method'] })
             }
           >
-            <option value="">Not recorded</option>
+            <option value="">{t('Not recorded')}</option>
             {FIAT_METHODS.map((method) => (
               <option key={method} value={method}>
-                {METHOD_NAMES[method]}
+                {t(METHOD_NAMES[method])}
               </option>
             ))}
           </select>
@@ -463,16 +712,19 @@ export function TradeEditor({
         {input('externalRef', 'Reference', 'Order or withdrawal ID')}
         {input('note', 'Note', '', true)}
       </div>
-      <div className="trade-editor-row" role="group" aria-label="Evidence">
-        <span className="trade-editor-label">Evidence</span>
+      <div className="trade-editor-row" role="group" aria-label={t('Evidence')}>
+        <span className="trade-editor-label">{t('Evidence')}</span>
         {(trade.evidence ?? []).map((entry) => (
           <span key={entry.sha256} className="trade-evidence">
-            {entry.name} <code title={`SHA-256 ${entry.sha256}`}>{entry.sha256.slice(0, 12)}…</code>
+            {privateText(entry.name)}{' '}
+            <code title={privateText(`SHA-256 ${entry.sha256}`)}>
+              {privateText(entry.sha256.slice(0, 12) + '…')}
+            </code>
             <button
               type="button"
               className="icon-button"
-              aria-label={`Remove ${entry.name}`}
-              title="Remove"
+              aria-label={t('Remove {name}', { name: privateText(entry.name) })}
+              title={t('Remove')}
               disabled={disabled}
               onClick={() =>
                 update({ evidence: trade.evidence!.filter((item) => item.sha256 !== entry.sha256) })
@@ -483,11 +735,11 @@ export function TradeEditor({
           </span>
         ))}
         <label className="text-button">
-          Add file…
+          {t('Add file…')}
           <input
             type="file"
             className="visually-hidden"
-            aria-label="Add evidence file"
+            aria-label={t('Add evidence file')}
             disabled={disabled}
             onChange={(event) => {
               const file = event.currentTarget.files?.[0];
@@ -497,95 +749,111 @@ export function TradeEditor({
           />
         </label>
         <span className="small muted">
-          Only a fingerprint is kept; the file stays on your device.
+          {t('Only a fingerprint is kept; the file stays on your device.')}
         </span>
       </div>
-      <div className="trade-editor-row trade-link" role="group" aria-label="Transaction link">
-        <span className="trade-editor-label">Transaction</span>
-        {trade.txid ? (
-          <>
-            <code title={trade.txid}>{trade.txid.slice(0, 16)}…</code>
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => editing.onOpenRecord([`tx:${trade.txid}`])}
-            >
-              <ArrowUpRight size={13} aria-hidden="true" /> Show in Graph
-            </button>
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() =>
-                run((current) =>
-                  unlinkTrade(current, trade.id, {
-                    kind: row.kind,
-                    sats: row.sats,
-                    occurredAt: row.occurredAt,
-                  }),
-                )
-              }
-            >
-              <Unlink size={13} aria-hidden="true" /> Unlink
-            </button>
-          </>
-        ) : (
-          <>
-            {matches.length ? (
-              <ul className="trade-matches" aria-label="Suggested transactions">
-                {matches.map((match) => (
-                  <li key={match.txid}>
-                    <code title={match.txid}>{match.txid.slice(0, 12)}…</code>
-                    <span>{btc(match.sats)} BTC</span>
-                    <span className="muted">
-                      {match.time ? new Date(match.time).toISOString().slice(0, 10) : 'Unconfirmed'}
-                    </span>
-                    <span className="small muted">
-                      Matches {match.reasons.map((reason) => REASON_TEXT[reason]).join(', ')}
-                    </span>
-                    <button type="button" disabled={disabled} onClick={() => link(match.txid)}>
-                      <Link2 size={13} aria-hidden="true" /> Link
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <span className="small muted">
-                {provenance
-                  ? 'No matching transaction found in your wallets.'
-                  : 'Add wallets to find matching transactions.'}
-              </span>
-            )}
-            <form
-              className="trade-manual-link"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const txid = manualTxid.trim().toLowerCase();
-                if (!/^[0-9a-f]{64}$/.test(txid)) {
-                  setError('Enter a 64-character transaction ID.');
-                  return;
-                }
-                link(txid);
-                setManualTxid('');
-              }}
-            >
-              <input
-                aria-label="Transaction ID to link"
-                placeholder="Transaction ID"
-                value={manualTxid}
+      {!fiatOnly && !paired && (!credit || trade.txid) && (
+        <div
+          className="trade-editor-row trade-link"
+          role="group"
+          aria-label={t('Transaction link')}
+        >
+          <span className="trade-editor-label">{t('Transaction')}</span>
+          {trade.txid ? (
+            <>
+              <code title={privateText(trade.txid)}>
+                {privateText(trade.txid.slice(0, 16) + '…')}
+              </code>
+              <button
+                type="button"
                 disabled={disabled}
-                onChange={(event) => setManualTxid(event.target.value)}
-              />
-              <button type="submit" disabled={disabled || !manualTxid.trim()}>
-                Link
+                onClick={() => editing.onOpenRecord([`tx:${trade.txid}`])}
+              >
+                <ArrowUpRight size={13} aria-hidden="true" />
+                {' ' + t('Show in Graph')}
               </button>
-            </form>
-          </>
-        )}
-      </div>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() =>
+                  run((current) =>
+                    unlinkTrade(current, trade.id, {
+                      kind: row.kind,
+                      sats: row.sats,
+                      occurredAt: row.occurredAt,
+                    }),
+                  )
+                }
+              >
+                <Unlink size={13} aria-hidden="true" />
+                {' ' + t('Unlink')}
+              </button>
+            </>
+          ) : (
+            <>
+              {matches.length ? (
+                <ul className="trade-matches" aria-label={t('Suggested transactions')}>
+                  {matches.map((match) => (
+                    <li key={match.txid}>
+                      <code title={privateText(match.txid)}>
+                        {privateText(match.txid.slice(0, 12) + '…')}
+                      </code>
+                      <span>{btc(match.sats, locale)} BTC</span>
+                      <span className="muted">
+                        {match.time
+                          ? new Date(match.time).toISOString().slice(0, 10)
+                          : t('Unconfirmed')}
+                      </span>
+                      <span className="small muted">
+                        {t('Matches') + ' '}
+                        {match.reasons.map((reason) => t(REASON_TEXT[reason])).join(', ')}
+                      </span>
+                      <button type="button" disabled={disabled} onClick={() => link(match.txid)}>
+                        <Link2 size={13} aria-hidden="true" />
+                        {' ' + t('Link')}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <span className="small muted">
+                  {provenance
+                    ? t('No matching transaction found in your wallets.')
+                    : t('Add wallets to find matching transactions.')}
+                </span>
+              )}
+              <form
+                className="trade-manual-link"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const txid = manualTxid.trim().toLowerCase();
+                  if (!/^[0-9a-f]{64}$/.test(txid)) {
+                    setError('Enter a 64-character transaction ID.');
+                    return;
+                  }
+                  link(txid);
+                  setManualTxid('');
+                }}
+              >
+                <input
+                  aria-label={t('Transaction ID to link')}
+                  placeholder={t('Transaction ID')}
+                  value={manualTxid}
+                  disabled={disabled}
+                  onChange={(event) => setManualTxid(event.target.value)}
+                />
+                <button type="submit" disabled={disabled || !manualTxid.trim()}>
+                  {t('Link')}
+                </button>
+              </form>
+            </>
+          )}
+        </div>
+      )}
       <footer className="trade-editor-footer">
         {error && (
           <span role="alert" className="small warning">
-            {error}
+            {t(error)}
           </span>
         )}
         <button
@@ -597,7 +865,8 @@ export function TradeEditor({
             onClose();
           }}
         >
-          <Trash2 size={13} aria-hidden="true" /> Delete trade
+          <Trash2 size={13} aria-hidden="true" />
+          {' ' + t('Delete trade')}
         </button>
       </footer>
     </section>

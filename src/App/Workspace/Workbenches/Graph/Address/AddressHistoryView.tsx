@@ -2,6 +2,7 @@ import { useState, useRef, type ReactNode, type RefObject } from 'react';
 import { Box, Bookmark } from 'lucide-react';
 import { Amount } from '../../../../Controls/Display/Amount';
 import { ResponsiveIdentifier } from '../../../../Controls/Display/ResponsiveIdentifier';
+import { usePrivate } from '../../../../privacyMode';
 import {
   TransactionTimestamp,
   TransactionTimestampWithFee,
@@ -15,6 +16,9 @@ import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import type { AddressUtxoObservation } from '../../../../../Core/ChainData';
 import type { GraphNode } from '../../../GraphState/types';
 import type { Feedback } from '../../../../feedback';
+import { useTranslation } from '../../../../i18n';
+
+type Translate = ReturnType<typeof useTranslation>;
 
 export interface AddressHistoryViewProps {
   workspace: Workspace;
@@ -34,9 +38,9 @@ export interface AddressHistoryViewProps {
   onOpenAddressHistoryTransaction?: (txid: string, height?: number, vout?: number) => void;
 }
 
-function checkedAtLabel(value?: string) {
-  if (!value || !Number.isFinite(Date.parse(value))) return 'Not checked';
-  return `Checked ${formatLocalTimestamp(value) ?? 'Unknown time'}`;
+function checkedAtLabel(t: Translate, value?: string) {
+  if (!value || !Number.isFinite(Date.parse(value))) return t('Not checked');
+  return t('Checked {time}', { time: formatLocalTimestamp(value) ?? t('Unknown time') });
 }
 
 function AddressHistorySection<T>({
@@ -85,20 +89,21 @@ function AddressHistorySection<T>({
 
 /** How far the address history has loaded, in one line. */
 function historyStatus(
+  t: Translate,
   history: AddressHistoryViewProps['addressHistory'],
   load: AddressHistoryViewProps['addressHistoryLoad'],
 ) {
   return load?.error
-    ? 'Address history unavailable'
+    ? t('Address history unavailable')
     : load?.phase === 'history'
-      ? 'Checking address history…'
+      ? t('Checking address history…')
       : load?.phase === 'details'
-        ? `Loading history ${load.done}/${load.total}`
+        ? t('Loading history {done}/{total}', { done: load.done, total: load.total })
         : load?.phase === 'balance'
-          ? 'Checking address balance…'
+          ? t('Checking address balance…')
           : history
-            ? `${history.knownCount} known transactions`
-            : 'History not loaded';
+            ? t('{count} known transactions', { count: history.knownCount })
+            : t('History not loaded');
 }
 
 /**
@@ -117,6 +122,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
     onLoadAddressUtxos: onLoadUtxos,
     onOpenAddressHistoryTransaction: onOpenTransaction,
   } = panel;
+  const t = useTranslation();
   const history = panel.addressHistory ?? {
     address: selected?.address ?? '',
     entries: [],
@@ -126,6 +132,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
     complete: false,
     source: 'loaded transactions',
   };
+  const mask = usePrivate();
   const [limit, setLimit] = useState(40);
   const [utxoLimit, setUtxoLimit] = useState(40);
   const [tab, setTab] = useState<'transactions' | 'utxos'>('transactions');
@@ -239,8 +246,10 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
         role="listitem"
         className="address-history-row address-utxo-row"
         disabled={!onOpenTransaction}
-        aria-label={`Open unspent output ${utxo.txid}:${utxo.vout}`}
-        title="Open this output's transaction in the graph"
+        aria-label={t('Open unspent output {outpoint}', {
+          outpoint: `${mask(utxo.txid)}:${utxo.vout}`,
+        })}
+        title={t("Open this output's transaction in the graph")}
         onClick={() => onOpenTransaction?.(utxo.txid, utxo.height, utxo.vout)}
       >
         <span className="address-history-row-main">
@@ -254,16 +263,16 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
             <span className="address-history-row-body">
               {utxo.height > 0 ? (
                 <span className="address-history-row-utxo-status">
-                  <span>#{utxo.height}</span>
+                  <span>#{mask(String(utxo.height))}</span>
                   <span aria-hidden="true">·</span>
                   {timestampTransaction ? (
                     <TransactionTimestamp transaction={timestampTransaction} />
                   ) : (
-                    <span>Timestamp not loaded</span>
+                    <span>{t('Timestamp not loaded')}</span>
                   )}
                 </span>
               ) : (
-                <span>{utxo.height === 0 ? 'Pending' : 'Status unknown'}</span>
+                <span>{t(utxo.height === 0 ? 'Pending' : 'Status unknown')}</span>
               )}
             </span>
           </span>
@@ -281,12 +290,14 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
     const observedStatus = entry.transaction ? transactionStatus(entry.transaction) : undefined;
     const status =
       observedStatus && observedStatus.kind !== 'unknown'
-        ? observedStatus.label
+        ? observedStatus.kind === 'confirmed'
+          ? mask(observedStatus.label)
+          : observedStatus.label
         : entry.mempool
-          ? 'Unconfirmed'
+          ? t('Unconfirmed')
           : entry.height !== undefined && entry.height > 0
-            ? `#${entry.height}`
-            : 'Status unknown';
+            ? `#${mask(String(entry.height))}`
+            : t('Status unknown');
     return (
       <button
         key={entry.txid}
@@ -294,15 +305,19 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
         role="listitem"
         className={`address-history-row${entry.onGraph && !entry.hidden ? ' is-on-graph' : ''}`}
         disabled={(!entry.transaction && !!disabledReason) || !onOpenTransaction}
-        aria-label={`${entry.transaction ? 'Open' : 'Load'} transaction ${entry.txid}`}
+        aria-label={t(entry.transaction ? 'Open transaction {txid}' : 'Load transaction {txid}', {
+          txid: mask(entry.txid),
+        })}
         title={
           !entry.transaction && disabledReason
             ? disabledReason
-            : entry.hidden
-              ? 'Open transaction and show it in the graph'
-              : entry.onGraph
-                ? 'Open transaction in the graph'
-                : 'Add transaction to the graph and open it'
+            : t(
+                entry.hidden
+                  ? 'Open transaction and show it in the graph'
+                  : entry.onGraph
+                    ? 'Open transaction in the graph'
+                    : 'Add transaction to the graph and open it',
+              )
         }
         onClick={() => onOpenTransaction?.(entry.txid, entry.height)}
       >
@@ -314,7 +329,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
                 <span
                   className="address-history-row-annotation-icon"
                   role="img"
-                  aria-label={`Annotation icon: ${annotation.icon}`}
+                  aria-label={t('Annotation icon: {icon}', { icon: annotation.icon })}
                 >
                   {annotation.icon}
                 </span>
@@ -323,7 +338,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
                 <Bookmark
                   size={13}
                   className="address-history-row-bookmark-icon"
-                  aria-label="Bookmarked"
+                  aria-label={t('Bookmarked')}
                 />
               )}
               <strong>
@@ -333,7 +348,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
             {(annotation?.label || metadata) && (
               <span className="address-history-row-body">
                 {annotation?.label && (
-                  <span className="address-history-row-label">{annotation.label}</span>
+                  <span className="address-history-row-label">{mask(annotation.label)}</span>
                 )}
                 {metadata}
               </span>
@@ -343,7 +358,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
         <span className="address-history-row-direction">
           {entry.height !== undefined && entry.height > 0 ? (
             <span className="address-history-row-utxo-status">
-              <span>#{entry.height}</span>
+              <span>#{mask(String(entry.height))}</span>
               <span aria-hidden="true">·</span>
               {entry.transaction ? (
                 <TransactionTimestampWithFee
@@ -351,11 +366,11 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
                   workspace={workspace}
                 />
               ) : (
-                <span>Timestamp not loaded</span>
+                <span>{t('Timestamp not loaded')}</span>
               )}
             </span>
           ) : entry.mempool ? (
-            <span>Pending</span>
+            <span>{t('Pending')}</span>
           ) : (
             <span>{status}</span>
           )}
@@ -363,7 +378,10 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
         <span className="address-history-row-detail">
           {entry.transaction && (
             <span>
-              {entry.transaction.vin.length} in / {entry.transaction.vout.length} out
+              {t('{inputs} in / {outputs} out', {
+                inputs: entry.transaction.vin.length,
+                outputs: entry.transaction.vout.length,
+              })}
             </span>
           )}
         </span>
@@ -378,7 +396,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
               - <Amount value={entry.spentSats} />
             </span>
           )}
-          {!entry.transaction && <span>Load details</span>}
+          {!entry.transaction && <span>{t('Load details')}</span>}
         </span>
       </button>
     );
@@ -386,12 +404,12 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
   return (
     <div className="address-history-panel">
       <p className="address-history-status small muted" role="status">
-        {historyStatus(panel.addressHistory, loading)}
+        {historyStatus(t, panel.addressHistory, loading)}
       </p>
-      <div className="address-history-view" aria-label="Address history">
+      <div className="address-history-view" aria-label={t('Address history')}>
         <div className="address-history-sticky">
           <div className="address-history-header">
-            <div className="address-history-tabs" role="tablist" aria-label="Address details">
+            <div className="address-history-tabs" role="tablist" aria-label={t('Address details')}>
               <button
                 type="button"
                 role="tab"
@@ -399,7 +417,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
                 className={tab === 'transactions' ? 'active' : undefined}
                 onClick={() => setTab('transactions')}
               >
-                Transactions
+                {t('Transactions')}
               </button>
               <button
                 type="button"
@@ -411,7 +429,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
                   if (!addressUtxos && canLoadUtxos) onLoadUtxos?.(false);
                 }}
               >
-                UTXOs
+                {t('UTXOs')}
               </button>
             </div>
             <div className="address-history-header-actions">
@@ -422,7 +440,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
                   disabled={!!disabledReason || isLoading}
                   onClick={() => onLoad?.(true)}
                 >
-                  Refresh
+                  {t('Refresh')}
                 </button>
               )}
               {tab === 'utxos' && hasLoadUtxos && (
@@ -432,7 +450,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
                   disabled={!!disabledReason}
                   onClick={() => onLoadUtxos?.(true)}
                 >
-                  Refresh
+                  {t('Refresh')}
                 </button>
               )}
               {(tab === 'transactions' ? hasLoad : hasLoadUtxos) && (
@@ -440,8 +458,8 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
               )}
               <span>
                 {tab === 'transactions'
-                  ? checkedAtLabel(history.checkedAt)
-                  : checkedAtLabel(addressUtxos?.checkedAt)}
+                  ? checkedAtLabel(t, history.checkedAt)
+                  : checkedAtLabel(t, addressUtxos?.checkedAt)}
               </span>
             </div>
           </div>
@@ -468,20 +486,28 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
               {loading && !loading.error && (
                 <span className="address-history-loading">
                   {loading.phase === 'history'
-                    ? 'Checking address history…'
+                    ? t('Checking address history…')
                     : loading.phase === 'details'
-                      ? `Loading history details ${loading.done}/${loading.total}`
-                      : 'Checking address balance…'}
+                      ? t('Loading history details {done}/{total}', {
+                          done: loading.done,
+                          total: loading.total,
+                        })
+                      : t('Checking address balance…')}
                 </span>
               )}
               {tab === 'transactions' &&
                 !history.complete &&
                 history.source !== 'loaded transactions' && (
-                  <span className="address-history-partial">Coverage is partial</span>
+                  <span className="address-history-partial">{t('Coverage is partial')}</span>
                 )}
               {tab === 'transactions' && history.unloadedCount > 0 && (
                 <span>
-                  {history.unloadedCount} detail{history.unloadedCount === 1 ? '' : 's'} not loaded
+                  {t(
+                    history.unloadedCount === 1
+                      ? '{count} detail not loaded'
+                      : '{count} details not loaded',
+                    { count: history.unloadedCount },
+                  )}
                 </span>
               )}
               {tab === 'transactions' &&
@@ -490,10 +516,10 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
                   <button
                     type="button"
                     className="text-button"
-                    title="Load the address history from the backend"
+                    title={t('Load the address history from the backend')}
                     onClick={() => onLoad?.(false)}
                   >
-                    Load address history
+                    {t('Load address history')}
                   </button>
                 )}
             </div>
@@ -505,7 +531,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
                 className="text-button"
                 onClick={() => jumpToTransactionSection('pending')}
               >
-                {pendingTransactions.length} pending
+                {t('{count} pending', { count: pendingTransactions.length })}
               </button>
               <span className="address-history-section-summary-separator" aria-hidden="true">
                 |
@@ -515,7 +541,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
                 className="text-button"
                 onClick={() => jumpToTransactionSection('confirmed')}
               >
-                {confirmedTransactions.length} confirmed
+                {t('{count} confirmed', { count: confirmedTransactions.length })}
               </button>
               {!!unknownTransactions.length && (
                 <>
@@ -527,7 +553,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
                     className="text-button"
                     onClick={() => jumpToTransactionSection('unknown')}
                   >
-                    {unknownTransactions.length} unknown
+                    {t('{count} unknown', { count: unknownTransactions.length })}
                   </button>
                 </>
               )}
@@ -540,7 +566,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
                 className="text-button"
                 onClick={() => jumpToUtxoSection('pending')}
               >
-                {pendingUtxos.length} pending
+                {t('{count} pending', { count: pendingUtxos.length })}
               </button>
               <span className="address-history-section-summary-separator" aria-hidden="true">
                 |
@@ -550,7 +576,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
                 className="text-button"
                 onClick={() => jumpToUtxoSection('confirmed')}
               >
-                {confirmedUtxos.length} confirmed
+                {t('{count} confirmed', { count: confirmedUtxos.length })}
               </button>
               {unknownUtxos.length > 0 && (
                 <>
@@ -562,7 +588,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
                     className="text-button"
                     onClick={() => jumpToUtxoSection('unknown')}
                   >
-                    {unknownUtxos.length} unknown
+                    {t('{count} unknown', { count: unknownUtxos.length })}
                   </button>
                 </>
               )}
@@ -574,16 +600,18 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
           !canLoad &&
           !history.entries.length && (
             <p className="small muted">
-              No observed activity for this address in the loaded workspace.
+              {t('No observed activity for this address in the loaded workspace.')}
             </p>
           )}
         {tab === 'transactions' &&
           history.source !== 'loaded transactions' &&
           !history.entries.length && (
             <p className="small muted">
-              {history.complete
-                ? 'No observed activity in this address history.'
-                : 'No history rows are currently available; coverage is partial.'}
+              {t(
+                history.complete
+                  ? 'No observed activity in this address history.'
+                  : 'No history rows are currently available; coverage is partial.',
+              )}
             </p>
           )}
         {tab === 'transactions' && !!history.entries.length && (
@@ -592,7 +620,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
               <AddressHistorySection
                 idPrefix="address-history"
                 section="pending"
-                label="Pending"
+                label={t('Pending')}
                 items={pendingTransactions}
                 visibleItems={visiblePendingTransactions}
                 collapsed={collapsedTransactionSections.pending}
@@ -610,7 +638,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
               <AddressHistorySection
                 idPrefix="address-history"
                 section="confirmed"
-                label="Confirmed"
+                label={t('Confirmed')}
                 items={confirmedTransactions}
                 visibleItems={visibleConfirmedTransactions}
                 collapsed={collapsedTransactionSections.confirmed}
@@ -628,7 +656,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
               <AddressHistorySection
                 idPrefix="address-history"
                 section="unknown"
-                label="Unknown"
+                label={t('Unknown')}
                 items={unknownTransactions}
                 visibleItems={visibleUnknownTransactions}
                 collapsed={collapsedTransactionSections.unknown}
@@ -650,20 +678,23 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
             className="text-button address-history-more"
             onClick={() => setLimit((value) => Math.min(expandedTransactionCount, value + 40))}
           >
-            Show more transactions ({expandedTransactionCount - visibleTransactionCount} remaining)
+            {t('Show more transactions ({count} remaining)', {
+              count: expandedTransactionCount - visibleTransactionCount,
+            })}
           </button>
         )}
         {tab === 'transactions' && history.entries.length > 0 && !history.complete && (
           <p className="small muted address-history-note">
-            Missing rows or details remain unknown. This list does not establish ownership, balance,
-            or that an output is unspent.
+            {t(
+              'Missing rows or details remain unknown. This list does not establish ownership, balance, or that an output is unspent.',
+            )}
           </p>
         )}
         {tab === 'utxos' && !addressUtxos && (
-          <p className="small muted">UTXOs have not been checked for this address.</p>
+          <p className="small muted">{t('UTXOs have not been checked for this address.')}</p>
         )}
         {tab === 'utxos' && addressUtxos && !addressUtxos.utxos.length && (
-          <p className="small muted">No unspent outputs observed at the last check.</p>
+          <p className="small muted">{t('No unspent outputs observed at the last check.')}</p>
         )}
         {tab === 'utxos' && !!addressUtxos?.utxos.length && (
           <div className="address-history-sections">
@@ -671,7 +702,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
               <AddressHistorySection
                 idPrefix="address-utxos"
                 section="pending"
-                label="Pending"
+                label={t('Pending')}
                 items={pendingUtxos}
                 visibleItems={visiblePendingUtxos}
                 collapsed={collapsedUtxoSections.pending}
@@ -689,7 +720,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
               <AddressHistorySection
                 idPrefix="address-utxos"
                 section="confirmed"
-                label="Confirmed"
+                label={t('Confirmed')}
                 items={confirmedUtxos}
                 visibleItems={visibleConfirmedUtxos}
                 collapsed={collapsedUtxoSections.confirmed}
@@ -707,7 +738,7 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
               <AddressHistorySection
                 idPrefix="address-utxos"
                 section="unknown"
-                label="Unknown"
+                label={t('Unknown')}
                 items={unknownUtxos}
                 visibleItems={visibleUnknownUtxos}
                 collapsed={collapsedUtxoSections.unknown}
@@ -731,7 +762,9 @@ export function AddressHistoryView({ panel }: { panel: AddressHistoryViewProps }
               className="text-button address-history-more"
               onClick={() => setUtxoLimit((value) => Math.min(expandedUtxoCount, value + 40))}
             >
-              Show more UTXOs ({expandedUtxoCount - visibleUtxoCount} remaining)
+              {t('Show more UTXOs ({count} remaining)', {
+                count: expandedUtxoCount - visibleUtxoCount,
+              })}
             </button>
           )}
       </div>

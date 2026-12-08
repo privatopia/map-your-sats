@@ -25,6 +25,15 @@ export interface GraphPanelsState {
   mobile?: GraphMobilePanel;
 }
 
+/** Collapsible sections of the Buys & sells page. */
+export const TRADES_SECTIONS = ['overview', 'tax'] as const;
+export type TradesSection = (typeof TRADES_SECTIONS)[number];
+
+/** Buys & sells presentation: the sections the user collapsed. Absent means all open. */
+export interface TradesViewState {
+  collapsed?: TradesSection[];
+}
+
 /** Saved filters. Transient projection exclusions belong to Graph. */
 export interface GraphFilters {
   tagId?: string;
@@ -177,7 +186,7 @@ export const viewSchema = z.object({
       includeIds: z.array(z.string().max(300)).max(MAX_GRAPH_RECORDS).optional(),
     })
     .optional(),
-  workbench: z.enum(['graph', 'analysis', 'trace', 'wallet']).optional(),
+  workbench: z.enum(['graph', 'analysis', 'trace', 'wallet', 'transactions', 'trades']).optional(),
   panels: z
     .object({
       left: z
@@ -208,6 +217,15 @@ export const viewSchema = z.object({
   automaticWalletRefresh: z.boolean().optional(),
   walletRefreshIntervalSeconds: z.number().int().min(10).max(86400).optional(),
   prices: priceCacheSchema,
+  trades: z
+    .object({
+      collapsed: z
+        .array(z.enum(TRADES_SECTIONS))
+        .max(TRADES_SECTIONS.length)
+        .transform((sections) => [...new Set(sections)])
+        .optional(),
+    })
+    .optional(),
   wallet: z
     .record(z.string().min(1).max(200), walletPresentationSchema)
     .refine((entries) => Object.keys(entries).length <= 100, 'Too many wallet presentations')

@@ -1,3 +1,4 @@
+import { TRADE_KINDS as KINDS } from '../tradeKinds';
 // Saved import templates: a column mapping (or a venue importer), value maps and entity links,
 // stored in the encrypted workspace under `trades.importTemplates` and found again by the
 // fingerprint of a file's header row.
@@ -75,7 +76,7 @@ export interface ImportLinks {
   account?: Record<string, AccountLink>;
 }
 const FIATS = ['EUR', 'USD', 'CHF', 'GBP'] as const;
-const KINDS = ['buy', 'sell', 'withdrawal', 'deposit', 'fee'] as const;
+
 const columnName = z.string().max(200);
 const valueKey = z.string().max(200);
 const uuid = z.uuid().transform((id) => id.toLowerCase());

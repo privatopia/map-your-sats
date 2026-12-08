@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import { parseExtendedPublicKey, type Network } from '../../../../Core/Bitcoin';
 import { short } from '../../../../Core/Formatting';
+import { Private } from '../../../Controls/Display/Private';
+import { usePrivate } from '../../../privacyMode';
 import {
   createLndWallets,
   lndAddressBudget,
@@ -50,6 +52,7 @@ export function LndWalletImport({
   onAdd: (wallets: Wallet[]) => void;
 }) {
   const [source, setSource] = useState<'json' | 'keys'>('json');
+  const reveal = usePrivate();
   const [text, setText] = useState('');
   const [keys, setKeys] = useState({ nested: '', segwit: '', taproot: '' });
   const [hybrid, setHybrid] = useState(true);
@@ -270,7 +273,7 @@ export function LndWalletImport({
                     <td>
                       <input
                         type="checkbox"
-                        aria-label={`Add ${name || `account ${index + 1}`}`}
+                        aria-label={`Add ${(name && reveal(name)) || `account ${index + 1}`}`}
                         checked={ready && !deselected.has(index)}
                         disabled={!ready}
                         onChange={(e) =>
@@ -283,10 +286,13 @@ export function LndWalletImport({
                         }
                       />
                     </td>
-                    <td title={plan.account.key || undefined}>
-                      {name}
+                    <td title={plan.account.key ? reveal(plan.account.key) : undefined}>
+                      {name && <Private>{name}</Private>}
                       {plan.account.key && (
-                        <span className="mono muted"> {short(plan.account.key)}</span>
+                        <span className="mono muted">
+                          {' '}
+                          <Private>{short(plan.account.key)}</Private>
+                        </span>
                       )}
                     </td>
                     <td className="mono">{plan.account.derivationPath}</td>
@@ -302,7 +308,7 @@ export function LndWalletImport({
                       {plan.kind === 'skipped'
                         ? plan.reason
                         : duplicate
-                          ? `Already in workspace as ${duplicate.name}`
+                          ? `Already in workspace as ${reveal(duplicate.name)}`
                           : 'Ready'}
                     </td>
                   </tr>

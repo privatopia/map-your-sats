@@ -47,6 +47,7 @@ describe('dragged positions', () => {
     const { nodePositions, timeline } = lay();
     expect(nodePositions.get(B)).toMatchObject({ x: 900, y: 500 });
     expect(nodePositions.get(C)).toMatchObject({ x: 10, y: 700 });
+    if (!timeline) throw new Error('Expected timeline layout');
     expect(timeline.columns.map((c) => c.height)).toEqual([100, 200, 300]);
     expect(nodePositions.get(A)!.x).toBe(timeline.columns[1]!.x);
   });

@@ -1,4 +1,5 @@
 import { CopyButton } from '../Controls/CopyButton';
+import { Private } from '../Controls/Display/Private';
 import { Modal } from '../Dialogs/Modal';
 import { WorkspaceDetailsDialog } from './Dialogs/WorkspaceDetailsDialog';
 import { WalletDialog } from './Wallets/Dialogs/WalletDialog';
@@ -74,11 +75,13 @@ export function EntityRemovalDialog({ workspace }: Props) {
       title={removalPlan.kind === 'transaction' ? 'Remove transaction?' : 'Stop watching address?'}
       onClose={() => entityRemoval.cancel()}
     >
-      <p>{title}</p>
+      <p>
+        <Private>{title}</Private>
+      </p>
       <div className="selection-facts">
         <span>{removalPlan.kind === 'transaction' ? 'Transaction ID' : 'Address'}</span>
         <code className="mono wrap" style={{ userSelect: 'all', display: 'block' }}>
-          {removalPlan.nodeId.slice(removalPlan.kind === 'transaction' ? 3 : 5)}
+          <Private>{removalPlan.nodeId.slice(removalPlan.kind === 'transaction' ? 3 : 5)}</Private>
         </code>
         <CopyButton
           value={removalPlan.nodeId.slice(removalPlan.kind === 'transaction' ? 3 : 5)}

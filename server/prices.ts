@@ -8,7 +8,7 @@ export type PriceCurrency = (typeof PRICE_CURRENCIES)[number];
 export const PRICE_CACHE_MS = 10 * 60_000;
 
 export interface MempoolPriceOptions {
-  /** Base URL of the user's own mempool instance, validated by the network configuration. */
+  /** Base URL selected by the network’s price configuration. */
   baseUrl: string;
   timeoutMs: number;
   maxBytes: number;
@@ -17,9 +17,16 @@ export interface MempoolPriceOptions {
 }
 
 /** Reads `response` as text, aborting once it exceeds `maxBytes`. */
-async function boundedText(response: Response, maxBytes: number): Promise<string> {
+export async function boundedText(
+  response: Response,
+  maxBytes: number,
+  sizeError = 'Price history exceeds the size limit',
+): Promise<string> {
   const declared = Number(response.headers.get('content-length') ?? 0);
-  if (declared > maxBytes) throw new SafeError('Price history exceeds the size limit', 413);
+  if (declared > maxBytes) {
+    await response.body?.cancel().catch(() => {});
+    throw new SafeError(sizeError, 413);
+  }
   if (!response.body) return '';
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -30,7 +37,7 @@ async function boundedText(response: Response, maxBytes: number): Promise<string
     size += value.byteLength;
     if (size > maxBytes) {
       await reader.cancel().catch(() => {});
-      throw new SafeError('Price history exceeds the size limit', 413);
+      throw new SafeError(sizeError, 413);
     }
     chunks.push(value);
   }
@@ -89,6 +96,12 @@ export class MempoolPriceClient {
     }
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
+      if (response.status === 404)
+        throw new SafeError(
+          'The configured mempool returned 404 for historical prices.',
+          502,
+          'price_history_missing',
+        );
       throw new SafeError('Price history is unavailable', 502);
     }
     const body = await boundedText(response, this.options.maxBytes);

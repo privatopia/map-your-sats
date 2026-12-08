@@ -2,9 +2,9 @@
  * Cost basis lots: FIFO (first in, first out) and the Austrian moving average, following the
  * method of rp2 (Apache-2.0; see docs/references.md). Original code, no rp2 source copied.
  *
- * Pools hold bitcoin: each venue account has its own queue, and all own wallets share one,
- * so a move between own wallets keeps the acquisition date. A transfer between pools moves
- * the oldest lots with their dates. A cost or proceeds value that is not known stays
+ * The ledger supplies a pool for each holding location for the moving average. German FIFO
+ * runs over one pool in `pooledFifo.ts`; the FIFO pool here only moves the oldest lots with
+ * their dates on a transfer between pools. A cost or proceeds value that is not known stays
  * `undefined` all the way through: an unknown basis is never treated as zero.
  *
  * Pure: amounts are in sats and in one fiat currency; nothing is read from the workspace.
@@ -13,6 +13,27 @@
 import type { CostBasisMethod } from './tradeRecords';
 
 export type { CostBasisMethod };
+
+/** EUR in whole cents, half a cent away from zero. The product is corrected to 15
+ * significant digits first, so 0.575 becomes 58 cents, not 57 (`0.575 * 100` is 57.4999...). */
+export function eurCents(value: number): number {
+  const cents = Math.round(Number(Math.abs(value * 100).toPrecision(15)));
+  return value < 0 ? -cents : cents;
+}
+
+/** `cents * part / whole` in whole cents, half a cent away from zero, computed exactly in
+ * integers: a cumulative share of a total (allocated by sats) does not depend on how floating
+ * point represents the product. `cents`, `part` and `whole` are integers; `whole` is not 0. */
+export function shareOfCents(cents: number, part: number, whole: number): number {
+  const product = BigInt(cents) * BigInt(part);
+  const divisor = BigInt(whole);
+  const negative = product < 0n !== divisor < 0n;
+  const numerator = product < 0n ? -product : product;
+  const denominator = divisor < 0n ? -divisor : divisor;
+  const quotient = numerator / denominator;
+  const rounded = 2n * (numerator % denominator) >= denominator ? quotient + 1n : quotient;
+  return Number(negative ? -rounded : rounded);
+}
 
 export interface LotAcquisition {
   kind: 'acquire';
@@ -41,8 +62,9 @@ export interface LotTransfer {
   kind: 'transfer';
   id: string;
   at: string;
-  from: string;
-  to: string;
+  /** An unidentified endpoint has no pool of known holdings. */
+  from?: string;
+  to?: string;
   sats: number;
   /** Bitcoin fee paid on top of `sats` (e.g. a withdrawal fee); consumed without proceeds. */
   feeSats?: number;
@@ -68,6 +90,8 @@ export interface OpenLot {
 }
 
 export interface DisposalSlice {
+  /** The transfer that brought bitcoin of unknown origin into the pool. */
+  originId?: string;
   lotId?: string;
   acquiredAt?: string;
   sats: number;
@@ -75,6 +99,8 @@ export interface DisposalSlice {
   holdingDays?: number;
   /** Sold after the first anniversary of the acquisition (German private sale rule). */
   heldOverOneYear?: boolean;
+  /** Sold beyond the recorded purchases: assumed cost 0, held within one year. */
+  assumedZeroCost?: boolean;
 }
 
 export interface LotDisposal {
@@ -97,7 +123,19 @@ export interface LotDisposal {
   unknownDateSats: number;
   /** Sats whose cost is unknown. */
   unknownBasisSats: number;
+  /** German FIFO: what left the pool, a sale, a trade's BTC fee or BTC sent to someone else. */
+  movement?: 'sell' | 'btc-fee' | 'sent';
+  /** German FIFO: for a BTC fee, the buy, sale or credit it belongs to (also when booked
+   * separately as its own fee booking). */
+  feeOf?: string;
+  /** German FIFO: the venue account (`account:<id>`) or wallets (`wallet:<id>`) it left. */
+  places?: readonly string[];
 }
+
+/** A disposal as an observer sees it: it reads the result and cannot change it. */
+export type ReadonlyLotDisposal = Readonly<Omit<LotDisposal, 'slices'>> & {
+  readonly slices: readonly Readonly<DisposalSlice>[];
+};
 
 export interface LotResult {
   method: CostBasisMethod;
@@ -111,29 +149,47 @@ const DAY_MS = 86_400_000;
 
 const timeOf = (at: string) => Date.parse(at.length === 10 ? `${at}T00:00:00Z` : at);
 
-/** Whole days between two dates. */
+const berlin = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Europe/Berlin',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/** Date-only records already represent the user's civil day. */
+export const germanDate = (at: string) => (at.length === 10 ? at : berlin.format(timeOf(at)));
+
 function holdingDays(from: string, to: string): number {
-  return Math.floor((timeOf(to) - timeOf(from)) / DAY_MS);
+  return (Date.parse(germanDate(to)) - Date.parse(germanDate(from))) / DAY_MS;
 }
 
-/** Sold strictly after the first anniversary (calendar), as §23 EStG counts "one year". */
+/** The first anniversary of an acquisition's German day, in UTC milliseconds; the 29th of
+ * February falls on the 28th. */
+function firstAnniversary(acquiredAt: string): number {
+  const [year, month, day] = germanDate(acquiredAt).split('-').map(Number);
+  const lastDay = new Date(Date.UTC(year + 1, month, 0)).getUTCDate();
+  return Date.UTC(year + 1, month - 1, Math.min(day, lastDay));
+}
+
 export function heldOverOneYear(acquiredAt: string, soldAt: string): boolean {
-  const acquired = new Date(timeOf(acquiredAt));
-  const anniversary = Date.UTC(
-    acquired.getUTCFullYear() + 1,
-    acquired.getUTCMonth(),
-    acquired.getUTCDate(),
-  );
-  // 29 February rolls over to 1 March in a common year, which Date.UTC does by itself.
-  const sold = new Date(timeOf(soldAt));
-  const soldDay = Date.UTC(sold.getUTCFullYear(), sold.getUTCMonth(), sold.getUTCDate());
-  return soldDay > anniversary;
+  return Date.parse(germanDate(soldAt)) > firstAnniversary(acquiredAt);
+}
+
+/** The first German day (`YYYY-MM-DD`) on which a sale counts as held over one year: the day
+ * after the first anniversary (`heldOverOneYear`). */
+export function taxFreeFrom(acquiredAt: string): string {
+  const iso = new Date(firstAnniversary(acquiredAt) + DAY_MS).toISOString();
+  // An expanded year (`+010000-…`) keeps all its digits.
+  return iso.slice(0, iso.indexOf('T'));
 }
 
 const roundFiat = (value: number | undefined) =>
   value === undefined ? undefined : Math.round(value * 100) / 100;
 
 interface Lot {
+  originId?: string;
+  /** Earliest observed ownership, used only to order lots without an acquisition date. */
+  observedAt?: string;
   lotId?: string;
   acquiredAt?: string;
   sats: number;
@@ -149,7 +205,10 @@ interface Pool {
 
 function fifoPool(): Pool {
   const queue: Lot[] = [];
-  const key = (lot: Lot) => (lot.acquiredAt ? timeOf(lot.acquiredAt) : Number.POSITIVE_INFINITY);
+  const key = (lot: Lot) => {
+    const at = lot.acquiredAt ?? lot.observedAt;
+    return at ? timeOf(at) : Number.POSITIVE_INFINITY;
+  };
   return {
     take(sats) {
       const taken: Lot[] = [];
@@ -162,10 +221,10 @@ function fifoPool(): Pool {
           left -= head.sats;
         } else {
           const share = left / head.sats;
-          const cost = head.cost === undefined ? undefined : head.cost * share;
+          const cost = head.cost === undefined ? undefined : roundFiat(head.cost * share);
           taken.push({ ...head, sats: left, cost });
           head.sats -= left;
-          if (head.cost !== undefined) head.cost -= cost!;
+          if (head.cost !== undefined) head.cost = roundFiat(head.cost - cost!);
           left = 0;
         }
       }
@@ -247,11 +306,11 @@ export function computeLots(events: readonly LotEvent[], method: CostBasisMethod
     );
   const disposals: LotDisposal[] = [];
   const fees: LotResult['fees'] = [];
-  const consumeFee = (eventId: string, name: string, sats: number) => {
+  const consumeFee = (event: LotEvent, name: string, sats: number) => {
     if (!sats) return;
     const taken = pool(name).take(sats);
     fees.push({
-      eventId,
+      eventId: event.id,
       sats,
       cost: taken.every((lot) => lot.cost !== undefined)
         ? roundFiat(taken.reduce((sum, lot) => sum + lot.cost!, 0))
@@ -262,26 +321,39 @@ export function computeLots(events: readonly LotEvent[], method: CostBasisMethod
     switch (event.kind) {
       case 'acquire':
         pool(event.pool).put([
-          { lotId: event.id, acquiredAt: event.at, sats: event.sats, cost: event.cost },
+          {
+            lotId: event.id,
+            observedAt: event.at,
+            acquiredAt: event.at,
+            sats: event.sats,
+            cost: event.cost,
+          },
         ]);
         break;
       case 'transfer': {
-        const moved = pool(event.from).take(event.sats);
-        consumeFee(event.id, event.from, event.feeSats ?? 0);
-        pool(event.to).put(moved);
+        const moved = event.from
+          ? pool(event.from).take(event.sats)
+          : [{ sats: event.sats, originId: event.id }];
+        if (event.from) consumeFee(event, event.from, event.feeSats ?? 0);
+        else if (event.feeSats) fees.push({ eventId: event.id, sats: event.feeSats });
+        if (event.to)
+          pool(event.to).put(
+            moved.map((lot) => ({ ...lot, observedAt: lot.observedAt ?? event.at })),
+          );
         break;
       }
       case 'fee':
-        consumeFee(event.id, event.pool, event.sats);
+        consumeFee(event, event.pool, event.sats);
         break;
       case 'dispose': {
         const taken = pool(event.pool).take(event.sats);
-        consumeFee(event.id, event.pool, event.feeSats ?? 0);
+        consumeFee(event, event.pool, event.feeSats ?? 0);
         const slices: DisposalSlice[] = taken.map((lot) => {
           const days =
             method === 'fifo' && lot.acquiredAt ? holdingDays(lot.acquiredAt, event.at) : undefined;
           return {
             ...(lot.lotId ? { lotId: lot.lotId } : {}),
+            ...(lot.originId && { originId: lot.originId }),
             ...(lot.acquiredAt ? { acquiredAt: lot.acquiredAt } : {}),
             sats: lot.sats,
             ...(lot.cost !== undefined ? { cost: roundFiat(lot.cost) } : {}),

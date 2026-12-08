@@ -4,6 +4,7 @@ import type {
 } from '../../../../../../Core/Workspace/Provenance/provenance';
 import type { PossibleOwnWalletResult } from '../../../../../../Core/Workspace/Provenance/possibleOwnWallets';
 import { BRIDGE_PROVIDER_NAMES } from '../../../../../../Core/Workspace/Annotations/bridges';
+import { t } from '../../../../../i18n';
 import { outpointReference } from '../../../../../../Core/Workspace/entityReferences';
 import { provenanceStatusColor } from '../../../../../Controls/Display/provenanceStatus';
 import { ownWalletConfidence } from '../../../ownWalletSuggestions';
@@ -41,6 +42,10 @@ function classColor(status: ProvenanceStatus | undefined, ctx: EndpointContext) 
 const edgeClass = (status: ProvenanceStatus | undefined): ProvenanceEdgeClass =>
   status ? edgeClassOf(status) : 'outside';
 
+/** A counterparty's name, marked for privacy mode, or the generic copy when it has none. */
+const nameOrCopy = (name: string | undefined, copy: string) =>
+  name !== undefined ? { label: name, named: true } : { label: copy };
+
 /** Split `total` over `n` parts that add up exactly. */
 const split = (total: number, n: number, i: number) =>
   Math.floor(total / n) + (i < total % n ? 1 : 0);
@@ -67,7 +72,7 @@ export function createEndpointIndex(
     return {
       id: bridge.bridgeId ?? `link:${inflowTxid}`,
       kind: 'swap' as const,
-      label: BRIDGE_PROVIDER_NAMES[bridge.provider ?? 'other'],
+      label: t(BRIDGE_PROVIDER_NAMES[bridge.provider ?? 'other']),
     };
   };
   const cache = new Map<string, GraphEndpoints | undefined>();
@@ -112,7 +117,7 @@ export function createEndpointIndex(
         ids.forEach((partyId, i) =>
           sources.push({
             id: `${txid}:party:${partyId}`,
-            label: result.sources.get(`party:${partyId}`)?.name ?? 'Sender',
+            ...nameOrCopy(result.sources.get(`party:${partyId}`)?.name, t('Sender')),
             ...base,
             amountSats: split(total, ids.length, i),
             unknown: false,
@@ -124,6 +129,7 @@ export function createEndpointIndex(
           sources.push({
             id: `${txid}:${source.id}`,
             label: source.name,
+            named: true,
             ...base,
             amountSats: split(total, named.length, i),
             unknown: false,
@@ -132,7 +138,7 @@ export function createEndpointIndex(
       } else if (transaction.coinbase) {
         sources.push({
           id: `${txid}:coinbase`,
-          label: 'New coins (coinbase)',
+          label: t('New coins (coinbase)'),
           ...base,
           amountSats: total,
           unknown: false,
@@ -179,9 +185,10 @@ export function createEndpointIndex(
           output.recipientIds.forEach((partyId, i) =>
             destinations.push({
               id: `${output.outputId}:${partyId}`,
-              label:
-                (result.recipients.get(partyId) ?? result.deposits.get(partyId))?.name ??
-                'Recipient',
+              ...nameOrCopy(
+                (result.recipients.get(partyId) ?? result.deposits.get(partyId))?.name,
+                t('Recipient'),
+              ),
               ...base,
               amountSats: split(output.valueSats, output.recipientIds.length, i),
               unknown: false,
@@ -202,7 +209,7 @@ export function createEndpointIndex(
             };
             destinations.push(coinJoin);
           }
-          coinJoin.label = `CoinJoin participants (${participants})`;
+          coinJoin.label = t('CoinJoin participants ({count})', { count: participants });
         } else {
           destinations.push({
             id: output.outputId,

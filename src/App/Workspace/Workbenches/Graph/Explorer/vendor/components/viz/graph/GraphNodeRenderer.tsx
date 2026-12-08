@@ -19,6 +19,7 @@ import type { ScoringResult } from '../../../lib/types';
 import type { GraphStyleProvider } from '../../../../explorerContract';
 import type { useChartTooltip } from '../shared/ChartTooltip';
 import { txTypeOf, type TxType } from './tx-type';
+import { usePrivate } from '../../../../../../../../privacyMode';
 
 /**
  * Provider styling for one node. `version` is an argument so memoized callers re-resolve it when
@@ -164,6 +165,7 @@ export function GraphNodeRenderer({
   ...labelProps
 }: GraphNodeRendererProps) {
   const { t } = useTranslation();
+  const mask = usePrivate();
   const txTypeLabel = (type: TxType | null): string => {
     switch (type) {
       case 'coinbase':
@@ -215,7 +217,8 @@ export function GraphNodeRenderer({
 
   // Card text: headline, txid or summary, then a bottom row shared with the badges
   const textWidth = node.width - 24;
-  const headline = providerTitle ?? providerLabel;
+  const named = providerTitle ?? providerLabel;
+  const headline = named && mask(named);
   const badgeInputs = {
     isCoinJoin: node.isCoinJoin,
     coinJoinType: node.coinJoinType,
@@ -229,10 +232,10 @@ export function GraphNodeRenderer({
   const typeLabel = !node.isCoinJoin && node.inputCount > 0 ? txTypeLabel(txTypeOf(node.tx)) : '';
   const detail =
     providerTitle && providerLabel
-      ? { text: providerLabel, color: SVG_COLORS.foreground, strong: true }
+      ? { text: mask(providerLabel), color: SVG_COLORS.foreground, strong: true }
       : node.entityLabel
         ? {
-            text: node.entityLabel,
+            text: mask(node.entityLabel),
             color: ENTITY_CATEGORY_COLORS[node.entityCategory ?? 'unknown'],
             strong: true,
           }
@@ -508,7 +511,7 @@ export function GraphNodeRenderer({
             fill={SVG_COLORS.muted}
             fontFamily="monospace"
           >
-            {truncateId(node.txid, 8)}
+            {mask(truncateId(node.txid, 8))}
           </Text>
         </>
       ) : (
@@ -520,7 +523,7 @@ export function GraphNodeRenderer({
           fontWeight={600}
           fontFamily="monospace"
         >
-          {truncateId(node.txid, 8)}
+          {mask(truncateId(node.txid, 8))}
         </Text>
       )}
 
@@ -535,7 +538,12 @@ export function GraphNodeRenderer({
         style={{ fontSize: 10 }}
         fill={SVG_COLORS.muted}
       >
-        {`${node.inputCount}in / ${node.outputCount}out - ${formatSats(totalValue)}`}
+        {t('graph.node.summary', {
+          inputs: node.inputCount,
+          outputs: node.outputCount,
+          amount: mask(formatSats(totalValue)),
+          defaultValue: '{{inputs}}in / {{outputs}}out - {{amount}}',
+        })}
       </Text>
 
       {/* Bottom row: the counterparty when the headline is the user's label, else the type */}
@@ -581,12 +589,12 @@ export function GraphNodeRenderer({
               >
                 {vouts.size === 1
                   ? t('graph.walletOutput', {
-                      sats: formatSats(utxoSats),
+                      sats: mask(formatSats(utxoSats)),
                       defaultValue: 'Wallet: {{sats}}',
                     })
                   : t('graph.walletOutputs', {
                       count: vouts.size,
-                      sats: formatSats(utxoSats),
+                      sats: mask(formatSats(utxoSats)),
                       defaultValue: '{{count}} outputs: {{sats}}',
                     })}
               </Text>

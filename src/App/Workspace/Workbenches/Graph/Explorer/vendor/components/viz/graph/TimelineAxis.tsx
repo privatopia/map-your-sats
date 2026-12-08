@@ -10,6 +10,7 @@ import type { GraphBox, GraphBoxKind } from '../../../../explorerContract';
 import { SVG_COLORS, svgTextColor } from '../shared/svgConstants';
 import { TIMELINE_LANE_HEAD, type TimelineBand, type TimelineLayout } from './timelineLayout';
 import type { ViewTransform } from './types';
+import { usePrivate } from '../../../../../../../../privacyMode';
 
 /** Height of the sticky time header, in screen pixels. Framing keeps nodes below it. */
 export const TIMELINE_HEADER_H = 36;
@@ -18,11 +19,12 @@ const neutral = () => SVG_COLORS.muted;
 
 /** Names of the explorer's own bands. */
 const BAND_NAMES = {
-  in: '⬇ In',
-  'in-unknown': '? Unknown source',
-  'out-unknown': '? Unknown destination',
-  out: '⬆ Out',
+  in: 'In',
+  'in-unknown': 'Unknown source',
+  'out-unknown': 'Unknown destination',
+  out: 'Out',
 } as const;
+const BAND_MARKS = { in: '⬇', 'in-unknown': '?', 'out-unknown': '?', out: '⬆' } as const;
 
 function bandColor(band: TimelineBand) {
   return band.kind === 'lane' && band.color ? band.color : neutral();
@@ -138,6 +140,7 @@ export function TimelineOverlay({
   onLaneActivate,
 }: OverlayProps) {
   const { t, i18n } = useTranslation();
+  const mask = usePrivate();
   const s = vt.scale;
   const sx = (x: number) => x * s + vt.x;
   const sy = (y: number) => y * s + vt.y;
@@ -179,8 +182,8 @@ export function TimelineOverlay({
         : [
             sameBlock ? '' : dates,
             col.lastHeight !== null && col.lastHeight !== col.height
-              ? `#${number(col.height)}–${number(col.lastHeight)}`
-              : `#${number(col.height)}`,
+              ? `#${mask(number(col.height))}–${mask(number(col.lastHeight))}`
+              : `#${mask(number(col.height))}`,
           ];
     const x = sx(col.x);
     const w = Math.max(...lines.map((line) => textWidth(line, 10)));
@@ -199,11 +202,11 @@ export function TimelineOverlay({
   const laneLabels = (pillH < 10 ? [] : timeline.bands).flatMap((band) => {
     const text =
       band.kind === 'lane' || band.kind === 'all'
-        ? band.label +
+        ? (band.label && mask(band.label)) +
           (band.balanceSats !== undefined && !band.box
             ? ` · ${formatAmount(band.balanceSats)}`
             : '')
-        : BAND_NAMES[band.kind];
+        : `${BAND_MARKS[band.kind]} ${t(`graph.band.${band.kind}`, { defaultValue: BAND_NAMES[band.kind] })}`;
     const y = sy(band.y) + pillY;
     if (!text || y < TIMELINE_HEADER_H || y > height) return [];
     return [{ band, text, y }];
@@ -300,12 +303,36 @@ const BOX_ICONS: Record<GraphBoxKind, LucideIcon> = {
 };
 
 /** What moved through a black box, in one line. */
-export function boxSummary(box: GraphBox, formatAmount: (sats: number) => string): string {
-  const parts = [`in ${formatAmount(box.inSats)}`, `out ${formatAmount(box.outSats)}`];
-  parts.push(`net ${box.netSats < 0 ? '−' : ''}${formatAmount(Math.abs(box.netSats))}`);
-  if (box.spentInsideSats) parts.push(`spent inside ${formatAmount(box.spentInsideSats)}`);
-  if (box.receivedInsideSats) parts.push(`received inside ${formatAmount(box.receivedInsideSats)}`);
-  return parts.join(' · ') + (box.incomplete ? ' · incomplete' : '');
+export function boxSummary(
+  box: GraphBox,
+  formatAmount: (sats: number) => string,
+  t: ReturnType<typeof useTranslation>['t'],
+): string {
+  const amount = (sats: number) => ({ amount: formatAmount(sats) });
+  const parts = [
+    t('graph.box.in', { ...amount(box.inSats), defaultValue: 'in {{amount}}' }),
+    t('graph.box.out', { ...amount(box.outSats), defaultValue: 'out {{amount}}' }),
+    t('graph.box.net', {
+      amount: (box.netSats < 0 ? '−' : '') + formatAmount(Math.abs(box.netSats)),
+      defaultValue: 'net {{amount}}',
+    }),
+  ];
+  if (box.spentInsideSats)
+    parts.push(
+      t('graph.box.spentInside', {
+        ...amount(box.spentInsideSats),
+        defaultValue: 'spent inside {{amount}}',
+      }),
+    );
+  if (box.receivedInsideSats)
+    parts.push(
+      t('graph.box.receivedInside', {
+        ...amount(box.receivedInsideSats),
+        defaultValue: 'received inside {{amount}}',
+      }),
+    );
+  if (box.incomplete) parts.push(t('graph.box.incomplete', { defaultValue: 'incomplete' }));
+  return parts.join(' · ');
 }
 
 /**
@@ -333,9 +360,11 @@ function BoxLaneLabel({
   formatAmount: (sats: number) => string;
   onActivate?: (laneId: string) => void;
 }) {
+  const { t } = useTranslation();
+  const label = usePrivate()(band.label);
   const Icon = BOX_ICONS[box.kind];
-  const w = textWidth(band.label, fontSize) + pillH + 10;
-  const summary = boxSummary(box, formatAmount);
+  const w = textWidth(label, fontSize) + pillH + 10;
+  const summary = boxSummary(box, formatAmount, t);
   const activate = (event: MouseEvent | KeyboardEvent) => {
     event.stopPropagation();
     event.preventDefault();
@@ -347,7 +376,7 @@ function BoxLaneLabel({
       transform={`translate(${x},${y})`}
       role={onActivate ? 'button' : undefined}
       tabIndex={onActivate ? 0 : undefined}
-      aria-label={`${band.label}, ${box.kindName}: ${summary}`}
+      aria-label={`${label}, ${box.kindName}: ${summary}`}
       style={{
         pointerEvents: onActivate ? 'auto' : 'none',
         cursor: onActivate ? 'pointer' : undefined,
@@ -358,7 +387,13 @@ function BoxLaneLabel({
         if (onActivate && (event.key === 'Enter' || event.key === ' ')) activate(event);
       }}
     >
-      <title>{`${box.kindName}. ${summary}. Open the account's details`}</title>
+      <title>
+        {t('graph.box.title', {
+          kind: box.kindName,
+          summary,
+          defaultValue: "{{kind}}. {{summary}}. Open the account's details",
+        })}
+      </title>
       {/* A 24px target around the pill */}
       <rect
         y={(pillH - 24) / 2}
@@ -383,7 +418,7 @@ function BoxLaneLabel({
         fontWeight={700}
         fill={SVG_COLORS.background}
       >
-        {band.label}
+        {label}
       </text>
       <text
         x={w + 8}

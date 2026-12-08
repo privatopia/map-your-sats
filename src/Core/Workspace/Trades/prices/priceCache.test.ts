@@ -65,6 +65,31 @@ describe('fetchPriceHistory', () => {
     });
   });
 
+  it('retains the public provider and the usable history when reopening a workspace', async () => {
+    const result = await fetchPriceHistory('mainnet', 'EUR', {
+      fetch: async () =>
+        Response.json(
+          {
+            prices: [
+              { time: 1380758400, EUR: 90 },
+              { time: 1696291200, EUR: 26000 },
+            ],
+          },
+          { headers: { 'X-Price-Source': 'mempool.space' } },
+        ),
+    });
+    const opened = validateWorkspace(
+      JSON.parse(JSON.stringify(withPriceSeries(createWorkspace('Prices', 'mainnet'), result))),
+    );
+    expect(workspacePriceSeries(opened, 'EUR')).toMatchObject({
+      source: 'mempool.space',
+      points: [
+        [1380758400, 9000],
+        [1696291200, 2600000],
+      ],
+    });
+  });
+
   it('distinguishes a backend without price history from a failed fetch', async () => {
     await expect(
       fetchPriceHistory('mainnet', 'EUR', {

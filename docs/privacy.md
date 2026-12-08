@@ -42,7 +42,7 @@ them.
 **On the server: nothing.** The server that comes with Map Your Sats has no
 database and keeps no copy of what you look up. It holds each network's
 identity in memory and, when configured, a 10-minute copy of the public price
-series from your mempool. It does not log ordinary requests; failed upstream
+series from the configured price provider. It does not log ordinary requests; failed upstream
 requests are logged without request bodies, credentials, headers or upstream
 responses.
 
@@ -58,10 +58,9 @@ read-only requests to the services you configured:
 | ------------------- | ------------------------------------------------------------------------------------------------------- |
 | **Bitcoin Core**    | Transactions by ID, blocks and block headers, whether an output is unspent, and optionally who spent it |
 | **Electrum server** | The history and unspent outputs of the script hashes of your addresses, and transactions by ID          |
-| **mempool**         | The complete public price series in one request, with no dates or amounts (only if you configured it)   |
+| **Price provider** | Your mempool instance or mempool.space receives one request for the whole history in a currency. It sees the server IP. |
 
-Nothing else is contacted: no block explorer, no price service, no analytics,
-no telemetry, no fonts or scripts from other sites. External links in the app
+The laptop price package uses mempool.space for market prices. Wallet addresses, transaction IDs and trade dates are never included in that request. Chain lookups use your configured chain services. The app has no analytics or telemetry and serves its own fonts and scripts. External links in the app
 open only when you click them. Map Your Sats never broadcasts transactions.
 
 ## What the node operator can see

@@ -189,3 +189,36 @@ export function confirmedOwnWalletScripts(
   }
   return scripts;
 }
+
+/** Edit exactly the selected addresses. A shared answer does not make them one wallet. */
+export function setAddressOwnership<T extends WithDecisions>(
+  workspace: T,
+  selected: readonly string[],
+  status: OwnWalletDecisionStatus | 'unknown',
+): T {
+  const pending = new Set(normalizedAddresses(selected, workspace.network));
+  if (!pending.size) return workspace;
+  const current = workspace.annotations.ownWallets ?? [];
+  const next: OwnWalletDecision[] = [];
+  let changed = false;
+  for (const decision of current) {
+    if (decision.status === status) {
+      for (const address of decision.addresses) pending.delete(address);
+      next.push(decision);
+      continue;
+    }
+    const rest = decision.addresses.filter((address) => !pending.has(address));
+    if (rest.length === decision.addresses.length) next.push(decision);
+    else {
+      changed = true;
+      if (rest.length) next.push({ ...decision, id: rest[0], addresses: rest });
+    }
+  }
+  if (status !== 'unknown') {
+    for (const address of pending) next.push({ id: address, status, addresses: [address] });
+    changed ||= pending.size > 0;
+  }
+  if (next.length > MAX_OWN_WALLET_DECISIONS)
+    throw new Error('There are too many address decisions for this workspace.');
+  return changed ? withDecisions(workspace, next) : workspace;
+}

@@ -1,4 +1,8 @@
+import { useTranslation } from '../../../../i18n';
 import { Amount } from '../../../../Controls/Display/Amount';
+import { Private } from '../../../../Controls/Display/Private';
+import { usePrivateText } from '../../../../Controls/Display/usePrivateText';
+import { usePrivate } from '../../../../privacyMode';
 import {
   memo,
   startTransition,
@@ -71,6 +75,7 @@ import {
 } from '../WalletCounterparties';
 import { createCounterpartyLookup } from '../../../../../Core/Workspace/Counterparties/counterparties';
 import { WalletOverview } from '../WalletOverview';
+import { YourWallets } from '../YourWallets';
 import { MultiSelectFilter } from '../../../../Controls/MultiSelectFilter';
 import { WalletItemDetail } from './WalletItemDetail';
 import { WalletDecisionButtons, type WalletDecisionAction } from './WalletReviewInteractions';
@@ -91,6 +96,19 @@ import {
   type WalletPreparation,
 } from '../../../../../Core/Workspace/Wallets/walletPreparation';
 import '../wallet-workbench.css';
+
+function YourWalletsSection(props: WalletWorkbenchViewProps) {
+  return (
+    <YourWallets
+      workspace={props.workspace}
+      selectedWallet={props.wallet?.id}
+      editable={props.active && !props.tourPreview}
+      onSelectWallet={props.onSelectWallet}
+      onChange={props.onChange}
+      onShowAddress={props.onShowAddress}
+    />
+  );
+}
 
 export interface WalletWorkbenchViewProps extends WalletWorkbenchContext {
   walletUtxos: WalletUtxoController;
@@ -137,6 +155,7 @@ const PREVIEW_ACTIONS = {
   onChange: noop,
   onRefresh: noop,
   onShowInGraph: noop,
+  onShowAddress: noop,
   onIsolateInGraph: noop,
   onShowSelection: noop,
   onInspect: noop,
@@ -222,6 +241,7 @@ function matchesWalletCategory(
 
 export const WalletWorkbenchView = memo(
   function WalletWorkbenchView(props: WalletWorkbenchViewProps) {
+    const t = useTranslation();
     const walletIdentity = props.wallet ? `${props.workspace.id}:${props.wallet.id}` : undefined;
     const [mountedWallet, setMountedWallet] = useState<string>();
     const prepared =
@@ -244,16 +264,18 @@ export const WalletWorkbenchView = memo(
     }, [props.active, props.tourPreview, walletIdentity, retainWallet]);
     if (!props.wallet)
       return (
-        <section className="wallet-workbench" aria-label="Wallet review workbench">
+        <section className="wallet-workbench" aria-label={t('Wallet review workbench')}>
+          <YourWalletsSection {...props} />
           <div className="wallet-empty" data-tour="wallet-empty">
             <WalletIcon size={30} />
-            <h1>Wallet review</h1>
+            <h1>{t('Wallet review')}</h1>
             <p>
-              Import a watch-only extended public key to review coins and their direct transaction
-              relationships.
+              {t(
+                'Import a watch-only extended public key to review coins and their direct transaction relationships.',
+              )}
             </p>
             <button className="primary" onClick={props.onAddWallet} disabled={props.workspace.demo}>
-              Add a wallet
+              {t('Add a wallet')}
             </button>
           </div>
         </section>
@@ -261,10 +283,13 @@ export const WalletWorkbenchView = memo(
     return (
       <>
         {!retainWallet && props.active && !props.tourPreview && (
-          <section className="wallet-workbench is-preparing" aria-label="Wallet review workbench">
+          <section
+            className="wallet-workbench is-preparing"
+            aria-label={t('Wallet review workbench')}
+          >
             <div className="wallet-preparing" role="status">
               <LoaderCircle size={16} className="spin" aria-hidden="true" />
-              <span>Preparing wallet…</span>
+              <span>{t('Preparing wallet…')}</span>
             </div>
           </section>
         )}
@@ -302,6 +327,9 @@ export const WalletWorkbenchView = memo(
 export function WalletReviewPanel(
   props: WalletWorkbenchViewProps & { wallet: Wallet; hidden?: boolean },
 ) {
+  const t = useTranslation();
+  const reveal = usePrivate();
+  const revealText = usePrivateText(props.workspace);
   const {
     workspace,
     wallet,
@@ -577,7 +605,7 @@ export function WalletReviewPanel(
                       ? 'Skipped'
                       : tool?.status === 'error'
                         ? 'Analysis failed. Refresh to retry.'
-                        : `Last scan: ${currentAnalysis?.scope.label ?? 'selection unavailable'}.`;
+                        : `Last scan: ${currentAnalysis ? revealText(currentAnalysis.scope.label) : 'selection unavailable'}.`;
               return { ...category, note };
             }),
           })),
@@ -590,6 +618,7 @@ export function WalletReviewPanel(
       statusFiltered,
       scanState,
       currentAnalysis,
+      revealText,
     ],
   );
   const categories = useMemo(
@@ -983,13 +1012,14 @@ export function WalletReviewPanel(
     trail.length > 0 ? (
       <div className="wallet-inspector-back">
         <button className="text-button" onClick={() => navigation.back()}>
-          ← Back
+          {t('← Back')}
         </button>
       </div>
     ) : undefined;
   const inspectedDetail = (
     <>
-      {inspector ?? (trail.length > 0 && <p className="wallet-empty-note">Record unavailable</p>)}
+      {inspector ??
+        (trail.length > 0 && <p className="wallet-empty-note">{t('Record unavailable')}</p>)}
     </>
   );
 
@@ -1021,7 +1051,7 @@ export function WalletReviewPanel(
         if (active && !props.tourPreview)
           navigation.update({ scrollTop: event.currentTarget.scrollTop });
       }}
-      aria-label="Wallet review workbench"
+      aria-label={t('Wallet review workbench')}
       tabIndex={-1}
       hidden={props.hidden}
       inert={!!props.tourPreview}
@@ -1039,7 +1069,12 @@ export function WalletReviewPanel(
           .filter(Boolean)
           .join(' ')}
       />
-      <nav className="wallet-review-tabs" aria-label="Wallet sections" data-tour="wallet-sections">
+      <YourWalletsSection {...props} />
+      <nav
+        className="wallet-review-tabs"
+        aria-label={t('Wallet sections')}
+        data-tour="wallet-sections"
+      >
         {TABS.map(({ id, label, Icon }) => (
           <button
             key={id}
@@ -1058,7 +1093,7 @@ export function WalletReviewPanel(
                 : undefined
             }
           >
-            <Icon size={14} /> {label}
+            <Icon size={14} /> {t(label)}
             {id === 'review' && <span className="wallet-count">{openReviewCount}</span>}
           </button>
         ))}
@@ -1074,10 +1109,10 @@ export function WalletReviewPanel(
           <article
             ref={detailRef}
             className="wallet-review-detail"
-            aria-label="Selected counterparty"
+            aria-label={t('Selected counterparty')}
           >
             {navigationBack}
-            {inspector ? inspectedDetail : <p>Select a counterparty.</p>}
+            {inspector ? inspectedDetail : <p>{t('Select a counterparty.')}</p>}
           </article>
         </WalletCounterpartyList>
       ) : (
@@ -1088,7 +1123,7 @@ export function WalletReviewPanel(
                 {contextBack}
                 {exactReview && (
                   <span>
-                    Review items for{' '}
+                    {t('Review items for')}{' '}
                     <strong>
                       <ResponsiveIdentifier value={exactReview.reference} />
                     </strong>
@@ -1097,7 +1132,7 @@ export function WalletReviewPanel(
               </div>
               {exactReview && (
                 <button className="text-button" onClick={clearExactReview}>
-                  Clear
+                  {t('Clear')}
                 </button>
               )}
             </div>
@@ -1106,11 +1141,16 @@ export function WalletReviewPanel(
             <div className="wallet-review-context">
               <div className="wallet-review-context-origin">
                 {contextBack}
-                {transactionScope && <span>Related activity ({transactionScope.length})</span>}
+                {transactionScope && (
+                  <span>
+                    {t('Related activity (')}
+                    {transactionScope.length})
+                  </span>
+                )}
               </div>
               {transactionScope && (
                 <button onClick={() => navigation.filter({ transactionScope: undefined })}>
-                  Clear scope
+                  {t('Clear scope')}
                 </button>
               )}
             </div>
@@ -1124,30 +1164,31 @@ export function WalletReviewPanel(
                   navigation.filter({ reviewOnly: !reviewOnly });
                 }}
               >
-                {tabLabel} to review ({outstandingRecordCount})
+                {t(tabLabel)} {t('to review (')}
+                {outstandingRecordCount})
               </button>
             )}
             {(tab === 'addresses' || tab === 'sources' || tab === 'destinations') && (
               <label>
-                Addresses
+                {t('Addresses')}{' '}
                 <select
-                  aria-label="Addresses"
+                  aria-label={t('Addresses')}
                   value={tab === 'addresses' ? addressBranch : tab}
                   onChange={(event) => navigation.addressScope(event.target.value)}
                 >
-                  <option value="all">Wallet (all)</option>
-                  <option value="receive">Wallet (receive)</option>
-                  <option value="change">Wallet (change)</option>
-                  <option value="sources">Sources</option>
-                  <option value="destinations">Destinations</option>
+                  <option value="all">{t('Wallet (all)')}</option>
+                  <option value="receive">{t('Wallet (receive)')}</option>
+                  <option value="change">{t('Wallet (change)')}</option>
+                  <option value="sources">{t('Sources')}</option>
+                  <option value="destinations">{t('Destinations')}</option>
                 </select>
               </label>
             )}
             {addressReviewFilter && (
               <label>
-                Addresses
+                {t('Addresses')}{' '}
                 <select
-                  aria-label="Addresses"
+                  aria-label={t('Addresses')}
                   value={addressBranch}
                   onChange={(event) => {
                     navigation.filter({
@@ -1155,9 +1196,9 @@ export function WalletReviewPanel(
                     });
                   }}
                 >
-                  <option value="all">Wallet (all)</option>
-                  <option value="receive">Wallet (receive)</option>
-                  <option value="change">Wallet (change)</option>
+                  <option value="all">{t('Wallet (all)')}</option>
+                  <option value="receive">{t('Wallet (receive)')}</option>
+                  <option value="change">{t('Wallet (change)')}</option>
                 </select>
               </label>
             )}
@@ -1181,19 +1222,22 @@ export function WalletReviewPanel(
                 />
                 <label>
                   <select
-                    aria-label="Scope"
+                    aria-label={t('Scope')}
                     value={scopeFilter}
                     onChange={(event) => {
                       navigation.filter({ scopeFilter: event.target.value as 'all' | ReviewScope });
                     }}
                   >
-                    <option value="all">All review items ({statusFiltered.length})</option>
+                    <option value="all">
+                      {t('All review items (')}
+                      {statusFiltered.length})
+                    </option>
                     {REVIEW_SCOPES.filter(
                       (scope) =>
                         scope !== 'previous-output-decisions' || hasPreviousOutputDecisions,
                     ).map((scope) => (
                       <option key={scope} value={scope}>
-                        {SCOPE_LABELS[scope]} ({scopeCounts[scope]})
+                        {t(SCOPE_LABELS[scope])} ({scopeCounts[scope]})
                       </option>
                     ))}
                   </select>
@@ -1202,9 +1246,9 @@ export function WalletReviewPanel(
             )}
             {tab === 'review' && (
               <label>
-                <span>State</span>
+                <span>{t('State')}</span>
                 <select
-                  aria-label="State"
+                  aria-label={t('State')}
                   value={status}
                   onChange={(event) => {
                     navigation.filter({ status: event.target.value as WalletStatusFilter });
@@ -1212,49 +1256,49 @@ export function WalletReviewPanel(
                 >
                   {(Object.keys(STATUS_LABELS) as WalletStatusFilter[]).map((value) => (
                     <option key={value} value={value}>
-                      {STATUS_LABELS[value]} ({statusCounts(value)})
+                      {t(STATUS_LABELS[value])} ({statusCounts(value)})
                     </option>
                   ))}
                 </select>
               </label>
             )}
             <label>
-              <span>Labels</span>
+              <span>{t('Labels')}</span>
               <select
-                aria-label="Label filter"
+                aria-label={t('Label filter')}
                 value={labelFilter}
                 onChange={(event) => {
                   navigation.filter({ labelFilter: event.target.value as typeof labelFilter });
                 }}
               >
-                <option value="all">All</option>
-                <option value="unlabeled">Unlabelled</option>
-                <option value="labeled">Labelled</option>
+                <option value="all">{t('All')}</option>
+                <option value="unlabeled">{t('Unlabelled')}</option>
+                <option value="labeled">{t('Labelled')}</option>
               </select>
             </label>
             <label>
-              <span>Tags</span>
+              <span>{t('Tags')}</span>
               <select
-                aria-label="Tag filter"
+                aria-label={t('Tag filter')}
                 value={tagFilter}
                 onChange={(event) => {
                   navigation.filter({ tagFilter: event.target.value });
                 }}
               >
-                <option value="all">Any tag state</option>
-                <option value="untagged">No tags</option>
+                <option value="all">{t('Any tag state')}</option>
+                <option value="untagged">{t('No tags')}</option>
                 {(workspace.annotations.tags ?? []).map((tag) => (
                   <option key={tag.id} value={tag.id}>
-                    {tag.name}
+                    {reveal(tag.name)}
                   </option>
                 ))}
               </select>
             </label>
             <label className="wallet-record-search">
-              <span className="sr-only">Search</span>
+              <span className="sr-only">{t('Search')}</span>
               <input
                 type="search"
-                aria-label="Filter wallet records"
+                aria-label={t('Filter wallet records')}
                 placeholder={`Search ${tab === 'utxos' ? 'coins' : tab === 'review' ? 'review items' : tab === 'sources' || tab === 'destinations' ? 'addresses' : tab}…`}
                 value={query}
                 onChange={(event) => {
@@ -1271,7 +1315,7 @@ export function WalletReviewPanel(
               (tab !== 'review' && reviewOnly)) && (
               <button
                 className="text-button"
-                aria-label="Clear wallet filters"
+                aria-label={t('Clear wallet filters')}
                 onClick={() => {
                   navigation.filter({
                     query: '',
@@ -1285,33 +1329,35 @@ export function WalletReviewPanel(
                   });
                 }}
               >
-                Clear filters
+                {t('Clear filters')}
               </button>
             )}
           </div>
           {tab === 'sources' && (
             <div className="wallet-input-status" role="status">
               {counterparties.loading ? (
-                <span>Loading source addresses...</span>
+                <span>{t('Loading source addresses...')}</span>
               ) : (
                 <>
                   {counterparties.failedCount > 0 && (
                     <>
-                      <span>{counterparties.failedCount} input lookups failed</span>
+                      <span>
+                        {counterparties.failedCount} {t('input lookups failed')}
+                      </span>
                       <button
                         disabled={!canLoadChainData || busy}
                         title={props.chainDataDisabledReason}
                         onClick={counterparties.retry}
                       >
-                        Retry
+                        {t('Retry')}
                       </button>
                     </>
                   )}
                   {counterparties.missingCount > counterparties.failedCount && (
                     <>
                       <span>
-                        {counterparties.missingCount - counterparties.failedCount} input
-                        transactions waiting
+                        {counterparties.missingCount - counterparties.failedCount}{' '}
+                        {t('input transactions waiting')}
                       </span>
                       <button
                         disabled={!canLoadChainData || busy}
@@ -1321,7 +1367,7 @@ export function WalletReviewPanel(
                           'Load the next batch of direct input transactions'
                         }
                       >
-                        Load next{' '}
+                        {t('Load next')}{' '}
                         {Math.min(
                           WALLET_FLOW_INPUT_WAVE_LIMIT,
                           counterparties.missingCount - counterparties.failedCount,
@@ -1332,8 +1378,12 @@ export function WalletReviewPanel(
                 </>
               )}
               {counterparties.unavailableCount > 0 && (
-                <span title="These input references could not be matched to an output in the loaded transactions. They are not listed as addresses.">
-                  {counterparties.unavailableCount} unmatched input references
+                <span
+                  title={t(
+                    'These input references could not be matched to an output in the loaded transactions. They are not listed as addresses.',
+                  )}
+                >
+                  {counterparties.unavailableCount} {t('unmatched input references')}
                 </span>
               )}
             </div>
@@ -1348,9 +1398,11 @@ export function WalletReviewPanel(
               return nonAddress ? (
                 <p
                   className="wallet-input-status"
-                  title="Scripts such as OP_RETURN do not have an address and are excluded from this list."
+                  title={t(
+                    'Scripts such as OP_RETURN do not have an address and are excluded from this list.',
+                  )}
                 >
-                  {nonAddress} non-address outputs excluded
+                  {nonAddress} {t('non-address outputs excluded')}
                 </p>
               ) : null;
             })()}
@@ -1358,7 +1410,7 @@ export function WalletReviewPanel(
             <div
               className="wallet-review-list wallet-review-records"
               role="list"
-              aria-label={tab === 'review' ? 'Review queue' : `${tabLabel} records`}
+              aria-label={tab === 'review' ? 'Review queue' : `${t(tabLabel)} records`}
             >
               <div className="wallet-list-header compact-controls" role="listitem">
                 <input
@@ -1379,7 +1431,7 @@ export function WalletReviewPanel(
                         selection.ids.some((id) => filteredKeys.has(id));
                   }}
                   disabled={!filteredRows.length}
-                  title="Select every matching row, including rows below Show more"
+                  title={t('Select every matching row, including rows below Show more')}
                   onChange={() => selection.setIds(allSelection.next)}
                 />
                 <div className="wallet-list-header-content">
@@ -1387,10 +1439,14 @@ export function WalletReviewPanel(
                     className="small muted"
                     aria-label={`${Math.min(limit, filteredRows.length)} of ${filteredRows.length} matching results shown`}
                   >
-                    {Math.min(limit, filteredRows.length)}/{filteredRows.length} shown
+                    {Math.min(limit, filteredRows.length)}/{filteredRows.length} {t('shown')}
                   </span>
-                  <span className="wallet-review-notice" role="status" title={notice}>
-                    {notice}
+                  <span
+                    className="wallet-review-notice"
+                    role="status"
+                    title={notice && revealText(notice)}
+                  >
+                    {notice && revealText(notice)}
                   </span>
                 </div>
               </div>
@@ -1410,8 +1466,8 @@ export function WalletReviewPanel(
                       onChange={() => {}}
                       aria-label={
                         tab === 'review'
-                          ? `Select review item ${row.title}`
-                          : `Select ${row.identifier}`
+                          ? `Select review item ${reveal(row.title)}`
+                          : `Select ${reveal(row.identifier)}`
                       }
                       onClick={(event) =>
                         selection.choose(
@@ -1467,16 +1523,22 @@ export function WalletReviewPanel(
                                   )}
                                 </span>
                               )}
-                              <strong className="wallet-item-title mono" title={row.identifier}>
+                              <strong
+                                className="wallet-item-title mono"
+                                title={reveal(row.identifier)}
+                              >
                                 <ResponsiveIdentifier value={row.identifier} />
                               </strong>
                             </span>
                             {(annotation?.label || annotation?.icon) && (
-                              <span className="wallet-row-label" title={annotation.label}>
+                              <span
+                                className="wallet-row-label"
+                                title={annotation.label && reveal(annotation.label)}
+                              >
                                 {annotation.icon && (
                                   <span aria-hidden="true">{annotation.icon} </span>
                                 )}
-                                {annotation.label}
+                                {annotation.label && <Private>{annotation.label}</Private>}
                               </span>
                             )}
                           </a>
@@ -1494,8 +1556,8 @@ export function WalletReviewPanel(
                           {row.kind === 'address' &&
                             (row.walletAddress ? (
                               <span>
-                                {row.walletAddress.branch === 0 ? 'Receive' : 'Change'} · Index{' '}
-                                {row.walletAddress.index}
+                                {row.walletAddress.branch === 0 ? 'Receive' : 'Change'}{' '}
+                                {t('· Index')} {row.walletAddress.index}
                               </span>
                             ) : (
                               row.meta && <span>{row.meta}</span>
@@ -1590,7 +1652,7 @@ export function WalletReviewPanel(
               )}
               {filteredRows.length > limit && (
                 <button onClick={() => navigation.update({ limit: limit + PAGE })}>
-                  Show more ({filteredRows.length - limit} remaining)
+                  {t('Show more ({count} remaining)', { count: filteredRows.length - limit })}
                 </button>
               )}
             </div>
@@ -1608,7 +1670,7 @@ export function WalletReviewPanel(
               {navigationBack}
               {batching ? (
                 <>
-                  <div className="wallet-detail-toolbar" aria-label="Selected batch actions">
+                  <div className="wallet-detail-toolbar" aria-label={t('Selected batch actions')}>
                     <BatchMetadataBar
                       active={active}
                       workspace={workspace}
@@ -1630,7 +1692,7 @@ export function WalletReviewPanel(
                       onNotice={setNotice}
                     />
                     {selectedReviews.length > 0 && (
-                      <div className="wallet-action-group" aria-label="Batch review decisions">
+                      <div className="wallet-action-group" aria-label={t('Batch review decisions')}>
                         <WalletDecisionButtons
                           items={selectedReviews}
                           busy={busy || missingSelected > 0}
@@ -1641,20 +1703,20 @@ export function WalletReviewPanel(
                     {relatedSelection && (
                       <div className="wallet-action-group">{relatedSelection}</div>
                     )}
-                    <div className="wallet-action-group" aria-label="Graph actions">
+                    <div className="wallet-action-group" aria-label={t('Graph actions')}>
                       <button
                         disabled={!selectedIds.length || busy || missingSelected > 0}
-                        title="Show these selections in Graph and zoom to the first"
+                        title={t('Show these selections in Graph and zoom to the first')}
                         onClick={() => props.onShowSelection(selectedIds, false)}
                       >
-                        <Network size={14} /> Show on graph
+                        <Network size={14} /> {t('Show on graph')}
                       </button>
                       <button
                         disabled={!selectedIds.length || busy || missingSelected > 0}
-                        title="Isolate these selections and their connected graph context"
+                        title={t('Isolate these selections and their connected graph context')}
                         onClick={() => props.onShowSelection(selectedIds, true)}
                       >
-                        <Filter size={14} /> Isolate
+                        <Filter size={14} /> {t('Isolate')}
                       </button>
                     </div>
                   </div>
@@ -1666,26 +1728,26 @@ export function WalletReviewPanel(
                   <div className="wallet-compact-status">
                     <span>
                       {selectedRows.length} {selectedRows.length === 1 ? 'row' : 'rows'} ·{' '}
-                      {selectedReviews.length} review{' '}
+                      {selectedReviews.length} {t('review')}{' '}
                       {selectedReviews.length === 1 ? 'item' : 'items'}
                     </span>
                     <button className="text-button" onClick={selection.clear}>
-                      Clear selection
+                      {t('Clear selection')}
                     </button>
                     {tab === 'utxos' && spendGuidance(workspace, selectedIds) && (
-                      <WalletHelp title="Combining these UTXOs" active={active}>
+                      <WalletHelp title={t('Combining these UTXOs')} active={active}>
                         {spendGuidance(workspace, selectedIds)}
                       </WalletHelp>
                     )}
                   </div>
                   {hiddenSelected > 0 && (
                     <p className="wallet-review-bound" role="note">
-                      {hiddenSelected} selected outside this filter
+                      {hiddenSelected} {t('selected outside this filter')}
                     </p>
                   )}
                   {missingSelected > 0 && (
                     <p className="warning" role="alert">
-                      {missingSelected} selected records unavailable
+                      {missingSelected} {t('selected records unavailable')}
                     </p>
                   )}
                 </>
@@ -1710,7 +1772,10 @@ export function WalletReviewPanel(
       )}
       {tab === 'review' && review.legacyDecisions.length > 0 && (
         <details>
-          <summary>Previous decisions ({review.legacyDecisions.length})</summary>
+          <summary>
+            {t('Previous decisions (')}
+            {review.legacyDecisions.length})
+          </summary>
           {review.legacyDecisions.map((decision) => (
             <p key={decision.key}>
               <ResponsiveIdentifier value={decision.key} /> · {decision.status} · {decision.at}

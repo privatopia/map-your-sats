@@ -4,6 +4,7 @@ import type { Network, ServerConfig } from './config';
 import { NetworkRegistry } from './networks';
 import { errorMessage, SafeError } from './errors';
 import { logFailure } from './logging';
+import { addressToScriptHash } from '../src/Core/Bitcoin/scripts';
 import { parseRpc } from './rpc-schema';
 
 export function createApp(
@@ -107,10 +108,12 @@ export function createApp(
   // Discovery is independent of health: an unavailable pair cannot hide another.
   app.get('/api/networks', (_req, res) => {
     const spenderIndexNetworks = networks.spenderIndexNetworks();
+    const electrumSourceNetworks = networks.electrumSourceNetworks();
     const priceNetworks = networks.priceNetworks();
     res.json({
       networks: networks.configured(),
       ...(spenderIndexNetworks.length ? { spenderIndexNetworks } : {}),
+      ...(electrumSourceNetworks.length ? { electrumSourceNetworks } : {}),
       ...(priceNetworks.length ? { priceNetworks } : {}),
     });
   });
@@ -126,8 +129,14 @@ export function createApp(
           404,
           'prices_not_configured',
         );
-      const body = await pair.prices.historical(req.query.currency, requestSignal(res));
-      if (!res.headersSent) res.type('json').send(body);
+      const signal = requestSignal(res);
+      if (pair.standalone && !pair.config.priceProvider)
+        await pair.standalone.verifyMempoolNetwork(signal);
+      const body = await pair.prices.historical(req.query.currency, signal);
+      if (!res.headersSent) {
+        if (pair.config.priceProvider) res.setHeader('X-Price-Source', pair.config.priceProvider);
+        res.type('json').send(body);
+      }
     } catch (error) {
       logFailure({
         component: 'mempool',
@@ -160,8 +169,14 @@ export function createApp(
     }
     const signal = requestSignal(res, pair.config.network);
     try {
+      if (pair.standalone) {
+        failure = { component: 'http-api', operation: 'status' };
+        const height = await pair.standalone.status(signal);
+        if (!res.headersSent) res.json({ network: pair.config.network, connected: true, height });
+        return;
+      }
       failure = { component: 'bitcoin-rpc', operation: 'getblockchaininfo' };
-      const info = await pair.core.chainInfo(signal);
+      const info = await pair.core!.chainInfo(signal);
       // Negotiated version is connection metadata; a fresh ping checks that the
       // server still answers after handshake, rather than reporting a stale socket.
       failure = { component: 'bitcoin-rpc', operation: 'getblockhash' };
@@ -173,7 +188,12 @@ export function createApp(
     } catch (error) {
       logFailure({ ...failure, network: pair.config.network, error });
       if (!res.headersSent)
-        res.json({ network: pair.config.network, connected: false, error: errorMessage(error) });
+        res.json({
+          network: pair.config.network,
+          connected: false,
+          error: errorMessage(error),
+          ...(error instanceof SafeError && error.code ? { code: error.code } : {}),
+        });
     }
   });
   app.post('/api/rpc', async (req, res) => {
@@ -187,24 +207,39 @@ export function createApp(
       if (!req.is('application/json'))
         throw new SafeError('Content-Type must be application/json', 415);
       const { network, target, method, params } = parseRpc(req.body);
+      if (method === 'blockchain.scripthash.get_history' && params.length === 2) {
+        try {
+          if (addressToScriptHash(String(params[1]), network) !== params[0]) throw new Error();
+        } catch {
+          throw new SafeError('Address does not match the requested script on this network', 400);
+        }
+      }
       selectedNetwork = network;
       failure = { component: 'bitcoin-rpc', operation: method };
       const pair = networks.get(network);
       let result: unknown;
-      if (target === 'core' && method === 'gettxspendingprevout') {
+      if (pair.standalone) {
+        failure = { component: target === 'electrum' ? 'electrum' : 'http-api', operation: method };
+        result = await pair.standalone.rpc(target, method, params, signal);
+      } else if (target === 'core' && method === 'gettxspendingprevout') {
         result = await pair.spendingPrevouts(params, signal);
       } else {
         failure = { component: 'bitcoin-rpc', operation: 'getblockchaininfo' };
-        const info = await pair.core.chainInfo(signal);
+        const info = await pair.core!.chainInfo(signal);
         if (target === 'core') {
           failure = { component: 'bitcoin-rpc', operation: method };
           result =
-            method === 'getblockchaininfo' ? info : await pair.core.call(method, params, signal);
+            method === 'getblockchaininfo' ? info : await pair.core!.call(method, params, signal);
         } else {
           failure = { component: 'bitcoin-rpc', operation: 'getblockhash' };
           const genesis = await pair.genesis(signal);
           failure = { component: 'electrum', operation: method };
-          result = await pair.electrum.call(method, params, genesis, signal);
+          result = await pair.electrum.call(
+            method,
+            method === 'blockchain.scripthash.get_history' ? params.slice(0, 1) : params,
+            genesis,
+            signal,
+          );
         }
       }
       if (!res.headersSent) {

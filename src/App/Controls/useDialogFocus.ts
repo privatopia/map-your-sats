@@ -58,7 +58,7 @@ export function useDialogFocus(
       if (e.key === 'Tab' && trapFocus) {
         const items = [
           ...el!.querySelectorAll<HTMLElement>(
-            'button:not(:disabled),input:not(:disabled),select,textarea,a[href],[tabindex]:not([tabindex="-1"])',
+            'button:not(:disabled),input:not(:disabled),select,textarea,a[href],details > summary:first-of-type,[tabindex]:not([tabindex="-1"])',
           ),
         ].filter((x) => x.offsetParent !== null && x.tabIndex >= 0);
         if (!items.length) return;

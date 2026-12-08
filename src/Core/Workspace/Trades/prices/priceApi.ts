@@ -1,5 +1,5 @@
-// Fetches the whole historical price series from the backend, which proxies the user's own
-// mempool instance. No trade date is sent: the series is fetched in one request and looked up
+// Fetches the whole historical price series from the backend, which proxies the
+// configured private or public mempool instance. No trade date is sent: the series is fetched in one request and looked up
 // locally.
 
 import type { Network } from '../../../Bitcoin/index';
@@ -38,6 +38,11 @@ export async function fetchPriceHistory(
   }
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as { code?: string };
+    if (body.code === 'price_history_missing')
+      throw new PriceHistoryError(
+        'unavailable',
+        'The configured mempool has no historical price endpoint. Import a price file to see past market prices.',
+      );
     if (body.code === 'prices_not_configured')
       throw new PriceHistoryError(
         'not-configured',
@@ -59,7 +64,8 @@ export async function fetchPriceHistory(
   }
   return {
     currency,
-    source: 'mempool',
+    source:
+      response.headers.get('X-Price-Source') === 'mempool.space' ? 'mempool.space' : 'mempool',
     fetchedAt: (options.now?.() ?? new Date()).toISOString(),
     points,
   };

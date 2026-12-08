@@ -99,3 +99,39 @@ it('does not take focus from another control when a nonmodal editor closes', () 
   editor.unmount();
   expect(document.activeElement).toBe(next);
 });
+
+it('keeps a disclosure after the last button in the Tab order', () => {
+  // jsdom lays nothing out; every element counts as visible here.
+  const offsetParent = vi
+    .spyOn(HTMLElement.prototype, 'offsetParent', 'get')
+    .mockReturnValue(document.body);
+  try {
+    function Disclosure() {
+      const focus = useDialogFocus(() => {});
+      return (
+        <div ref={focus}>
+          <button type="button">Close</button>
+          <button type="button">Open entry</button>
+          <details>
+            <summary>Pool after this step</summary>
+          </details>
+        </div>
+      );
+    }
+    render(<Disclosure />);
+    // Tab from the last button is left to the browser, which moves on to the summary.
+    screen.getByRole('button', { name: 'Open entry' }).focus();
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true });
+    document.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(false);
+    const close = screen.getByRole('button', { name: 'Close' });
+    const summary = screen.getByText('Pool after this step');
+    close.focus();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true }));
+    expect(document.activeElement).toBe(summary);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+    expect(document.activeElement).toBe(close);
+  } finally {
+    offsetParent.mockRestore();
+  }
+});

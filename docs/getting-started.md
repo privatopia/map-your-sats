@@ -26,7 +26,7 @@ Copy `.env.example` to `.env.mainnet` (in `config/` for Docker) and fill in:
 - `BITCOIN_RPC_URL` and either `BITCOIN_RPC_USER` / `BITCOIN_RPC_PASSWORD` or
   `BITCOIN_RPC_COOKIE_FILE`;
 - `FULCRUM_HOST`, `FULCRUM_PORT` and `FULCRUM_TLS` for your Electrum server;
-- optionally `MAPYOURSATS_MEMPOOL_URL` for prices from your own mempool.
+- optionally `MAPYOURSATS_MEMPOOL_URL` for prices from your configured provider.
 
 Start Map Your Sats and open <http://127.0.0.1:3000>. The indicator at the top
 right shows the network and block height when your node answers; click it for
@@ -142,8 +142,8 @@ Open **Buys & sells** to keep the money side:
   deposits and withdrawals add up.
 - Enter **Premium %** for P2P trades, or let **Refresh prices** load market
   prices from your own mempool and work premiums out.
-- **Next missing** steps through trades that still lack an amount, date or
-  transaction.
+- **Next missing** steps through buys and sales that still lack an amount,
+  date or link.
 
 ![Buys & sells](screenshots/buys-and-sells-dark.png)
 
@@ -164,3 +164,20 @@ records they are.
 - [FAQ](faq.md) answers common questions, such as how CoinJoins count.
 - [Privacy and threat model](privacy.md) explains what stays where.
 - [User guide](user-guide.md) covers the Graph, Analysis and connection scans.
+
+### German private Bitcoin sales
+
+Import purchases back to the first lot you still held, including earlier tax years. Use
+EUR acquisition costs and proceeds. In **Buys & sells**, check **Sent to someone else** on
+any withdrawal that paid or gave BTC to another person; every other withdrawal stays yours.
+
+Open **Buys & sells → Tax** and select a year. FIFO runs over one pool for all your BTC:
+imported buys, sales, BTC credits and their fees count, plus purchases you enter to answer a
+"sold more than bought" question. Other trades entered by hand are listed in the notes but not taxed.
+Moving BTC between your own wallets and accounts changes nothing. **Notes on the calculation** lists what was assumed
+for missing records. Dates and years use Europe/Berlin. Under **Sales in the tax year**, open a sale to trace each
+portion to its purchase and review any missing information, or download the unencrypted annual CSV for review.
+
+When the records are reconciled, enter other net private-sale gains or losses for that year
+(enter zero explicitly if there are none). The exemption test covers the combined gain.
+The report calculates private-sale gains before personal tax rates and loss carryovers.

@@ -1,8 +1,14 @@
 // @vitest-environment jsdom
+import { address } from 'bitcoinjs-lib';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createWorkspace } from '../../../Core/Workspace/createWorkspace';
-import { SelectionToolbar, type SelectionToolbarProps } from './SelectionToolbar';
+import {
+  SelectionCheckbox,
+  SelectionToolbar,
+  type SelectionToolbarProps,
+} from './SelectionToolbar';
+import { setPrivacyMode } from '../../privacyMode';
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -15,6 +21,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  setPrivacyMode(false);
+  localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -107,4 +115,72 @@ it('applies one icon edit, returns focus and keeps the owned Undo boundary', () 
   expect(screen.getByRole('button', { name: 'Undo: Icon set on 1 records' })).toBeTruthy();
   rerender(<SelectionToolbar {...props} onApply={onApply} undoToken={2} />);
   expect(screen.queryByRole('button', { name: /Undo:/ })).toBeNull();
+});
+
+it('marks a mixed selection as mine in one update and shows that applying Mine again is unnecessary', () => {
+  const props = fixture();
+  const keys = Array.from({ length: 19 }, (_, i) =>
+    address.toBech32(new Uint8Array(20).fill(i + 1), 0, 'bc'),
+  );
+  props.selection.ids = keys.map((a) => 'addr:' + a);
+  props.selection.count = keys.length;
+  props.workspace.annotations.ownWallets = [
+    { id: keys[0], addresses: [keys[0]], status: 'confirmed' },
+  ];
+  props.onApply = vi.fn((_summary, update) => {
+    props.workspace = update(props.workspace);
+    return 1;
+  });
+  const view = render(<SelectionToolbar {...props} />);
+  const mine = screen.getByRole('button', { name: 'Mine' });
+  fireEvent.click(mine);
+  view.rerender(<SelectionToolbar {...props} />);
+  expect(mine.getAttribute('aria-pressed')).toBe('true');
+  expect((mine as HTMLButtonElement).disabled).toBe(true);
+  expect(props.workspace.annotations.ownWallets?.map((d) => d.addresses[0]).sort()).toEqual(
+    [...keys].sort(),
+  );
+  fireEvent.click(mine);
+  expect(props.onApply).toHaveBeenCalledTimes(1);
+});
+
+it('hides tag names, labels and identifiers in the batch toolbar while privacy mode is on', () => {
+  const txid = 'c'.repeat(64);
+  const props = { ...fixture(), undoToken: 1 };
+  props.workspace.annotations.entities[`tx:${txid}`] = {
+    label: 'Rent from Alice',
+    note: '',
+    icon: '',
+    bookmarked: false,
+  };
+  props.workspace.annotations.tags = [
+    {
+      id: '60000000-0000-4000-8000-000000000001',
+      name: 'Landlord payments',
+      color: '#27c4a7',
+      nodeIds: [],
+    },
+  ];
+  const hidden = ['Landlord payments', 'Rent from Alice', txid, txid.slice(0, 8)];
+  const renderToolbar = () =>
+    render(
+      <>
+        <SelectionToolbar {...props} undoDescription="Label Rent from Alice" />
+        <SelectionCheckbox id={`tx:${txid}`} label={txid} checked={false} onToggle={vi.fn()} />
+      </>,
+    );
+  setPrivacyMode(true);
+  const view = renderToolbar();
+  fireEvent.click(screen.getByRole('button', { name: 'Bookmark' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tags' }));
+  expect(screen.getByRole('dialog', { name: 'Tag selected records' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Undo:/ })).toBeTruthy();
+  expect(hidden.filter((value) => document.body.innerHTML.includes(value))).toEqual([]);
+
+  view.unmount();
+  setPrivacyMode(false);
+  renderToolbar();
+  fireEvent.click(screen.getByRole('button', { name: 'Bookmark' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tags' }));
+  for (const value of hidden) expect(document.body.innerHTML).toContain(value);
 });

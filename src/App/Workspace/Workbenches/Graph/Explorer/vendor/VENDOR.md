@@ -41,7 +41,8 @@ Paths mirror upstream `src/` so files can be compared one to one:
 | `TransactionGraphExplorer.tsx`           | Public component: owns `useGraphExpansion(fetcher)`, seeds roots                            |
 | `analysisStubs.ts`                       | The one interface every remaining analysis call goes through: CoinJoins, conservative stubs |
 | `explorer.css`                           | `cgx-` prefixed chrome styles on chaingraph tokens, replacing Tailwind                      |
-| `lib/i18n.ts`                            | `useTranslation` shim: renders `defaultValue` (or `defaultValue_other`), interpolates       |
+| `lib/i18n.ts`                            | `useTranslation` shim: passes `defaultValue` through the host's `GraphTranslationProvider`  |
+| `lib/graphLanguage.ts`                   | The shim's language context; hook and provider sit in their own React Compiler modules      |
 | `hooks/useTheme.ts`                      | Light and dark palettes from `data-theme`; accent read from `--color-accent`                |
 | `lib/network.ts`                         | Network type and a prefix/charset address check (replaces descriptor-based validation)      |
 | `lib/api/types.ts`                       | `Mempool*` names aliased to the contract's `Graph*` types                                   |
@@ -68,11 +69,8 @@ ends, edge amounts and the failed-follow notice) are added too.
   BIP329 import and conflict preview, every browser storage use, the descriptor, PSBT and
   coin-selection code pulled in by address validation, search box, "open in new tab", "full scan",
   quick score and analysis tab.
-- The column layouts: one column per expansion depth ("hops") and per block ("time"), their clock
-  button and `T` shortcut, the time-column header (`TimeAxis.tsx`), per-mode drag maps, seeding of
-  new nodes beside their trigger (`findFreeY`, `SEED_*`) and the newest-roots opening view
-  (`computeNewestFitView`). The timeline is the only layout; `layoutGraph` takes an options
-  object.
+- The separate time-column clock button, its shortcut and header. Compact uses expansion depth
+  for one root and chronological columns for multiple roots. It opens on the newest roots at readable scale. Timeline uses lanes and bands.
 - `motion` animations (replaced by CSS keyframes) and `@visx/responsive` (a small ResizeObserver
   hook in `GraphViewport.tsx`). Inline and modal render paths: the explorer renders one tree and
   the fullscreen button pins it over the page.
@@ -131,7 +129,7 @@ Differences from upstream:
   transactions in timeline lanes. `legend` entries, grouped by their
   `group` heading and drawn as lines or badges, replace the node and script-type sections while
   provenance edges are on; edge styles recompute when `version` changes.
-- Timeline layout, the only layout. X is time: slots of (block height, intra-block level) left to
+- Timeline layout (the default). X is time: slots of (block height, intra-block level) left to
   right, unconfirmed last; consecutive slots share a column when their transactions sit in
   different bands and do not spend each other (at most four, each later one 16 px further
   right), and six or more skipped blocks between columns become a fixed-width marker. Y is

@@ -1,3 +1,4 @@
+import { useTranslation } from '../i18n';
 import { useState } from 'react';
 import { BookOpen, ExternalLink, Info, Keyboard, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Modal } from '../Dialogs';
@@ -6,6 +7,8 @@ import type { Network } from '../../Core/Bitcoin';
 import { PROJECT_PAGE_URL, SELF_HOSTING_URL } from '../../buildMode';
 import './product.css';
 import { BrandMark } from '../Brand/BrandMark';
+import { Private } from '../Controls/Display/Private';
+import { usePrivate } from '../privacyMode';
 
 function GitHubMark() {
   return (
@@ -37,90 +40,96 @@ export function AboutDialog({
   /** The hosted static build: no backend, nothing leaves the browser. */
   browserOnly?: boolean;
 }) {
+  const t = useTranslation();
+  const reveal = usePrivate();
   const [tab, setTab] = useState<'guide' | 'about' | 'connection'>(initialTab);
   return (
-    <Modal title="About Map Your Sats" onClose={onClose}>
-      <nav className="help-tabs" aria-label="Help sections">
+    <Modal title={t('About Map Your Sats')} onClose={onClose}>
+      <nav className="help-tabs" aria-label={t('Help sections')}>
         <button aria-pressed={tab === 'guide'} onClick={() => setTab('guide')}>
           <BookOpen size={15} />
-          Guide
+          {t('Guide')}
         </button>
         <button aria-pressed={tab === 'connection'} onClick={() => setTab('connection')}>
           <ShieldCheck size={15} />
-          Connection
+          {t('Connection')}
         </button>
         <button aria-pressed={tab === 'about'} onClick={() => setTab('about')}>
           <Info size={15} />
-          About
+          {t('About')}
         </button>
       </nav>
       {tab === 'guide' ? (
         <div className="help-content">
           <h3>
-            <Keyboard size={15} /> Keyboard and Flow controls
+            <Keyboard size={15} /> {t('Keyboard and Flow controls')}
           </h3>
           <dl className="shortcut-list">
             <div>
-              <dt>Quick lookup</dt>
+              <dt>{t('Quick lookup')}</dt>
               <dd>
-                <kbd>Ctrl / ⌘ K</kbd>
+                <kbd>{t('Ctrl / ⌘ K')}</kbd>
               </dd>
             </div>
             <div>
-              <dt>Flush automatic save</dt>
+              <dt>{t('Flush automatic save')}</dt>
               <dd>
-                <kbd>Ctrl / ⌘ S</kbd>
+                <kbd>{t('Ctrl / ⌘ S')}</kbd>
               </dd>
             </div>
             <div>
-              <dt>Open the focused transaction</dt>
+              <dt>{t('Open the focused transaction')}</dt>
               <dd>
-                <kbd>Enter</kbd> in Flow, arrows to move
+                <kbd>Enter</kbd> {t('in Flow, arrows to move')}
               </dd>
             </div>
             <div>
-              <dt>Close a dialog</dt>
+              <dt>{t('Close a dialog')}</dt>
               <dd>
                 <kbd>Esc</kbd>
               </dd>
             </div>
             <div>
-              <dt>Pan / zoom / fit</dt>
+              <dt>{t('Pan / zoom / fit')}</dt>
               <dd>
-                Drag / scroll / <kbd>0</kbd>
+                {t('Drag / scroll /')} <kbd>0</kbd>
               </dd>
             </div>
           </dl>
           <p className="small muted">
-            The entity list offers the same actions without a pointer. Filters are saved in your
-            encrypted workspace. Selection history and what Flow has expanded stay in this session.
+            {t(
+              'The entity list offers the same actions without a pointer. Filters are saved in your encrypted workspace. Selection history and what Flow has expanded stay in this session.',
+            )}
           </p>
-          <h3>Build an investigation</h3>
+          <h3>{t('Build an investigation')}</h3>
           <ol className="workflow-guide">
             <li>
-              <strong>Start with an output or wallet.</strong> Paste a transaction, txid:vout or
-              address.
+              <strong>{t('Start with an output or wallet.')}</strong>{' '}
+              {t('Paste a transaction, txid:vout or address.')}
             </li>
             <li>
-              <strong>Follow one path at a time.</strong> Flow shows each transaction with its
-              inputs on the left and outputs on the right. Expand an input or output to fetch the
-              next transaction from your node; add it to the workspace when it matters.
+              <strong>{t('Follow one path at a time.')}</strong>{' '}
+              {t(
+                'Flow shows each transaction with its inputs on the left and outputs on the right. Expand an input or output to fetch the next transaction from your node; add it to the workspace when it matters.',
+              )}
             </li>
             <li>
-              <strong>Narrow your view.</strong> Use Entities to filter labels, values, funding
-              details and loaded spends. Flow starts from the selection, or from the listed
-              transactions when nothing is selected. Clear filters keeps manual hiding.
+              <strong>{t('Narrow your view.')}</strong>{' '}
+              {t(
+                'Use Entities to filter labels, values, funding details and loaded spends. Flow starts from the selection, or from the listed transactions when nothing is selected. Clear filters keeps manual hiding.',
+              )}
             </li>
             <li>
-              <strong>Review the evidence.</strong> Open Analysis and Scan Current selection or
-              Loaded workspace. Every applicable tool runs together. Open affected outputs,
-              addresses and supporting transactions individually from a finding. Findings explain
-              assumptions and become stale when underlying data changes.
+              <strong>{t('Review the evidence.')}</strong>{' '}
+              {t(
+                'Open Analysis and Scan Current selection or Loaded workspace. Every applicable tool runs together. Open affected outputs, addresses and supporting transactions individually from a finding. Findings explain assumptions and become stale when underlying data changes.',
+              )}
             </li>
             <li>
-              <strong>Label what you know.</strong> Add notes, bookmarks and workspace tags for
-              known sources and destinations. Export encrypted backups; your public workspace name
-              remains visible while locked.
+              <strong>{t('Label what you know.')}</strong>{' '}
+              {t(
+                'Add notes, bookmarks and workspace tags for known sources and destinations. Export encrypted backups; your public workspace name remains visible while locked.',
+              )}
             </li>
           </ol>
           {onTour && (
@@ -131,76 +140,88 @@ export function AboutDialog({
                 onTour();
               }}
             >
-              Restart guided tour
+              {t('Restart guided tour')}
             </button>
           )}
-          <h3>Wallet matches and tags</h3>
+          <h3>{t('Wallet matches and tags')}</h3>
           <p>
-            Wallet highlights match loaded scripts to addresses derived from your imported wallets.
-            A related transaction can include other participants. Manual tags group your
-            observations independently from analysis findings. Use Tags to group imported labels or
-            apply a counterparty to an address and its outputs.
+            {t(
+              'Wallet highlights match loaded scripts to addresses derived from your imported wallets. A related transaction can include other participants. Manual tags group your observations independently from analysis findings. Use Tags to group imported labels or apply a counterparty to an address and its outputs.',
+            )}
           </p>
         </div>
       ) : tab === 'connection' && browserOnly ? (
         <div className="help-content">
-          <h3>Browser-only mode</h3>
+          <h3>{t('Browser-only mode')}</h3>
           <p>
-            This site has no backend. Workspaces, derived addresses, labels, trades and imports stay
-            encrypted in this browser and are never sent to Privatopia. Export an encrypted backup
-            before clearing browser data.
+            {t(
+              'This site has no backend. Workspaces, derived addresses, labels, trades and imports stay encrypted in this browser and are never sent to Privatopia. Export an encrypted backup before clearing browser data.',
+            )}
           </p>
           <p>
-            Chain data is not loaded here: lookups, wallet scans and price refreshes are off.
-            Imported wallets still derive their addresses, and price files still import.
+            {t(
+              'Chain data is not loaded here: lookups, wallet scans and price refreshes are off. Imported wallets still derive their addresses, and price files still import.',
+            )}
           </p>
           <p className="small muted">
-            The site itself still sees your IP address when you load it. For more privacy use a VPN.
-            For full privacy and live chain data from your own node, host Map Your Sats yourself.
+            {t(
+              'The site itself still sees your IP address when you load it. For more privacy use a VPN. For full privacy and live chain data from your own node, host Map Your Sats yourself.',
+            )}
           </p>
           <div className="about-links">
             <a href={SELF_HOSTING_URL} target="_blank" rel="noreferrer">
-              Self-hosting guide
-              <ExternalLink size={13} />
+              {t('Self-hosting guide')} <ExternalLink size={13} />
             </a>
             <a href={PROJECT_PAGE_URL} target="_blank" rel="noreferrer">
-              Project page
-              <ExternalLink size={13} />
+              {t('Project page')} <ExternalLink size={13} />
             </a>
           </div>
         </div>
       ) : tab === 'connection' ? (
         <div className="help-content">
           <h3>
-            {status?.connected && !statusError
-              ? 'Your node is connected'
-              : 'Your node is unavailable'}
+            {t(
+              status?.connected && !statusError
+                ? 'Your node is connected'
+                : 'Your node is unavailable',
+            )}
           </h3>
           <dl className="details">
             <div>
-              <dt>Network</dt>
-              <dd>{status?.network ?? 'Unknown'}</dd>
+              <dt>{t('Network')}</dt>
+              <dd>{status?.network ?? t('Unknown')}</dd>
             </div>
             <div>
-              <dt>Reported height</dt>
-              <dd>{status?.height?.toLocaleString() ?? 'Unavailable'}</dd>
+              <dt>{t('Reported height')}</dt>
+              <dd>
+                {status?.height === undefined ? (
+                  t('Unavailable')
+                ) : (
+                  <Private>{status.height.toLocaleString()}</Private>
+                )}
+              </dd>
             </div>
           </dl>
           {(statusError || status?.error) && (
-            <p className="error-text">{statusError || status?.error}</p>
+            <p className="error-text">{t(statusError || status?.error || '')}</p>
           )}
           {!!networks?.length && (
-            <section aria-label="Configured backend networks" className="network-connections">
-              <h3>Configured networks</h3>
+            <section aria-label={t('Configured backend networks')} className="network-connections">
+              <h3>{t('Configured networks')}</h3>
               {networks.map((network) => (
                 <div key={network} className="network-connection-row" data-network={network}>
                   <strong>{network}</strong>
                   <span>
                     {statuses[network]?.connected
-                      ? `Connected · ${statuses[network]?.height?.toLocaleString() ?? 'height unavailable'}`
+                      ? t('Connected · {height}', {
+                          height:
+                            statuses[network]?.height === undefined
+                              ? t('height unavailable')
+                              : reveal(statuses[network].height.toLocaleString()),
+                        })
                       : statuses[network]
-                        ? 'Unavailable'
-                        : 'Checking connection…'}
+                        ? t('Unavailable')
+                        : t('Checking connection…')}
                   </span>
                 </div>
               ))}
@@ -208,20 +229,22 @@ export function AboutDialog({
           )}
           <button onClick={onReconnect}>
             <RefreshCw size={15} />
-            Check connection
+            {t('Check connection')}
           </button>
           <p>
-            Each network has separate Bitcoin and Fulcrum connections. Every workspace stays on its
-            own network. Check that network’s RPC credentials, upstream availability and TLS trust
-            if it is unavailable.
+            {t(
+              'Each network has separate Bitcoin and Fulcrum connections. Every workspace stays on its own network. Check that network’s RPC credentials, upstream availability and TLS trust if it is unavailable.',
+            )}
           </p>
           <p className="small muted">
-            Saved workspaces can be explored offline. Loaded transactions are snapshots;
-            reconnecting does not automatically refresh every saved confirmation count.
+            {t(
+              'Saved workspaces can be explored offline. Loaded transactions are snapshots; reconnecting does not automatically refresh every saved confirmation count.',
+            )}
           </p>
           <p className="small muted">
-            Map Your Sats is designed for a trusted, single-user, self-hosted setup. The backend has
-            no user login. Use localhost or HTTPS, and keep it on a trusted network.
+            {t(
+              'Map Your Sats is designed for a trusted, single-user, self-hosted setup. The backend has no user login. Use localhost or HTTPS, and keep it on a trusted network.',
+            )}
           </p>
         </div>
       ) : (
@@ -232,18 +255,21 @@ export function AboutDialog({
               <strong>Map Your Sats</strong>
               <small>by Privatopia</small>
             </span>
-            <span className="eyebrow">VERSION {__APP_VERSION__}</span>
+            <span className="eyebrow">
+              {t('VERSION')} {__APP_VERSION__}
+            </span>
           </div>
           <p>
-            A watch-only Bitcoin workbench for your own wallets: see where your coins came from,
-            which ones carry KYC history, and how they moved. Built for mainnet and testnet4, with
-            client-owned encrypted workspaces.
+            {t(
+              'A watch-only Bitcoin workbench for your own wallets: see where your coins came from, which ones carry KYC history, and how they moved. Built for mainnet and testnet4, with client-owned encrypted workspaces.',
+            )}
           </p>
           {browserOnly && (
             <p>
-              <strong>This is the browser-only version.</strong> Everything you enter stays
-              encrypted in this browser and no chain data is loaded. Host Map Your Sats yourself for
-              live data from your own node.
+              <strong>{t('This is the browser-only version.')}</strong>{' '}
+              {t(
+                'Everything you enter stays encrypted in this browser and no chain data is loaded. Host Map Your Sats yourself for live data from your own node.',
+              )}
             </p>
           )}
           <div className="about-links">
@@ -255,17 +281,15 @@ export function AboutDialog({
                   <ExternalLink size={13} />
                 </a>
                 <a href={`${__SOURCE_URL__}/issues`} target="_blank" rel="noreferrer">
-                  Report an issue
-                  <ExternalLink size={13} />
+                  {t('Report an issue')} <ExternalLink size={13} />
                 </a>
                 <a href={`${__SOURCE_URL__}/releases`} target="_blank" rel="noreferrer">
-                  Releases
-                  <ExternalLink size={13} />
+                  {t('Releases')} <ExternalLink size={13} />
                 </a>
               </>
             ) : (
               <p className="small muted">
-                GitHub source and release links are not configured for this build yet.
+                {t('GitHub source and release links are not configured for this build yet.')}
               </p>
             )}
             <a href="https://privatopia.de" target="_blank" rel="noreferrer">
@@ -273,22 +297,21 @@ export function AboutDialog({
               <ExternalLink size={13} />
             </a>
             <a href="https://opensource.org/license/mit" target="_blank" rel="noreferrer">
-              MIT license
-              <ExternalLink size={13} />
+              {t('MIT license')} <ExternalLink size={13} />
             </a>
           </div>
           <p className="small">
-            Based on{' '}
+            {t('Based on')}{' '}
             <a href="https://github.com/remcoros/chaingraph" target="_blank" rel="noreferrer">
               chaingraph
             </a>{' '}
-            by Remco Ros (MIT).
+            {t('by Remco Ros (MIT).')}
           </p>
-          <h3>Research and acknowledgements</h3>
+          <h3>{t('Research and acknowledgements')}</h3>
           <p className="small">
-            Flow is adapted from the am-i-exposed transaction graph explorer. Bitcoin primitives use
-            bitcoinjs, scure and noble libraries. Analysis references are listed with their
-            assumptions in the project documentation.
+            {t(
+              'Flow is adapted from the am-i-exposed transaction graph explorer. Bitcoin primitives use bitcoinjs, scure and noble libraries. Analysis references are listed with their assumptions in the project documentation.',
+            )}
           </p>
           <div className="about-links">
             <a href="https://github.com/bitcoin/bips" target="_blank" rel="noreferrer">
@@ -299,9 +322,9 @@ export function AboutDialog({
             </a>
           </div>
           <p className="small muted">
-            No private keys, signing or spending. Heuristics do not establish ownership or identity.
-            There is no telemetry or third-party analytics. External links open only when you choose
-            them.
+            {t(
+              'No private keys, signing or spending. Heuristics do not establish ownership or identity. There is no telemetry or third-party analytics. External links open only when you choose them.',
+            )}
           </p>
         </div>
       )}

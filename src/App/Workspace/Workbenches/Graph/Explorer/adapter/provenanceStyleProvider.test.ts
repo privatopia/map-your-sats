@@ -484,7 +484,7 @@ describe('timeline lanes', () => {
     const unknownLane = unknownWalletId(ownWallets[0]!);
     expect(withUnknown.lanes!.map((lane) => lane.id)).toEqual([W1.id, unknownLane]);
     // The lane is named as the user's unknown wallet (wording from the acceptance criteria)
-    expect(withUnknown.lanes![1]!.label).toBe('Unknown wallet: Old phone');
+    expect(withUnknown.lanes![1]!.label).toBe('Old phone');
     expect(withUnknown.lanes![1]!.group).toBe('unknown-wallet');
     const graphOf = (n: number) => normalizeTransaction(through[n - 1]!, { network: 'mainnet' });
     expect(withUnknown.laneOf!({ txid: id(3), tx: graphOf(3) })).toBe(unknownLane);

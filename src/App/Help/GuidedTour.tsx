@@ -1,3 +1,5 @@
+import { germanTour } from './germanTour';
+import { useTranslation, useLocale } from '../i18n';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, List, Lightbulb } from 'lucide-react';
 import { useDialogFocus } from '../Controls/useDialogFocus';
@@ -13,11 +15,14 @@ export function GuidedTour({
   activeId: string;
   onStepChange: (id: string | undefined) => void;
 }) {
+  const t = useTranslation();
   const index = Math.max(
     0,
     steps.findIndex((step) => step.id === activeId),
   );
+  const locale = useLocale();
   const step = steps[index];
+  const copy = (step && locale === 'de' && germanTour[step.id]) || step;
   const previousStep = steps[index - 1];
   const nextStep = steps[index + 1];
   const [contentsOpen, setContentsOpen] = useState(false);
@@ -44,7 +49,7 @@ export function GuidedTour({
     if (item.top < bounds.top) navigation.scrollTop -= bounds.top - item.top;
     else if (item.bottom > bounds.bottom) navigation.scrollTop += item.bottom - bounds.bottom;
   }, [contentsOpen, step?.id]);
-  const dialogRef = useDialogFocus(() => onStepChange(undefined), '[aria-label="Help"]');
+  const dialogRef = useDialogFocus(() => onStepChange(undefined), '.help-menu > button');
   const returnFocusToContents = useEffectEvent(() => {
     if (!dialogRef.current?.contains(document.activeElement))
       contentsButton.current?.focus({ preventScroll: true });
@@ -166,31 +171,37 @@ export function GuidedTour({
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Guided tour"
+        aria-label={t('Guided tour')}
         aria-describedby="tour-description"
       >
         <div className="tour-heading">
           <span className="eyebrow">
-            GUIDED TOUR · {index + 1} / {steps.length}
+            {t('GUIDED TOUR ·')} {index + 1} / {steps.length}
           </span>
           <button className="text-button" onClick={() => onStepChange(undefined)}>
-            Skip tour
+            {t('Skip tour')}
           </button>
         </div>
         <button
           ref={contentsButton}
           className="tour-contents-toggle"
-          aria-label="Tour contents"
+          aria-label={t('Tour contents')}
           aria-expanded={contentsOpen}
           aria-controls="tour-steps"
           onClick={() => setContentsOpen(!contentsOpen)}
         >
           <List size={16} />
-          Tour contents<span>{step.label}</span>
+          {t('Tour contents')}
+          <span>{copy.label}</span>
           <ChevronDown size={14} />
         </button>
         {contentsOpen && (
-          <nav ref={navigationRef} id="tour-steps" className="tour-index" aria-label="Tour steps">
+          <nav
+            ref={navigationRef}
+            id="tour-steps"
+            className="tour-index"
+            aria-label={t('Tour steps')}
+          >
             {steps.map((item, i) => (
               <button
                 key={item.id}
@@ -202,7 +213,7 @@ export function GuidedTour({
                 }}
               >
                 <span>{String(i + 1).padStart(2, '0')}</span>
-                {item.label}
+                {locale === 'de' ? (germanTour[item.id]?.label ?? item.label) : item.label}
               </button>
             ))}
           </nav>
@@ -210,30 +221,30 @@ export function GuidedTour({
         <div ref={copyRef} className="tour-copy" aria-live="polite" aria-atomic="true">
           <h2>
             <Icon size={22} aria-hidden="true" />
-            {step.title}
+            {copy.title}
           </h2>
-          <p id="tour-description">{step.text}</p>
-          {(!spotlight || spotlight.fallback) && step.missingTargetText && (
-            <p className="tour-prerequisite">{step.missingTargetText}</p>
+          <p id="tour-description">{copy.text}</p>
+          {(!spotlight || spotlight.fallback) && copy.missingTargetText && (
+            <p className="tour-prerequisite">{copy.missingTargetText}</p>
           )}
           <div className="tour-tip">
             <Lightbulb size={16} aria-hidden="true" />
-            <p>{step.tip}</p>
+            <p>{copy.tip}</p>
           </div>
         </div>
         <div className="tour-bottom">
-          <span className="small muted">Jump to any topic above</span>
+          <span className="small muted">{t('Jump to any topic above')}</span>
           <div className="button-row">
             <button
-              aria-label="Back"
+              aria-label={t('Back')}
               disabled={!previousStep}
               onClick={() => onStepChange(previousStep?.id)}
             >
               <ChevronLeft size={14} />
-              Back
+              {t('Back')}
             </button>
             <button className="primary" onClick={() => onStepChange(nextStep?.id)}>
-              {!nextStep ? 'Start exploring' : 'Next'}
+              {t(!nextStep ? 'Start exploring' : 'Next')}
               <ChevronRight size={15} />
             </button>
           </div>

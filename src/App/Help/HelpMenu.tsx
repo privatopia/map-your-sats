@@ -1,3 +1,4 @@
+import { useTranslation } from '../i18n';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CircleHelp, Moon, Sun } from 'lucide-react';
 import { ACCENT_THEMES, applyAccentTheme, readAccentTheme, type AccentTheme } from '../accentTheme';
@@ -21,6 +22,7 @@ export interface HelpAction {
 }
 
 export function HelpMenu({ actions }: { actions: HelpAction[] }) {
+  const t = useTranslation();
   const [open, setOpen] = useState(false);
   const [accentTheme, setAccentTheme] = useState(readAccentTheme);
   const [colorTheme, setColorTheme] = useState(readColorTheme);
@@ -54,8 +56,8 @@ export function HelpMenu({ actions }: { actions: HelpAction[] }) {
       <button
         ref={trigger}
         className="icon-button"
-        aria-label="Help"
-        title="Help"
+        aria-label={t('Help')}
+        title={t('Help')}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
@@ -78,7 +80,7 @@ export function HelpMenu({ actions }: { actions: HelpAction[] }) {
           id={id}
           ref={menu}
           role="menu"
-          aria-label="Help"
+          aria-label={t('Help')}
           className="dropdown help-menu-items"
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
@@ -106,7 +108,7 @@ export function HelpMenu({ actions }: { actions: HelpAction[] }) {
             }
           }}
         >
-          <div className="help-mode-picker" role="group" aria-label="Color theme">
+          <div className="help-mode-picker" role="group" aria-label={t('Color theme')}>
             {COLOR_THEMES.map((theme) => (
               <button
                 key={theme}
@@ -125,11 +127,11 @@ export function HelpMenu({ actions }: { actions: HelpAction[] }) {
                 ) : (
                   <Moon size={14} aria-hidden="true" />
                 )}
-                {COLOR_THEME_LABELS[theme]}
+                {t(COLOR_THEME_LABELS[theme])}
               </button>
             ))}
           </div>
-          <div className="help-theme-picker" role="group" aria-label="Accent theme">
+          <div className="help-theme-picker" role="group" aria-label={t('Accent theme')}>
             {ACCENT_THEMES.map((theme) => (
               <button
                 key={theme}
@@ -137,9 +139,9 @@ export function HelpMenu({ actions }: { actions: HelpAction[] }) {
                 role="menuitemradio"
                 tabIndex={-1}
                 className={`help-theme-choice help-theme-${theme}`}
-                aria-label={ACCENT_THEME_LABELS[theme]}
+                aria-label={t(ACCENT_THEME_LABELS[theme])}
                 aria-checked={accentTheme === theme}
-                title={ACCENT_THEME_LABELS[theme]}
+                title={t(ACCENT_THEME_LABELS[theme])}
                 onClick={() => {
                   setAccentTheme(theme);
                   applyAccentTheme(theme);
@@ -149,7 +151,7 @@ export function HelpMenu({ actions }: { actions: HelpAction[] }) {
           </div>
           {actions.map((action) => (
             <button
-              key={action.label}
+              key={t(action.label)}
               role="menuitem"
               tabIndex={-1}
               disabled={action.disabled}
@@ -159,7 +161,7 @@ export function HelpMenu({ actions }: { actions: HelpAction[] }) {
               }}
             >
               {action.icon}
-              {action.label}
+              {t(action.label)}
             </button>
           ))}
         </div>

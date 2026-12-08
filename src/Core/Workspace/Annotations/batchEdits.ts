@@ -3,6 +3,7 @@ import {
   clampAnnotationText,
   MAX_ANNOTATION_LABEL_LENGTH,
   MAX_TAG_NAME_LENGTH,
+  MAX_ANNOTATION_NOTE_LENGTH,
   MAX_TAG_MEMBERS,
   MAX_WORKSPACE_TAGS,
   type Annotation,
@@ -173,4 +174,44 @@ export function createBatchTag(
       ],
     },
   };
+}
+
+/** Append to each selected note atomically. A full note never loses existing text. */
+export function appendBatchComment(
+  workspace: Workspace,
+  ids: readonly string[],
+  comment: string,
+): Workspace {
+  const text = comment.trim();
+  if (!text) return workspace;
+  const entities = { ...workspace.annotations.entities };
+  const all = targets(workspace, ids);
+  for (const id of all) {
+    const current = entities[id] ?? blankAnnotation;
+    const note = current.note ? current.note + '\n' + text : text;
+    if (note.length > MAX_ANNOTATION_NOTE_LENGTH)
+      throw new Error('Adding this comment would exceed the length limit for a selected note.');
+    entities[id] = { ...current, note };
+  }
+  return all.length
+    ? { ...workspace, annotations: { ...workspace.annotations, entities } }
+    : workspace;
+}
+
+export function bookmarkBatch(
+  workspace: Workspace,
+  ids: readonly string[],
+  bookmarked: boolean,
+): Workspace {
+  const entities = { ...workspace.annotations.entities };
+  let changed = false;
+  for (const id of targets(workspace, ids)) {
+    const current = entities[id] ?? blankAnnotation;
+    if (current.bookmarked === bookmarked) continue;
+    entities[id] = { ...current, bookmarked };
+    changed = true;
+  }
+  return changed
+    ? { ...workspace, annotations: { ...workspace.annotations, entities } }
+    : workspace;
 }

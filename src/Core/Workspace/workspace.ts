@@ -13,6 +13,7 @@ import {
   viewSchema,
   type GraphFilters,
   type GraphPanelsState,
+  type TradesViewState,
   type WalletPresentation,
 } from './view';
 
@@ -97,7 +98,7 @@ export interface WorkspaceDocument {
     flowAmountThreshold?: number;
     selectionId?: string;
     filters?: GraphFilters;
-    workbench?: 'graph' | 'analysis' | 'trace' | 'wallet';
+    workbench?: 'graph' | 'analysis' | 'trace' | 'wallet' | 'transactions' | 'trades';
     panels?: GraphPanelsState;
     prefetchDepth?: 0 | 1 | 2;
     selectedWallet?: string;
@@ -106,6 +107,7 @@ export interface WorkspaceDocument {
     walletRefreshIntervalSeconds?: number;
     /** Cached historical price series, refreshed on demand. Disposable public data. */
     prices?: PriceCache;
+    trades?: TradesViewState;
   };
 }
 

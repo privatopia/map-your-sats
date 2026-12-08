@@ -75,6 +75,7 @@ export interface ChainDataAcquisition {
       signal?: AbortSignal,
       priority?: FetchPriority,
       height?: number,
+      fresh?: boolean,
     ) => Promise<Transaction>;
     addressBalance: (
       address: string,
@@ -230,11 +231,12 @@ export function createChainDataAcquisition({
     signal?: AbortSignal,
     priority: FetchPriority = 'navigation',
     height?: number,
+    fresh = false,
   ) => {
     const session = requireSession(signal);
     const txid = id.toLowerCase();
     return (
-      session.data.chainData.transactions[txid] ??
+      (fresh ? undefined : session.data.chainData.transactions[txid]) ??
       fetchTransaction(session.data.network, txid, requestSignal(signal), height, {
         scope: fetchScope,
         priority,
@@ -265,6 +267,7 @@ export function createChainDataAcquisition({
       session.data.network,
       addressToScriptHash(address, session.data.network),
       requestSignal(signal),
+      address,
     );
     requireSession(signal);
     return fetchScope!.markDataObservation(
@@ -293,6 +296,11 @@ export function createChainDataAcquisition({
         Object.assign(data, { [kind]: { ...data[kind], [address]: observation } });
       }
     }
+    if (
+      data.addressBalances !== current.chainData.addressBalances &&
+      Object.keys(data.addressBalances ?? {}).length > MAX_ADDRESS_OBSERVATIONS
+    )
+      throw new Error('The workspace balance limit was reached.');
     return data === current.chainData ? current : { ...current, chainData: data };
   };
   /** Changed coin sets only, within the observation budget. Redundant empty results for

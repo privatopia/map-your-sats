@@ -5,7 +5,13 @@ export default defineConfig({
     react({
       // Wallet navigation must also work after the app's React memoization.
       // Raw JSX missed a cached Back label on the mutable navigation owner.
-      include: /\/src\/App\/Workspace\/Workbenches\/Wallet\/Review\/WalletReviewPanel\.tsx$/,
+      // Buys & sells is compiled like the app so privacy mode tests see its memoized output.
+      include: [
+        /\/src\/App\/Workspace\/Workbenches\/Wallet\/Review\/WalletReviewPanel\.tsx$/,
+        /\/src\/App\/Workspace\/Workbenches\/Trades\/.*\.tsx$/,
+        /\/src\/App\/Workspace\/Workbenches\/Trades\/(?:.*\/)?use[A-Z0-9][^/]*\.ts$/,
+      ],
+      exclude: [/\.test\.tsx$/, /\/node_modules\//],
       compiler: { reportDiagnostics: true },
     }),
   ],

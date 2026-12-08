@@ -1,3 +1,4 @@
+import { useTranslation } from '../i18n';
 import { useState } from 'react';
 import {
   FlaskConical,
@@ -20,6 +21,8 @@ import { formatLocalTimestamp } from '../Controls/Display/transactionTime';
 import { BrandMark } from '../Brand/BrandMark';
 import { HOSTED_MODE, SELF_HOSTING_URL } from '../../buildMode';
 import type { DemoWorkspace } from './useDemoWorkspace';
+import { Private } from '../Controls/Display/Private';
+import { usePrivacyMode } from '../privacyMode';
 interface Props {
   saved: SavedWorkspace[];
   sessions: UnlockedWorkspace[];
@@ -41,7 +44,9 @@ export function WorkspaceHome({
   onDelete,
   demo,
 }: Props) {
+  const t = useTranslation();
   const [filter, setFilter] = useState('');
+  const privacyMode = usePrivacyMode();
   const shown = saved.filter((entry) =>
     (
       sessions.find((session) => session.data.id === entry.id)?.data.name ??
@@ -58,21 +63,24 @@ export function WorkspaceHome({
           <BrandMark />
           <span>
             <strong>Map Your Sats</strong>
-            <small>by Privatopia</small>
+            <small>{t('by Privatopia')}</small>
           </span>
         </div>
-        <span className="eyebrow">LOCAL. PRIVATE. YOURS.</span>
+        <span className="eyebrow">{t('LOCAL. PRIVATE. YOURS.')}</span>
         <h1>
-          See where your sats came from.
+          {t('See where your sats came from.')}
           <br />
-          <span>KYC, noKYC or mixed.</span>
+          <span>{t('KYC, noKYC or mixed.')}</span>
         </h1>
         <p>
-          Trace every coin in your wallets back to its source and see which ones are tied to your
-          identity.{' '}
+          {t(
+            'Trace every coin in your wallets back to its source and see which ones are tied to your identity.',
+          )}{' '}
           {HOSTED_MODE
-            ? 'Try it with made-up demo data or your own wallets. Everything stays encrypted in this browser.'
-            : 'Everything runs on your own node and stays encrypted in your browser.'}
+            ? t(
+                'Try it with made-up demo data or your own wallets. Everything stays encrypted in this browser.',
+              )
+            : t('Everything runs on your own node and stays encrypted in your browser.')}
         </p>
         {demo && (
           <div className="welcome-demo">
@@ -83,10 +91,10 @@ export function WorkspaceHome({
               onClick={demo.open}
             >
               <FlaskConical size={17} aria-hidden="true" />
-              {demo.busy === 'open' ? 'Opening the demo…' : 'Open the demo workspace'}
+              {demo.busy === 'open' ? t('Opening the demo…') : t('Open the demo workspace')}
             </button>
             <span className="small muted">
-              Made-up testnet4 wallets, labels and trades. Public data, no real funds.
+              {t('Made-up testnet4 wallets, labels and trades. Public data, no real funds.')}
             </span>
             {demo.saved && (
               <button
@@ -96,7 +104,7 @@ export function WorkspaceHome({
                 onClick={demo.reset}
               >
                 <RotateCcw size={13} aria-hidden="true" />
-                {demo.busy === 'reset' ? 'Resetting…' : 'Reset demo'}
+                {demo.busy === 'reset' ? t('Resetting…') : t('Reset demo')}
               </button>
             )}
           </div>
@@ -104,50 +112,50 @@ export function WorkspaceHome({
         <div className="welcome-actions">
           <button className={demo ? undefined : 'primary'} onClick={onCreate}>
             <Plus size={17} />
-            New workspace
+            {t('New workspace')}
           </button>
           <button onClick={onOpenFile}>
             <Upload size={16} />
-            Open file
+            {t('Open file')}
           </button>
         </div>
         <ul className="welcome-trust">
           <li>
             <Server size={15} aria-hidden="true" />
-            <span>{HOSTED_MODE ? 'No server, no account' : 'Runs on your own node'}</span>
+            <span>{HOSTED_MODE ? t('No server, no account') : t('Runs on your own node')}</span>
           </li>
           <li>
             <LockKeyhole size={15} aria-hidden="true" />
-            <span>Encrypted in your browser</span>
+            <span>{t('Encrypted in your browser')}</span>
           </li>
           <li>
             <Waypoints size={15} aria-hidden="true" />
-            <span>Trace coins to their source</span>
+            <span>{t('Trace coins to their source')}</span>
           </li>
           <li>
             <Wallet size={15} aria-hidden="true" />
-            <span>KYC, noKYC and mixed coins</span>
+            <span>{t('KYC, noKYC and mixed coins')}</span>
           </li>
           <li>
             <PencilLine size={15} aria-hidden="true" />
-            <span>Label senders and recipients</span>
+            <span>{t('Label senders and recipients')}</span>
           </li>
           <li>
             <Tags size={15} aria-hidden="true" />
-            <span>BIP329 labels import/export</span>
+            <span>{t('BIP329 labels import/export')}</span>
           </li>
         </ul>
       </div>
       <div className="welcome-side">
         <div className="section-title">
-          <h2>Saved in this browser</h2>
+          <h2>{t('Saved in this browser')}</h2>
           <span>{saved.length}</span>
         </div>
         {saved.length > 1 && (
           <input
             className="saved-search"
-            aria-label="Find saved workspace"
-            placeholder="Find a workspace…"
+            aria-label={t('Find saved workspace')}
+            placeholder={t('Find a workspace…')}
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
           />
@@ -156,10 +164,11 @@ export function WorkspaceHome({
           <div className="saved-empty">
             <FolderOpen size={32} />
             <div>
-              <h3>Your next investigation starts here.</h3>
+              <h3>{t('Your next investigation starts here.')}</h3>
               <p>
-                Wallets, graph paths, and annotations live together in a password-protected
-                workspace.
+                {t(
+                  'Wallets, graph paths, and annotations live together in a password-protected workspace.',
+                )}
               </p>
             </div>
           </div>
@@ -178,30 +187,41 @@ export function WorkspaceHome({
                   <LockKeyhole size={19} />
                   <span>
                     <strong>
-                      {sessions.find((s) => s.data.id === entry.id)?.data.name ??
-                        entry.publicName ??
-                        `Encrypted workspace ${saved.length - i}`}
+                      {(sessions.find((s) => s.data.id === entry.id)?.data.name ??
+                      entry.publicName) ? (
+                        <Private>
+                          {sessions.find((s) => s.data.id === entry.id)?.data.name ??
+                            entry.publicName}
+                        </Private>
+                      ) : (
+                        `Encrypted workspace ${saved.length - i}`
+                      )}
                     </strong>
                     <small>{formatLocalTimestamp(entry.savedAt) ?? 'Unknown time'}</small>
                     {sessions.find((session) => session.data.id === entry.id)?.data.description && (
                       <small className="workspace-description">
-                        {sessions.find((session) => session.data.id === entry.id)?.data.description}
+                        <Private>
+                          {
+                            sessions.find((session) => session.data.id === entry.id)?.data
+                              .description
+                          }
+                        </Private>
                       </small>
                     )}
                     {!entry.publicName &&
                       !sessions.some((session) => session.data.id === entry.id) && (
-                        <small>Unlock once to reveal and save its public name.</small>
+                        <small>{t('Unlock once to reveal and save its public name.')}</small>
                       )}
                   </span>
                 </button>
                 {onDelete && (
                   <button
                     className="icon-button saved-delete"
-                    aria-label={`Delete saved workspace ${entry.publicName ?? saved.length - i}`}
+                    aria-label={`Delete saved workspace ${(!privacyMode && entry.publicName) || saved.length - i}`}
                     title={
                       sessions.some((session) => session.data.id === entry.id)
-                        ? 'Lock the workspace before deleting its saved copy'
-                        : 'Delete saved browser copy'
+                        ? t('Lock the workspace before deleting its saved copy')
+                        : t('Delete saved browser copy')
                     }
                     disabled={sessions.some((session) => session.data.id === entry.id)}
                     onClick={() => onDelete(entry)}
@@ -211,25 +231,33 @@ export function WorkspaceHome({
                 )}
               </div>
             ))}
-            {!shown.length && <p className="small muted">No saved workspaces match this name.</p>}
+            {!shown.length && (
+              <p className="small muted">{t('No saved workspaces match this name.')}</p>
+            )}
           </div>
         )}
         <div className="welcome-note">
           <ShieldCheck size={20} />
           {HOSTED_MODE ? (
             <p>
-              <strong>Nothing you enter leaves this browser.</strong> Addresses are derived here,
-              but this site loads no chain data. To load transactions from your own node,{' '}
+              <strong>{t('Nothing you enter leaves this browser.')}</strong>
+              {' ' +
+                t(
+                  'Addresses are derived here, but this site loads no chain data. To load transactions from your own node,',
+                )}{' '}
               <a href={SELF_HOSTING_URL} target="_blank" rel="noreferrer">
-                host Map Your Sats yourself
+                {t('host Map Your Sats yourself')}
               </a>
               .
             </p>
           ) : (
             <p>
-              <strong>Make sure to connect to your own back-end and Bitcoin/Electrum node.</strong>{' '}
-              Wallet/xpub discovery happens in your browser, but the backend still receives requests
-              for script-hash and transaction queries.
+              <strong>
+                {t('Make sure to connect to your own back-end and Bitcoin/Electrum node.')}
+              </strong>{' '}
+              {t(
+                'Wallet/xpub discovery happens in your browser, but the backend still receives requests for script-hash and transaction queries.',
+              )}
             </p>
           )}
         </div>

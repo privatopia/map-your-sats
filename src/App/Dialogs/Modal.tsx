@@ -1,3 +1,4 @@
+import { useTranslation } from '../i18n';
 import { type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { useDialogFocus } from '../Controls/useDialogFocus';
@@ -15,6 +16,7 @@ export function Modal({
   children: ReactNode;
   onClose: () => void;
 }) {
+  const t = useTranslation();
   const ref = useDialogFocus(onClose, fallbackFocusSelector);
   return (
     <div
@@ -32,7 +34,12 @@ export function Modal({
       >
         <div className="modal-heading">
           <h2>{title}</h2>
-          <button type="button" className="icon-button" aria-label="Close dialog" onClick={onClose}>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t('Close dialog')}
+            onClick={onClose}
+          >
             <X size={18} />
           </button>
         </div>

@@ -1,7 +1,21 @@
+import { isFiatMovement, isBtcCredit } from './tradeKinds';
+import {
+  fifoYearStatus,
+  periodGain,
+  section23Limit,
+  section23Result,
+  uncoveredBooking,
+  type FifoYear,
+  type TaxSlice,
+} from './germanFifo';
+import { germanDate } from './lots';
+import { linkedFeeBookings } from './pooledFifo';
 import { unknownWalletName } from '../Annotations/ownWallets';
 import type { ProvenanceResult } from '../Provenance/provenance';
 import type { Workspace } from '../workspace';
 import { counterpartyLabel, type LedgerRow } from './ledger';
+import type { FiatAmountSource } from './tradeRecords';
+import type { FifoStep, FifoTrace } from './fifoSteps';
 
 /**
  * Plain-text exports of the ledger. Every file is unencrypted; the UI says so before saving.
@@ -9,6 +23,7 @@ import { counterpartyLabel, type LedgerRow } from './ledger';
  */
 
 export interface TradeNames {
+  location: (pool: string) => string;
   holder: (row: LedgerRow) => string;
   counterparty: (id: string | undefined) => string;
   paymentAccount: (id: string | undefined) => string;
@@ -31,6 +46,8 @@ export function tradeNames(
   const wallet = (id: string) =>
     wallets.get(id) ?? unknownWalletName(workspace.annotations.ownWallets, id) ?? 'Wallet';
   return {
+    location: (pool) =>
+      pool.startsWith('wallet:') ? wallet(pool.slice(7)) : (accounts.get(pool.slice(8)) ?? pool),
     holder: (row) =>
       row.accountId ? (accounts.get(row.accountId) ?? '') : row.walletIds.map(wallet).join(', '),
     counterparty: (id) => counterpartyLabel(workspace, id) ?? '',
@@ -65,7 +82,6 @@ const isoTime = (row: LedgerRow) =>
 
 const ISSUE_NAMES: Record<LedgerRow['issues'][number], string> = {
   link: 'link',
-  account: 'account',
   kind: 'type',
   sats: 'amount',
   date: 'date',
@@ -96,7 +112,19 @@ export const LEDGER_CSV_COLUMNS = [
   'evidence_sha256',
   'note',
   'needs_information',
+  'credit_basis_eur',
+  'trade_id',
+  'paired_transfer_id',
+  'transfer_match',
 ] as const;
+
+/** A fee recorded in fiat, in its own currency (which may differ from the trade's). */
+export function fiatFee(row: LedgerRow) {
+  const { feeAmount, feeCurrency } = row.trade;
+  return feeAmount === undefined || !feeCurrency || feeCurrency === 'BTC'
+    ? undefined
+    : { amount: feeAmount, currency: feeCurrency };
+}
 
 /** Every column of the ledger table; the payment account by name, never its IBAN digits. */
 export function exportLedgerCsv(rows: readonly LedgerRow[], names: TradeNames): string {
@@ -108,8 +136,8 @@ export function exportLedgerCsv(rows: readonly LedgerRow[], names: TradeNames): 
       row.sats === undefined ? '' : satsToBtc(row.sats),
       money(row.fiatAmount),
       row.fiatAmount === undefined ? '' : row.fiatCurrency,
-      row.feeSats !== undefined ? satsToBtc(row.feeSats) : money(row.feeFiat),
-      row.feeSats !== undefined ? 'BTC' : row.feeFiat !== undefined ? row.fiatCurrency : '',
+      row.feeSats !== undefined ? satsToBtc(row.feeSats) : money(fiatFee(row)?.amount),
+      row.feeSats !== undefined ? 'BTC' : (fiatFee(row)?.currency ?? ''),
       money(row.price),
       row.premiumPercent === undefined ? '' : row.premiumPercent.toFixed(2),
       money(row.premiumFiat),
@@ -125,6 +153,10 @@ export function exportLedgerCsv(rows: readonly LedgerRow[], names: TradeNames): 
       (row.trade.evidence ?? []).map((entry) => entry.sha256).join(' '),
       row.trade.note ?? '',
       row.issues.map((issue) => ISSUE_NAMES[issue]).join(' '),
+      money(row.trade.creditBasisEur),
+      row.id,
+      row.transferPeerId,
+      row.transferPeerId && (row.trade.pairedTransferId ? 'confirmed' : 'automatic'),
     ]),
   ]);
 }
@@ -152,27 +184,67 @@ export const KASSIBER_COLUMNS = [
 ] as const;
 
 const exportable = (row: LedgerRow) =>
-  !!row.kind && row.time !== undefined && (row.kind === 'fee' || row.sats !== undefined);
+  !!row.kind &&
+  !isFiatMovement(row.kind) &&
+  !isBtcCredit(row.kind) &&
+  row.time !== undefined &&
+  (row.kind === 'fee' || row.sats !== undefined);
 
-/** Kassiber generic import: one row per dated trade with a BTC amount. */
-export function exportKassiberCsv(rows: readonly LedgerRow[], names: TradeNames): string {
+/** A fee charged in fiat, as `12.50 EUR`; undefined for a BTC fee or none. */
+const fiatFeeText = (row: LedgerRow) => {
+  const { feeAmount, feeCurrency } = row.trade;
+  return feeAmount !== undefined && feeCurrency && feeCurrency !== 'BTC'
+    ? `${money(feeAmount)} ${feeCurrency}`
+    : undefined;
+};
+
+/**
+ * Kassiber generic import: one row per dated trade with a BTC amount. Its columns take a fee in
+ * BTC only, so a fee booking charged only in fiat is left out, and fiat fees are not added to
+ * `fiat_value`: a trade's description names its own fiat fee and those of the fee bookings tied
+ * to it (`linkedFeeBookings` over `allRows`, the whole ledger in `fifoInputRows` order).
+ */
+export function exportKassiberCsv(
+  rows: readonly LedgerRow[],
+  names: TradeNames,
+  allRows: readonly LedgerRow[] = rows,
+): string {
+  const linked = linkedFeeBookings(allRows);
+  const fiatFees = new Map<string, string[]>();
+  for (const row of allRows) {
+    const owner = row.kind === 'fee' ? linked.get(row.id) : undefined;
+    const text = owner && fiatFeeText(row);
+    if (!owner || !text) continue;
+    const list = fiatFees.get(owner);
+    if (list) list.push(text);
+    else fiatFees.set(owner, [text]);
+  }
+  const feeNote = (row: LedgerRow) => {
+    const own = row.kind === 'fee' && linked.has(row.id) ? undefined : fiatFeeText(row);
+    const fees = [...(own ? [own] : []), ...(fiatFees.get(row.id) ?? [])];
+    return fees.length ? 'Fiat fee not in fiat_value: ' + fees.join('; ') : '';
+  };
   return csv([
     KASSIBER_COLUMNS,
-    ...rows.filter(exportable).map((row) => [
-      isoTime(row),
-      row.trade.txid ?? '',
-      row.id,
-      row.kind === 'buy' || row.kind === 'deposit' ? 'in' : 'out',
-      'BTC',
-      satsToBtc(row.kind === 'fee' ? 0 : row.sats!),
-      row.feeSats !== undefined ? satsToBtc(row.feeSats) : '',
-      row.fiatCurrency === 'EUR' ? money(row.price ?? row.marketPrice) : '',
-      row.fiatCurrency === 'EUR' ? money(row.fiatAmount) : '',
-      // A fee row has no Kassiber kind; its BTC fee is in the fee column.
-      row.kind === 'fee' ? '' : row.kind,
-      [row.trade.method, row.trade.externalRef, row.trade.note].filter(Boolean).join(' · '),
-      names.counterparty(row.counterpartyId),
-    ]),
+    ...rows
+      .filter((row) => exportable(row) && (row.kind !== 'fee' || !!row.feeSats))
+      .map((row) => [
+        isoTime(row),
+        row.trade.txid ?? '',
+        row.id,
+        row.kind === 'buy' || row.kind === 'deposit' ? 'in' : 'out',
+        'BTC',
+        satsToBtc(row.kind === 'fee' ? 0 : row.sats!),
+        row.feeSats !== undefined ? satsToBtc(row.feeSats) : '',
+        row.fiatCurrency === 'EUR' ? money(row.price ?? row.marketPrice) : '',
+        row.fiatCurrency === 'EUR' ? money(row.fiatAmount) : '',
+        // A fee row has no Kassiber kind; its BTC fee is in the fee column.
+        row.kind === 'fee' ? '' : row.kind,
+        [row.trade.method, row.trade.externalRef, row.trade.note, feeNote(row)]
+          .filter(Boolean)
+          .join(' · '),
+        names.counterparty(row.counterpartyId),
+      ]),
   ]);
 }
 
@@ -235,12 +307,22 @@ const DALI_HOLDER = 'me';
 export function exportDaliRp2(
   rows: readonly LedgerRow[],
   names: TradeNames,
+  allRows: readonly LedgerRow[] = rows,
 ): { in: string; out: string; intra: string } {
   const input: (string | number)[][] = [];
   const output: (string | number)[][] = [];
   const intra: (string | number)[][] = [];
   const wallets = (row: LedgerRow) => names.holder({ ...row, accountId: undefined }) || 'Wallets';
-  for (const row of rows.filter(exportable)) {
+  const rowsById = new Map(allRows.map((row) => [row.id, row]));
+  const exportedPairs = new Set<string>();
+  for (const selected of rows.filter(exportable)) {
+    const peer = selected.transferPeerId ? rowsById.get(selected.transferPeerId) : undefined;
+    const row = selected.kind === 'deposit' && peer ? peer : selected;
+    const deposit = selected.kind === 'deposit' ? selected : peer;
+    if (selected.transferPeerId) {
+      if (!peer || exportedPairs.has(row.id)) continue;
+      exportedPairs.add(row.id);
+    }
     const eur = row.fiatCurrency === 'EUR';
     const spot =
       eur && (row.marketPrice ?? row.price) !== undefined
@@ -291,7 +373,7 @@ export function exportDaliRp2(
         'BTC',
         withdrawal ? account : wallets(row),
         DALI_HOLDER,
-        withdrawal ? wallets(row) : account,
+        peer && deposit ? names.account(deposit.accountId) : withdrawal ? wallets(row) : account,
         DALI_HOLDER,
         spot,
         satsToBtc(row.sats! + fee),
@@ -349,4 +431,467 @@ export function exportBip329Rates(
       records.map((record) => JSON.stringify(record)).join('\n') + (records.length ? '\n' : ''),
     recordCount: records.length,
   };
+}
+
+/** What a FIFO year export states beyond the calculation. */
+export interface FifoYearExportOptions {
+  /** Bookings whose cost 0 the user accepted (`uncoveredSales` with `acknowledged`). */
+  acknowledged?: ReadonlySet<string>;
+  /** Names a sale's place (`account:<id>` or `wallet:<id>`, as `TradeNames.location`);
+   * without it the place's key is written. */
+  location?: (place: string) => string;
+  /** The app version that made the export. */
+  appVersion?: string;
+  /** The price source, by name, for the method block. */
+  priceSource?: string;
+}
+
+const UNCOVERED_ACCEPTED = 'Cost 0 accepted by user';
+const UNCOVERED_AWAITING = 'Cost 0 assumed: awaiting answer';
+
+/** How the figures were calculated, for the method block of the FIFO export of `years`. */
+function methodRows(years: readonly number[], options: FifoYearExportOptions): [string, string][] {
+  const limits = years
+    .map((year) => `EUR ${section23Limit(year).toLocaleString('en')} for ${year}`)
+    .join(', ');
+  return [
+    [
+      'Pool',
+      'One FIFO pool across all exchanges and wallets (deliberately not per wallet as in BMF letter of 06.03.2025, Rz. 61).',
+    ],
+    [
+      'Trades',
+      "Only buys and sells from imported files count, plus purchases entered to answer a 'sold more than bought' question.",
+    ],
+    [
+      'Holding period',
+      'One year by German calendar day (Europe/Berlin), §§187(1), 188(2) and (3) BGB with §108 AO: the day of acquisition is not counted; a sale from the day after the first anniversary is held over one year.',
+    ],
+    [
+      'Price source',
+      (options.priceSource ? options.priceSource + ': ' : '') +
+        "A booking with a recorded time is valued at the price interpolated linearly between the neighbouring price points. A booking with a date only is valued at the average of its German day (Europe/Berlin) when that day has at least 12 price points, otherwise at the price interpolated at the day's midday. After the newest price point its price is carried forward for up to one and a half times the spacing of the last points (at least one and a half days); a later booking has no market price.",
+    ],
+    [
+      'Fees',
+      "Fees count only as part of a buy or sale: added to the purchase cost, deducted from the sale proceeds. A fee paid in BTC also disposes of those sats at the trade's rate. A separately booked fee tied to a trade counts like a fee on it; any other fee booking is left out. A BTC fee of a BTC credit counts as withheld from the credited amount.",
+    ],
+    [
+      'Transfers',
+      "Deposits and withdrawals between own wallets and accounts are no disposals. A withdrawal's BTC network fee leaves the pool without proceeds and without a disposal.",
+    ],
+    [
+      'Sent to someone else',
+      "Withdrawals marked 'sent to someone else' are counted as disposals at market price, gifts included (owner's reporting convention; a gift can produce a gain or a loss).",
+    ],
+    [
+      'Cost 0',
+      'BTC sold beyond the recorded purchases counts at cost 0, held within one year: provisional until the user enters the purchase or accepts cost 0.',
+    ],
+    [
+      'Missing EUR values',
+      'A buy, sale or BTC credit without a EUR value is valued at the market price: provisional until the user confirms it or enters the amount.',
+    ],
+    [
+      'Freigrenze',
+      `Freigrenze, not a tax-free allowance; per person; covers all private disposals (${limits}: below it no gain is taxable, from it the whole gain).`,
+    ],
+    ...(options.appVersion ? [['App version', options.appVersion] as [string, string]] : []),
+  ];
+}
+
+type Cell = string | number | undefined;
+
+const FIFO_YEAR_COLUMNS = [
+  'tax_year',
+  'sale_id',
+  'sale_date_berlin',
+  'wallet_or_account',
+  'purchase_id',
+  'purchase_date_berlin',
+  'sats',
+  'holding_period',
+  'proceeds_eur',
+  'cost_eur',
+  'gain_eur',
+  'review',
+  'movement',
+  'fee_of',
+] as const;
+
+/** Every line has the slice columns; the movement and the trade of a fee close each line. */
+const line = (cells: Cell[]): Cell[] => [
+  ...cells,
+  ...Array<Cell>(FIFO_YEAR_COLUMNS.length - 2 - cells.length).fill(''),
+  '',
+  '',
+];
+
+/** The method block, its lines keyed by `taxYear` (empty for several years). */
+const methodLines = (years: readonly number[], options: FifoYearExportOptions, taxYear: Cell) =>
+  methodRows(years, options).map(([topic, text]) =>
+    line([taxYear, '', '', '', '', '', '', 'Method: ' + topic, '', '', '', text]),
+  );
+
+/** One tax year's lines: its slices and left-out bookings, then its summary (period
+ * subtotals, the §23 result when `otherGain` is given, and the status). */
+function fifoYearLines(
+  report: FifoYear,
+  otherGain: number | undefined,
+  marketPriced: ReadonlySet<string>,
+  sources: ReadonlyMap<string, FiatAmountSource>,
+  options: FifoYearExportOptions,
+): { details: Cell[][]; summary: Cell[][] } {
+  const acknowledged = options.acknowledged ?? new Set<string>();
+  const status = fifoYearStatus(report, marketPriced, acknowledged);
+  const place = (s: TaxSlice) =>
+    (s.places ?? []).map(options.location ?? ((key) => key)).join(', ');
+  // A booking still valued at the market price has no answer that counts (a credit's answer
+  // for another gross amount, for example), so a stored source describes no figure here.
+  const sourceNote = (side: string, id: string | undefined) => {
+    const source = id && !marketPriced.has(id) ? sources.get(id) : undefined;
+    return !source
+      ? ''
+      : side + (source === 'market-price' ? ' market price confirmed' : ' EUR value entered');
+  };
+  const sliceReview = (s: FifoYear['slices'][number]) =>
+    [
+      s.gain === undefined || s.period === 'Unknown' ? 'Unresolved' : '',
+      s.assumedZeroCost
+        ? acknowledged.has(uncoveredBooking(s.sale))
+          ? UNCOVERED_ACCEPTED
+          : UNCOVERED_AWAITING
+        : '',
+      marketPriced.has(s.sale) ||
+      (!!s.feeOf && marketPriced.has(s.feeOf)) ||
+      (!!s.acquisition && marketPriced.has(s.acquisition))
+        ? 'Market price used'
+        : '',
+      sourceNote('Sale:', s.feeOf ?? s.sale),
+      sourceNote('Purchase:', s.acquisition),
+    ]
+      .filter(Boolean)
+      .join('; ');
+  const result = otherGain === undefined ? undefined : section23Result(report, otherGain);
+  const assessment = result?.taxable;
+  const state = status.incomplete
+    ? 'Incomplete'
+    : status.provisional
+      ? 'Provisional'
+      : 'Calculated';
+  const details: Cell[][] = [
+    ...report.slices.map((s) => [
+      report.year,
+      s.sale,
+      s.sold,
+      place(s),
+      s.acquisition,
+      s.acquired,
+      s.sats,
+      s.period,
+      s.proceeds,
+      s.cost,
+      s.gain,
+      sliceReview(s),
+      s.movement ?? '',
+      s.feeOf ?? '',
+    ]),
+    ...report.review.map((r) =>
+      line([report.year, r.id, r.at && germanDate(r.at), '', '', '', '', '', '', '', '', r.reason]),
+    ),
+  ];
+  const summary: Cell[][] = [
+    ...(['Within one year', 'Over one year'] as const).map((period) => {
+      const subtotal = periodGain(report, period);
+      const periodState =
+        subtotal.sats === 0
+          ? 'No matched disposals'
+          : subtotal.gain === undefined
+            ? 'Gain unknown'
+            : state;
+      return line([
+        report.year,
+        '',
+        '',
+        '',
+        '',
+        '',
+        subtotal.sats,
+        'Known ' + period.toLowerCase(),
+        '',
+        '',
+        subtotal.gain,
+        subtotal.partial ? periodState + ' (partial report)' : periodState,
+      ]);
+    }),
+    ...(assessment === undefined
+      ? []
+      : [
+          line([
+            report.year,
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            'Other net §23 gains or losses',
+            '',
+            '',
+            otherGain,
+          ]),
+          line([
+            report.year,
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            'Gain after Freigrenze, before loss carryovers',
+            '',
+            '',
+            assessment,
+            status.provisional ? 'Provisional' : '',
+          ]),
+          ...(result!.loss < 0
+            ? [
+                line([
+                  report.year,
+                  '',
+                  '',
+                  '',
+                  '',
+                  '',
+                  '',
+                  'Net §23 loss',
+                  '',
+                  '',
+                  result!.loss,
+                  'Not taxable; can be carried back or forward against §23 gains of other years (§23 Abs. 3 S. 7 and 8, §10d EStG)',
+                ]),
+              ]
+            : []),
+        ]),
+    line([
+      report.year,
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      'Status',
+      '',
+      '',
+      '',
+      [
+        state,
+        report.review.length ? `${report.review.length} bookings left out` : '',
+        report.unresolvedSats ? `${report.unresolvedSats} sats without a gain` : '',
+        status.marketPricedSlices
+          ? `${status.marketPricedSlices} slices at a market price awaiting confirmation`
+          : '',
+        status.awaitingZeroCostSats
+          ? `${status.awaitingZeroCostSats} sats at cost 0 awaiting an answer`
+          : '',
+        status.acceptedZeroCostSats
+          ? `${status.acceptedZeroCostSats} sats at cost 0 accepted by user`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('; '),
+    ]),
+  ];
+  return { details, summary };
+}
+
+/** Includes incomplete slices and omitted records so a partial report stays partial when shared.
+ * The review column also names the assumptions behind a figure: cost 0 for BTC without a
+ * matching purchase, accepted by the user (`options.acknowledged`) or awaiting an answer, a
+ * market price used for a booking without a EUR value (`marketPriced`, the IDs of
+ * `computePooledFifo`; a BTC fee follows its trade), and the source of a EUR value the user
+ * answered (`sources`, by trade ID). Each slice names its movement and, for a BTC fee, the
+ * trade it belongs to. While bookings are left out or sats unresolved the status is
+ * `Incomplete`; else while a market price or a cost 0 awaits an answer, `Provisional`. A
+ * method block closes the file. */
+export function exportFifoYear(
+  report: FifoYear,
+  otherGain?: number,
+  marketPriced: ReadonlySet<string> = new Set(),
+  sources: ReadonlyMap<string, FiatAmountSource> = new Map(),
+  options: FifoYearExportOptions = {},
+) {
+  const { details, summary } = fifoYearLines(report, otherGain, marketPriced, sources, options);
+  return csv([
+    FIFO_YEAR_COLUMNS,
+    ...details,
+    ...summary,
+    ...methodLines([report.year], options, report.year),
+  ]);
+}
+
+/** Every tax year in one file, with the columns and figures of `exportFifoYear`: the slices
+ * and left-out bookings of each year from the earliest, then each year's summary keyed by its
+ * `tax_year`, then the method block once, its lines without a year. `otherGain` gives a year's
+ * other net §23 gains or losses, as `exportFifoYear` takes them. */
+export function exportFifoAllYears(
+  reports: readonly FifoYear[],
+  otherGain: (year: number) => number | undefined = () => undefined,
+  marketPriced: ReadonlySet<string> = new Set(),
+  sources: ReadonlyMap<string, FiatAmountSource> = new Map(),
+  options: FifoYearExportOptions = {},
+) {
+  const years = [...reports].sort((a, b) => a.year - b.year);
+  const lines = years.map((report) =>
+    fifoYearLines(report, otherGain(report.year), marketPriced, sources, options),
+  );
+  return csv([
+    FIFO_YEAR_COLUMNS,
+    ...lines.flatMap((year) => year.details),
+    ...lines.flatMap((year) => year.summary),
+    ...methodLines(
+      years.map((report) => report.year),
+      options,
+      '',
+    ),
+  ]);
+}
+
+/** EUR as a number with cents, so a negative value is not taken for a formula. */
+const amount = (value: number | undefined) =>
+  value === undefined ? undefined : Math.round(value * 100) / 100;
+
+const MARKET_PRICE_UNCONFIRMED = 'market-price-unconfirmed';
+
+/** German FIFO step by step: one line per acquisition, per lot a disposal used and per lot a
+ * network fee used (no disposal), plus one for a network fee's sats no lot was left for, each
+ * with the pool after its step and, for a BTC fee, the trade it belongs to. `place` names the
+ * account or wallet of a step. A lot valued at an unconfirmed market price is flagged on its
+ * line, and on every line of a disposal using it. Cost 0 for BTC without a matching purchase
+ * is marked accepted when its booking is in `acknowledged`, else awaiting an answer. */
+export function exportFifoSteps(
+  trace: Pick<FifoTrace, 'steps' | 'totalsAfter'>,
+  steps: readonly FifoStep[] = trace.steps,
+  place: (step: FifoStep) => string = () => '',
+  acknowledged: ReadonlySet<string> = new Set(),
+) {
+  const lines: (string | number | undefined)[][] = [];
+  for (const step of steps) {
+    const pool = trace.totalsAfter(step.index);
+    const head = [
+      step.index + 1,
+      step.day,
+      step.at,
+      step.movement,
+      step.tradeId,
+      place(step),
+      step.importer,
+      step.sats,
+      amount(step.eur),
+      amount(step.eurPerBtc),
+      step.eurSource,
+      amount(step.feeEur),
+    ];
+    const after = [pool.sats, amount(pool.knownCost), pool.knownSats];
+    const feeOf = step.feeOf ?? '';
+    const unconfirmed = (flag: boolean | undefined) => (flag ? MARKET_PRICE_UNCONFIRMED : '');
+    if (step.lot)
+      lines.push([
+        ...head,
+        step.lot.number,
+        step.lot.acquiredDay,
+        step.lot.sats,
+        amount(step.lot.cost),
+        '',
+        '',
+        '',
+        '',
+        step.lot.taxFreeFrom,
+        '',
+        ...after,
+        unconfirmed(step.lot.marketPriced),
+        '',
+        feeOf,
+      ]);
+    for (const slice of step.disposal?.slices ?? [])
+      lines.push([
+        ...head,
+        slice.lot?.number,
+        slice.lot?.acquiredDay,
+        slice.sats,
+        amount(slice.cost),
+        amount(slice.proceeds),
+        amount(slice.gain),
+        slice.heldDays,
+        slice.period,
+        slice.lot?.taxFreeFrom,
+        slice.assumedZeroCost
+          ? acknowledged.has(uncoveredBooking(step.id))
+            ? UNCOVERED_ACCEPTED
+            : UNCOVERED_AWAITING
+          : '',
+        ...after,
+        unconfirmed(slice.lot?.marketPriced),
+        unconfirmed(step.disposal?.marketPriced),
+        feeOf,
+      ]);
+    const outflow = step.outflow;
+    if (outflow) {
+      const review = 'Network fee: leaves the pool, no disposal';
+      // A line per lot used, and one for the sats no lot was left for.
+      const used = [...outflow.slices, ...(outflow.uncoveredSats > 0 ? [undefined] : [])];
+      for (const slice of used)
+        lines.push([
+          ...head,
+          slice?.lot.number,
+          slice?.lot.acquiredDay,
+          slice?.sats ?? outflow.uncoveredSats,
+          amount(slice?.cost),
+          '',
+          '',
+          '',
+          'No disposal',
+          '',
+          slice ? review : review + '; no lot left',
+          ...after,
+          unconfirmed(slice?.lot.marketPriced),
+          '',
+          feeOf,
+        ]);
+    }
+  }
+  return csv([
+    [
+      'step',
+      'date_berlin',
+      'recorded_time',
+      'kind',
+      'trade_id',
+      'wallet_or_account',
+      'importer',
+      'sats',
+      'eur',
+      'eur_per_btc',
+      'eur_source',
+      'fees_eur',
+      'lot',
+      'lot_acquired_berlin',
+      'lot_sats',
+      'cost_eur',
+      'proceeds_eur',
+      'gain_eur',
+      'held_days',
+      'holding_period',
+      'tax_free_from',
+      'review',
+      'pool_sats_after',
+      'pool_known_cost_eur_after',
+      'pool_known_cost_sats_after',
+      'lot_cost_source',
+      'disposal_cost_source',
+      'fee_of',
+    ],
+    ...lines,
+  ]);
 }

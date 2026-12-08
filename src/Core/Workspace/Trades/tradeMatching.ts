@@ -1,3 +1,4 @@
+import { isFiatMovement, isBtcCredit } from './tradeKinds';
 import { outputAddress } from '../../Bitcoin';
 import type { ProvenanceResult } from '../Provenance/provenance';
 import type { Workspace } from '../workspace';
@@ -34,7 +35,8 @@ export function suggestTradeMatches(
   row: LedgerRow,
   limit = 8,
 ): TradeMatch[] {
-  if (!row.kind || row.kind === 'fee') return [];
+  if (!row.kind || isFiatMovement(row.kind) || isBtcCredit(row.kind) || row.kind === 'fee')
+    return [];
   const incoming = row.kind === 'buy' || row.kind === 'withdrawal';
   // Transactions another trade already uses the same way are left out.
   const taken = new Set(

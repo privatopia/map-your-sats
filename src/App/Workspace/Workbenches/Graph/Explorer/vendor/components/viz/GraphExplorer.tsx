@@ -5,10 +5,20 @@
 // heat map, Boltzmann or automatic change marking. Keyboard shortcuts are scoped to the explorer
 // element instead of the window. Provenance styling arrives through `styleProvider`. The host can
 // centre a node (`centerRequest`), add sidebar actions (`sidebarActions`) and choose whether the
-// legend starts open. The timeline is the only layout (upstream's depth and time columns are
-// gone), and hover only follows real pointer movement.
-import { useRef, useEffect, useCallback, useMemo, useState, type ReactNode } from 'react';
+// legend starts open. Timeline and Compact share graph state and expansion history.
+import { compactTransfers } from '../../../compactTransfers';
+import { BoardSelection, useSelectionSubjects } from '../../../boardSelection';
+import {
+  useContext,
+  useRef,
+  useEffect,
+  useCallback,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from '../../lib/i18n';
+import { useTranslation as useAppTranslation } from '../../../../../../../i18n';
 import { useChartTooltip } from './shared/ChartTooltip';
 import { useFullscreen } from '../../hooks/useFullscreen';
 import { useTheme } from '../../hooks/useTheme';
@@ -18,7 +28,9 @@ import { ConnectionPanel, CONNECTION_PANEL_INSET, SM_BREAKPOINT } from './graph/
 import { GraphSidebar } from './graph/GraphSidebar';
 import { MAX_ZOOM, MIN_ZOOM } from './graph/constants';
 import {
+  type Box,
   computeFitView,
+  computeNewestFitView,
   computeAutoFitView,
   computeTimelineFitView,
   computeTimelineOpeningView,
@@ -38,13 +50,15 @@ import { TIMELINE_HEADER_H } from './graph/TimelineAxis';
 import { EMPTY_HEAT_MAP } from '../../analysisStubs';
 import type { GraphExpansion, TooltipData, NodeFilter, ViewTransform } from './graph/types';
 import type { GraphAnnotation } from '../../lib/graph/annotation-types';
-import type { GraphStyleProvider } from '../../../explorerContract';
+import type { CompactRecords, GraphStyleProvider } from '../../../explorerContract';
 
 export interface GraphExplorerProps {
   /** The expandable graph (state + expand/collapse/undo/reset/auto-trace actions). */
   graph: GraphExpansion;
   /** Injected provenance styling. */
   styleProvider?: GraphStyleProvider;
+  compactRecords?: CompactRecords;
+  onOpenBooking?: (id: string) => void;
   /** Address check for Find connection. */
   isAddress: AddressValidator;
   /** Called when the user opens a transaction node. */
@@ -61,6 +75,8 @@ export interface GraphExplorerProps {
   onAttention?: (txid: string) => void;
   /** Whether the legend starts open. */
   legendOpen?: boolean;
+  initialCompact?: boolean;
+  onLayoutChange?: (compact: boolean) => void;
   /** Called when the user opens or closes the legend. */
   onLegendOpenChange?: (open: boolean) => void;
   /** Amount text for edges, chips, open ends and lane balances; sats by default. */
@@ -98,6 +114,10 @@ export function GraphExplorer(props: GraphExplorerProps) {
     sidebarActions,
     sidebarPanel,
     onAttention,
+    compactRecords: savedRecords,
+    onOpenBooking,
+    initialCompact = false,
+    onLayoutChange,
     legendOpen = false,
     onLegendOpenChange,
     formatAmount,
@@ -105,6 +125,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
     className,
   } = props;
   const { t } = useTranslation();
+  const appT = useAppTranslation();
   // SVG colours resolve from module palettes when drawn; remount the drawing on a theme or
   // accent change so memoized marks pick up the new values.
   const { theme, accentTheme } = useTheme();
@@ -153,7 +174,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
     nodePositionsRef,
     containerDimsRef,
     timelineBoundsRef,
-  } = useGraphExplorerState(hasProvenance ? 'provenance' : 'default');
+  } = useGraphExplorerState(hasProvenance ? 'provenance' : 'default', initialCompact);
 
   /** Moves the view without user input: any hover it leaves under the pointer is cleared. */
   const frame = useCallback(
@@ -185,12 +206,49 @@ export function GraphExplorer(props: GraphExplorerProps) {
     pickMode,
     highlightTxids,
     unbundledPairs,
-    selection,
+    selection: localSelection,
     hidden,
     isolate,
-    selectMode,
+    selectMode: localSelectMode,
     nodePositionOverrides: positionOverrides,
   } = state;
+  const shared = useContext(BoardSelection);
+  const compactRecords = useMemo(
+    () =>
+      savedRecords && state.compact
+        ? compactTransfers(savedRecords, graph.nodes, styleProvider)
+        : undefined,
+    [savedRecords, state.compact, graph.nodes, styleProvider],
+  );
+  const boardSubjects = useMemo(
+    () =>
+      new Set([
+        ...Array.from(graph.nodes.keys(), (id) => 'tx:' + id),
+        // Imported wallets can still be scan sources when membership is displayed on address cards.
+        ...(state.compact
+          ? (savedRecords?.nodes.flatMap((n) =>
+              n.kind === 'wallet' && n.reference ? [n.reference] : [],
+            ) ?? [])
+          : []),
+        ...(compactRecords?.nodes.flatMap((n) => (n.reference ? [n.reference] : [])) ?? []),
+      ]),
+    [graph.nodes, compactRecords, savedRecords, state.compact],
+  );
+  useSelectionSubjects(shared, boardSubjects);
+  const selection = useMemo(
+    () =>
+      shared
+        ? new Set(shared.ids.filter((id) => id.startsWith('tx:')).map((id) => id.slice(3)))
+        : localSelection,
+    [localSelection, shared],
+  );
+  const selectMode = shared?.mode ?? localSelectMode;
+  const clearSelection = () =>
+    shared ? shared.clear() : dispatch({ type: 'SET_SELECTION', txids: new Set() });
+  const toggleSelectMode = () =>
+    shared
+      ? shared.setMode(!selectMode)
+      : dispatch({ type: 'SET_SELECT_MODE', active: !selectMode });
   const provenanceEdges = hasProvenance && edgeMode === 'provenance';
 
   // Sidebar tx data
@@ -325,7 +383,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
   // While the desktop panel is open, framing leaves its width free on the right
   const panelOpen = !!connection;
   // The timeline's sticky header covers the top of the view: framing uses the area below it
-  const topInset = TIMELINE_HEADER_H;
+  const topInset = state.compact ? 0 : TIMELINE_HEADER_H;
   const fitDims = useCallback(() => {
     const d = containerDimsRef.current;
     const inset = panelOpen && window.innerWidth >= SM_BREAKPOINT ? CONNECTION_PANEL_INSET : 0;
@@ -370,7 +428,10 @@ export function GraphExplorer(props: GraphExplorerProps) {
       const cy = ch / 2;
       const gx = (cx - viewTransform.x) / viewTransform.scale;
       const gy = (cy - viewTransform.y) / viewTransform.scale;
-      const s = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, viewTransform.scale * factor));
+      const s = Math.min(
+        MAX_ZOOM,
+        Math.max(Math.min(viewTransform.scale, MIN_ZOOM), viewTransform.scale * factor),
+      );
       keepCenteredRef.current = null;
       frame({ x: cx - gx * s, y: cy - gy * s, scale: s });
     },
@@ -427,20 +488,18 @@ export function GraphExplorer(props: GraphExplorerProps) {
       dispatch({ type: 'SET_NODE_LABELS', labels: next });
     },
     // The roots and the open node are never hidden (the layout keeps them anyway)
-    onHide: () =>
-      dispatch({
-        type: 'HIDE_NODES',
-        txids: new Set(
-          selectedTxids.filter(
-            (txid) => !graph.rootTxids.has(txid) && txid !== graph.expandedNodeTxid,
-          ),
-        ),
-      }),
+    onHide: () => {
+      const txids = selectedTxids.filter(
+        (txid) => !graph.rootTxids.has(txid) && txid !== graph.expandedNodeTxid,
+      );
+      dispatch({ type: 'HIDE_NODES', txids: new Set(txids) });
+      shared?.remove(txids.map((txid) => 'tx:' + txid));
+    },
     onIsolate: (hops: 1 | 2) =>
       dispatch({ type: 'SET_ISOLATE', isolate: { txids: new Set(selectedTxids), hops } }),
     onRemove: () => {
       removeNodes(selectedTxids);
-      dispatch({ type: 'SET_SELECTION', txids: new Set() });
+      clearSelection();
     },
     onSelectAll: () =>
       dispatch({ type: 'SET_SELECTION', txids: new Set(nodePositionsRef.current.keys()) }),
@@ -454,16 +513,39 @@ export function GraphExplorer(props: GraphExplorerProps) {
   // Fit/auto-fit frame the boxes the canvas actually rendered (seeded and
   // dragged positions, expanded-node sizes), not a separately recomputed layout.
   // The timeline fits all of its lanes.
+  const recordBoundsRef = useRef<Box | undefined>(undefined);
+  const showRecords = useCallback(() => {
+    const bounds = recordBoundsRef.current;
+    if (!bounds) return;
+    const dims = fitDims();
+    const scale = Math.min(
+      1,
+      Math.max(1, dims.width - 36) / bounds.w,
+      Math.max(1, dims.height - 36) / bounds.h,
+    );
+    const left = Math.max(18, (dims.width - bounds.w * scale) / 2);
+    const top = Math.max(18, (dims.height - bounds.h * scale) / 2);
+    keepCenteredRef.current = null;
+    frame({ scale, x: left - bounds.x * scale, y: top - bounds.y * scale });
+  }, [fitDims, frame]);
   const handleFitView = useCallback(() => {
     const bounds = timelineBoundsRef.current;
     keepCenteredRef.current = null;
     const vt = belowHeader(
       bounds
         ? computeTimelineFitView(bounds, fitDims())
-        : computeFitView([...nodePositionsRef.current.values()], fitDims()),
+        : computeFitView(
+            [
+              ...nodePositionsRef.current.values(),
+              ...(recordBoundsRef.current ? [recordBoundsRef.current] : []),
+            ],
+            fitDims(),
+            undefined,
+            state.compact ? 0.001 : MIN_ZOOM,
+          ),
     );
     if (vt) frame(vt);
-  }, [frame, nodePositionsRef, fitDims, timelineBoundsRef, belowHeader]);
+  }, [frame, nodePositionsRef, fitDims, timelineBoundsRef, belowHeader, state.compact]);
 
   // ─── Centre on request ─────────────────────────────────
   // A request for a node that is not laid out yet waits for the next layout.
@@ -523,14 +605,51 @@ export function GraphExplorer(props: GraphExplorerProps) {
 
   // Auto-fit only when the set of visible nodes changes (load, expand, collapse,
   // new root) or a new canvas mounts; drags and manual pan/zoom are left alone.
+  const framedLanes = useRef(false);
   const fittedKeysRef = useRef<Set<string>>(new Set());
+  function chooseLayout(compact: boolean) {
+    if (compact === state.compact) return;
+    fittedKeysRef.current.clear();
+    framedLanes.current = false;
+    keepCenteredRef.current = null;
+    pendingCenterRef.current = null;
+    centeredSinceFrameRef.current = null;
+    dispatch({ type: 'SWITCH_LAYOUT' });
+    onLayoutChange?.(compact);
+  }
   const { rootTxid, rootTxids } = graph;
   const onLayoutComplete = useCallback(
     (info: Parameters<typeof handleLayoutComplete>[0]) => {
       handleLayoutComplete(info);
+      recordBoundsRef.current = info.recordBounds;
       // Batch actions only ever apply to what is on screen
       dispatch({ type: 'PRUNE_SELECTION', visible: info.nodePositions });
-      if (info.containerHeight <= 0 || info.nodePositions.size === 0) return;
+      if (info.containerHeight <= 0) return;
+      const resizing = pendingFrameRef.current;
+      if (!info.nodePositions.size) {
+        if ((!framedLanes.current || resizing) && info.recordBounds) {
+          pendingFrameRef.current = false;
+          // Open a record-only board on its complete footprint.
+          if (info.focusRecordBox) {
+            const box = info.focusRecordBox,
+              dims = fitDims();
+            frame({
+              scale: 1,
+              x: (dims.width - box.w) / 2 - box.x,
+              y: (dims.height - box.h) / 2 - box.y,
+            });
+          } else showRecords();
+          framedLanes.current = true;
+        }
+        if (!framedLanes.current && info.timelineBounds?.h) {
+          const vt = belowHeader(computeTimelineOpeningView(info.timelineBounds, [], fitDims()));
+          if (vt) {
+            framedLanes.current = true;
+            frame(vt);
+          }
+        }
+        return;
+      }
       const prev = fittedKeysRef.current;
       const keys = new Set(info.nodePositions.keys());
       const added = prev.size > 0 ? [...keys].filter((k) => !prev.has(k)) : [];
@@ -564,13 +683,17 @@ export function GraphExplorer(props: GraphExplorerProps) {
         const pos = nodePositionsRef.current;
         const focus = [rootTxid, ...rootTxids, ...added].flatMap((id) => pos.get(id) ?? []);
         const fitted = belowHeader(
-          opening && bounds
-            ? computeTimelineOpeningView(
-                bounds,
-                [...pos.values(), ...(info.timelineMarks ?? [])],
-                fitDims(),
-              )
-            : computeAutoFitView([...pos.values()], focus, fitDims()),
+          (opening || resizing) && info.recordBounds
+            ? computeFitView([...pos.values(), info.recordBounds], fitDims(), undefined, 0.001)
+            : opening && bounds
+              ? computeTimelineOpeningView(
+                  bounds,
+                  [...pos.values(), ...(info.timelineMarks ?? [])],
+                  fitDims(),
+                )
+              : opening
+                ? computeNewestFitView(focus, [...pos.values()], fitDims())
+                : computeAutoFitView([...pos.values()], focus, fitDims()),
         );
         // A pending or just applied centre request keeps the fitted zoom but centres its node
         const target = pendingCenter ?? centeredSinceFrameRef.current;
@@ -582,6 +705,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
       });
     },
     [
+      showRecords,
       handleLayoutComplete,
       rootTxid,
       rootTxids,
@@ -650,12 +774,12 @@ export function GraphExplorer(props: GraphExplorerProps) {
         closeConnection();
         return;
       }
-      if (selection.size > 0) {
-        dispatch({ type: 'SET_SELECTION', txids: new Set() });
+      if ((shared?.count ?? selection.size) > 0) {
+        clearSelection();
         return;
       }
       if (selectMode) {
-        dispatch({ type: 'SET_SELECT_MODE', active: false });
+        toggleSelectMode();
         return;
       }
     }
@@ -694,12 +818,40 @@ export function GraphExplorer(props: GraphExplorerProps) {
   // Any canvas click ends the highlight; in pick mode a node click sets To instead
   const clearHighlight = () => dispatch({ type: 'SET_HIGHLIGHT', txids: new Set() });
 
+  const [addressFilter, setAddressFilter] = useState('all');
+  const filtering = state.compact && addressFilter !== 'all';
+  const filteredGraphNodes = useMemo(() => new Map<string, never>(), []);
+  const visibleRecords = useMemo(() => {
+    if (!state.compact || !compactRecords) return undefined;
+    if (!filtering) return compactRecords;
+    return {
+      nodes: (savedRecords?.nodes ?? []).filter(
+        (n) =>
+          n.kind === 'address' &&
+          (addressFilter === 'questions' ? !!n.question : !!n.balanceAt && (n.sats ?? 0) > 0),
+      ),
+      links: [],
+    };
+  }, [state.compact, compactRecords, savedRecords, filtering, addressFilter]);
   const canvasProps = {
+    compactRecords: visibleRecords,
+    onSelectArea: (ids: readonly string[], add: boolean) => {
+      if (shared) shared.replace(add ? [...shared.ids, ...ids] : ids);
+      else
+        dispatch({
+          type: 'SET_SELECTION',
+          txids: new Set([
+            ...(add ? selection : []),
+            ...ids.filter((id) => id.startsWith('tx:')).map((id) => id.slice(3)),
+          ]),
+        });
+    },
+    onOpenBooking,
     onLaneActivate,
     minimapHost,
     followBlocked,
     nodeNotice,
-    nodes: graph.nodes,
+    nodes: filtering ? filteredGraphNodes : graph.nodes,
     rootTxid: graph.rootTxid,
     rootTxids: graph.rootTxids,
     loading: graph.loading,
@@ -761,6 +913,7 @@ export function GraphExplorer(props: GraphExplorerProps) {
     fingerprintMode,
     changeOutputs,
     onLayoutComplete,
+    compact: state.compact,
     nodePositionOverrides: positionOverrides,
     onNodePositionChange: handleNodePositionChange,
     annotations,
@@ -784,7 +937,8 @@ export function GraphExplorer(props: GraphExplorerProps) {
     // In pick mode a click (with or without a modifier) sets the connection's To
     onToggleSelect: pickMode
       ? undefined
-      : (txid: string) => dispatch({ type: 'TOGGLE_SELECTED', txid }),
+      : (txid: string) =>
+          shared ? shared.toggle('tx:' + txid) : dispatch({ type: 'TOGGLE_SELECTED', txid }),
   };
 
   const chips = (
@@ -800,7 +954,10 @@ export function GraphExplorer(props: GraphExplorerProps) {
     />
   );
 
-  const batchBar = selectedTxids.length > 0 && <BatchBar count={selectedTxids.length} {...batch} />;
+  const batchBar = selectedTxids.length > 0 &&
+    (!shared || shared.count === selectedTxids.length) && (
+      <BatchBar graphActionsOnly={!!shared} count={selectedTxids.length} {...batch} />
+    );
 
   const legend = (
     <GraphLegend
@@ -890,6 +1047,15 @@ export function GraphExplorer(props: GraphExplorerProps) {
     >
       <div className="cgx-explorer__top">
         <GraphToolbar
+          compact={state.compact}
+          onLayoutChange={chooseLayout}
+          onShowRecords={showRecords}
+          contextTransactions={
+            compactRecords?.focusRecord
+              ? compactRecords.nodes.filter((n) => n.kind === 'transaction').length
+              : undefined
+          }
+          recordCount={state.compact ? boardSubjects.size - graph.nodes.size : undefined}
           nodeCount={graph.nodeCount}
           maxNodes={graph.maxNodes}
           hiddenCount={hiddenCount}
@@ -913,9 +1079,87 @@ export function GraphExplorer(props: GraphExplorerProps) {
           }
           findConnectionOpen={!!connection}
           selectMode={selectMode}
-          onToggleSelectMode={() => dispatch({ type: 'SET_SELECT_MODE', active: !selectMode })}
+          onToggleSelectMode={toggleSelectMode}
           onExportLabels={exportLabels}
         />
+        {state.compact && !compactRecords?.focusRecord && !!compactRecords?.nodes.length && (
+          <label>
+            {t('graph.recordFilter.show', { defaultValue: 'Show' })}{' '}
+            <select
+              aria-label={t('graph.recordFilter', { defaultValue: 'Filter Compact records' })}
+              value={addressFilter}
+              onChange={(e) => {
+                pendingFrameRef.current = true;
+                setAddressFilter(e.target.value);
+              }}
+            >
+              <option value="all">
+                {t('graph.recordFilter.all', { defaultValue: 'All records' })}
+              </option>
+              <option value="questions">
+                {t('graph.recordFilter.questions', {
+                  defaultValue: 'Addresses with open questions',
+                })}
+              </option>
+              <option value="funded">
+                {t('graph.recordFilter.funded', {
+                  defaultValue: 'Addresses with BTC at last check',
+                })}
+              </option>
+            </select>
+          </label>
+        )}
+        {state.compact &&
+          visibleRecords?.nodes.some((node) => (node.mine && node.color) || node.unconfirmed) && (
+            <span className="cgx-ownership-key" aria-label={appT('Address ownership colors')}>
+              {visibleRecords.nodes.some((node) => node.mine && node.color) && (
+                <span data-key="wallet">{appT('In an imported wallet')}</span>
+              )}
+              {visibleRecords.nodes.some((node) => node.unconfirmed) && (
+                <span data-key="unconfirmed">{appT('Not confirmed as yours')}</span>
+              )}
+            </span>
+          )}
+        {visibleRecords?.links.some((link) => link.path === 'chain') && (
+          <span>
+            {t('graph.recordKey.chain', {
+              defaultValue: 'Solid arrow · observed spending path',
+            })}
+          </span>
+        )}
+        {visibleRecords?.links.some((link) => link.path === 'statement') && (
+          <span>
+            {t('graph.recordKey.statement', { defaultValue: 'Dashed arrow · paired statements' })}
+          </span>
+        )}
+        {state.compact &&
+          !compactRecords?.focusRecord &&
+          !filtering &&
+          !!compactRecords?.links.length && (
+            <span className="cgx-record-key">
+              {t('graph.recordKey.link', { defaultValue: 'Workspace record link' })}
+            </span>
+          )}
+        {shared && selectMode && (
+          <button
+            type="button"
+            className="cgx-btn"
+            onClick={() =>
+              shared.replace([
+                ...(filtering
+                  ? []
+                  : Array.from(nodePositionsRef.current.keys(), (id) => 'tx:' + id)),
+                ...(state.compact
+                  ? ((filtering ? visibleRecords : compactRecords)?.nodes.flatMap((n) =>
+                      n.reference ? [n.reference] : [],
+                    ) ?? [])
+                  : []),
+              ])
+            }
+          >
+            {t('graph.selectAllOnBoard', { defaultValue: 'Select all on board' })}
+          </button>
+        )}
         {chips}
       </div>
       <GraphViewport
@@ -925,13 +1169,32 @@ export function GraphExplorer(props: GraphExplorerProps) {
         onViewTransformChange={setViewTransform}
         scrollRef={scrollRef}
         dock={
-          <div className={`cgx-legend-dock${legendShown ? ' is-open' : ''}`}>
-            {legend}
-            <div ref={setMinimapHost} className="cgx-minimap-slot" />
-          </div>
+          (!state.compact || graph.nodeCount > 0 || !compactRecords?.nodes.length) && (
+            <div className={`cgx-legend-dock${legendShown ? ' is-open' : ''}`}>
+              {legend}
+              <div ref={setMinimapHost} className="cgx-minimap-slot" />
+            </div>
+          )
         }
         legend={
           <>
+            {state.compact && graph.nodeCount === 0 && !compactRecords?.nodes.length && (
+              <p className="cgx-compact-empty" role="status">
+                {t('graphExplorer.compactEmpty', {
+                  defaultValue:
+                    'Look up a transaction or address to see its connections in Compact.',
+                })}
+              </p>
+            )}
+            {filtering && !visibleRecords?.nodes.length && (
+              <p className="cgx-compact-empty" role="status">
+                {t(
+                  addressFilter === 'questions'
+                    ? 'No reported addresses have an open ownership question.'
+                    : 'No reported address has a positive saved balance. Select an address to check its balance.',
+                )}
+              </p>
+            )}
             {connectionPanel}
             {batchBar}
           </>

@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { useId, useRef, useState } from 'react';
 import type { Workspace } from '../../../Core/Workspace/workspace';
 import { WorkspacePersistenceError } from '../../../Core/Workspace/Persistence';
@@ -5,6 +6,7 @@ import { appServices } from '../../appServices';
 import { Modal } from '../../Dialogs/Modal';
 import { focusDialogField, PasswordControls, PasswordField } from './PasswordControls';
 import { useWorkspaceRead } from './useWorkspaceRead';
+import { Private } from '../../Controls/Display/Private';
 
 export function ImportWorkspaceDialog({
   file,
@@ -15,6 +17,7 @@ export function ImportWorkspaceDialog({
   onImport: (w: Workspace, password: string) => void;
   onClose: () => void;
 }) {
+  const t = useTranslation();
   const [password, setPassword] = useState('');
   const passwordInput = useRef<HTMLInputElement>(null);
   const errorId = useId();
@@ -22,12 +25,14 @@ export function ImportWorkspaceDialog({
   const [busy, setBusy] = useState(false);
   const read = useWorkspaceRead(onClose);
   return (
-    <Modal title="Open encrypted workspace" onClose={read.close}>
-      <p className="muted wrap">{file.name}</p>
+    <Modal title={t('Open encrypted workspace')} onClose={read.close}>
+      <p className="muted wrap">
+        <Private>{file.name}</Private>
+      </p>
       <PasswordControls
-        label="Open encrypted workspace"
+        label={t('Open encrypted workspace')}
         disabled={busy}
-        action={busy ? 'Decrypting…' : 'Open workspace'}
+        action={busy ? t('Decrypting…') : t('Open workspace')}
         onConfirm={async () => {
           if (busy) return;
           if (!password) {
@@ -48,7 +53,7 @@ export function ImportWorkspaceDialog({
             setError(
               error instanceof WorkspacePersistenceError
                 ? error.message
-                : 'Could not open this workspace. Check the password and file format.',
+                : t('Could not open this workspace. Check the password and file format.'),
             );
           }
           if (!signal.aborted) setBusy(false);
@@ -67,7 +72,7 @@ export function ImportWorkspaceDialog({
           describedBy={error ? errorId : undefined}
         />
         <p className="small muted">
-          Workspaces lock on reload. Map Your Sats never stores your password.
+          {t('Workspaces lock on reload. Map Your Sats never stores your password.')}
         </p>
         {error && (
           <p id={errorId} role="alert" className="error-text">

@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowRight, LockKeyhole } from 'lucide-react';
 import type { Network } from '../../../Core/Bitcoin';
@@ -20,6 +21,7 @@ export function CreateWorkspaceDialog({
   onCreate: (request: CreateWorkspaceRequest, signal: AbortSignal) => Promise<void>;
   onClose: () => void;
 }) {
+  const t = useTranslation();
   const [name, setName] = useState('My investigation');
   const suggestedName = useRef(true);
   const [description, setDescription] = useState('');
@@ -97,7 +99,7 @@ export function CreateWorkspaceDialog({
         setError(
           error instanceof Error
             ? error.message
-            : 'Could not create the workspace. Please try again.',
+            : t('Could not create the workspace. Please try again.'),
         );
     }
     if (!controller.signal.aborted) {
@@ -106,24 +108,28 @@ export function CreateWorkspaceDialog({
     }
   }
   return (
-    <Modal title="Create a workspace" onClose={close} fallbackFocusSelector=".help-menu > button">
+    <Modal
+      title={t('Create a workspace')}
+      onClose={close}
+      fallbackFocusSelector=".help-menu > button"
+    >
       <p className="muted">
-        A private space for your wallets, transactions, labels, and investigations.
+        {t('A private space for your wallets, transactions, labels, and investigations.')}
       </p>
       <PasswordControls
-        label="Create workspace encryption"
+        label={t('Create workspace encryption')}
         onConfirm={submit}
         disabled={busy || !selectedNet || !networks?.includes(selectedNet)}
         action={
           <>
-            {busy ? 'Preparing workspace…' : 'Create workspace'} <ArrowRight size={16} />
+            {busy ? t('Preparing workspace…') : t('Create workspace')} <ArrowRight size={16} />
           </>
         }
       >
         <label>
-          Name (public)
+          {t('Name (public)')}
           <span className="small muted">
-            Stays visible when locked. Keep private details in the description.
+            {t('Stays visible when locked. Keep private details in the description.')}
           </span>
           <input
             disabled={busy}
@@ -153,10 +159,10 @@ export function CreateWorkspaceDialog({
           />
         </label>
         <label>
-          Description (encrypted, optional)
+          {t('Description (encrypted, optional)')}
           <textarea
             disabled={busy}
-            aria-label="Workspace description"
+            aria-label={t('Workspace description')}
             maxLength={10000}
             rows={3}
             value={description}
@@ -164,7 +170,7 @@ export function CreateWorkspaceDialog({
           />
         </label>
         <label>
-          Bitcoin network
+          {t('Bitcoin network')}
           {networks?.length === 1 ? (
             <input disabled={busy} readOnly value={selectedNet} />
           ) : networks?.length ? (
@@ -195,7 +201,7 @@ export function CreateWorkspaceDialog({
           describedBy={`${passwordHintId}${invalidField === 'password' ? ` ${errorId}` : ''}`}
         />
         <p id={passwordHintId} className="small muted">
-          At least 8 characters. Use a long, unique passphrase.
+          {t('At least 8 characters. Use a long, unique passphrase.')}
         </p>
         <PasswordField
           label="Confirm password"
@@ -212,18 +218,19 @@ export function CreateWorkspaceDialog({
         <p className="security-note">
           <LockKeyhole size={16} />{' '}
           <strong>
-            Contents are encrypted. Map Your Sats never stores your password, your password cannot
-            be recovered.
+            {t(
+              'Contents are encrypted. Map Your Sats never stores your password, your password cannot be recovered.',
+            )}
           </strong>
         </p>
         {error && (
           <p id={errorId} role="alert" className="error-text">
-            {error}
+            {t(error)}
           </p>
         )}
         {!networks?.length && (
           <p role="alert" className="error-text">
-            Cannot discover supported networks. Check the backend connection.
+            {t('Cannot discover supported networks. Check the backend connection.')}
           </p>
         )}
       </PasswordControls>

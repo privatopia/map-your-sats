@@ -1,3 +1,4 @@
+import { isFiatMovement, isBtcCredit } from '../tradeKinds';
 // Generic CSV importer for exports no venue importer recognises: the user maps columns to the
 // fields the ledger knows, the distinct values of the type column to trade kinds, and the number
 // and date formats of the file.
@@ -28,6 +29,12 @@ export const KIND_CHOICES = [
   'withdrawal',
   'deposit',
   'fee',
+  'affiliate-credit',
+  'rebate-credit',
+  'fiat-deposit',
+  'fiat-withdrawal',
+  'fiat-affiliate',
+  'fiat-rebate',
   'buy-sell',
   'deposit-withdrawal',
   'ignore',
@@ -227,12 +234,17 @@ export function suggestMapping(headers: readonly string[], text?: string): Colum
     return undefined;
   };
   const date = find(/^(date|time|timestamp|datetime|datum|zeit|zeitpunkt)/, /date|time|datum/);
-  const txid = find(/txid|transaction hash|tx hash|tx id/);
+  const txid = find(
+    /^(?:bitcoin|btc|blockchain|on[- ]chain) (?:txid|transaction id|transaction hash|tx hash|tx id)$/,
+    /^(?:transaction hash|tx hash)$/,
+  );
   const kind = find(
     /^(type|side|kind|transaction type|art|typ|transaktionstyp|buchungsart|vorgang|aktion)$/,
     /type|side|typ/,
   );
-  const reference = find(/^(id|transaction id|order id|reference|ref|refid|trade id|referenz)$/);
+  const reference = find(
+    /^(id|transaction id|txid|tx id|order id|ordertxid|reference|ref|refid|trade id|referenz)$/,
+  );
   const feeCurrency = find(/fee (currency|asset|coin)|gebühr(en)?währung/);
   const fee = find(/^(fees?|gebühr|gebühren)( amount| btc| eur)?$/, /fee|gebühr/);
   const btc = find(
@@ -348,6 +360,8 @@ function currencyOf(cell: string): string {
 
 const DIRECTION: Partial<Record<TradeDraftKind, 'in' | 'out'>> = {
   buy: 'in',
+  'affiliate-credit': 'in',
+  'rebate-credit': 'in',
   deposit: 'in',
   sell: 'out',
   withdrawal: 'out',
@@ -359,7 +373,16 @@ const KIND_NAMES: Record<TradeDraftKind, string> = {
   withdrawal: 'withdrawal',
   deposit: 'deposit',
   fee: 'fee',
+  'affiliate-credit': 'BTC affiliate credit',
+  'rebate-credit': 'BTC rebate',
+  'fiat-deposit': 'Fiat deposit',
+  'fiat-withdrawal': 'Fiat withdrawal',
+  'fiat-affiliate': 'Fiat affiliate credit',
+  'fiat-rebate': 'Fiat rebate',
 };
+
+/** A cell that stands for no amount: blank, or dashes. */
+const PLACEHOLDER = /^[\s\-\u2013\u2014]*$/;
 
 /** The date order a mapping reads, from `dateOrder` or the older `monthFirst`. */
 export const mappingDateOrder = (mapping: ColumnMapping): DateOrder =>
@@ -372,7 +395,7 @@ export function createMappedImporter(mapping: ColumnMapping): TradeImporter {
     label: 'Other CSV (mapped columns)',
     detect: () => false,
     parse(text) {
-      const out = new ImportCollector(MAPPED_SOURCE);
+      const out = new ImportCollector(MAPPED_SOURCE, mapping.timeZone);
       const table = readCsvTable(text, [mapping.date, mapping.btc], detectDelimiter(text));
       if (!table) {
         out.skip(1, 'Mapped columns not found in the header');
@@ -388,7 +411,11 @@ export function createMappedImporter(mapping: ColumnMapping): TradeImporter {
       for (const row of table.rows)
         out.row(row.line, () => {
           const amountCell = row.get(column(mapping.btc));
-          const parsed = parseBitcoin(amountCell, unit, mapping.decimal) ?? 0;
+          const read = parseBitcoin(amountCell, unit, mapping.decimal);
+          // A dash or blank stands for no amount; any other text that is no amount is an error,
+          // not a row without BTC.
+          const unreadable = read === undefined && !PLACEHOLDER.test(amountCell);
+          const parsed = read ?? 0;
           const signed = outflowSign ? parsed : Math.abs(parsed);
           const typeCell = mapping.kind ? row.get(column(mapping.kind)) : '';
           const choice: KindChoice | undefined = mapping.kind
@@ -413,6 +440,8 @@ export function createMappedImporter(mapping: ColumnMapping): TradeImporter {
               row.line,
               typeCell.trim() ? `Type "${typeCell.trim()}" is not mapped` : 'No type',
             );
+          if (unreadable && !isFiatMovement(kind))
+            return out.skip(row.line, 'BTC amount not recognised');
           const warnings: string[] = [];
           if (outflowSign && signed < 0 && DIRECTION[kind] === 'in')
             warnings.push(`Negative amount on a ${KIND_NAMES[kind]}`);
@@ -438,14 +467,28 @@ export function createMappedImporter(mapping: ColumnMapping): TradeImporter {
           const occurredAt = parseTimestamp(dateCell, timestampOptions);
           if (!occurredAt && dateCell)
             return out.skip(row.line, `Date "${dateCell}" not recognised`);
-          if (!amountCell) return out.skip(row.line, 'No BTC amount');
+          if (
+            isFiatMovement(kind) &&
+            amountCell &&
+            parseBitcoin(amountCell, unit, mapping.decimal) !== 0
+          )
+            return out.skip(row.line, 'A fiat movement cannot include a BTC amount');
+          if (isBtcCredit(kind) && parsed <= 0)
+            return out.skip(row.line, 'A BTC credit needs a positive amount');
+          // A fee row without BTC is a fiat fee when its fee cell holds one.
+          const fiatFee =
+            kind === 'fee' && !parsed && feeCell && !isBitcoin(feeCurrency)
+              ? feeFields(feeCell, feeCurrency, mapping.decimal)
+              : undefined;
+          if (!isFiatMovement(kind) && !amountCell && !fiatFee?.feeAmount)
+            return out.skip(row.line, 'No BTC amount');
           out.add(
             row.line,
             {
               kind,
               externalRef: row.get(column(mapping.reference)) || undefined,
               occurredAt: occurredAt ?? '',
-              sats: Math.abs(signed),
+              sats: isFiatMovement(kind) ? 0 : Math.abs(signed),
               txid: isTxid(txid) ? txid.toLowerCase() : undefined,
               address: row.get(column(mapping.address)) || undefined,
               premiumPercent,
@@ -456,13 +499,16 @@ export function createMappedImporter(mapping: ColumnMapping): TradeImporter {
                 mapping.fiat
                   ? fiatFields(parseCents(row.get(column(mapping.fiat)), mapping.decimal), currency)
                   : {},
-                bitcoinFee
-                  ? feeSats
-                    ? { feeAmount: feeSats, feeCurrency: 'BTC' }
-                    : {}
-                  : mapping.fee
-                    ? feeFields(feeCell, feeCurrency, mapping.decimal)
-                    : {},
+                kind === 'fee' && !feeCell
+                  ? // A fee row's own BTC amount is the fee, as other importers book it.
+                    { feeAmount: Math.abs(signed), feeCurrency: 'BTC' }
+                  : bitcoinFee
+                    ? feeSats
+                      ? { feeAmount: feeSats, feeCurrency: 'BTC' }
+                      : {}
+                    : mapping.fee
+                      ? feeFields(feeCell, feeCurrency, mapping.decimal)
+                      : {},
                 row.get(column(mapping.note)) || undefined,
               ),
             },

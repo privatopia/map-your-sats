@@ -17,6 +17,7 @@ import type { Transaction } from '../../../../../Core/ChainData';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import type { WorkspaceController } from '../../../useWorkspace';
 import { InspectorPanelDetail } from './InspectorPanelDetail';
+import { useTranslation } from '../../../../i18n';
 function withScanActionEvidence(
   workspace: Workspace,
   evidence?: Record<string, Transaction>,
@@ -38,6 +39,7 @@ export function InspectorPanel({
   workspace: WorkspaceController;
   focusRef: RefObject<HTMLElement | null>;
 }) {
+  const t = useTranslation();
   const {
     activeWorkspace,
     fetchScope,
@@ -95,8 +97,8 @@ export function InspectorPanel({
       <div className={`panel-tabs right-panel-tabs ${wallet ? 'has-wallet-tabs' : ''}`}>
         <button
           className="icon-button panel-collapse-toggle"
-          aria-label={rightPanelCollapsed ? 'Expand right panel' : 'Collapse right panel'}
-          title={rightPanelCollapsed ? 'Expand right panel' : 'Collapse right panel'}
+          aria-label={t(rightPanelCollapsed ? 'Expand right panel' : 'Collapse right panel')}
+          title={t(rightPanelCollapsed ? 'Expand right panel' : 'Collapse right panel')}
           aria-expanded={!rightPanelCollapsed}
           onClick={toggleRightPanel}
         >
@@ -106,14 +108,14 @@ export function InspectorPanel({
           className={`wallet-panel-tab wallet-panel-tab-wide ${shownRightTab === 'inspect' ? 'active' : ''}`}
           onClick={() => setRightTab('inspect')}
         >
-          <InspectorTabIcon size={15} aria-hidden="true" /> {inspectorTab.label}
+          <InspectorTabIcon size={15} aria-hidden="true" /> {t(inspectorTab.label)}
         </button>
         <button
           className={`wallet-panel-tab wallet-panel-tab-wide ${shownRightTab === 'scan' ? 'active' : ''}`}
           aria-pressed={shownRightTab === 'scan'}
           onClick={() => setRightTab('scan')}
         >
-          <ScanLine size={15} aria-hidden="true" /> Scan
+          <ScanLine size={15} aria-hidden="true" /> {t('Scan')}
         </button>
         {wallet && (
           <>
@@ -122,21 +124,21 @@ export function InspectorPanel({
               aria-pressed={shownRightTab === 'addresses'}
               onClick={() => setRightTab('addresses')}
             >
-              Addresses
+              {t('Addresses')}
             </button>
             <button
               className={`wallet-panel-tab ${shownRightTab === 'transactions' ? 'active' : ''}`}
               aria-pressed={shownRightTab === 'transactions'}
               onClick={() => setRightTab('transactions')}
             >
-              Transactions
+              {t('Transactions')}
             </button>
             <button
               className={`wallet-panel-tab ${shownRightTab === 'utxos' ? 'active' : ''}`}
               aria-pressed={shownRightTab === 'utxos'}
               onClick={() => setRightTab('utxos')}
             >
-              UTXOs
+              {t('UTXOs')}
             </button>
           </>
         )}
@@ -149,10 +151,13 @@ export function InspectorPanel({
             selectionId={
               connectionScanTargets.picking ? connectionScanTargets.draft!.source : selectedId
             }
+            boardSelection={workspace.selection.batch?.ids}
+            onLoadAddress={(address) => workspace.graph.address.actions.loadHistory(address, true)}
+            onCheckBalance={workspace.graph.address.actions.refreshBalance}
             customTargetIds={connectionScanTargets.targets}
             pickingTargets={connectionScanTargets.picking}
-            onPickTargets={(invoker) => {
-              if (selectedId) connectionScanTargets.beginPicking(selectedId, invoker);
+            onPickTargets={(invoker, source) => {
+              connectionScanTargets.beginPicking(source, invoker);
             }}
             onCancelPicking={connectionScanTargets.cancelPicking}
             onRemoveTarget={connectionScanTargets.removeTarget}

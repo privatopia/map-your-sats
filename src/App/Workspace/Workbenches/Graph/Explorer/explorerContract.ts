@@ -236,6 +236,8 @@ export interface GraphEndpoint {
   id: string;
   /** Counterparty or recipient name; ignored for unknown endpoints, which show a "?". */
   label: string;
+  /** The label is a name from the workspace rather than English copy; privacy mode hides it. */
+  named?: boolean;
   /** Class of the coins that arrived (sources) or left (destinations). */
   status: ProvenanceEdgeClass;
   /** `#rrggbb` mark colour of that class. */
@@ -268,6 +270,64 @@ export interface GraphEndpoints {
 export interface GraphOwnPorts {
   inputs: readonly number[];
   outputs: readonly number[];
+}
+
+/** Saved workspace records drawn alongside observed transactions in Compact. */
+export type VenueSection = 'in' | 'out' | 'activity';
+
+/**
+ * `detail`, `question` and link labels are English copy that the renderer translates, each
+ * " · " part on its own, filling `{name}` placeholders from `detailValues` (whose text values
+ * are translated too). A `label` is a name or an address, translated only with `translateLabel`.
+ */
+export interface CompactRecords {
+  focusRecord?: string;
+  nodes: {
+    id: string;
+    kind: 'account' | 'booking' | 'address' | 'wallet' | 'endpoint' | 'transaction';
+    venue?: { id: string; section: VenueSection };
+    endpointName?: string;
+    movementId?: string;
+    column?: number;
+    chainTxid?: string;
+    /** The user confirmed the address, or it belongs to an imported wallet. A `color` marks the
+     * imported wallet; a confirmed address outside one stays plain. */
+    mine?: boolean;
+    ownershipLabel?: string;
+    contextPosition?: { col: number; row: number };
+    /** Observed context the user has not confirmed as theirs, drawn muted. */
+    unconfirmed?: boolean;
+    /** The address this record lets the user confirm or reject directly, outside imported wallets. */
+    ownershipChoice?: { address: string; status?: 'confirmed' | 'rejected' };
+    question?: string;
+    balanceAt?: string;
+    occurredAt?: string;
+    label: string;
+    /** The label is English copy, such as a booking kind, rather than a name. It applies to an
+     * `endpointName` equal to the label too. */
+    translateLabel?: boolean;
+    /** The label is copy already in the current language, such as a swap service, rather than a
+     * name, so privacy mode keeps it. */
+    copyLabel?: boolean;
+    detail: string;
+    detailValues?: Record<string, string | number>;
+    sats?: number;
+    color?: string;
+    laneId?: string;
+    bookingId?: string;
+    reference?: string;
+    note?: string;
+    bookmarked?: boolean;
+  }[];
+  links: {
+    from: string;
+    to: string;
+    label: string;
+    flow?: boolean;
+    path?: 'chain' | 'statement' | 'anchor';
+    steps?: { outpoint: string; txid: string; sats?: number }[];
+    bookingFlow?: 'in' | 'out';
+  }[];
 }
 
 /** Injected styling. Anything returned overrides the explorer's own colouring. */

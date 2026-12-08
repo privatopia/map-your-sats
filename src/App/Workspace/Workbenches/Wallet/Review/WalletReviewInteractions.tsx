@@ -5,6 +5,9 @@ import { ResponsiveIdentifier } from '../../../../Controls/Display/ResponsiveIde
 import { WalletHelp } from '../../../../Controls/Display/WalletHelp';
 import { transactionFee } from '../../../../Controls/Display/transactionFee';
 import { formatSats } from '../../../../../Core/Formatting';
+import { PrivateMask } from '../../../../Controls/Display/Private';
+import { usePrivateText } from '../../../../Controls/Display/usePrivateText';
+import { usePrivacyMode } from '../../../../privacyMode';
 import {
   isCompletedReview,
   reviewKey,
@@ -153,14 +156,15 @@ function ReviewContext({
   row,
   onOpenReviewItem,
 }: Pick<ReviewInteractionProps, 'row' | 'onOpenReviewItem'> & { item: WalletReviewItem }) {
+  const revealText = usePrivateText();
   return (
     <>
       {item.kind === 'finding' ? (
-        item.detail && <p>{item.detail}</p>
+        item.detail && <p>{revealText(item.detail)}</p>
       ) : (
         <p>
           {item.goal === 'counterparty-context'
-            ? item.title
+            ? revealText(item.title)
             : item.goal === 'coin-context'
               ? 'What is this coin for?'
               : item.goal === 'address-context'
@@ -206,6 +210,7 @@ function AnnotationReviewPopover({
   editor?: HTMLButtonElement | null;
 }) {
   const id = useId();
+  const revealText = usePrivateText();
   const editLabel = label.toLowerCase();
   return (
     <AnchoredPopover
@@ -218,7 +223,7 @@ function AnnotationReviewPopover({
     >
       <div className="wallet-field-review-context">
         {items.map((item) => (
-          <section key={item.key} aria-label={item.title}>
+          <section key={item.key} aria-label={revealText(item.title)}>
             <ReviewContext item={item} row={props.row} onOpenReviewItem={props.onOpenReviewItem} />
             <WalletDecisionButtons
               items={[item]}
@@ -336,6 +341,8 @@ export function WalletReviewChecklist({
   workspace: Workspace;
   walletId: string;
 }) {
+  const privacy = usePrivacyMode();
+  const revealText = usePrivateText(workspace);
   return (
     <ul className="wallet-review-checklist">
       {items.map((item) => {
@@ -351,7 +358,7 @@ export function WalletReviewChecklist({
           (feeFinding || finding?.reviewRule === 'fee-threshold') && item.txid
             ? transactionFee(workspace, workspace.chainData.transactions[item.txid])
             : undefined;
-        const title = feeFinding ? 'Network fee' : item.title;
+        const title = feeFinding ? 'Network fee' : revealText(item.title);
         const pending =
           item.changed || (item.status !== 'later' && !isCompletedReview(item) && !item.satisfied);
         const threshold =
@@ -371,7 +378,7 @@ export function WalletReviewChecklist({
           <li key={item.key}>
             <section
               className={`wallet-independent-review${pending ? ' is-pending' : ''}`}
-              aria-label={item.title}
+              aria-label={revealText(item.title)}
             >
               <ReviewStateIcon item={item} />
               <div className="wallet-review-item-content">
@@ -390,13 +397,14 @@ export function WalletReviewChecklist({
                   {(!pending || item.changed) && <small>{reviewStateLabel(item)}</small>}
                   {explanation && (
                     <WalletHelp title={`${title} details`} active={props.active}>
-                      {explanation}
+                      {revealText(explanation)}
                     </WalletHelp>
                   )}
                 </div>
                 {fee ? (
                   <span className="wallet-review-fact muted">
-                    {formatSats(fee.feeSats)} · {fee.feeRateSatVb.toFixed(2)} sat/vB
+                    {privacy ? <PrivateMask /> : formatSats(fee.feeSats)} ·{' '}
+                    {fee.feeRateSatVb.toFixed(2)} sat/vB
                     {threshold && <span className="wallet-review-threshold">{threshold}</span>}
                   </span>
                 ) : feeFinding ? (

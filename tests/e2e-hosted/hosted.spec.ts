@@ -67,10 +67,14 @@ test('the demo opens without a password, shows its data and resets', async ({ pa
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   const workbench = page.getByRole('navigation', { name: 'Workbench' });
-  await workbench.getByRole('button', { name: 'Provenance' }).click();
+  await workbench
+    .getByRole('combobox', { name: 'Investigation tools' })
+    .selectOption({ label: 'Provenance' });
   // Nine wallets with labelled inflows: the overview lists every wallet.
   await expect(page.getByRole('table').first()).toContainText('Savings (Sparrow)');
-  await workbench.getByRole('button', { name: 'Graph' }).click();
+  await workbench
+    .getByRole('combobox', { name: 'Investigation tools' })
+    .selectOption({ label: 'Graph' });
   await expect(page.getByTestId('flow-view')).toBeVisible();
   // Live lookups are off and say why.
   await expect(page.locator('.connection-notice')).toContainText(/browser-only/i);
@@ -92,7 +96,9 @@ test('the demo opens without a password, shows its data and resets', async ({ pa
   await tabs.getByRole('button', { name: 'Workspaces' }).click();
   await page.getByRole('button', { name: 'Reset demo' }).click();
   await expect(tabs).toContainText(TEST_WORKSPACE_NAME);
-  await workbench.getByRole('button', { name: 'Graph' }).click();
+  await workbench
+    .getByRole('combobox', { name: 'Investigation tools' })
+    .selectOption({ label: 'Graph' });
   await expect(unknowns).toContainText('11 to label');
 
   expect(guard.violations).toEqual([]);

@@ -1,4 +1,6 @@
 import { short } from '../../../Core/Formatting';
+import { usePrivacyMode } from '../../privacyMode';
+import { PrivateMask } from './Private';
 import './responsive-identifier.css';
 
 function flexibleIdentifier(value: string) {
@@ -19,7 +21,14 @@ export function ResponsiveIdentifier({
   value: string;
   preferFull?: boolean;
 }) {
+  const hidden = usePrivacyMode();
   const flexible = flexibleIdentifier(value);
+  if (hidden)
+    return (
+      <span className="responsive-identifier">
+        <PrivateMask />
+      </span>
+    );
   return (
     <span
       className={`responsive-identifier ${preferFull ? 'responsive-identifier-prefer-full' : ''}`}

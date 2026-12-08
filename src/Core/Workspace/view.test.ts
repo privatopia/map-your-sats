@@ -6,6 +6,7 @@ import {
   parseHiddenNodeIds,
   type GraphFilters,
   type GraphPanelsState,
+  type TradesViewState,
 } from './view';
 
 describe('saved presentation contract', () => {
@@ -101,6 +102,19 @@ describe('saved presentation contract', () => {
       viewSchema.parse({ ...base, automaticWalletRefresh: false }).automaticWalletRefresh,
     ).toBe(false);
     expect(viewSchema.safeParse({ ...base, automaticWalletRefresh: 'false' }).success).toBe(false);
+  });
+  it('keeps collapsed Buys & sells sections optional and validated', () => {
+    const base = { showAddresses: false };
+    expect(viewSchema.parse(base).trades).toBeUndefined();
+    expect(viewSchema.parse({ ...base, trades: { collapsed: ['tax', 'tax'] } }).trades).toEqual({
+      collapsed: ['tax'],
+    });
+    expect(viewSchema.safeParse({ ...base, trades: { collapsed: ['ledger'] } }).success).toBe(
+      false,
+    );
+    expectTypeOf<
+      NonNullable<z.output<typeof viewSchema>['trades']>
+    >().toEqualTypeOf<TradesViewState>();
   });
   it('keeps saved filter and panel types aligned with their schemas', () => {
     expectTypeOf<

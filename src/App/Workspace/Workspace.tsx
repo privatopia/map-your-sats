@@ -1,7 +1,11 @@
 import { ConnectionScanTargetToolbar } from './Selection/ConnectionScanTargetToolbar';
-import { GitBranch, List, LoaderCircle, LockKeyhole, Wallet as WalletIcon } from 'lucide-react';
+import { GitBranch, List, LoaderCircle, Wallet as WalletIcon } from 'lucide-react';
 import { SelectionToolbar } from './Selection/SelectionToolbar';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { useTranslation } from '../i18n';
+import { WorkspaceActivity, WorkspaceCounts, WorkspaceSaveStatus } from './WorkspaceStatus';
+import type { HoldingLocation } from '../../Core/Workspace/Trades/holdingsByLocation';
+import { HoldingsView } from './Workbenches/Trades/HoldingsView';
 
 import type { WorkspaceController } from './useWorkspace';
 import { GraphWorkbench } from './Workbenches/Graph/GraphWorkbench';
@@ -31,6 +35,7 @@ export function Workspace({
     workspaces,
     operation: workspaceOperation,
   } = workspace;
+  const t = useTranslation();
   const operation = workspaceOperation.status;
   const lookup = workspace.graph.lookup;
   const {
@@ -49,6 +54,9 @@ export function Workspace({
   const singleScan =
     scan.run && !scan.run.finished && !showsScanPanel(scan.run) ? scan.run : undefined;
 
+  const [locationRequest, setLocationRequest] = useState<
+    Pick<HoldingLocation, 'id' | 'kind'> & { workspaceId: string; revision: number }
+  >();
   if (!activeWorkspace) return null;
   return (
     <>
@@ -64,39 +72,61 @@ export function Workspace({
           onClick={() => setMobilePanel('left')}
         >
           <WalletIcon size={15} />
-          Browse
+          {t('Browse')}
         </button>
         <button
           className={shownMobilePanel === 'graph' ? 'active' : ''}
           onClick={() => setMobilePanel('graph')}
         >
           <GitBranch size={15} />
-          Graph
+          {t('Graph')}
         </button>
         <button
           className={shownMobilePanel === 'right' ? 'active' : ''}
           onClick={() => setMobilePanel('right')}
         >
           <List size={15} />
-          {shownRightTab === 'scan'
-            ? 'Scan'
-            : shownRightTab === 'addresses'
-              ? 'Addresses'
-              : shownRightTab === 'transactions'
-                ? 'Transactions'
-                : shownRightTab === 'utxos'
-                  ? 'UTXOs'
-                  : 'Inspector'}
+          {t(
+            shownRightTab === 'scan'
+              ? 'Scan'
+              : shownRightTab === 'addresses'
+                ? 'Addresses'
+                : shownRightTab === 'transactions'
+                  ? 'Transactions'
+                  : shownRightTab === 'utxos'
+                    ? 'UTXOs'
+                    : 'Inspector',
+          )}
         </button>
       </div>
-      <GraphWorkbench
-        workspace={workspace}
-        flowSidebarPanel={(panel) => <FlowQuickLabel workspace={workspace} {...panel} />}
-      />
-      <WalletWorkbench workspace={workspace} />
-      <AnalysisWorkbench workspace={workspace} />
-      <ProvenanceWorkbench workspace={workspace} />
-      <TradesWorkbench workspace={workspace} />
+      <div className="workspace-with-holdings">
+        <div className="workspace-workbenches">
+          <GraphWorkbench
+            workspace={workspace}
+            location={
+              locationRequest?.workspaceId === activeWorkspace.id ? locationRequest : undefined
+            }
+            flowSidebarPanel={(panel) => <FlowQuickLabel workspace={workspace} {...panel} />}
+          />
+          <WalletWorkbench workspace={workspace} />
+          <AnalysisWorkbench workspace={workspace} />
+          <ProvenanceWorkbench workspace={workspace} />
+          <TradesWorkbench workspace={workspace} />
+        </div>
+        <HoldingsView
+          key={activeWorkspace.id}
+          workspace={activeWorkspace}
+          onLocationSelected={(location) => {
+            setLocationRequest((previous) => ({
+              ...location,
+              workspaceId: activeWorkspace.id,
+              revision: (previous?.revision ?? 0) + 1,
+            }));
+            workspace.switchWorkbench('graph');
+            setMobilePanel('graph');
+          }}
+        />
+      </div>
       <SelectionToolbar
         active={workbench === 'graph' && !tour.step && !connectionScanTargets.picking}
         workspace={activeWorkspace}
@@ -134,50 +164,42 @@ export function Workspace({
           {operation ? (
             <>
               <LoaderCircle className="spin" size={13} />
-              {operation}
-              <button onClick={() => workspaceOperation.cancel()}>Cancel</button>
+              <WorkspaceActivity message={operation} />
+              <button onClick={() => workspaceOperation.cancel()}>{t('Cancel')}</button>
             </>
           ) : singleScan && walletRefresh.loading ? (
             <>
               <LoaderCircle className="spin" size={13} />
-              {walletRefresh.message}
-              {singleScan.kind === 'refresh' && <button onClick={scan.cancel}>Cancel</button>}
+              <WorkspaceActivity message={walletRefresh.message} />
+              {singleScan.kind === 'refresh' && (
+                <button onClick={scan.cancel}>{t('Cancel')}</button>
+              )}
             </>
           ) : backgroundAddressHistoryLoad ? (
             <>
               <LoaderCircle className="spin" size={13} />
               {backgroundAddressHistoryLoad.phase === 'history'
-                ? 'Checking address history…'
+                ? t('Checking address history…')
                 : backgroundAddressHistoryLoad.phase === 'details'
-                  ? `Loading address history ${backgroundAddressHistoryLoad.done}/${backgroundAddressHistoryLoad.total}`
-                  : 'Checking address balance…'}
+                  ? t('Loading address history {done}/{total}', {
+                      done: backgroundAddressHistoryLoad.done,
+                      total: backgroundAddressHistoryLoad.total,
+                    })
+                  : t('Checking address balance…')}
             </>
           ) : (
-            <>
-              <span className="status-dot" />
-              <span data-testid="entity-count">
-                {visibleGraph.nodes.length.toLocaleString()}{' '}
-                {visibleGraph.nodes.length === 1 ? 'entity' : 'entities'}
-              </span>
-              <span className="status-separator">/</span>
-              {Object.keys(activeWorkspace.chainData.transactions).length.toLocaleString()}{' '}
-              {Object.keys(activeWorkspace.chainData.transactions).length === 1
-                ? 'transaction'
-                : 'transactions'}
-            </>
+            <WorkspaceCounts
+              entities={visibleGraph.nodes.length}
+              transactions={Object.keys(activeWorkspace.chainData.transactions).length}
+            />
           )}
         </span>
         {connectionNotice}
-        <span className="save-status">
-          <LockKeyhole size={12} />
-          {workspaces.storageError
-            ? 'Save failed'
-            : workspaces.saving
-              ? 'Encrypting…'
-              : workspaces.active?.revision === workspaces.active?.savedRevision
-                ? 'Encrypted · saved'
-                : 'Unsaved changes'}
-        </span>
+        <WorkspaceSaveStatus
+          failed={Boolean(workspaces.storageError)}
+          saving={workspaces.saving}
+          saved={workspaces.active?.revision === workspaces.active?.savedRevision}
+        />
       </footer>
     </>
   );

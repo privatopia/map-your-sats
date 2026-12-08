@@ -7,6 +7,7 @@ import { truncateId } from '../../../lib/constants';
 import { PORT_H, PORT_COL_W } from './constants';
 import { getScriptTypeColor } from './scriptStyles';
 import type { PortLayout } from './types';
+import { usePrivate } from '../../../../../../../../privacyMode';
 
 interface PortRowProps {
   port: PortLayout;
@@ -35,6 +36,7 @@ export function PortRow({
   followBlocked,
 }: PortRowProps) {
   const { t } = useTranslation();
+  const mask = usePrivate();
   const portX = side === 'input' ? x + 2 : x + nodeWidth - PORT_COL_W - 2;
   const portY = port.y - PORT_H / 2;
   const typeColor = getScriptTypeColor(port.scriptType);
@@ -42,7 +44,9 @@ export function PortRow({
   const addr =
     port.address === 'coinbase'
       ? t('graph.coinbase', { defaultValue: 'coinbase' })
-      : truncateId(port.address, 4);
+      : port.address === 'OP_RETURN' || port.address === 'unknown'
+        ? port.address
+        : mask(truncateId(port.address, 4));
   const isUnspent = side === 'output' && port.spent === false;
   const isSpendUnknown = side === 'output' && !!port.spendUnknown;
   const isOpReturn = port.scriptType === 'op_return';
@@ -101,7 +105,7 @@ export function PortRow({
         fill={SVG_COLORS.bitcoin}
         fillOpacity={isOpReturn ? 0.4 : 0.8}
       >
-        {formatSats(port.value)}
+        {mask(formatSats(port.value))}
       </Text>
 
       {/* Unspent diamond (outputs only) */}
@@ -145,8 +149,8 @@ export function PortRow({
           <title>
             {canExpand
               ? side === 'input'
-                ? 'Follow these coins back'
-                : 'Follow these coins'
+                ? t('graph.followBack', { defaultValue: 'Follow these coins back' })
+                : t('graph.followForward', { defaultValue: 'Follow these coins' })
               : followBlocked}
           </title>
           <circle r={12} fill="transparent" />

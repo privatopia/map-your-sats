@@ -69,9 +69,9 @@ describe('FIFO lots', () => {
     expect(heldOverOneYear('2024-03-10', '2025-03-10')).toBe(false);
     expect(heldOverOneYear('2024-03-10', '2025-03-11')).toBe(true);
     expect(heldOverOneYear('2024-03-10T22:00:00Z', '2025-03-11T01:00:00Z')).toBe(true);
-    // A leap day's anniversary in a common year falls on 1 March.
-    expect(heldOverOneYear('2024-02-29', '2025-03-01')).toBe(false);
-    expect(heldOverOneYear('2024-02-29', '2025-03-02')).toBe(true);
+    // A leap day's anniversary in a common year ends on the last day of February.
+    expect(heldOverOneYear('2024-02-29', '2025-03-01')).toBe(true);
+    expect(heldOverOneYear('2024-02-29', '2025-02-28')).toBe(false);
   });
 
   it('keeps an unknown cost unknown instead of treating it as zero', () => {

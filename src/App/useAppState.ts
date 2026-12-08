@@ -8,6 +8,7 @@ import { useWorkspaces } from './Workspace/useWorkspaces';
 import type { SavedWorkspace } from '../Core/Workspace/Persistence';
 import { appServices } from './appServices';
 import { parseLookupFragment } from './deepLink';
+import { useLocale } from './i18n';
 import {
   createFeedback,
   type Feedback,
@@ -90,6 +91,13 @@ export function useAppState() {
   }, []);
   const [notice, setNoticeValue] = useState<Feedback>();
   const [noticeSequence, setNoticeSequence] = useState(0);
+  // Notices are written in the language of the moment; after a switch they would stay in the old one.
+  const locale = useLocale();
+  const [noticeLocale, setNoticeLocale] = useState(locale);
+  if (noticeLocale !== locale) {
+    setNoticeLocale(locale);
+    if (notice?.kind === 'notice') setNoticeValue(undefined);
+  }
   const setNotice = useCallback<SetNotice>((feedback, options) => {
     setNoticeValue(
       typeof feedback === 'string'

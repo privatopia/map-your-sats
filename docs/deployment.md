@@ -161,7 +161,45 @@ separately. New workspaces can choose only configured networks. A workspace for
 an unconfigured network still opens for offline inspection and editing, with
 live lookups disabled.
 
+## Mainnet via Electrum and mempool
+
+When your node exposes an Electrum TLS service and its own HTTPS mempool
+instance, the laptop backend can use these two services directly. Put these
+settings in the mainnet network file and replace the example hosts and port.
+
+```dotenv
+MAPYOURSATS_CHAIN_SOURCE=electrum
+FULCRUM_HOST=electrum.example.org
+FULCRUM_PORT=50002
+FULCRUM_TLS=true
+MAPYOURSATS_MEMPOOL_URL=https://mempool.example.org
+```
+
+Fulcrum supplies the live mainnet status, address balances, coin lists and address histories over its verified TLS connection. These reads stay available during a mempool outage. Transaction lookups use Electrum for the bytes and the configured mempool instance for block placement and timestamps. The backend checks the mainnet identity of both services before using mempool for chain data and holds a matching mempool genesis for 60 seconds. This mode does
+not require Bitcoin Core credentials. Direct Core-only calls require the default
+Core configuration.
+
+This mode also answers exact-output spender lookups without a Core spender
+index, so `MAPYOURSATS_USE_TXOSPENDERINDEX` must stay unset or `false`. The
+backend asks your mempool instance for each funding transaction's outspends
+and, when mempool is unavailable or its reply cannot be validated, searches the
+output script's Electrum history instead. One request covers at most 50
+funding transactions and downloads at most 100 candidate transactions from
+Electrum; a larger lookup fails with `spender_search_limit`. When neither
+source can resolve an output, the lookup fails instead of reporting it unspent.
+
+Connection failures of either service are reported by category:
+`upstream_tls_failed` (the TLS handshake or certificate was not accepted),
+`upstream_unreachable` (refused, reset, or the host could not be resolved or
+reached), `upstream_timeout` and `upstream_protocol_error` (the service answered,
+but not with the expected protocol or network). The upstream message, host and
+URL are never included.
+
 ## Optional historical prices from your mempool instance
+
+For public prices, set `MAPYOURSATS_PRICE_PROVIDER=mempool.space` in the network file. The laptop price package supplies this setting. Only the historical-price request uses that host. `MAPYOURSATS_MEMPOOL_URL` continues to select the instance used for chain queries. Set the price provider to `local` or omit it to source prices from that instance.
+
+A local price instance must serve `GET /api/v1/historical-price?currency=EUR`. A working spot-price endpoint can coexist with a 404 for history. In that case, use **Import a price file** in Buys & sells for historical market prices.
 
 Set `MAPYOURSATS_MEMPOOL_URL` in a network file to the base URL of your own
 mempool instance, for example `MAPYOURSATS_MEMPOOL_URL=http://umbrel.local:3006`
@@ -170,7 +208,7 @@ or `MAPYOURSATS_MEMPOOL_URL=https://mempool.example/mempool`. Only `http:` and
 prefix is kept. The setting is per network file and is never read from the
 shared process environment.
 
-**Refresh prices** in **Buys & sells** then calls `GET /api/prices`, which
+Opening **Trades overview** with an empty price history, or choosing **Refresh prices**, calls `GET /api/prices`, which
 proxies mempool's `GET /api/v1/historical-price?currency=EUR` without a
 timestamp. One request returns the whole series, so no trade date leaves the
 browser. Currencies are EUR, USD, CHF and GBP. Requests use the file's
@@ -178,7 +216,7 @@ browser. Currencies are EUR, USD, CHF and GBP. Requests use the file's
 require a JSON body with a `prices` list. Each network keeps the last series
 per currency in memory for 10 minutes; nothing is written to disk.
 
-Without the setting the endpoint answers 404 with
+Without either price source the endpoint answers 404 with
 `code: "prices_not_configured"`, and the app offers price file import instead.
 `GET /api/networks` lists networks with prices under `priceNetworks`. Mempool's
 data is hourly for recent years and coarser (weekly for EUR) further back.
@@ -207,8 +245,8 @@ kept. Without the setting, the app's feedback points to `txospenderindex` and
 `MAPYOURSATS_USE_TXOSPENDERINDEX=true` for that network. With the setting but
 an unusable index, it reports the bounded result without guessing the cause.
 
-With the setting, the server accepts 64 KiB request bodies for batches of up to
-500 outputs; the default limit stays 16 KiB. Other response, queue,
+With the setting, or in Electrum mode, the server accepts 64 KiB request bodies
+for batches of up to 500 outputs; the default limit stays 16 KiB. Other response, queue,
 concurrency and timeout limits still apply. A missing spender never proves that
 an output is unspent, and Electrum is still required for wallet scans and the
 fallback. See [spender-index.md](spender-index.md) for reorg and coverage

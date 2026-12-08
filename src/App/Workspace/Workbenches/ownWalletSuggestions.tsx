@@ -1,6 +1,7 @@
 import { decideOwnWallet } from '../../../Core/Workspace/Annotations/ownWallets';
 import type { PossibleOwnWallet } from '../../../Core/Workspace/Provenance/possibleOwnWallets';
 import type { Workspace } from '../../../Core/Workspace/workspace';
+import { t, useTranslation } from '../../i18n';
 
 // Possible own wallet wording and the confirm edit, shared by Provenance's lists and Flow.
 
@@ -23,13 +24,14 @@ export function ownWalletConfidence(score: number): OwnWalletConfidence {
 }
 
 export function ConfidenceBadge({ score }: { score: number }) {
+  const translate = useTranslation();
   const confidence = ownWalletConfidence(score);
   return (
     <span
       className={`provenance-badge provenance-confidence is-${confidence === 'Very likely' ? 'high' : confidence === 'Possible' ? 'medium' : 'low'}`}
-      title={`Score ${ownWalletScore(score)}`}
+      title={translate('Score {score}', { score: ownWalletScore(score) })}
     >
-      {confidence}
+      {translate(confidence)}
     </span>
   );
 }
@@ -43,7 +45,7 @@ export function confirmOwnWallet(
 ) {
   if (cluster.foundByDeepSearch) {
     if (!editing.confirmWithPath?.(cluster, name)) {
-      editing.onNotice('This suggestion could not be confirmed. Nothing was changed.');
+      editing.onNotice(t('This suggestion could not be confirmed. Nothing was changed.'));
       return;
     }
   } else
@@ -52,6 +54,11 @@ export function confirmOwnWallet(
     );
   const count = cluster.addresses.length;
   editing.onNotice(
-    `${count === 1 ? '1 address now counts' : `${count} addresses now count`} as your unknown wallet; transfers through it are internal.`,
+    t(
+      count === 1
+        ? '{count} address now counts as your unknown wallet; transfers through it are internal.'
+        : '{count} addresses now count as your unknown wallet; transfers through it are internal.',
+      { count },
+    ),
   );
 }

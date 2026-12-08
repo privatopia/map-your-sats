@@ -1,17 +1,20 @@
+import { isFiatMovement } from './tradeKinds';
 import type { ProvenanceClass } from '../Provenance/provenanceTags';
 import type { Workspace } from '../workspace';
 import type { TradeDraft } from './tradeDraft';
 import { applyImportLinks, type ImportLinks, type TradeDraftTarget } from './import/entityLinks';
-import { findDuplicates, type TradeDraftIdentity } from './import/registry';
+import { findDuplicates, tradeScope, type TradeDraftIdentity } from './import/registry';
+import { isFiatFee } from './import/drafts';
 import { saveImportTemplate, type ImportTemplateInput } from './import/templates';
 import { MAX_PREMIUM_PERCENT, MIN_PREMIUM_PERCENT } from '../Annotations/fiat';
+import { germanDate } from './lots';
 import { parseTradeRecords, withTradeRecords, type Trade } from './tradeRecords';
 
 /**
  * The entry point for importers: persist drafts the user reviewed as trades, in one undoable
  * update. Duplicates follow `findDuplicates`: the same source and venue reference, or for rows
- * without one the same source, kind, time and amount, as an imported trade or an earlier draft
- * of the batch. They are skipped unless `keepDuplicates` says the user chose them anyway. A draft the trade rules
+ * without one the same source, kind, time and amount (and for a fee its amount and currency),
+ * on the same venue account or wallet, as an imported trade or an earlier draft of the batch. They are skipped unless `keepDuplicates` says the user chose them anyway. A draft the trade rules
  * reject is reported with the reason instead of failing the whole batch.
  */
 
@@ -31,18 +34,73 @@ export interface TradeDraftResult<T> {
  */
 export function ledgerTradeIdentities(workspace: Pick<Workspace, 'trades'>): TradeDraftIdentity[] {
   return (workspace.trades?.entries ?? []).flatMap((trade) =>
-    trade.source && trade.kind && trade.occurredAt && trade.sats !== undefined
+    trade.source && trade.kind && trade.occurredAt && (trade.sats !== undefined || isFiatFee(trade))
       ? [
           {
             source: trade.source,
             kind: trade.kind,
             occurredAt: trade.occurredAt,
-            sats: trade.sats,
+            // A fiat fee booking has no BTC amount; its draft had 0.
+            sats: trade.sats ?? 0,
+            fiatAmount: trade.fiatAmount,
+            fiatCurrency: trade.fiatCurrency,
+            ...(trade.feeAmount !== undefined && {
+              feeAmount: trade.feeAmount,
+              feeCurrency: trade.feeCurrency,
+            }),
             ...(trade.externalRef && { externalRef: trade.externalRef }),
+            scope: tradeScope(trade),
           },
         ]
       : [],
   );
+}
+
+/** A purchase the user entered to answer a "sold more than bought" question, as an import
+ * compares its buys with it. */
+export interface EnteredCoveringPurchase {
+  id: string;
+  sats: number;
+  /** The covered booking's recorded date or time, when it has one. */
+  coveredAt?: string;
+}
+
+/** The purchases entered to cover a sale (`enterCoveringPurchase`, `coversSaleId`). */
+export function enteredCoveringPurchases(
+  workspace: Pick<Workspace, 'trades'>,
+): EnteredCoveringPurchase[] {
+  const entries = workspace.trades?.entries ?? [];
+  const byId = new Map(entries.map((trade) => [trade.id, trade]));
+  return entries.flatMap((trade) => {
+    if (trade.source !== 'manual' || trade.kind !== 'buy' || !trade.coversSaleId || !trade.sats)
+      return [];
+    const coveredAt = byId.get(trade.coversSaleId)?.occurredAt;
+    return [{ id: trade.id, sats: trade.sats, ...(coveredAt && { coveredAt }) }];
+  });
+}
+
+/**
+ * For each draft, the entered covering purchase an imported buy may be: the same BTC amount,
+ * dated on or before the covered booking's German day. Each purchase matches the first such buy
+ * of the file only. Both counted would count the same purchase twice.
+ */
+export function coveringPurchaseMatches(
+  drafts: readonly TradeDraft[],
+  purchases: readonly EnteredCoveringPurchase[],
+): (string | undefined)[] {
+  const open = [...purchases];
+  return drafts.map((draft) => {
+    if (draft.kind !== 'buy' || !draft.sats) return undefined;
+    const index = open.findIndex(
+      (purchase) =>
+        purchase.sats === draft.sats &&
+        (!purchase.coveredAt ||
+          !draft.occurredAt ||
+          germanDate(draft.occurredAt) <= germanDate(purchase.coveredAt)),
+    );
+    if (index < 0) return undefined;
+    return open.splice(index, 1)[0].id;
+  });
 }
 
 /** A draft as a trade; `id` is generated unless given (tests pass fixed IDs). */
@@ -65,10 +123,10 @@ export function tradeFromDraft(
     id,
     kind: draft.kind,
     occurredAt: draft.occurredAt,
-    sats: draft.sats,
+    ...(!(draft.sats === 0 && isFiatFee(draft)) && { sats: draft.sats }),
     ...(draft.fiatAmount !== undefined && {
       fiatAmount: Math.round(draft.fiatAmount * 100) / 100,
-      fiatCurrency: draft.fiatCurrency ?? 'EUR',
+      fiatCurrency: draft.fiatCurrency ?? (isFiatMovement(draft.kind) ? undefined : 'EUR'),
     }),
     ...fee,
     ...(draft.premiumPercent !== undefined &&
@@ -80,6 +138,7 @@ export function tradeFromDraft(
     ...(draft.address?.trim() && { address: draft.address.trim() }),
     ...(draft.txid &&
       /^[0-9a-f]{64}$/i.test(draft.txid) && { reportedTxid: draft.txid.toLowerCase() }),
+    ...(draft.reportedBankLast4 && { reportedBankLast4: draft.reportedBankLast4 }),
     source: draft.source,
     ...(target.accountId && { accountId: target.accountId }),
     ...(target.walletId && { walletId: target.walletId }),
@@ -105,7 +164,11 @@ export function addTradeDrafts<T extends Pick<Workspace, 'trades'>>(
   const createId = options.createId ?? (() => crypto.randomUUID());
   const flagged = options.keepDuplicates
     ? drafts.map(() => false)
-    : findDuplicates(drafts, ledgerTradeIdentities(workspace));
+    : findDuplicates(
+        drafts,
+        ledgerTradeIdentities(workspace),
+        drafts.map((_, index) => tradeScope(options.targets?.[index] ?? target)),
+      );
   const duplicates = new Set(drafts.filter((_, index) => flagged[index]));
   const added: Trade[] = [];
   const rejected: TradeDraftResult<T>['rejected'] = [];
@@ -144,6 +207,9 @@ export interface TradeImportPlan {
   links?: ImportLinks;
   /** Save (or update) the mapping as a template; created entities are stored as links. */
   template?: Omit<ImportTemplateInput, 'links'>;
+  /** Entered covering purchases (`enteredCoveringPurchases`) the imported buys replace: they are
+   * removed in the same update. */
+  replace?: readonly string[];
 }
 
 /**
@@ -172,14 +238,24 @@ export function importTradeDrafts(
     targets: linked.targets,
   });
   if (!result.added.length) return { ...result, workspace };
+  const replaced = new Set(plan.replace ?? []);
+  const records = result.workspace.trades ?? { entries: [] };
+  const kept = replaced.size
+    ? withTradeRecords(result.workspace, {
+        ...records,
+        entries: records.entries.filter(
+          (trade) => !(replaced.has(trade.id) && trade.source === 'manual'),
+        ),
+      })
+    : result.workspace;
   return {
     ...result,
     workspace: plan.template
       ? saveImportTemplate(
-          result.workspace,
+          kept,
           { ...plan.template, links: linked.links },
           { now: options.now, createId },
         )
-      : result.workspace,
+      : kept,
   };
 }

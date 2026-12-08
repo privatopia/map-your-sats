@@ -69,97 +69,128 @@ export function clearFilterKey(filters: GraphFilters, key: FilterKey): GraphFilt
   return next;
 }
 
+type Translate = (text: string, values?: Record<string, string | number>) => string;
+/** English copy with its `{placeholders}` filled, for callers that do not translate. */
+const english: Translate = (text, values) =>
+  values ? text.replace(/\{(\w+)\}/g, (key, name: string) => String(values[name] ?? key)) : text;
+const shown = (text: string) => text;
+
+/**
+ * One chip per active filter dimension. `t` translates each label template before its values are
+ * filled in, and `mask` hides the user values it names: search text, wallet and tag names, amounts.
+ */
 export function activeFilterChips(
   filters: GraphFilters,
   names: { walletName?: string; walletNames?: string[]; tagName?: string } = {},
+  { t = english, mask = shown }: { t?: Translate; mask?: (text: string) => string } = {},
 ): FilterChip[] {
   return activeFilterKeys(filters).map((key): FilterChip => {
     switch (key) {
-      case 'query':
+      case 'query': {
+        const query = filters.query!.trim();
         return {
           key,
           kind: 'match',
-          label: `Search: ${
-            filters.query!.trim().length > 22
-              ? `${filters.query!.trim().slice(0, 20)}…`
-              : filters.query!.trim()
-          }`,
+          label: t('Search: {value}', {
+            value: mask(query.length > 22 ? `${query.slice(0, 20)}…` : query),
+          }),
         };
+      }
       case 'kind':
-        return { key, kind: 'match', label: `Type: ${kindNames[filters.kind!] ?? filters.kind}` };
+        return {
+          key,
+          kind: 'match',
+          label: t('Type: {value}', {
+            value: kindNames[filters.kind!] ? t(kindNames[filters.kind!]) : filters.kind!,
+          }),
+        };
       case 'label':
         return {
           key,
           kind: 'match',
-          label: filters.label === 'labeled' ? 'Has a label' : 'No label',
+          label: t(filters.label === 'labeled' ? 'Has a label' : 'No label'),
         };
       case 'tagState':
         return {
           key,
           kind: 'match',
-          label: filters.tagState === 'tagged' ? 'Has any tag' : 'No tags',
+          label: t(filters.tagState === 'tagged' ? 'Has any tag' : 'No tags'),
         };
       case 'tagId':
-        return { key, kind: 'match', label: `Tag: ${names.tagName ?? 'Removed tag'}` };
+        return {
+          key,
+          kind: 'match',
+          label: t('Tag: {value}', {
+            value: names.tagName === undefined ? t('Removed tag') : mask(names.tagName),
+          }),
+        };
       case 'walletMatch':
         return {
           key,
           kind: 'match',
-          label: filters.walletMatch === 'matched' ? 'Wallet match' : 'No wallet match',
+          label: t(filters.walletMatch === 'matched' ? 'Wallet match' : 'No wallet match'),
         };
       case 'walletId': {
         const ids = selectedWalletFilterIds(filters);
-        const labels = ids.map(
-          (_, index) =>
-            names.walletNames?.[index] ??
-            (ids.length === 1 ? names.walletName : undefined) ??
-            'Removed wallet',
-        );
+        const labels = ids.map((_, index) => {
+          const name =
+            names.walletNames?.[index] ?? (ids.length === 1 ? names.walletName : undefined);
+          return name === undefined ? t('Removed wallet') : mask(name);
+        });
         return {
           key,
           kind: 'match',
-          label: `${ids.length === 1 ? 'Wallet' : 'Wallets'}: ${labels.join(', ')}`,
+          label: t(ids.length === 1 ? 'Wallet: {value}' : 'Wallets: {value}', {
+            value: labels.join(', '),
+          }),
         };
       }
       case 'bookmarkedOnly':
-        return { key, kind: 'match', label: 'Bookmarked' };
+        return { key, kind: 'match', label: t('Bookmarked') };
       case 'value':
         return {
           key,
           kind: 'match',
           label:
             filters.minSats !== undefined && filters.maxSats !== undefined
-              ? `${formatBitcoinAmount(filters.minSats)} – ${formatBitcoinAmount(filters.maxSats)}`
+              ? `${mask(formatBitcoinAmount(filters.minSats))} – ${mask(formatBitcoinAmount(filters.maxSats))}`
               : filters.minSats !== undefined
-                ? `Min ${formatBitcoinAmount(filters.minSats)}`
-                : `Max ${formatBitcoinAmount(filters.maxSats)}`,
+                ? t('Min {amount}', { amount: mask(formatBitcoinAmount(filters.minSats)) })
+                : t('Max {amount}', { amount: mask(formatBitcoinAmount(filters.maxSats)) }),
         };
       case 'spend':
         return {
           key,
           kind: 'match',
-          label: filters.spend === 'observed' ? 'Loaded spend' : 'No loaded spend',
+          label: t(filters.spend === 'observed' ? 'Loaded spend' : 'No loaded spend'),
         };
       case 'funding':
         return {
           key,
           kind: 'match',
-          label: filters.funding === 'missing' ? 'Missing funding' : 'Funding loaded',
+          label: t(filters.funding === 'missing' ? 'Missing funding' : 'Funding loaded'),
         };
       case 'focus':
         return {
           key,
           kind: 'scope',
-          label: `${filters.focus!.hops} ${filters.focus!.hops === 1 ? 'hop' : 'hops'} from selection`,
+          label: t(
+            filters.focus!.hops === 1
+              ? '{count} hop from selection'
+              : '{count} hops from selection',
+            { count: filters.focus!.hops },
+          ),
         };
       case 'includeIds':
         return {
           key,
           kind: 'scope',
-          label: `Isolated ${filters.includeIds!.length.toLocaleString('en-US')} entities`,
+          label: t('Isolated {count} entities', {
+            count: filters.includeIds!.length.toLocaleString('en-US'),
+          }),
         };
       default:
-        return { key, kind: 'scope', label: 'Neighboring nodes included' };
+        return { key, kind: 'scope', label: t('Neighboring nodes included') };
     }
   });
 }

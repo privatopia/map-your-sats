@@ -26,6 +26,9 @@ export interface GraphExplorerState {
   filter: NodeFilter;
   sidebarCollapsed: boolean;
 
+  compact: boolean;
+  otherLayoutPositions: Map<string, { x: number; y: number }>;
+
   /** Node positions from dragging: session-only, never saved. */
   nodePositionOverrides: Map<string, { x: number; y: number }>;
 
@@ -86,6 +89,7 @@ type GraphExplorerAction =
   | { type: 'SET_SIDEBAR_COLLAPSED'; collapsed: boolean }
   | { type: 'SET_NODE_POSITION'; txid: string; x: number; y: number }
   | { type: 'TOGGLE_BUNDLE'; key: string }
+  | { type: 'SWITCH_LAYOUT' }
   | { type: 'RESET_VIEW' }
   | { type: 'SET_NODE_POSITION_OVERRIDES'; overrides: Map<string, { x: number; y: number }> }
   | { type: 'SET_ANNOTATIONS'; annotations: GraphAnnotation[] }
@@ -150,11 +154,19 @@ function graphExplorerReducer(
       else next.add(action.key);
       return { ...state, unbundledPairs: next };
     }
+    case 'SWITCH_LAYOUT':
+      return {
+        ...state,
+        compact: !state.compact,
+        nodePositionOverrides: state.otherLayoutPositions,
+        otherLayoutPositions: state.nodePositionOverrides,
+      };
     case 'RESET_VIEW':
       return {
         ...state,
         unbundledPairs: new Set(),
         nodePositionOverrides: new Map(),
+        otherLayoutPositions: new Map(),
         selection: new Set(),
         hidden: new Set(),
         isolate: null,
@@ -264,10 +276,14 @@ function graphExplorerReducer(
 
 function createInitialState({
   edgeMode: initialEdgeMode,
+  compact,
 }: {
+  compact: boolean;
   edgeMode: EdgeMode;
 }): GraphExplorerState {
   return {
+    compact,
+    otherLayoutPositions: new Map(),
     hoveredNode: null,
     selectedNode: null,
     focusedNode: null,
@@ -299,10 +315,10 @@ function createInitialState({
 
 /** The initial edge mode is read once: provenance colouring starts on when the host supplies
  * styles. */
-export function useGraphExplorerState(initialEdgeMode: EdgeMode = 'default') {
+export function useGraphExplorerState(initialEdgeMode: EdgeMode = 'default', compact = false) {
   const [state, dispatch] = useReducer(
     graphExplorerReducer,
-    { edgeMode: initialEdgeMode },
+    { edgeMode: initialEdgeMode, compact },
     createInitialState,
   );
 
@@ -347,6 +363,8 @@ export function useGraphExplorerState(initialEdgeMode: EdgeMode = 'default') {
       nodePositions: Map<string, { x: number; y: number; w: number; h: number }>;
       containerWidth: number;
       containerHeight: number;
+      focusRecordBox?: { x: number; y: number; w: number; h: number };
+      recordBounds?: { x: number; y: number; w: number; h: number };
       timelineBounds?: { x: number; y: number; w: number; h: number };
       timelineMarks?: { x: number; y: number; w: number; h: number }[];
     }) => {

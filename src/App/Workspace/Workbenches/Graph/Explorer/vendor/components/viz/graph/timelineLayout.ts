@@ -68,6 +68,8 @@ export interface TimelineChip {
   col: number;
   /** Text for labelled chips, with "×N" for grouped ones; unknown chips draw a "?" instead. */
   label: string;
+  /** The label is a name from the workspace, which privacy mode hides. */
+  named?: boolean;
   color: string;
   amountSats: number;
   /** Endpoints grouped into the chip. */
@@ -333,9 +335,9 @@ export function placeTimeline(
     .map(({ lane }) => lane);
   for (const kind of ['in', 'in-unknown'] as const)
     if (used.has(kind)) order.push({ id: kind, kind, label: '' });
-  // A black box lane shows when one of its deposits or withdrawals is shown
+  // Before any chain transactions are loaded the workspace lanes stand on their own.
   for (const lane of laneOrder)
-    if (lane.box?.events.some((event) => event.txid && visibleIds.has(event.txid)))
+    if (!keys.size || lane.box?.events.some((event) => event.txid && visibleIds.has(event.txid)))
       used.add(lane.id);
   for (const lane of laneOrder)
     if (used.has(lane.id) && !RESERVED.has(lane.id))
@@ -497,6 +499,7 @@ export function placeTimeline(
           col,
           slot,
           label: endpoint.link?.kind === 'swap' ? `⇄ ${endpoint.link.label}` : endpoint.label,
+          ...(endpoint.named && !endpoint.link ? { named: true } : {}),
           color: endpoint.color,
           amountSats: endpoint.amountSats,
           count: 1,
@@ -608,7 +611,8 @@ export function placeTimeline(
 
   const lastCol = columns.at(-1);
   const left = MARGIN.left - BAND_PAD_X;
-  const right = (lastCol ? lastCol.x + lastCol.width : MARGIN.left) + BAND_PAD_X;
+  const right =
+    (lastCol ? lastCol.x + lastCol.width : MARGIN.left + (bands.length ? 480 : 0)) + BAND_PAD_X;
   return {
     positions,
     colOf,
@@ -951,6 +955,19 @@ export function placeBoxLanes(timeline: TimelineLayout, positions: ReadonlyMap<s
   const anchors = columns
     .filter((col) => col.time !== undefined)
     .map((col) => ({ t: col.time! * 1000, x: col.x + col.width / 2 }));
+  if (!columns.length) {
+    let first = Infinity;
+    let last = -Infinity;
+    for (const band of timeline.bands) {
+      for (const event of band.box?.events ?? []) {
+        if (event.time === undefined) continue;
+        first = Math.min(first, event.time);
+        last = Math.max(last, event.time);
+      }
+    }
+    if (first < last) anchors.push({ t: first, x: left }, { t: last, x: right });
+    else if (Number.isFinite(first)) anchors.push({ t: first, x: (left + right) / 2 });
+  }
   const timeX = (t: number) => {
     if (!anchors.length) return right;
     if (t <= anchors[0]!.t) return Math.max(left, anchors[0]!.x - (anchors[0]!.t - t > 0 ? 40 : 0));

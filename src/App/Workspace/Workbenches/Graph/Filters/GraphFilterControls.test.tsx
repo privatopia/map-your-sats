@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { setPrivacyMode } from '../../../../privacyMode';
+import { WalletFilterOptions } from './GraphWalletFilter';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setPrivacyMode(false);
+});
 import { SatoshiBound } from './GraphFilterControls';
 
 /** Mirrors how the filter panel drives the control: it owns the reported value. */
@@ -58,5 +63,26 @@ describe('SatoshiBound', () => {
     render(<Host initial={undefined} />);
     fireEvent.change(field(), { target: { value: '7' } });
     expect(field().value).toBe('7');
+  });
+});
+
+describe('WalletFilterOptions', () => {
+  it('numbers wallets instead of naming them in privacy mode and still filters by the choice', () => {
+    setPrivacyMode(true);
+    let filters = {};
+    render(
+      <WalletFilterOptions
+        filters={filters}
+        wallets={[
+          { id: 'w1', name: 'Cold storage' },
+          { id: 'w2', name: 'Spending' },
+        ]}
+        onChange={(next) => (filters = next)}
+      />,
+    );
+    const choices = screen.getByRole('group');
+    expect(within(choices).queryByText(/Cold storage|Spending/)).toBeNull();
+    fireEvent.click(within(choices).getByRole('checkbox', { name: 'Wallet 2' }));
+    expect(filters).toEqual({ walletId: undefined, walletIds: ['w2'] });
   });
 });

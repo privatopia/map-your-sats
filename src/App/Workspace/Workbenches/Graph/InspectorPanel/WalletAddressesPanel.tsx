@@ -6,6 +6,8 @@ import type { Workspace } from '../../../../../Core/Workspace/workspace';
 
 import { listWalletAddresses } from '../../../../../Core/Workspace/Wallets/walletRecords';
 import { ResponsiveIdentifier } from '../../../../Controls/Display/ResponsiveIdentifier';
+import { usePrivate } from '../../../../privacyMode';
+import { useTranslation } from '../../../../i18n';
 
 const PAGE_SIZE = 40;
 
@@ -22,6 +24,7 @@ export function WalletAddressesPanel({
   busy: boolean;
   onSelect: (id: string) => void;
 }) {
+  const t = useTranslation();
   const addresses = useMemo(
     () =>
       listWalletAddresses(
@@ -33,6 +36,7 @@ export function WalletAddressesPanel({
       ),
     [workspace.network, workspace.chainData.transactions, wallet],
   );
+  const mask = usePrivate();
   const [query, setQuery] = useState('');
   const [requestedPage, setPage] = useState(0);
   const search = query.trim().toLowerCase();
@@ -51,21 +55,25 @@ export function WalletAddressesPanel({
   });
   const page = Math.min(requestedPage, Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1));
   return (
-    <section className="wallet-records" aria-label="Wallet addresses">
+    <section className="wallet-records" aria-label={t('Wallet addresses')}>
       <div className="wallet-records-heading">
-        <h2 className="panel-title" title={wallet.name}>
-          {wallet.name}
+        <h2 className="panel-title" title={mask(wallet.name)}>
+          {mask(wallet.name)}
         </h2>
       </div>
-      <p className="small muted">{addresses.length} discovered addresses · receive then change</p>
-      <p className="small muted">Output counts use loaded transactions, including spent outputs.</p>
+      <p className="small muted">
+        {t('{count} discovered addresses · receive then change', { count: addresses.length })}
+      </p>
+      <p className="small muted">
+        {t('Output counts use loaded transactions, including spent outputs.')}
+      </p>
       {!wallet.scanComplete && (
-        <p className="small muted">Partial wallet scan. More addresses may exist.</p>
+        <p className="small muted">{t('Partial wallet scan. More addresses may exist.')}</p>
       )}
       <input
         type="search"
-        aria-label="Filter wallet addresses"
-        placeholder="Filter addresses, labels or paths"
+        aria-label={t('Filter wallet addresses')}
+        placeholder={t('Filter addresses, labels or paths')}
         value={query}
         onChange={(event) => {
           setQuery(event.target.value);
@@ -80,16 +88,18 @@ export function WalletAddressesPanel({
             <button
               key={id}
               className={`wallet-record-row ${id === selectedId ? 'selected' : ''}`}
-              aria-label={`Select wallet address ${record.address}`}
+              aria-label={t('Select wallet address {address}', { address: mask(record.address) })}
               aria-pressed={id === selectedId}
               disabled={busy}
-              title={`${record.address}\n${record.path}`}
+              title={`${mask(record.address)}\n${record.path}`}
               onClick={() => onSelect(id)}
             >
               <span className="wallet-record-title">
                 <span aria-hidden="true">{annotation?.icon}</span>
                 <strong>
-                  {annotation?.label || <ResponsiveIdentifier value={record.address} />}
+                  {(annotation?.label && mask(annotation.label)) || (
+                    <ResponsiveIdentifier value={record.address} />
+                  )}
                 </strong>
               </span>
               {annotation?.label && (
@@ -101,9 +111,17 @@ export function WalletAddressesPanel({
                 <span>
                   {record.branch ? 'Change' : 'Receive'} / {record.index}
                 </span>
-                <span title="Outputs in loaded transactions, spent or unspent. Not a complete history or UTXO count.">
-                  {record.loadedOutputCount} loaded{' '}
-                  {record.loadedOutputCount === 1 ? 'output' : 'outputs'}
+                <span
+                  title={t(
+                    'Outputs in loaded transactions, spent or unspent. Not a complete history or UTXO count.',
+                  )}
+                >
+                  {t(
+                    record.loadedOutputCount === 1
+                      ? '{count} loaded output'
+                      : '{count} loaded outputs',
+                    { count: record.loadedOutputCount },
+                  )}
                 </span>
               </span>
             </button>
@@ -111,27 +129,30 @@ export function WalletAddressesPanel({
         })}
         {!filtered.length && (
           <p className="small muted">
-            {search ? 'No matching addresses.' : 'Scan this wallet to discover addresses.'}
+            {t(search ? 'No matching addresses.' : 'Scan this wallet to discover addresses.')}
           </p>
         )}
       </div>
       {filtered.length > PAGE_SIZE && (
-        <nav className="wallet-record-pages" aria-label="Wallet address pages">
+        <nav className="wallet-record-pages" aria-label={t('Wallet address pages')}>
           <button
             className="icon-button"
-            aria-label="Previous wallet addresses page"
+            aria-label={t('Previous wallet addresses page')}
             disabled={!page}
             onClick={() => setPage(page - 1)}
           >
             <ArrowLeft size={15} />
           </button>
           <span>
-            {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, filtered.length)} of{' '}
-            {filtered.length}
+            {t('{from}–{to} of {total}', {
+              from: page * PAGE_SIZE + 1,
+              to: Math.min((page + 1) * PAGE_SIZE, filtered.length),
+              total: filtered.length,
+            })}
           </span>
           <button
             className="icon-button"
-            aria-label="Next wallet addresses page"
+            aria-label={t('Next wallet addresses page')}
             disabled={(page + 1) * PAGE_SIZE >= filtered.length}
             onClick={() => setPage(page + 1)}
           >

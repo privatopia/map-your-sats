@@ -1,5 +1,6 @@
 // Shared row-to-draft helpers for the venue importers.
 
+import { isFiatMovement } from '../tradeKinds';
 import type { SkippedImportRow, TradeDraft, TradeImportResult } from '../tradeDraft';
 import { centsToAmount, fiatCurrency, parseCents, parseSats } from './amounts';
 
@@ -9,16 +10,36 @@ export class ImportCollector {
   private readonly lines: number[] = [];
   private readonly warnings: Record<number, string[]> = {};
   private readonly skipped: SkippedImportRow[] = [];
-  constructor(readonly source: string) {}
+  constructor(
+    readonly source: string,
+    private readonly timeZone?: string,
+  ) {}
 
   skip(line: number, reason: string, ignored = false) {
     this.skipped.push(ignored ? { line, reason, ignored } : { line, reason });
   }
 
+  /** Leaves out a row that has no place in a bitcoin ledger, such as an altcoin booking. */
+  leaveOut(line: number, leftOut: NonNullable<SkippedImportRow['leftOut']>) {
+    const reason =
+      'asset' in leftOut
+        ? 'Not Bitcoin: ' + leftOut.asset
+        : 'Account entry without amount: ' + leftOut.accountEntry;
+    this.skipped.push({ line, reason, leftOut });
+  }
+
   /** Adds a draft after checking the invariants of the contract; a broken row is skipped.
    * `warnings` are points the preview shows beside the row without leaving it out. */
   add(line: number, draft: Omit<TradeDraft, 'source'>, warnings: readonly string[] = []) {
-    if (!Number.isSafeInteger(draft.sats) || draft.sats <= 0) {
+    if (isFiatMovement(draft.kind)) {
+      if (draft.sats !== 0 || !draft.fiatCurrency || !(draft.fiatAmount && draft.fiatAmount > 0)) {
+        this.skip(line, 'Check the fiat amount and currency');
+        return;
+      }
+    } else if (
+      !(isFiatFee(draft) && draft.sats === 0) &&
+      (!Number.isSafeInteger(draft.sats) || draft.sats <= 0)
+    ) {
       this.skip(line, 'No bitcoin amount');
       return;
     }
@@ -31,6 +52,13 @@ export class ImportCollector {
         ([, value]) => value !== undefined && value !== '',
       ),
     ) as unknown as TradeDraft;
+    if (
+      clean.occurredAt.length === 10 &&
+      !clean.externalRef &&
+      this.timeZone &&
+      this.timeZone !== 'UTC'
+    )
+      clean.dateOnlyTimeZone = this.timeZone;
     const found = [...warnings, ...draftWarnings(clean)];
     if (found.length) this.warnings[this.drafts.length] = found;
     this.drafts.push(clean);
@@ -57,9 +85,25 @@ export class ImportCollector {
   }
 }
 
+/** A fee booking charged in fiat: it may have no BTC amount (`sats` 0), and is saved without one. */
+export const isFiatFee = (draft: {
+  kind?: TradeDraft['kind'];
+  feeAmount?: number;
+  feeCurrency?: TradeDraft['feeCurrency'];
+}) =>
+  draft.kind === 'fee' &&
+  !!draft.feeAmount &&
+  draft.feeAmount > 0 &&
+  !!draft.feeCurrency &&
+  draft.feeCurrency !== 'BTC';
+
 /** What a reviewer should check on a draft that is otherwise valid. */
 export function draftWarnings(draft: TradeDraft): string[] {
   const warnings: string[] = [];
+  if (draft.confirmSettlement)
+    warnings.push(
+      'Status is missing. Select this row only after confirming settlement in the exchange history.',
+    );
   if ((draft.kind === 'buy' || draft.kind === 'sell') && draft.fiatAmount === undefined)
     warnings.push(
       draft.note && /\d [A-Z?]{1,5}\b/.test(draft.note)

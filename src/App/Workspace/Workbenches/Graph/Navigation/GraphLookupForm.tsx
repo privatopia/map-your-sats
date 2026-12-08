@@ -1,3 +1,4 @@
+import { useTranslation } from '../../../../i18n';
 import { useState, type FormEvent, type RefObject } from 'react';
 import { Search, Plus } from 'lucide-react';
 import { addressToScriptHash, type Network } from '../../../../../Core/Bitcoin';
@@ -35,6 +36,7 @@ export function GraphLookupForm({
   resolveLoaded,
   onSubmit,
 }: GraphLookupFormProps) {
+  const t = useTranslation();
   const [query, setQuery] = useState('');
   // Clearing on a parent signal, adjusted during render rather than in an
   // effect, so there is no extra render pass or intermediate paint.
@@ -68,8 +70,8 @@ export function GraphLookupForm({
       <Search size={17} />
       <input
         ref={inputRef}
-        aria-label="Transaction, output, or address"
-        placeholder="Transaction ID, txid:vout, or Bitcoin address"
+        aria-label={t('Transaction, output, or address')}
+        placeholder={t('Transaction ID, txid:vout, or Bitcoin address')}
         value={query}
         aria-invalid={!!queryError}
         aria-describedby={queryError ? 'lookup-error' : undefined}
@@ -82,10 +84,10 @@ export function GraphLookupForm({
       <button
         type="submit"
         className="search-go"
-        aria-label="Add to graph"
+        aria-label={t('Add to graph')}
         disabled={(!canLoadChainData && !resolveLoaded(trimmed)) || busy || !trimmed}
       >
-        <span>Add to graph</span> <Plus size={14} />
+        <span>{t('Add to graph')}</span> <Plus size={14} />
       </button>
     </form>
   );

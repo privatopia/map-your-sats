@@ -7,6 +7,7 @@ import { computeFocusSpotlight } from './focusSpotlight';
 import type { GraphNode, LayoutNode, LayoutEdge, NodeFilter, PortPositionMap } from './types';
 import type { FocusSpotlight } from './focusSpotlight';
 import type {
+  CompactRecords,
   GraphEdgeStyle,
   GraphEndpoints,
   GraphOpenEnd,
@@ -14,6 +15,8 @@ import type {
 } from '../../../../explorerContract';
 
 interface UseGraphLayoutParams {
+  compact?: boolean;
+  compactRecords?: CompactRecords;
   nodes: Map<string, GraphNode>;
   rootTxid: string;
   filter: NodeFilter;
@@ -44,13 +47,15 @@ interface UseGraphLayoutResult {
   provenanceEdgeStyles: Map<string, Partial<GraphEdgeStyle>> | null;
   hoveredEdges: Set<string> | null;
   focusSpotlight: FocusSpotlight | null;
-  timeline: TimelineLayout;
+  timeline?: TimelineLayout;
   /** Ports the open node lists. */
   openPorts?: PortView;
 }
 
 export function useGraphLayout({
   nodes,
+  compact,
+  compactRecords,
   rootTxid,
   filter,
   rootTxids,
@@ -68,7 +73,7 @@ export function useGraphLayout({
   const laneInput = useMemo(() => {
     const list = styleProvider?.lanes;
     const laneOf = styleProvider?.laneOf;
-    if (!list?.length || !laneOf) return { version: styleVersion, lanes: undefined };
+    if (compact || !list?.length || !laneOf) return { version: styleVersion, lanes: undefined };
     const map = new Map<string, string>();
     const endpoints = new Map<string, GraphEndpoints>();
     const openEnds = new Map<string, readonly GraphOpenEnd[]>();
@@ -84,7 +89,7 @@ export function useGraphLayout({
       if (open?.length) openEnds.set(node.txid, open);
     }
     return { version: styleVersion, lanes: { lanes: list, laneOf: map, endpoints, openEnds } };
-  }, [styleProvider, styleVersion, nodes]);
+  }, [styleProvider, styleVersion, nodes, compact]);
   const timelineLanes = laneInput.lanes;
 
   // The open node's ports: the user's own first, folded past three per side unless `allPorts`
@@ -96,9 +101,21 @@ export function useGraphLayout({
   }, [expandedNodeTxid, nodes, styleProvider, styleVersion, allPorts]);
   const openPorts = portInput.view;
 
+  const endpointRows = useMemo(() => {
+    const map = new Map<string, { left: number; right: number }>();
+    for (const node of compactRecords?.nodes ?? []) {
+      if (!node.chainTxid) continue;
+      const counts = map.get(node.chainTxid) ?? { left: 0, right: 0 };
+      counts[node.column === 0 ? 'left' : 'right']++;
+      map.set(node.chainTxid, counts);
+    }
+    return map;
+  }, [compactRecords]);
   const { layoutNodes, edges, width, height, nodePositions, timeline } = useMemo(
     () =>
       layoutGraph(nodes, {
+        compact,
+        endpointRows,
         rootTxid,
         rootTxids,
         filter,
@@ -110,6 +127,8 @@ export function useGraphLayout({
       }),
     [
       nodes,
+      compact,
+      endpointRows,
       rootTxid,
       filter,
       rootTxids,

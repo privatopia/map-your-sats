@@ -1,6 +1,7 @@
 // Adapted from am-i-exposed (https://github.com/Copexit/am-i-exposed) @ 39c7992. MIT License, Copyright (c) 2026 Copexit.
 import { Text } from '@visx/text';
 import { useTranslation } from '../../../lib/i18n';
+import { usePrivate } from '../../../../../../../../privacyMode';
 import { SVG_COLORS } from '../shared/svgConstants';
 import { annotationColor, hexToRgba } from '../../../lib/palette';
 import type { LayoutNode } from './types';
@@ -31,6 +32,7 @@ export function NodeLabelAnnotation({
   commitLabel,
 }: NodeLabelAnnotationProps) {
   const { t } = useTranslation();
+  const mask = usePrivate();
   // Host labels (GraphStyleProvider.nodeTitle and nodeLabel) are drawn inside the node; this
   // box holds only the labels the user writes in the graph.
   const label = nodeLabels?.get(node.txid);
@@ -100,7 +102,7 @@ export function NodeLabelAnnotation({
           fontWeight={500}
           style={{ pointerEvents: 'none' }}
         >
-          {label}
+          {label && mask(label)}
         </Text>
       )}
       {/* Delete button in annotate mode */}

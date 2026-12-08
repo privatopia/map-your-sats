@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
 import { Check, Crosshair, X } from 'lucide-react';
 import { ResponsiveIdentifier } from '../../Controls/Display/ResponsiveIdentifier';
+import { usePrivacyMode } from '../../privacyMode';
 import './connection-scan-target-toolbar.css';
 
 export interface ConnectionScanTargetToolbarProps {
@@ -27,6 +28,7 @@ export function ConnectionScanTargetToolbar({
   const displayedTargetCount = targetCount ?? ids.length;
 
   useEffect(() => toolbar.current?.focus({ preventScroll: true }), []);
+  const hidden = usePrivacyMode();
   useEffect(() => {
     const cancel = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
@@ -85,7 +87,9 @@ export function ConnectionScanTargetToolbar({
         <ul className="connection-scan-target-toolbar-targets" aria-label="Picked targets">
           {ids.map((id) => {
             const reference = id.replace(/^(?:tx|out):/, '');
-            const label = `Remove ${id.startsWith('tx:') ? 'transaction' : 'output'} ${reference}`;
+            const label = `Remove ${id.startsWith('tx:') ? 'transaction' : 'output'} ${
+              hidden ? ids.indexOf(id) + 1 : reference
+            }`;
             return (
               <li key={id}>
                 <button

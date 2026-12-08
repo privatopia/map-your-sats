@@ -21,7 +21,7 @@ export interface PriceCache {
 
 const seriesSchema = z.object({
   currency: z.enum(['EUR', 'USD', 'CHF', 'GBP']),
-  source: z.enum(['mempool', 'mempool-json', 'kraken-ohlcvt', 'date-price']),
+  source: z.enum(['mempool', 'mempool.space', 'mempool-json', 'kraken-ohlcvt', 'date-price']),
   fetchedAt: z.iso.datetime({ offset: true }),
   points: z
     .array(

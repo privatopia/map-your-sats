@@ -19,6 +19,7 @@ import { findImportTemplate } from '../../../../../Core/Workspace/Trades/import/
 import type { TradeImportTarget } from './tradeImportPreview';
 
 export const MAPPED = 'mapped';
+export const NEW_VENUE = 'new-venue';
 
 export interface LoadedFile {
   name: string;
@@ -35,6 +36,7 @@ export interface ImportSetup {
   /** Links the user or a template chose; values without one use the suggestion. */
   links: ImportLinks;
   targetId: string;
+  newVenueName: string;
   template?: TradeImportTemplate;
   /** Mapping and links are shown for editing. */
   editing: boolean;
@@ -58,7 +60,17 @@ export function initialSetup(
   ignoreTemplates = false,
 ): ImportSetup {
   const suggested = suggestMapping(file.headers, file.text);
-  const fallbackTarget = targets[0]?.id ?? '';
+  const importer = file.detected && importerById(file.detected);
+  const exchange = importer ? (importer.venueName ?? importer.label) : '';
+  const matches = targets.filter(
+    (target) =>
+      target.kind === 'venue' && target.label.trim().toLowerCase() === exchange.toLowerCase(),
+  );
+  const fallbackTarget = exchange
+    ? matches.length > 1
+      ? ''
+      : (matches[0]?.id ?? NEW_VENUE)
+    : (targets[0]?.id ?? NEW_VENUE);
   const template = ignoreTemplates ? undefined : findImportTemplate(templates, file.headers);
   const format = template?.format;
   if (template && format && ('mapping' in format || importerById(format.importer)))
@@ -66,6 +78,7 @@ export function initialSetup(
       formatId: 'mapping' in format ? MAPPED : format.importer,
       mapping: 'mapping' in format ? format.mapping : suggested,
       links: template.links ?? {},
+      newVenueName: exchange,
       targetId: targets.some((target) => target.id === template.targetId)
         ? template.targetId!
         : fallbackTarget,
@@ -77,6 +90,7 @@ export function initialSetup(
     mapping: suggested,
     links: {},
     targetId: fallbackTarget,
+    newVenueName: exchange,
     editing: !file.detected,
   };
 }

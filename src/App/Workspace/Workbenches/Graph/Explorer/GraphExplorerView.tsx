@@ -2,7 +2,6 @@ import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
-  CheckSquare,
   ChevronLeft,
   ChevronRight,
   GitBranch,
@@ -11,7 +10,13 @@ import {
   Plus,
 } from 'lucide-react';
 import type { WorkspaceController } from '../../../useWorkspace';
-import { TransactionGraphExplorer } from './vendor';
+import { compactHopContext, type HopContext } from './adapter/compactHopContext';
+import { compactWorkspaceRecords } from './adapter/compactWorkspaceRecords';
+import { BoardOwnership, BoardSelection } from './boardSelection';
+import { setAddressOwnership } from '../../../../../Core/Workspace/Annotations/ownWallets';
+import { GraphTranslationProvider, TransactionGraphExplorer } from './vendor';
+import { useLocale, useTranslation } from '../../../../i18n';
+import { readLegendOpen, saveLegendOpen } from './flowLegend';
 import {
   flowAmountFormatter,
   readFlowAmountUnit,
@@ -28,28 +33,19 @@ import { adjacentUnknown, flowUnknowns } from './flowUnknowns';
 import { FlowOwnWalletSuggestion } from './FlowOwnWalletSuggestion';
 import { FlowBoxPanel } from './FlowBoxPanel';
 import { AttentionMark } from '../../../../Controls/Display/AttentionMark';
+import { usePrivate } from '../../../../privacyMode';
 import './explorer-view.css';
 
 const OUTPUT = /^out:([0-9a-f]{64}):\d+$/;
-const LEGEND_KEY = 'map-your-sats.flow-legend-open';
 
-/** The legend starts open until the user closes it in this browser. */
-function readLegendOpen(): boolean {
+const LAYOUT_KEY = 'map-your-sats.flow-layout';
+function readCompact() {
   try {
-    return globalThis.localStorage?.getItem(LEGEND_KEY) !== '0';
+    return globalThis.localStorage?.getItem(LAYOUT_KEY) !== 'timeline';
   } catch {
     return true;
   }
 }
-
-function saveLegendOpen(open: boolean) {
-  try {
-    globalThis.localStorage?.setItem(LEGEND_KEY, open ? '1' : '0');
-  } catch {
-    // The choice then lasts only while the legend stays mounted.
-  }
-}
-
 /** The transaction a selected entity opens in Flow: itself, or an output's creating transaction. */
 function focusTxidOf(id: string | undefined): string | undefined {
   if (id?.startsWith('tx:')) return id.slice(3);
@@ -88,10 +84,18 @@ function isShortcut(event: KeyboardEvent) {
 export default function GraphExplorerView({
   workspace,
   sidebarPanel,
+  onOpenBooking,
+  context,
+  closeContext,
 }: {
   workspace: WorkspaceController;
+  context?: HopContext;
+  closeContext?: () => void;
   sidebarPanel?: FlowSidebarPanel;
+  onOpenBooking?: (id: string) => void;
 }) {
+  const t = useTranslation();
+  const locale = useLocale();
   const {
     activeWorkspace,
     operation,
@@ -142,8 +146,26 @@ export default function GraphExplorerView({
   // A selection made outside Flow (Entities, Inspector, a handoff) centres Flow on it; opening a
   // node inside Flow selects it without moving the view.
   const [browsedId, setBrowsedId] = useState<string>();
-  const [legendOpen] = useState(readLegendOpen);
+  const lanes = styleProvider?.lanes;
+  const paths = workspace.statementPaths?.report?.paths;
+  const [compact, setCompact] = useState(readCompact);
+  function rememberLayout(next: boolean) {
+    if (!next && context) closeContext?.();
+    setCompact(next);
+    try {
+      globalThis.localStorage?.setItem(LAYOUT_KEY, next ? 'compact' : 'timeline');
+    } catch {
+      // The selection still applies to this session.
+    }
+  }
+  const [legendOpen, setLegendOpen] = useState(readLegendOpen);
   const [unit, setUnit] = useState(readFlowAmountUnit);
+  // Privacy mode hides every amount Flow draws; a new formatter redraws them on a switch.
+  const mask = usePrivate();
+  const formatAmount = useMemo(() => {
+    const format = flowAmountFormatter(unit);
+    return (sats: number) => mask(format(sats));
+  }, [unit, mask]);
   const chooseUnit = (next: FlowAmountUnit) => {
     setUnit(next);
     saveFlowAmountUnit(next);
@@ -159,6 +181,15 @@ export default function GraphExplorerView({
   const asking =
     (shownWorkbench ?? 'graph') === 'graph' && !!activeWorkspace?.wallets.definitions.length;
   const provenance = useWorkspaceProvenance(activeWorkspace, asking);
+  const records = useMemo(
+    () =>
+      activeWorkspace
+        ? context
+          ? compactHopContext(activeWorkspace, context)
+          : compactWorkspaceRecords(activeWorkspace, lanes ?? [], paths, provenance)
+        : undefined,
+    [activeWorkspace, lanes, paths, provenance, context],
+  );
   const attention = provenance ? provenanceAttention(provenance) : undefined;
   // Undecided possible own wallets are asked about too, at either end of their path
   const possible = usePossibleOwnWallets(activeWorkspace, asking);
@@ -180,41 +211,80 @@ export default function GraphExplorerView({
     showInFlow(`tx:${txid}`);
     openQuick(txid);
   };
+  const ownershipEditable =
+    !!activeWorkspace &&
+    viewOwner === activeWorkspace.id &&
+    !lockingWorkspace &&
+    !tour.step &&
+    !scanTargets.picking;
+  // The same edit as the selection toolbar's ownership buttons: one Undo step per answer.
+  const decideOwnership = ownershipEditable
+    ? (address: string, status: 'confirmed' | 'rejected') => {
+        const id = activeWorkspace.id,
+          network = activeWorkspace.network;
+        workspace.annotations.applyBatch('Address ownership updated', (current) =>
+          current.id === id && current.network === network
+            ? setAddressOwnership(current, [address], status)
+            : current,
+        );
+      }
+    : undefined;
   const capped = roots && roots.total > roots.txids.length;
   const panelsCollapsed = leftCollapsed && rightCollapsed;
   const addDisabledReason = operation.status
-    ? 'Wait for the current operation to finish.'
+    ? t('Wait for the current operation to finish.')
     : undefined;
 
   let body: ReactNode;
   if (!network)
     body = (
       <div className="graph-explorer-message" role="status">
-        <p>Flow is not supported for this network.</p>
+        <p>{t('Flow is not supported for this network.')}</p>
       </div>
     );
-  else if (!roots?.txids.length || !fetcher)
+  else if (
+    !roots ||
+    (!roots.txids.length &&
+      !records?.nodes.length &&
+      (Object.keys(transactions ?? {}).length > 0 || !styleProvider?.lanes?.length)) ||
+    !fetcher
+  )
     body = (
       <div className="graph-explorer-message">
         <GitBranch size={28} aria-hidden />
         <p>
-          Select a transaction, output or address to follow its flow, or add transactions to the
-          workspace.
+          {t(
+            'Select a transaction, output or address to follow its flow, or add transactions to the workspace.',
+          )}
         </p>
       </div>
     );
   else
     body = (
       <TransactionGraphExplorer
+        key={
+          context
+            ? 'context:' + context.addresses.join('|')
+            : roots.txids.length
+              ? 'transactions'
+              : 'lanes'
+        }
         fetcher={fetcher}
         styleProvider={styleProvider}
         network={network}
-        rootTxids={roots.txids}
+        rootTxids={context ? [] : roots.txids}
         rootRequest={rootRequest}
         focus={focus}
+        compactRecords={records}
+        onOpenBooking={onOpenBooking ?? workspace.trades.openBooking}
+        initialCompact={!!context || compact}
+        onLayoutChange={rememberLayout}
         legendOpen={legendOpen}
-        onLegendOpenChange={saveLegendOpen}
-        formatAmount={flowAmountFormatter(unit)}
+        onLegendOpenChange={(open) => {
+          setLegendOpen(open);
+          saveLegendOpen(open);
+        }}
+        formatAmount={formatAmount}
         onLaneActivate={setBoxLane}
         onAttention={openQuick}
         sidebarPanel={(txid) => {
@@ -263,13 +333,13 @@ export default function GraphExplorerView({
               type="button"
               className="cgx-btn cgx-btn--block"
               disabled={!!addDisabledReason}
-              title={addDisabledReason ?? 'Save this transaction and list it in Entities'}
+              title={addDisabledReason ?? t('Save this transaction and list it in Entities')}
               onClick={() => {
                 const transaction = cachedTransaction(txid);
                 if (transaction) addFetchedTransaction(transaction);
               }}
             >
-              <Plus size={13} aria-hidden /> Add to workspace
+              <Plus size={13} aria-hidden /> {t('Add to workspace')}
             </button>
           )
         }
@@ -292,8 +362,8 @@ export default function GraphExplorerView({
           <button
             type="button"
             className="icon-button"
-            aria-label="Previous selection"
-            title="Previous selection"
+            aria-label={t('Previous selection')}
+            title={t('Previous selection')}
             disabled={navigation.index <= 0}
             onClick={() => navigateSelection(-1)}
           >
@@ -302,55 +372,72 @@ export default function GraphExplorerView({
           <button
             type="button"
             className="icon-button"
-            aria-label="Next selection"
-            title="Next selection"
+            aria-label={t('Next selection')}
+            title={t('Next selection')}
             disabled={navigation.index >= navigation.ids.length - 1}
             onClick={() => navigateSelection(1)}
           >
             <ArrowRight size={14} />
           </button>
-          <button
-            type="button"
-            className={`selection-mode-toggle ${selection.mode ? 'active' : ''}`}
-            aria-pressed={selection.mode}
-            title="Choose several entities for batch labels, tags and icons. Ctrl or Cmd click in Entities also toggles an entity."
-            disabled={scanTargets.picking}
-            onClick={() => selection.setMode(!selection.mode)}
-          >
-            <CheckSquare size={14} /> Select
-          </button>
+          <div role="group" aria-label={t('Whiteboard mouse mode')}>
+            {['Pan', 'Select'].map((mode, i) => (
+              <button
+                key={mode}
+                type="button"
+                className={`selection-mode-toggle ${selection.mode === !!i ? 'active' : ''}`}
+                aria-pressed={selection.mode === !!i}
+                disabled={scanTargets.picking}
+                title={t(
+                  i
+                    ? 'Drag on empty space to select cards. Shift-drag to add.'
+                    : 'Drag on empty space to move the board.',
+                )}
+                onClick={() => selection.setMode(!!i)}
+              >
+                {t(mode)}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             className={`icon-button ${panelsCollapsed ? 'active' : ''}`}
-            aria-label={panelsCollapsed ? 'Show panels' : 'Hide panels'}
-            title={
-              panelsCollapsed ? 'Show the side panels' : 'Hide side panels to give Flow more room'
-            }
+            aria-label={t(panelsCollapsed ? 'Show panels' : 'Hide panels')}
+            title={t(
+              panelsCollapsed ? 'Show the side panels' : 'Hide side panels to give Flow more room',
+            )}
             onClick={toggleSidePanels}
           >
             {panelsCollapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
           </button>
         </div>
         {attention && (
-          <div className="graph-explorer-unknowns" role="group" aria-label="Transactions to label">
+          <div
+            className="graph-explorer-unknowns"
+            role="group"
+            aria-label={t('Transactions to label')}
+          >
             {unknownCount ? (
               <>
                 <span className="graph-explorer-unknown-count" role="status">
                   <AttentionMark kind="question" />
-                  {questionCount.toLocaleString()} to label
+                  {t('{count} to label', { count: questionCount.toLocaleString(locale) })}
                   {suggestionCount > 0 && (
                     <span className="graph-explorer-suggestion-count">
                       {' · '}
-                      {suggestionCount.toLocaleString()} possible own{' '}
-                      {suggestionCount === 1 ? 'wallet' : 'wallets'}
+                      {t(
+                        suggestionCount === 1
+                          ? '{count} possible own wallet'
+                          : '{count} possible own wallets',
+                        { count: suggestionCount.toLocaleString(locale) },
+                      )}
                     </span>
                   )}
                 </span>
                 <button
                   type="button"
                   className="icon-button"
-                  aria-label="Previous unknown"
-                  title="Previous unknown (Shift+N)"
+                  aria-label={t('Previous unknown')}
+                  title={t('Previous unknown (Shift+N)')}
                   onClick={() => goToUnknown(-1)}
                 >
                   <ChevronLeft size={14} />
@@ -358,21 +445,21 @@ export default function GraphExplorerView({
                 <button
                   type="button"
                   className="graph-explorer-next-unknown"
-                  title="Next unknown (N)"
+                  title={t('Next unknown (N)')}
                   aria-keyshortcuts="N"
                   onClick={() => goToUnknown(1)}
                 >
-                  Next unknown <ChevronRight size={14} aria-hidden />
+                  {t('Next unknown')} <ChevronRight size={14} aria-hidden />
                 </button>
               </>
             ) : (
               <span className="graph-explorer-note" role="status">
-                Nothing left to label
+                {t('Nothing left to label')}
               </span>
             )}
           </div>
         )}
-        <div className="graph-explorer-unit" role="group" aria-label="Amount unit">
+        <div className="graph-explorer-unit" role="group" aria-label={t('Amount unit')}>
           {(['btc', 'sats'] as const).map((choice) => (
             <button
               key={choice}
@@ -386,35 +473,47 @@ export default function GraphExplorerView({
         </div>
         {roots?.source === 'request' && (
           <span className="graph-explorer-note" role="status">
-            Showing {roots.total.toLocaleString()} requested{' '}
-            {roots.total === 1 ? 'transaction' : 'transactions'}
+            {t(
+              roots.total === 1
+                ? 'Showing {count} requested transaction'
+                : 'Showing {count} requested transactions',
+              { count: roots.total.toLocaleString(locale) },
+            )}
             <button
               type="button"
               className="text-button"
               onClick={() => showTransactions([], undefined)}
             >
-              Back to selection
+              {t('Back to selection')}
             </button>
           </span>
         )}
         {capped && (
           <span className="graph-explorer-note" role="status">
-            Showing the {roots.txids.length} newest of {roots.total}{' '}
-            {roots.source === 'entities'
-              ? 'transactions listed in Entities'
-              : roots.source === 'request'
-                ? 'requested transactions'
-                : 'transactions of this selection'}
+            {t(
+              roots.source === 'entities'
+                ? 'Showing the {shown} newest of {total} transactions listed in Entities'
+                : roots.source === 'request'
+                  ? 'Showing the {shown} newest of {total} requested transactions'
+                  : 'Showing the {shown} newest of {total} transactions of this selection',
+              { shown: roots.txids.length, total: roots.total },
+            )}
           </span>
         )}
       </div>
       <div className="graph-explorer-body">
-        {body}
+        <BoardSelection.Provider value={tour.step || scanTargets.picking ? undefined : selection}>
+          <BoardOwnership.Provider value={decideOwnership}>
+            <GraphTranslationProvider translate={t} language={locale}>
+              {body}
+            </GraphTranslationProvider>
+          </BoardOwnership.Provider>
+        </BoardSelection.Provider>
         {openBox && (
           <FlowBoxPanel
             key={openBox.counterpartyId}
             box={openBox}
-            formatAmount={flowAmountFormatter(unit)}
+            formatAmount={formatAmount}
             onClose={() => setBoxLane(undefined)}
             onOpenProvenance={() => openSection('accounts')}
             onShowTransaction={(txid) => {

@@ -27,6 +27,7 @@ import { blackBoxes, blackBoxLanes } from '../../../src/Core/Workspace/Trades/bl
 import { blackBoxKindColors } from '../../../src/App/Controls/Display/blackBoxKind';
 import { suggestTradeMatches } from '../../../src/Core/Workspace/Trades/tradeMatching';
 import { computeLedgerLots } from '../../../src/Core/Workspace/Trades/ledgerLots';
+import { ALL_POOL } from '../../../src/Core/Workspace/Trades/pooledFifo';
 import { linkTradeToTransaction, unlinkTrade } from '../../../src/Core/Workspace/Trades/tradeEdits';
 import {
   buildTestWorkspace,
@@ -608,13 +609,13 @@ describe('generated test workspace', () => {
         TEST_PARTIES.krakenAccount.id,
       );
       expect(txRow(second.txid).kycStatus).toBe('mixed');
-      // Unlinked again, the withdrawal asks for its link and the inflow is suggested by amount
-      // and time; confirming restores the same trade.
+      // Unlinked again, the withdrawal asks for nothing, the inflow is suggested by amount and
+      // time, and confirming restores the same trade.
       const unlinked = unlinkTrade(imported, first.tradeId);
       const unlinkedResult = computeProvenance(unlinked);
       const unlinkedLedger = buildTradeLedger(unlinked, unlinkedResult);
       const unlinkedRow = unlinkedLedger.rows.find((entry) => entry.id === first.tradeId)!;
-      expect(unlinkedRow.issues).toEqual(['link']);
+      expect(unlinkedRow.issues).toEqual([]);
       const matches = suggestTradeMatches(unlinked, unlinkedResult, unlinkedRow);
       expect(matches[0]).toMatchObject({
         txid: krakenAccount.withdrawals.between,
@@ -638,22 +639,23 @@ describe('generated test workspace', () => {
       expect(kpis.premiumEarned).toBeCloseTo(387.3 - 387.3 / 1.03, 2);
     });
 
-    it('computes FIFO lots across the wallets and the Kraken account', () => {
+    it('computes FIFO lots over one pool for the wallets and the Kraken account', () => {
       const accounts = venueAccountSummaries(imported, ledger.rows, result);
       const lots = computeLedgerLots(imported, ledger.rows, accounts, result, 'fifo');
-      const sale = lots.disposals.find(
-        (entry) => entry.eventId === txRow(story.scenarios.trades.sale).id,
-      )!;
-      expect(sale.proceeds).toBe(387.3);
-      expect(sale.cost).toBeDefined();
-      expect(sale.gain).toBeCloseTo(sale.proceeds! - sale.cost!, 2);
-      // The hand-recorded meetup has no BTC amount yet and is left out, not counted as zero.
-      expect(lots.skipped.map((entry) => entry.id)).toEqual([story.scenarios.trades.unlinked]);
-      // Payments nobody recorded as sales still use up coins, with unknown proceeds.
-      expect([...lots.unrecorded.values()]).toContain('payment');
-      expect(
-        lots.open.some((lot) => lot.pool === `account:${story.scenarios.trades.krakenAccountId}`),
-      ).toBe(true);
+      // Only imported trades count for tax. The P2P sale was entered as trade details on its
+      // transaction and the cash meetup by hand, so both stay out of the pool, listed as notes.
+      const saleId = txRow(story.scenarios.trades.sale).id;
+      expect(lots.disposals.some((entry) => entry.eventId.startsWith(saleId))).toBe(false);
+      const byHand = lots.notes
+        .filter((note) => note.kind === 'entered-by-hand')
+        .map((note) => note.id);
+      expect(byHand).toEqual(expect.arrayContaining([saleId, story.scenarios.trades.unlinked]));
+      // Nothing that was left out disappears without a note or a review entry.
+      expect(lots.skipped).toEqual([]);
+      // One pool for all bitcoin: on-chain activity without a trade never changes it.
+      expect(lots.unrecorded.size).toBe(0);
+      expect(lots.open.length).toBeGreaterThan(0);
+      expect(lots.open.every((lot) => lot.pool === ALL_POOL)).toBe(true);
     });
   });
   describe('black boxes', () => {

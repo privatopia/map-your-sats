@@ -21,6 +21,8 @@ import {
 
 import { DEFAULT_TAG_COLOR, TAG_COLORS } from './tagColors';
 import './metadata-editors.css';
+import { usePrivate } from '../../privacyMode';
+import { Private } from '../Display/Private';
 
 export interface MetadataEditorProps {
   workspace: Workspace;
@@ -250,6 +252,7 @@ function TagEditor({
   const ref = useDialogFocus(onClose, undefined, false);
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
+  const reveal = usePrivate();
   const [color, setColor] = useState<string>(DEFAULT_TAG_COLOR);
   const [error, setError] = useState('');
   const tags = workspace.annotations.tags ?? [];
@@ -363,14 +366,14 @@ function TagEditor({
               className={`metadata-tag-option ${assigned > 0 ? 'has-assignment' : ''}`}
               key={tag.id}
               aria-pressed={fullyAssigned}
-              aria-label={`${fullyAssigned ? 'Remove' : 'Add'} ${tag.name} ${
+              aria-label={`${fullyAssigned ? 'Remove' : 'Add'} ${reveal(tag.name)} ${
                 fullyAssigned ? 'from' : 'to'
               } selected records`}
               onClick={() => assign(tag.id, !fullyAssigned)}
             >
               <span className="metadata-tag-dot" style={{ backgroundColor: tag.color }} />
               <span className="metadata-tag-name">
-                {tag.name}
+                <Private>{tag.name}</Private>
                 {membershipCount?.(assigned, ids.length)}
                 {membershipHint?.(tag)}
               </span>

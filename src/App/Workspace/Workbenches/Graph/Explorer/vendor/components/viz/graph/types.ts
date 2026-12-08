@@ -5,13 +5,16 @@ import type { ScoringResult } from '../../../lib/types';
 import type { EntityCategory } from '../../../analysisStubs';
 import type { GraphAnnotation } from '../../../lib/graph/annotation-types';
 import type { useChartTooltip } from '../shared/ChartTooltip';
-import type { GraphStyleProvider } from '../../../../explorerContract';
+import type { CompactRecords, GraphStyleProvider } from '../../../../explorerContract';
 
 // Re-export for convenience
 export type { GraphNode } from '../../../hooks/useGraphExpansion';
 
 /** Graph state and actions, as returned by useGraphExpansion. */
 export type GraphExpansion = ReturnType<typeof useGraphExpansion>;
+
+/** A laid-out node box, as reported in layoutGraph's nodePositions. */
+export type Box = { x: number; y: number; w: number; h: number };
 
 export interface LayoutNode {
   txid: string;
@@ -134,6 +137,7 @@ export interface GraphCanvasProps {
   /** Cached outspends per txid (readonly to prevent external mutation). */
   outspendCache?: ReadonlyMap<string, MempoolOutspend[]>;
   /** User-defined node position overrides from dragging. */
+  compact?: boolean;
   nodePositionOverrides?: Map<string, { x: number; y: number }>;
   /** Callback when user drags a node to a new position. */
   onNodePositionChange?: (txid: string, x: number, y: number) => void;
@@ -177,6 +181,9 @@ export interface GraphCanvasProps {
   provenanceEdges?: boolean;
   /** Injected node and edge styling. */
   styleProvider?: GraphStyleProvider;
+  compactRecords?: CompactRecords;
+  onSelectArea?: (ids: readonly string[], add: boolean) => void;
+  onOpenBooking?: (id: string) => void;
   /** The user started panning or zooming the view (not an automatic framing). */
   onUserMove?: () => void;
   /** A node's attention marker (GraphStyleProvider.nodeAttention) was activated. */
@@ -209,6 +216,8 @@ export interface GraphCanvasProps {
     containerWidth: number;
     containerHeight: number;
     /** Timeline layout: everything it draws (lanes, columns, markers), for framing. */
+    focusRecordBox?: { x: number; y: number; w: number; h: number };
+    recordBounds?: { x: number; y: number; w: number; h: number };
     timelineBounds?: { x: number; y: number; w: number; h: number };
     /** Black box lane stretches at their events: framing counts them like boxes. */
     timelineMarks?: { x: number; y: number; w: number; h: number }[];

@@ -4,6 +4,9 @@ import type { Wallet } from '../../../../Core/Workspace/Wallets/wallets';
 import type { WalletDiscovery } from './useWalletActivity';
 import type { WalletScanRun, WalletScanState } from './walletScanQueue';
 import './wallet-scan-panel.css';
+import { Private } from '../../../Controls/Display/Private';
+import { maskIdentifyingText } from '../../../Controls/Display/usePrivateText';
+import { usePrivacyMode, usePrivate } from '../../../privacyMode';
 
 /** A multi-wallet scan or any import is worth a persistent panel; a single refresh is not. */
 export function showsScanPanel(run: WalletScanRun | undefined): boolean {
@@ -90,6 +93,8 @@ export function WalletScanPanel({
   wallets: readonly Wallet[];
 }) {
   const { run } = scan;
+  const privacy = usePrivacyMode();
+  const reveal = usePrivate();
   const [now, setNow] = useState(() => Date.now());
   const running = !!run && !run.finished;
   useEffect(() => {
@@ -106,7 +111,12 @@ export function WalletScanPanel({
       <div className="wallet-scan-summary">
         {running && !run.paused && <LoaderCircle className="spin" size={14} aria-hidden="true" />}
         <p role="status" aria-live="polite">
-          {scanHeadline(run, wallets, Math.max(now, run.startedAt))}
+          {privacy
+            ? maskIdentifyingText(
+                scanHeadline(run, wallets, Math.max(now, run.startedAt)),
+                wallets.map((wallet) => wallet.name),
+              )
+            : scanHeadline(run, wallets, Math.max(now, run.startedAt))}
         </p>
         <div className="wallet-scan-actions">
           {running && !run.paused && run.analysis !== 'running' && (
@@ -140,17 +150,30 @@ export function WalletScanPanel({
         <ul>
           {run.walletIds.map((id) => {
             const state = run.wallets[id];
-            const name = wallets.find((wallet) => wallet.id === id)?.name ?? 'Removed wallet';
+            const walletName = wallets.find((wallet) => wallet.id === id)?.name;
+            const name = walletName ?? 'Removed wallet';
             const retry =
               state?.status === 'failed' ||
               state?.status === 'partial' ||
               (run.finished && state?.status === 'not-scanned');
             return (
               <li key={id} className={`status-${state?.status ?? 'queued'}`}>
-                <span className="wallet-scan-name">{name}</span>
-                <span className="wallet-scan-state">{stateLabel(state)}</span>
+                <span className="wallet-scan-name">
+                  {walletName ? <Private>{walletName}</Private> : name}
+                </span>
+                <span className="wallet-scan-state">
+                  {privacy
+                    ? maskIdentifyingText(
+                        stateLabel(state),
+                        wallets.map((wallet) => wallet.name),
+                      )
+                    : stateLabel(state)}
+                </span>
                 {retry && wallets.some((wallet) => wallet.id === id) && (
-                  <button aria-label={`Retry ${name}`} onClick={() => scan.retry(id)}>
+                  <button
+                    aria-label={`Retry ${walletName ? reveal(walletName) : name}`}
+                    onClick={() => scan.retry(id)}
+                  >
                     <RotateCcw size={12} aria-hidden="true" /> Retry
                   </button>
                 )}

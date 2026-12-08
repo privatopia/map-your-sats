@@ -1,14 +1,16 @@
 import type { RampKind } from '../Counterparties/counterpartyRecords';
 import type { KycGroup, LedgerRow } from './ledger';
+import { germanDate } from './lots';
+import { linkedFeeBookings } from './pooledFifo';
 
 /** Ledger filters; an absent or empty criterion matches everything. */
 export interface LedgerFilters {
-  /** Calendar year in UTC. */
+  /** Calendar year in Germany (Europe/Berlin), the tax year. */
   year?: number;
   /** Inclusive `YYYY-MM-DD` bounds in UTC. */
   from?: string;
   to?: string;
-  side?: 'buy' | 'sell';
+  side?: 'buy' | 'sell' | 'btc-transfers' | 'bank-transfers';
   counterpartyIds?: readonly string[];
   /** `'none'` matches rows whose counterparty has no ramp kind. */
   rampKinds?: readonly (RampKind | 'none')[];
@@ -25,6 +27,12 @@ export const holderKey = (row: LedgerRow): string[] =>
 
 const dayStart = (date: string) => Date.parse(`${date}T00:00:00Z`);
 
+function matchesSide(kind: LedgerRow['kind'], side: LedgerFilters['side']) {
+  if (side === 'btc-transfers') return kind === 'withdrawal' || kind === 'deposit';
+  if (side === 'bank-transfers') return kind === 'fiat-withdrawal' || kind === 'fiat-deposit';
+  return !side || kind === side;
+}
+
 export function filterLedger(rows: readonly LedgerRow[], filters: LedgerFilters): LedgerRow[] {
   const from = filters.from ? dayStart(filters.from) : undefined;
   const to = filters.to ? dayStart(filters.to) + 86_400_000 : undefined;
@@ -33,10 +41,12 @@ export function filterLedger(rows: readonly LedgerRow[], filters: LedgerFilters)
   return rows.filter(
     (row) =>
       (filters.year === undefined ||
-        (row.time !== undefined && new Date(row.time).getUTCFullYear() === filters.year)) &&
+        (row.time !== undefined &&
+          !!row.occurredAt &&
+          Number(germanDate(row.occurredAt).slice(0, 4)) === filters.year)) &&
       (from === undefined || (row.time !== undefined && row.time >= from)) &&
       (to === undefined || (row.time !== undefined && row.time < to)) &&
-      (!filters.side || row.kind === filters.side) &&
+      matchesSide(row.kind, filters.side) &&
       any(filters.counterpartyIds, (id) => row.counterpartyId === id || row.partnerId === id) &&
       any(filters.rampKinds, (kind) => (row.rampKind ?? 'none') === kind) &&
       any(filters.kycGroups, (group) => row.kycGroup === group) &&
@@ -120,13 +130,17 @@ export interface LedgerKpis {
   /** Fiat paid on buys (excluding fees) and received on sells; unknown with nothing recorded. */
   spent?: number;
   received?: number;
-  /** Fiat fees on buys and sells, and bitcoin fees on every row in sats. */
+  /** Fiat fees on buys and sells, on the trade or booked separately and tied to it (as German
+   * FIFO ties them), and bitcoin fees on every row in sats. */
   feesFiat?: number;
   feesSats: number;
   /** Fiat per BTC over buys with both a fiat amount and a BTC amount. */
   averageBuyPrice?: number;
   averageBuyPriceWithFees?: number;
   averageSellPrice?: number;
+  averageSellPriceAfterFees?: number;
+  sellPriceDifference?: number;
+  comparisons: Record<'buy' | 'sell', { known: number; total: number }>;
   /** Premium paid above the market on buys, and earned on P2P sells, in fiat. */
   premiumPaid?: number;
   premiumEarned?: number;
@@ -140,7 +154,23 @@ export interface LedgerKpis {
 
 const P2P_KINDS = new Set(['p2p-cash', 'p2p-online', 'person']);
 
-export function ledgerKpis(rows: readonly LedgerRow[]): LedgerKpis {
+/**
+ * KPIs over `rows`. A fee booked separately counts with the buy or sale it is tied to;
+ * `context` (all ledger rows, when `rows` is filtered) is where those fee bookings are found,
+ * so a buy keeps its fee when a filter hides the fee booking.
+ */
+export function ledgerKpis(
+  rows: readonly LedgerRow[],
+  context: readonly LedgerRow[] = rows,
+): LedgerKpis {
+  // EUR fee bookings tied to a buy or sale, by trade.
+  const linkedEur = new Map<string, number>();
+  const contextById = new Map(context.map((row) => [row.id, row]));
+  for (const [feeId, tradeId] of linkedFeeBookings(context)) {
+    const { feeAmount, feeCurrency } = contextById.get(feeId)!.trade;
+    if (feeAmount === undefined || feeCurrency !== 'EUR') continue;
+    linkedEur.set(tradeId, (linkedEur.get(tradeId) ?? 0) + feeAmount);
+  }
   let boughtSats = 0;
   let soldSats = 0;
   let spent: number | undefined;
@@ -152,6 +182,9 @@ export function ledgerKpis(rows: readonly LedgerRow[]): LedgerKpis {
   let pricedBuyFees = 0;
   let pricedSellSats = 0;
   let pricedSellFiat = 0;
+  let pricedSellFees: number | undefined;
+  let sellPriceDifference: number | undefined;
+  const comparisons = { buy: { known: 0, total: 0 }, sell: { known: 0, total: 0 } };
   let premiumPaid: number | undefined;
   let premiumEarned: number | undefined;
   let otherCurrencyRows = 0;
@@ -170,21 +203,30 @@ export function ledgerKpis(rows: readonly LedgerRow[]): LedgerKpis {
       if (row.fiatAmount !== undefined || row.feeFiat !== undefined) otherCurrencyRows++;
       continue;
     }
-    feesFiat = add(feesFiat, row.feeFiat);
+    comparisons[row.kind].total++;
+    if (row.premiumFiat !== undefined) comparisons[row.kind].known++;
+    const linked = linkedEur.get(row.id);
+    const fee =
+      row.feeFiat === undefined && linked === undefined
+        ? undefined
+        : (row.feeFiat ?? 0) + (linked ?? 0);
+    feesFiat = add(feesFiat, fee);
     if (row.kind === 'buy') {
       spent = add(spent, row.fiatAmount);
       premiumPaid = add(premiumPaid, row.premiumFiat);
       if (row.fiatAmount !== undefined && sats > 0) {
         pricedBuySats += sats;
         pricedBuyFiat += row.fiatAmount;
-        pricedBuyFees += row.feeFiat ?? 0;
+        pricedBuyFees += fee ?? 0;
       }
     } else {
       received = add(received, row.fiatAmount);
+      sellPriceDifference = add(sellPriceDifference, row.premiumFiat);
       if (P2P_KINDS.has(row.rampKind ?? '')) premiumEarned = add(premiumEarned, row.premiumFiat);
       if (row.fiatAmount !== undefined && sats > 0) {
         pricedSellSats += sats;
         pricedSellFiat += row.fiatAmount;
+        pricedSellFees = add(pricedSellFees, fee);
       }
     }
   }
@@ -201,6 +243,12 @@ export function ledgerKpis(rows: readonly LedgerRow[]): LedgerKpis {
     averageBuyPrice: perBtc(pricedBuyFiat, pricedBuySats),
     averageBuyPriceWithFees: perBtc(pricedBuyFiat + pricedBuyFees, pricedBuySats),
     averageSellPrice: perBtc(pricedSellFiat, pricedSellSats),
+    comparisons,
+    sellPriceDifference,
+    averageSellPriceAfterFees:
+      pricedSellFees === undefined
+        ? undefined
+        : perBtc(pricedSellFiat - pricedSellFees, pricedSellSats),
     premiumPaid,
     premiumEarned,
     boughtByClass,
@@ -219,7 +267,8 @@ export interface LedgerCharts {
   holdings: ChartPoint[];
   /** Price per BTC of each dated buy and sell with a price. */
   trades: (ChartPoint & { kind: 'buy' | 'sell'; id: string })[];
-  /** Market price samples from the price source between the first and last trade. */
+  /** Market price from the price source between the first and last trade: evenly spaced
+   * samples plus the moment of every trade, so each trade sits on its own market price. */
   market: ChartPoint[];
   /** Premium in percent of each dated buy and sell with one. */
   premiums: (ChartPoint & { kind: 'buy' | 'sell'; id: string })[];
@@ -229,7 +278,7 @@ export interface LedgerCharts {
 export function ledgerCharts(
   rows: readonly LedgerRow[],
   priceAt?: (date: Date) => number | undefined,
-  samples = 60,
+  samples = 240,
 ): LedgerCharts {
   const dated = rows
     .filter((row) => row.time !== undefined && (row.kind === 'buy' || row.kind === 'sell'))
@@ -263,8 +312,9 @@ export function ledgerCharts(
     const first = dated[0].time!;
     const last = dated.at(-1)!.time!;
     const steps = last > first ? samples : 1;
-    for (let step = 0; step <= steps; step++) {
-      const time = first + ((last - first) * step) / steps;
+    const times = new Set(dated.map((row) => row.time!));
+    for (let step = 0; step <= steps; step++) times.add(first + ((last - first) * step) / steps);
+    for (const time of [...times].sort((a, b) => a - b)) {
       const value = priceAt(new Date(time));
       if (value !== undefined && value > 0) market.push({ time, value });
     }

@@ -2,6 +2,8 @@ import { X } from 'lucide-react';
 import { ADDRESS_DISPLAY_NOTICE } from '../Workspace/workspaceNotices';
 import type { WorkspaceController } from '../Workspace/useWorkspace';
 import type { useAppState } from '../useAppState';
+import { useTranslation } from '../i18n';
+import { usePrivateText } from './Display/usePrivateText';
 
 interface ToastNotificationProps {
   app: ReturnType<typeof useAppState>;
@@ -9,7 +11,11 @@ interface ToastNotificationProps {
 }
 
 export function ToastNotification({ app, workspace }: ToastNotificationProps) {
+  const t = useTranslation();
   const { activeWorkspace, workspaces } = app;
+  // Undo and redo states keep names that a notice may still mention after the step changes, and
+  // names seen while this notice is shown stay masked after a later edit clears Redo.
+  const reveal = usePrivateText(activeWorkspace, workspaces.active, app.notice);
   const toastText = app.error || workspaces.storageError || app.notice?.visibleMessage;
   const toastAccessibleText = app.error || workspaces.storageError || app.notice?.message;
   const toastIsError = !!app.error || !!workspaces.storageError || app.notice?.kind === 'error';
@@ -22,11 +28,15 @@ export function ToastNotification({ app, workspace }: ToastNotificationProps) {
     >
       <span
         className="feedback-message"
-        title={toastMessageIsTruncated ? toastAccessibleText : undefined}
-        aria-label={toastMessageIsTruncated ? toastAccessibleText : undefined}
+        title={
+          toastMessageIsTruncated && toastAccessibleText ? reveal(toastAccessibleText) : undefined
+        }
+        aria-label={
+          toastMessageIsTruncated && toastAccessibleText ? reveal(toastAccessibleText) : undefined
+        }
         tabIndex={toastMessageIsTruncated ? 0 : undefined}
       >
-        {toastText}
+        {reveal(toastText)}
       </span>
       {!app.error &&
         !workspaces.storageError &&
@@ -42,13 +52,13 @@ export function ToastNotification({ app, workspace }: ToastNotificationProps) {
               app.setNotice('');
             }}
           >
-            Enable address display
+            {t('Enable address display')}
           </button>
         )}
       {!workspaces.storageError && (
         <button
           className="icon-button"
-          aria-label="Dismiss message"
+          aria-label={t('Dismiss message')}
           onClick={() => {
             app.setError('');
             app.setNotice('');

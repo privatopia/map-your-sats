@@ -7,6 +7,8 @@ import { usePossibleOwnWallets } from '../../../../usePossibleOwnWallets';
 import { blackBoxes } from '../../../../../../Core/Workspace/Trades/blackBoxes';
 import { buildTradeLedger } from '../../../../../../Core/Workspace/Trades/ledger';
 import { useColorTheme } from '../../../../../useColorTheme';
+import { useLocale } from '../../../../../i18n';
+import { usePrivacyMode, usePrivate } from '../../../../../privacyMode';
 import { ShownSnapshot } from '../../../../shownSnapshot';
 import { createChaingraphFetcher, explorerCacheFor } from './chaingraphFetcher';
 import { createProvenanceStyleProvider, provenanceVersion } from './provenanceStyleProvider';
@@ -85,6 +87,11 @@ export function useExplorerDataSources(
     !!provenanceWorkspace?.wallets.definitions.length,
   );
   const theme = useColorTheme();
+  // Lane names, chip names and edge titles are written in the current language.
+  const locale = useLocale();
+  // Privacy mode hides the names in edge titles; switching it restyles too.
+  const privacy = usePrivacyMode();
+  const mask = usePrivate();
   // Node headlines use the labels of the same shown snapshot as the provenance colours.
   const entityAnnotations = provenanceWorkspace?.annotations.entities;
   // Timeline lanes follow the wallets and confirmed unknown wallets of the same snapshot.
@@ -106,16 +113,32 @@ export function useExplorerDataSources(
     () =>
       provenance
         ? createProvenanceStyleProvider(provenance, {
-            version: provenanceVersion(provenance, entityAnnotations),
+            // Unique per snapshot, labels, language and privacy mode, so switching either restyles.
+            version:
+              provenanceVersion(provenance, entityAnnotations) * 4 +
+              (locale === 'de' ? 1 : 0) +
+              (privacy ? 2 : 0),
             theme,
             transactionLabel: (txid) => entityAnnotations?.[`tx:${txid}`]?.label,
             wallets,
             ownWallets,
             possible,
             boxes,
+            mask,
           })
         : undefined,
-    [provenance, theme, entityAnnotations, wallets, ownWallets, possible, boxes],
+    [
+      provenance,
+      theme,
+      locale,
+      privacy,
+      mask,
+      entityAnnotations,
+      wallets,
+      ownWallets,
+      possible,
+      boxes,
+    ],
   );
   // Transactions the explorer has read this session, for adding one to the workspace.
   const cachedTransaction = useMemo(

@@ -1,3 +1,4 @@
+import { useTranslation } from '../../../../i18n';
 import type { ReactNode } from 'react';
 import {
   Tag,
@@ -25,6 +26,7 @@ import { formatLocalTimestamp } from '../../../../Controls/Display/transactionTi
 import type { EntitySelection } from '../../../Selection/useEntitySelection';
 import EntityBrowser from './EntityBrowser';
 import { ResponsiveIdentifier } from '../../../../Controls/Display/ResponsiveIdentifier';
+import { usePrivate } from '../../../../privacyMode';
 import { DEFAULT_INTERVAL_SECONDS, MONITOR_DEFAULT_WALLET_LIMIT } from '../../walletMonitoring';
 import { HOSTED_MODE } from '../../../../../buildMode';
 
@@ -126,6 +128,8 @@ export function EntitiesPanelDetail({
   onRemoveNode,
   selection,
 }: Props) {
+  const t = useTranslation();
+  const mask = usePrivate();
   return (
     <aside className={`left-panel ${collapsed ? 'panel-collapsed' : ''}`} data-tour="wallet-panel">
       <div className="panel-tabs left-panel-tabs">
@@ -134,20 +138,20 @@ export function EntitiesPanelDetail({
           className={leftTab === 'entities' ? 'active' : ''}
           onClick={() => setLeftTab('entities')}
         >
-          <Shapes size={15} aria-hidden="true" /> Entities
+          <Shapes size={15} aria-hidden="true" /> {t('Entities')}
         </button>
         <button
           data-testid="panel-tab-tags"
           className={leftTab === 'tags' ? 'active' : ''}
           onClick={() => setLeftTab('tags')}
         >
-          <Tag size={15} aria-hidden="true" /> Tags
+          <Tag size={15} aria-hidden="true" /> {t('Tags')}
         </button>
         <button
           data-testid="panel-tab-wallets"
           className={leftTab === 'wallets' ? 'active icon-button' : 'icon-button'}
-          aria-label={`Wallets, ${activeWorkspace.wallets.definitions.length}`}
-          title="Wallets"
+          aria-label={t('Wallets, {count}', { count: activeWorkspace.wallets.definitions.length })}
+          title={t('Wallets')}
           onClick={() => setLeftTab('wallets')}
         >
           <WalletIcon size={15} aria-hidden="true" />
@@ -156,7 +160,7 @@ export function EntitiesPanelDetail({
         <button
           data-testid="panel-tab-bookmarks"
           className={leftTab === 'bookmarks' ? 'active icon-button' : 'icon-button'}
-          aria-label="Bookmarks"
+          aria-label={t('Bookmarks')}
           onClick={() => setLeftTab('bookmarks')}
         >
           <Bookmark size={15} />
@@ -164,8 +168,8 @@ export function EntitiesPanelDetail({
         {onToggleCollapsed && (
           <button
             className="icon-button panel-collapse-toggle"
-            aria-label={collapsed ? 'Expand left panel' : 'Collapse left panel'}
-            title={collapsed ? 'Expand left panel' : 'Collapse left panel'}
+            aria-label={t(collapsed ? 'Expand left panel' : 'Collapse left panel')}
+            title={t(collapsed ? 'Expand left panel' : 'Collapse left panel')}
             aria-expanded={!collapsed}
             onClick={onToggleCollapsed}
           >
@@ -188,10 +192,10 @@ export function EntitiesPanelDetail({
                   >
                     <WalletIcon size={19} />
                     <span>
-                      <strong>{item.name}</strong>
+                      <strong>{mask(item.name)}</strong>
                       <small>
-                        {item.addresses.filter((a) => a.history?.length).length} used addresses ·{' '}
-                        {item.scriptType}
+                        {item.addresses.filter((a) => a.history?.length).length}{' '}
+                        {t('used addresses ·')} {item.scriptType}
                         {item.changeScriptType ? `, change ${item.changeScriptType}` : ''}
                       </small>
                       <small
@@ -206,8 +210,8 @@ export function EntitiesPanelDetail({
                   {onEditWallet && (
                     <button
                       className="icon-button wallet-name-edit"
-                      aria-label={`Edit wallet name: ${item.name}`}
-                      title="Edit wallet name"
+                      aria-label={t('Edit wallet name: {name}', { name: mask(item.name) })}
+                      title={t('Edit wallet name')}
                       onClick={() => onEditWallet(item.id)}
                     >
                       <Pencil size={13} />
@@ -219,14 +223,14 @@ export function EntitiesPanelDetail({
             {activeWorkspace.wallets.definitions.length === 0 && (
               <div className="empty-panel">
                 <WalletIcon size={27} />
-                <h3>Wallets monitor activity here</h3>
-                <p>Add multiple wallets to trace how their histories connect.</p>
+                <h3>{t('Wallets monitor activity here')}</h3>
+                <p>{t('Add multiple wallets to trace how their histories connect.')}</p>
               </div>
             )}
             <div className="compact-controls">
               <button className="add-wallet" onClick={onAddWallet} disabled={activeWorkspace.demo}>
                 <Plus size={13} />
-                Add wallet
+                {t('Add wallet')}
               </button>
             </div>
           </div>
@@ -238,24 +242,26 @@ export function EntitiesPanelDetail({
                   disabled={busy || !canLoadChainData}
                   onClick={onRefreshAll}
                 >
-                  <RefreshCw size={13} /> Refresh all wallets
+                  <RefreshCw size={13} /> {t('Refresh all wallets')}
                 </button>
               </div>
             )}
             <details className="selection-evidence discovery-settings">
               <summary>
-                <span>Discovery settings</span>
+                <span>{t('Discovery settings')}</span>
                 <small className="discovery-settings-summary">
-                  Gap {gapLimit} · {addressesPerBranch.toLocaleString()} per branch
+                  {t('Gap')} {gapLimit} · {addressesPerBranch.toLocaleString()} {t('per branch')}{' '}
                   {monitorActivity ? ' · auto' : ''}
                 </small>
                 <ChevronDown size={15} aria-hidden="true" />
               </summary>
               <label>
-                Gap limit
+                {t('Gap limit')}{' '}
                 <input
-                  aria-label="Gap limit"
-                  title="Stop a branch after this many consecutive addresses with no transaction history."
+                  aria-label={t('Gap limit')}
+                  title={t(
+                    'Stop a branch after this many consecutive addresses with no transaction history.',
+                  )}
                   type="number"
                   min={10}
                   max={100}
@@ -266,9 +272,11 @@ export function EntitiesPanelDetail({
                 />
               </label>
               <label>
-                Addresses / branch
+                {t('Addresses / branch')}{' '}
                 <select
-                  title="Maximum addresses checked on each receive/change branch per scan. Increase this if the scan is partial."
+                  title={t(
+                    'Maximum addresses checked on each receive/change branch per scan. Increase this if the scan is partial.',
+                  )}
                   value={addressesPerBranch}
                   onChange={(e) => setAddressesPerBranch(Number(e.target.value))}
                 >
@@ -285,20 +293,21 @@ export function EntitiesPanelDetail({
                   onChange={(e) => setMonitorActivity(e.target.checked)}
                 />
                 <span>
-                  Automatic refresh every{' '}
+                  {t('Automatic refresh every')}{' '}
                   {formatRefreshInterval(
                     activeWorkspace.view.walletRefreshIntervalSeconds ?? DEFAULT_INTERVAL_SECONDS,
                   )}
                 </span>
               </label>
               <p className="small muted">
-                These limits apply from the next refresh.{' '}
+                {t('These limits apply from the next refresh.')}{' '}
                 {monitorActivity
                   ? 'Monitoring while unlocked. '
                   : 'Refresh to check for new activity. '}
-                Each refresh checks one wallet at a time: addresses with history and the gap, up to
-                500 new transactions per wallet. Monitoring starts off for workspaces with more than{' '}
-                {MONITOR_DEFAULT_WALLET_LIMIT} wallets.
+                {t(
+                  'Each refresh checks one wallet at a time: addresses with history and the gap, up to 500 new transactions per wallet. Monitoring starts off for workspaces with more than',
+                )}{' '}
+                {MONITOR_DEFAULT_WALLET_LIMIT} {t('wallets.')}
               </p>
             </details>
           </div>
@@ -346,23 +355,27 @@ export function EntitiesPanelDetail({
             <button className="entity-row" key={id} onClick={() => onSelectNode(id)}>
               <Bookmark size={15} />
               <span>
-                <strong>{a.label || <ResponsiveIdentifier value={id} />}</strong>
-                <small>{a.note || 'Saved for later'}</small>
+                <strong>{(a.label && mask(a.label)) || <ResponsiveIdentifier value={id} />}</strong>
+                <small>{(a.note && mask(a.note)) || t('Saved for later')}</small>
               </span>
             </button>
           ))}
           {!bookmarks.length && (
-            <p className="empty-panel">Bookmark a selected node to keep a path close at hand.</p>
+            <p className="empty-panel">
+              {t('Bookmark a selected node to keep a path close at hand.')}
+            </p>
           )}
         </div>
       )}
       <div className="panel-bottom">
         <ShieldCheck size={14} />
-        {activeWorkspace.demo
-          ? 'Synthetic data only'
-          : HOSTED_MODE
-            ? 'Watch-only · this browser'
-            : 'Watch-only · your node'}
+        {t(
+          activeWorkspace.demo
+            ? 'Synthetic data only'
+            : HOSTED_MODE
+              ? 'Watch-only · this browser'
+              : 'Watch-only · your node',
+        )}
       </div>
     </aside>
   );

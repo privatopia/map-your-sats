@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { MAX_WALLET_NAME_LENGTH, type Wallet } from '../../../../Core/Workspace/Wallets/wallets';
 import { Modal } from '../../../Dialogs/Modal';
+import { usePrivacyMode } from '../../../privacyMode';
 
 export function WalletNameDialog({
   wallet,
@@ -14,6 +15,7 @@ export function WalletNameDialog({
 }) {
   const [name, setName] = useState(wallet.name);
   const [keyVisible, setKeyVisible] = useState(false);
+  const hidden = usePrivacyMode();
   const keyId = useId();
   return (
     <Modal title="Edit wallet name" onClose={onClose}>
@@ -56,7 +58,7 @@ export function WalletNameDialog({
             rows={3}
             readOnly
             spellCheck={false}
-            value={keyVisible ? wallet.key : '••••••••••••••••••••••••'}
+            value={keyVisible && !hidden ? wallet.key : '••••••••••••••••••••••••'}
           />
         </div>
         <button className="primary" type="button" onClick={onClose}>

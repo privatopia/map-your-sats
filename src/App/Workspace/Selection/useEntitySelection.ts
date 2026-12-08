@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, useLayoutEffect } from 'react';
 
 export interface EntitySelection {
   /** Explicit multiple-selection mode; single click still inspects when off. */
@@ -12,6 +12,9 @@ export interface EntitySelection {
   replace: (ids: readonly string[]) => void;
   remove: (ids: readonly string[]) => void;
   clear: () => void;
+  /** Mounted views can expose saved or browsed subjects outside the Entities projection. */
+  registerSubjects?: (ids: ReadonlySet<string>) => () => void;
+  hasViewSubject?: (id: string) => boolean;
 }
 
 interface SelectionState {
@@ -34,6 +37,23 @@ function currentSelection(state: SelectionState, workspaceId: string | undefined
  * workspace's batch can never reach another's entities.
  */
 export function useEntitySelection(workspaceId: string | undefined): EntitySelection {
+  const scopes = useMemo(
+    () => ({ workspaceId, sets: new Set<ReadonlySet<string>>() }),
+    [workspaceId],
+  );
+  const registerSubjects = useCallback(
+    (ids: ReadonlySet<string>) => {
+      scopes.sets.add(ids);
+      return () => {
+        scopes.sets.delete(ids);
+      };
+    },
+    [scopes],
+  );
+  const hasViewSubject = useCallback(
+    (id: string) => Array.from(scopes.sets).some((ids) => ids.has(id)),
+    [scopes],
+  );
   const [state, setState] = useState<SelectionState>(() => emptySelection(workspaceId));
   // Adjusting during render rather than in an effect: a different workspace owns
   // a different selection, so it starts empty in the same pass.
@@ -92,10 +112,20 @@ export function useEntitySelection(workspaceId: string | undefined): EntitySelec
     setMode,
     ids,
     count: ids.length,
+    registerSubjects,
+    hasViewSubject,
     has: useCallback((id: string) => selected.has(id), [selected]),
     toggle,
     replace,
     remove,
     clear,
   };
+}
+
+export function useSelectionSubjects(
+  selection: EntitySelection | undefined,
+  subjects: ReadonlySet<string>,
+) {
+  const register = selection?.registerSubjects;
+  useLayoutEffect(() => register?.(subjects), [register, subjects]);
 }

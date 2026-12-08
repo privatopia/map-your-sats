@@ -1,3 +1,4 @@
+import { addTradeDrafts } from '../addTradeDrafts';
 import { describe, expect, it } from 'vitest';
 import {
   assignColumn,
@@ -55,6 +56,39 @@ describe('mapped CSV import', () => {
       { line: 4, reason: 'Type "Zinsen" is ignored', ignored: true },
     ]);
   });
+
+  it.each([
+    ['Europe/Berlin', '2024-06-30T22:00:00.000Z'],
+    ['UTC', '2024-07-01T00:00:00.000Z'],
+  ])(
+    'preserves source date precision and recognises legacy reference-less rows in %s',
+    (timeZone, midnight) => {
+      const importer = createMappedImporter({ date: 'date', btc: 'btc', decimal: '.', timeZone });
+      const csv = 'date,btc\n2024-07-01,1';
+      const drafts = importer.parse(csv).drafts;
+      const options = { createId: () => '00000000-0000-4000-8000-000000000001' };
+      const saved = addTradeDrafts({ trades: { entries: [] } }, drafts, {}, options);
+      expect(saved.workspace.trades.entries).toMatchObject([{ occurredAt: '2024-07-01' }]);
+      expect(addTradeDrafts(saved.workspace, drafts).duplicates).toEqual(drafts);
+      const legacy = addTradeDrafts(
+        { trades: { entries: [] } },
+        [{ ...drafts[0], occurredAt: midnight }],
+        {},
+        options,
+      );
+      expect(addTradeDrafts(legacy.workspace, drafts).duplicates).toEqual(drafts);
+      const explicit = importer.parse('date,btc\n2024-07-01 00:01,1').drafts;
+      expect(
+        addTradeDrafts(
+          legacy.workspace,
+          explicit,
+          {},
+          { createId: () => '00000000-0000-4000-8000-000000000002' },
+        ).added,
+      ).toHaveLength(1);
+      expect(findDuplicates([drafts[0], drafts[0]], [])).toEqual([false, false]);
+    },
+  );
 
   it('reads the direction from the sign when no type column is mapped', () => {
     const csv = 'when,btc,eur\n2024-01-01,0.01,400\n2024-01-02,-0.002,90';
@@ -211,4 +245,45 @@ describe('findDuplicates', () => {
       ]),
     ).toEqual([true, false, true, false, false, true]);
   });
+});
+
+it.each(['ordertxid', 'Transaction ID', 'txid'])(
+  'keeps a hash-shaped %s exchange reference separate from blockchain hashes',
+  (header) => {
+    const reference = 'a'.repeat(64);
+    const csv = ['Date,Type,Amount BTC,' + header, '2025-01-01,withdrawal,-0.1,' + reference].join(
+      '\n',
+    );
+    const mapping = suggestMapping(csvHeaders(csv), csv);
+    expect(mapping.txid).toBeUndefined();
+    const result = createMappedImporter(mapping).parse(csv);
+    expect(result.drafts).toMatchObject([{ externalRef: reference }]);
+    expect(result.drafts[0].txid).toBeUndefined();
+  },
+);
+
+it('skips a fee row whose BTC cell is no amount, and keeps blank or dashed cells as fiat-only (16)', () => {
+  const importer = createMappedImporter({
+    date: 'Date',
+    btc: 'BTC',
+    fee: 'Fee',
+    fixedKind: 'fee',
+    fixedFeeCurrency: 'EUR',
+    decimal: '.',
+  });
+  const result = importer.parse(
+    [
+      'Date,BTC,Fee',
+      '2024-03-01 10:00,oops,40',
+      '2024-03-01 11:00,-,40',
+      '2024-03-01 12:00,,40',
+      '2024-03-01 13:00,0.001,40',
+    ].join('\n'),
+  );
+  expect(result.skipped).toEqual([{ line: 2, reason: 'BTC amount not recognised' }]);
+  expect(result.drafts).toMatchObject([
+    { sats: 0, feeAmount: 40, feeCurrency: 'EUR' },
+    { sats: 0, feeAmount: 40, feeCurrency: 'EUR' },
+    { sats: 100_000, feeAmount: 40, feeCurrency: 'EUR' },
+  ]);
 });

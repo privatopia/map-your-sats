@@ -7,7 +7,12 @@ import { GraphExplorer } from './components/viz/GraphExplorer';
 import { useGraphExpansion } from './hooks/useGraphExpansion';
 import { looksLikeAddress, type ExplorerNetwork } from './lib/network';
 import { useTranslation } from './lib/i18n';
-import type { GraphExpansionFetcher, GraphStyleProvider, GraphTx } from '../explorerContract';
+import type {
+  CompactRecords,
+  GraphExpansionFetcher,
+  GraphStyleProvider,
+  GraphTx,
+} from '../explorerContract';
 import './explorer.css';
 
 export interface TransactionGraphExplorerProps {
@@ -18,6 +23,8 @@ export interface TransactionGraphExplorerProps {
    * Bump `version` to re-render after its data changes.
    */
   styleProvider?: GraphStyleProvider;
+  compactRecords?: CompactRecords;
+  onOpenBooking?: (id: string) => void;
   /** Network of the txids and addresses; used to check addresses typed into Find connection. */
   network: ExplorerNetwork;
   /**
@@ -46,6 +53,8 @@ export interface TransactionGraphExplorerProps {
   onSelectTx?: (txid: string) => void;
   /** Whether the legend starts open. */
   legendOpen?: boolean;
+  initialCompact?: boolean;
+  onLayoutChange?: (compact: boolean) => void;
   /** Called when the user opens or closes the legend, for example to remember the choice. */
   onLegendOpenChange?: (open: boolean) => void;
   /** Amount text for edges, chips, open ends and lane balances; sats by default. */
@@ -74,6 +83,10 @@ export function TransactionGraphExplorer({
   onAttention,
   onSelectTx,
   legendOpen,
+  compactRecords,
+  onOpenBooking,
+  initialCompact,
+  onLayoutChange,
   onLegendOpenChange,
   formatAmount,
   onLaneActivate,
@@ -134,7 +147,7 @@ export function TransactionGraphExplorer({
   const status = load.key === rootKey ? load.status : rootsInGraph ? 'ready' : 'loading';
   const isAddress = (address: string) => looksLikeAddress(address, network);
 
-  if (!rootKey) return null;
+  if (!rootKey && !styleProvider?.lanes?.length && !compactRecords?.nodes.length) return null;
   if (status === 'failed')
     return (
       <div className={`cgx-explorer cgx-explorer--message${className ? ` ${className}` : ''}`}>
@@ -145,7 +158,7 @@ export function TransactionGraphExplorer({
         </p>
       </div>
     );
-  if (status === 'loading' || graph.nodes.size === 0)
+  if (rootKey && (status === 'loading' || graph.nodes.size === 0))
     return (
       <div className={`cgx-explorer cgx-explorer--message${className ? ` ${className}` : ''}`}>
         <p className="cgx-muted" role="status">
@@ -165,6 +178,10 @@ export function TransactionGraphExplorer({
       sidebarPanel={sidebarPanel}
       onAttention={onAttention}
       legendOpen={legendOpen}
+      compactRecords={compactRecords}
+      onOpenBooking={onOpenBooking}
+      initialCompact={initialCompact}
+      onLayoutChange={onLayoutChange}
       onLegendOpenChange={onLegendOpenChange}
       formatAmount={formatAmount}
       onLaneActivate={onLaneActivate}

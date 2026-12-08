@@ -1,10 +1,15 @@
-import { useState } from 'react';
+import { displayDay } from './tradesView';
+import { useTranslation, useLocale } from '../../../i18n';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { RefreshCw, Upload } from 'lucide-react';
 import {
   fetchPriceHistory,
   PriceHistoryError,
 } from '../../../../Core/Workspace/Trades/prices/priceApi';
-import { withPriceSeries } from '../../../../Core/Workspace/Trades/prices/priceCache';
+import {
+  withPriceSeries,
+  workspacePriceSeries,
+} from '../../../../Core/Workspace/Trades/prices/priceCache';
 import {
   parsePriceFile,
   priceAt,
@@ -16,8 +21,10 @@ import type { LedgerRow } from '../../../../Core/Workspace/Trades/ledger';
 import type { Workspace } from '../../../../Core/Workspace/workspace';
 import { HOSTED_MODE, SELF_HOSTING_URL } from '../../../../buildMode';
 
-const SOURCE_NAMES: Record<PriceSource, string> = {
+/** A price source by name, as the price status and the FIFO export name it. */
+export const PRICE_SOURCE_NAMES: Record<PriceSource, string> = {
   mempool: 'your mempool',
+  'mempool.space': 'mempool.space',
   'mempool-json': 'a mempool file',
   'kraken-ohlcvt': 'a Kraken price file',
   'date-price': 'a price file',
@@ -36,7 +43,7 @@ function resolutions(series: PriceSeries, rows: readonly LedgerRow[]): PriceReso
       const lookup = priceAt(series, new Date(row.time));
       if (lookup) found.add(lookup.resolution);
     }
-  return (['daily', 'weekly', 'sparse'] as const).filter((entry) => found.has(entry));
+  return (['hourly', 'daily', 'weekly', 'sparse'] as const).filter((entry) => found.has(entry));
 }
 
 /** Where market prices come from, how fine they are and when they were refreshed, with
@@ -55,6 +62,8 @@ export function TradePrices({
   /** Stores a price series; disposable public data, so not an undo step. */
   onPrices: (update: (workspace: Workspace) => Workspace) => void;
 }) {
+  const locale = useLocale();
+  const t = useTranslation();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ kind: 'not-configured' | 'error'; message: string }>();
   const store = (next: PriceSeries) => {
@@ -62,23 +71,54 @@ export function TradePrices({
     onPrices((current) => withPriceSeries(current, next));
     setProblem(undefined);
   };
-  const refresh = () => {
+  const [request, setRequest] = useState<{ previous?: string }>();
+  const previous = series?.fetchedAt;
+  const workspaceId = workspace.id;
+  const network = workspace.network;
+  const loaded = useEffectEvent((next: PriceSeries) => {
+    onPrices((current) =>
+      current.id === workspaceId &&
+      current.network === network &&
+      workspacePriceSeries(current, 'EUR')?.fetchedAt === previous
+        ? withPriceSeries(current, next)
+        : current,
+    );
+  });
+  useEffect(() => {
+    if (!active || HOSTED_MODE || (previous && request?.previous !== previous)) return;
+    const controller = new AbortController();
+    // Reflect the lifetime of the request started by opening this workspace or pressing Refresh.
+    // oxlint-disable-next-line react/set-state-in-effect
     setBusy(true);
-    fetchPriceHistory(workspace.network, 'EUR')
-      .then(store, (error: unknown) =>
-        setProblem(
-          error instanceof PriceHistoryError && error.code === 'not-configured'
-            ? { kind: 'not-configured', message: '' }
-            : {
-                kind: 'error',
-                message: error instanceof Error ? error.message : 'Could not load price history.',
-              },
-        ),
-      )
-      .finally(() => setBusy(false));
-  };
+    setProblem(undefined);
+    fetchPriceHistory(network, 'EUR', { signal: controller.signal })
+      .then((next) => {
+        if (!controller.signal.aborted) loaded(next);
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted)
+          setProblem(
+            error instanceof PriceHistoryError && error.code === 'not-configured'
+              ? { kind: 'not-configured', message: '' }
+              : {
+                  kind: 'error',
+                  message: error instanceof Error ? error.message : 'Could not load price history.',
+                },
+          );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setBusy(false);
+      });
+    return () => {
+      controller.abort();
+      setBusy(false);
+    };
+  }, [active, workspaceId, network, previous, request]);
   const importFailed = (reason: string) =>
-    setProblem({ kind: 'error', message: `Could not import prices: ${reason}` });
+    setProblem({
+      kind: 'error',
+      message: t('Could not import prices: {reason}', { reason: t(reason) }),
+    });
   const importFile = (file: File) => {
     if (file.size > MAX_PRICE_FILE_BYTES) {
       importFailed('the file exceeds 20 MB.');
@@ -96,38 +136,57 @@ export function TradePrices({
   };
   const used = series ? resolutions(series, rows) : [];
   const resolution =
-    used.length > 1 ? `${used[0]}, ${used.slice(1).join(' and ')} for older dates` : used[0];
+    used.length > 1
+      ? t('{resolution}, {older} for older dates', {
+          resolution: t(used[0]),
+          older: used
+            .slice(1)
+            .map((r) => t(r))
+            .join(t(' and ')),
+        })
+      : used[0] && t(used[0]);
   return (
-    <div className="trade-prices compact-controls" role="group" aria-label="Market prices">
+    <div className="trade-prices compact-controls" role="group" aria-label={t('Market prices')}>
       <span className="trade-prices-status small">
         {series ? (
           <>
-            Market prices from {SOURCE_NAMES[series.source]}
-            {resolution ? `, ${resolution}` : ''}, refreshed{' '}
+            {t('Market prices from') + ' '}
+            {t(PRICE_SOURCE_NAMES[series.source])}
+            {resolution ? `, ${resolution}` : ''}
+            {' · ' + displayDay(new Date(series.points[0][0] * 1000).toISOString(), locale)}
+            {' – ' +
+              displayDay(
+                new Date(series.points[series.points.length - 1][0] * 1000).toISOString(),
+                locale,
+              )}
+            {t(', refreshed')}{' '}
             <time dateTime={series.fetchedAt}>
-              {series.fetchedAt.slice(0, 16).replace('T', ' ')} UTC
+              {displayDay(series.fetchedAt, locale)} {series.fetchedAt.slice(11, 16)} UTC
             </time>
-            . Prices you enter as a premium win.
+            {t('. Prices you enter as a premium win.')}
           </>
+        ) : busy ? (
+          t('Loading EUR market prices…')
         ) : (
-          'No market prices yet. Premiums and market prices appear once prices are loaded.'
+          t('No EUR market prices loaded.')
         )}
       </span>
       <button
         type="button"
         disabled={!active || busy || HOSTED_MODE}
-        title={HOSTED_MODE ? 'Browser-only mode cannot refresh prices.' : undefined}
-        onClick={refresh}
+        title={HOSTED_MODE ? t('Browser-only mode cannot refresh prices.') : undefined}
+        onClick={() => setRequest({ previous })}
       >
         <RefreshCw size={13} aria-hidden="true" className={busy ? 'is-spinning' : undefined} />
-        {busy ? 'Refreshing prices' : 'Refresh prices'}
+        {busy ? t('Refreshing prices') : t('Refresh prices')}
       </button>
       <label className={`text-button trade-prices-file${active ? '' : ' is-disabled'}`}>
-        <Upload size={13} aria-hidden="true" /> Import prices
+        <Upload size={13} aria-hidden="true" />
+        {' ' + t('Import prices')}
         <input
           type="file"
           className="visually-hidden"
-          aria-label="Import a price file"
+          aria-label={t('Import a price file')}
           accept=".csv,.json,.txt"
           disabled={!active}
           onChange={(event) => {
@@ -139,25 +198,25 @@ export function TradePrices({
       </label>
       {HOSTED_MODE && !series && !problem && (
         <p className="trade-prices-hint small" role="status">
-          Browser-only mode cannot refresh prices. Import a price file, or{' '}
+          {t('Browser-only mode cannot refresh prices. Import a price file, or')}{' '}
           <a href={SELF_HOSTING_URL} target="_blank" rel="noreferrer">
-            host Map Your Sats yourself
+            {t('host Map Your Sats yourself')}
           </a>{' '}
-          to load them from your mempool.
+          {t('to load them from your mempool.')}
         </p>
       )}
       {problem?.kind === 'not-configured' && (
         <p className="trade-prices-hint small" role="status">
-          Prices from your mempool are not set up for this network.{' '}
+          {t('Prices from your mempool are not set up for this network.')}{' '}
           <a href={deploymentPricesUrl()} target="_blank" rel="noreferrer">
-            How to set them up
+            {t('How to set them up')}
           </a>
-          , or import a price file instead.
+          {t(', or import a price file instead.')}
         </p>
       )}
       {problem?.kind === 'error' && (
         <p className="trade-prices-hint small warning" role="alert">
-          {problem.message}
+          {t(problem.message)}
         </p>
       )}
     </div>

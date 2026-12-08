@@ -1,3 +1,4 @@
+import { useTranslation } from '../../../i18n';
 import type { WorkspaceController } from '../../useWorkspace';
 import { Amount } from '../../../Controls/Display/Amount';
 import { TransactionBlockTimeWithFee } from '../../../Controls/Display/TransactionBlockTime';
@@ -75,6 +76,9 @@ import {
 } from '../../../../Core/Workspace/Analysis/analysisRecovery';
 import { useTransactionFetch } from '../../TransactionFetchProvider';
 import { ResponsiveIdentifier } from '../../../Controls/Display/ResponsiveIdentifier';
+import { Private } from '../../../Controls/Display/Private';
+import { usePrivateText } from '../../../Controls/Display/usePrivateText';
+import { usePrivacyMode, usePrivate } from '../../../privacyMode';
 import './analysis-workbench.css';
 
 const allTypes = () => analysisToolsInDisplayOrder.map((tool) => tool.id);
@@ -90,7 +94,13 @@ function PriorityIcon({ priority }: { priority: ReviewPriority }) {
   );
 }
 
-function FindingGuidance({ guidance }: { guidance: NonNullable<AnalysisFinding['guidance']> }) {
+function FindingGuidance({
+  guidance,
+  reveal,
+}: {
+  guidance: NonNullable<AnalysisFinding['guidance']>;
+  reveal: (text: string) => string;
+}) {
   const Icon =
     guidance.kind === 'tip' ? Lightbulb : guidance.kind === 'privacy' ? TriangleAlert : Info;
   const label =
@@ -100,7 +110,7 @@ function FindingGuidance({ guidance }: { guidance: NonNullable<AnalysisFinding['
       <Icon size={18} aria-hidden="true" />
       <div>
         <strong>{label}</strong>
-        <p>{guidance.text}</p>
+        <p>{reveal(guidance.text)}</p>
       </div>
     </aside>
   );
@@ -128,6 +138,8 @@ function EvidenceReference({
   onGraph: AnalysisWorkbenchViewProps['onGraph'];
   prevouts: PreviousOutputIndex;
 }) {
+  const t = useTranslation();
+  const reveal = usePrivate();
   const [prefix, txid, index] = id.split(':');
   const kind = prefix === 'out' ? 'Output' : prefix === 'tx' ? 'Transaction' : 'Address';
   const reference = id.slice(id.indexOf(':') + 1);
@@ -150,8 +162,8 @@ function EvidenceReference({
       <div className="scan-evidence-reference">
         <button
           className="text-button"
-          title={reference}
-          aria-label={`Show ${kind.toLowerCase()} ${reference} on graph`}
+          title={reveal(reference)}
+          aria-label={`Show ${kind.toLowerCase()} ${reveal(reference)} on graph`}
           onClick={() => onGraph([id])}
         >
           <span>{kind}</span>
@@ -169,15 +181,19 @@ function EvidenceReference({
           workspace={workspace}
         />
       )}
-      {label && <span className="scan-evidence-label">{label}</span>}
+      {label && (
+        <span className="scan-evidence-label">
+          <Private>{label}</Private>
+        </span>
+      )}
       {address && (
         <button
           className="text-button scan-evidence-address"
-          title={address}
-          aria-label={`Show address ${address} on graph`}
+          title={reveal(address)}
+          aria-label={`Show address ${reveal(address)} on graph`}
           onClick={() => onGraph([addressReference(address)])}
         >
-          <span>Address</span>
+          <span>{t('Address')}</span>
           <span className="mono">
             <ResponsiveIdentifier value={address} />
           </span>
@@ -197,6 +213,9 @@ function AnalysisWorkbenchView({
   active,
   cache,
 }: AnalysisWorkbenchViewProps) {
+  const t = useTranslation();
+  const hidden = usePrivacyMode();
+  const revealText = usePrivateText(workspace);
   const fetchTransaction = useTransactionFetch('background');
   const saved = cache?.get(workspace.id);
   const [scopeMode, setScopeMode] = useState(saved?.scopeMode);
@@ -609,34 +628,36 @@ function AnalysisWorkbenchView({
     finishRecovery();
   }
   return (
-    <section className="analysis-workbench" aria-label="Analysis workbench">
+    <section className="analysis-workbench" aria-label={t('Analysis workbench')}>
       <div className="analysis-body">
         <header className="analysis-header">
-          <h1>Analysis</h1>
+          <h1>{t('Analysis')}</h1>
         </header>
         <div className="scan-launch">
-          <div className="scan-header" role="group" aria-label="Scan controls">
+          <div className="scan-header" role="group" aria-label={t('Scan controls')}>
             <div className="scan-scope">
               <label>
-                Scope
+                {t('Scope')}{' '}
                 <select
-                  aria-label="Scan scope"
+                  aria-label={t('Scan scope')}
                   value={mode}
                   disabled={busy}
                   onChange={(event) => setScopeMode(event.target.value)}
                 >
-                  <option value="workspace">Workspace</option>
+                  <option value="workspace">{t('Workspace')}</option>
                   <option value="context" disabled={!hasSelection}>
-                    {selectionLabel}
+                    {revealText(selectionLabel)}
                   </option>
-                  {workspace.wallets.definitions.map((item) => (
+                  {workspace.wallets.definitions.map((item, index) => (
                     <option key={item.id} value={`wallet:${item.id}`}>
-                      Wallet: {item.name}
+                      {hidden
+                        ? t('Wallet {number}', { number: index + 1 })
+                        : `${t('Wallet:')} ${item.name}`}
                     </option>
                   ))}
                   {walletUnavailable && (
                     <option value={mode} disabled>
-                      Wallet unavailable
+                      {t('Wallet unavailable')}
                     </option>
                   )}
                 </select>
@@ -650,7 +671,7 @@ function AnalysisWorkbenchView({
               >
                 <Activity size={15} />
                 <span aria-live="polite">
-                  {recovering ? 'Scan: loading input data…' : busy ? 'Scanning…' : 'Scan'}
+                  {t(recovering ? 'Scan: loading input data…' : busy ? 'Scanning…' : 'Scan')}
                 </span>
               </button>
               {busy && (
@@ -666,7 +687,7 @@ function AnalysisWorkbenchView({
                   }}
                 >
                   <X size={14} />
-                  Cancel
+                  {t('Cancel')}
                 </button>
               )}
             </div>
@@ -676,7 +697,7 @@ function AnalysisWorkbenchView({
               aria-controls={optionsId}
               onClick={() => setOptionsOpen(!optionsOpen)}
             >
-              <SlidersHorizontal size={14} /> Options
+              <SlidersHorizontal size={14} /> {t('Options')}
             </button>
             {workspace.analysis.findings.length > 0 && (
               <button
@@ -689,25 +710,32 @@ function AnalysisWorkbenchView({
                   setKind('all');
                 }}
               >
-                Clear findings
+                {t('Clear findings')}
               </button>
             )}
           </div>
           <div className="scan-scope-summary">
-            {mode !== 'workspace' && <strong className="scan-scope-name">{scope.label}</strong>}
+            {mode !== 'workspace' && (
+              <strong className="scan-scope-name">{revealText(scope.label)}</strong>
+            )}
             <span className="muted">
-              {scope.txids.length} loaded transaction{scope.txids.length === 1 ? '' : 's'}
+              {t(
+                scope.txids.length === 1
+                  ? '{count} loaded transaction'
+                  : '{count} loaded transactions',
+                { count: scope.txids.length },
+              )}
             </span>
-            <WalletHelp title="Scan scope" active={active}>
-              {scope.explanation}
+            <WalletHelp title={t('Scan scope')} active={active}>
+              {revealText(scope.explanation)}
             </WalletHelp>
-            {!autoLoad && <span>Loaded data only</span>}
+            {!autoLoad && <span>{t('Loaded data only')}</span>}
           </div>
         </div>
         <section
           id={optionsId}
           className="scan-options-panel"
-          aria-label="Scan options"
+          aria-label={t('Scan options')}
           hidden={!optionsOpen}
         >
           <div className="scan-auto-load">
@@ -718,11 +746,12 @@ function AnalysisWorkbenchView({
                 disabled={busy}
                 onChange={(event) => setAutoLoad(event.target.checked)}
               />
-              Load missing input data
+              {t('Load missing input data')}
             </label>
-            <WalletHelp title="Automatic input loading" active={active && optionsOpen}>
-              Fetch missing transaction inputs before scanning so more checks can run. Turn this off
-              to use only data already loaded.
+            <WalletHelp title={t('Automatic input loading')} active={active && optionsOpen}>
+              {t(
+                'Fetch missing transaction inputs before scanning so more checks can run. Turn this off to use only data already loaded.',
+              )}
             </WalletHelp>
           </div>
           <div className="analysis-settings">
@@ -734,21 +763,23 @@ function AnalysisWorkbenchView({
                       {item.name}
                       {item.id === 'wallet-intersections' && (
                         <WalletHelp
-                          title="Imported-wallet intersection options"
+                          title={t('Imported-wallet intersection options')}
                           active={active && optionsOpen}
                         >
                           <p>
-                            <strong>Any inputs or outputs:</strong> Find transactions whose inputs
-                            or outputs match at least two imported wallets.
+                            <strong>{t('Any inputs or outputs:')}</strong>{' '}
+                            {t(
+                              'Find transactions whose inputs or outputs match at least two imported wallets.',
+                            )}
                           </p>
                           <p>
-                            <strong>Inputs from multiple wallets:</strong> Match at least two
-                            imported wallets using input evidence only.
+                            <strong>{t('Inputs from multiple wallets:')}</strong>{' '}
+                            {t('Match at least two imported wallets using input evidence only.')}
                           </p>
                           <p>
-                            Both use already derived addresses and scripts. Overlapping imports can
-                            match the same address; matches do not prove separate participants or
-                            common ownership.
+                            {t(
+                              'Both use already derived addresses and scripts. Overlapping imports can match the same address; matches do not prove separate participants or common ownership.',
+                            )}
                           </p>
                         </WalletHelp>
                       )}
@@ -837,7 +868,7 @@ function AnalysisWorkbenchView({
                 setAutoLoad(true);
               }}
             >
-              Restore defaults
+              {t('Restore defaults')}
             </button>
           </div>
         </section>
@@ -845,7 +876,7 @@ function AnalysisWorkbenchView({
           {scan && (
             <details className="scan-coverage" key={scan.runAt} open={!scan.findings.length}>
               <summary>
-                Scan coverage
+                {t('Scan coverage')}{' '}
                 {scan.reports.some((item) => item.status === 'skipped') &&
                   ` · ${scan.reports.filter((item) => item.status === 'skipped').length} skipped`}
                 {scan.reports.some((item) => item.status === 'error') &&
@@ -864,15 +895,15 @@ function AnalysisWorkbenchView({
                           ? 'Skipped'
                           : 'Error'}
                     </span>
-                    <p>{item.message}</p>
+                    <p>{revealText(item.message)}</p>
                     {item.report && (
                       <details>
-                        <summary>Coverage and skipped records</summary>
+                        <summary>{t('Coverage and skipped records')}</summary>
                         <dl>
                           {item.report.stats.map((stat) => (
                             <div key={stat.label}>
                               <dt>{stat.label}</dt>
-                              <dd>{stat.value}</dd>
+                              <dd>{revealText(String(stat.value))}</dd>
                             </div>
                           ))}
                         </dl>
@@ -885,7 +916,8 @@ function AnalysisWorkbenchView({
           )}
           {scan && (
             <p className="scan-run-note">
-              Last scan: {scan.scope.label} · {scan.scope.txids.length} transactions ·{' '}
+              {t('Last scan:')} {revealText(scan.scope.label)} · {scan.scope.txids.length}{' '}
+              {t('transactions ·')}{' '}
               <time dateTime={scan.runAt}>
                 {formatLocalTimestamp(scan.runAt) ?? 'Unknown time'}
               </time>
@@ -893,28 +925,29 @@ function AnalysisWorkbenchView({
           )}
         </div>
         <div aria-live="polite">
-          {notice && <p className="scan-notice">{notice}</p>}
+          {notice && <p className="scan-notice">{revealText(notice)}</p>}
           {changed && (
-            <p className="scan-notice">Scope, data or settings changed. Scan again to update.</p>
+            <p className="scan-notice">
+              {t('Scope, data or settings changed. Scan again to update.')}
+            </p>
           )}
         </div>
         {scopeGaps.length > 0 && (
           <div className="scan-recovery-scope">
             <span>
-              {scopeGaps.length} input details unavailable in {scan ? 'last scan' : 'current'} scope
+              {scopeGaps.length} {t('input details unavailable in')}{' '}
+              {scan ? 'last scan' : 'current'} {t('scope')}
             </span>
             <button
               disabled={busy || !active || !scopeGaps.some((gap) => gap.recoverable)}
               onClick={() => void recover(recoveryScope.txids)}
             >
-              Load scope data and rerun
+              {t('Load scope data and rerun')}
             </button>
-            <WalletHelp title="Missing input data" active={active}>
-              Reuses loaded and attached outputs. Refreshes affected spends, then unresolved parents
-              only. Up to 20 transaction lookups, three at once, with a 30-second timeout. Parent
-              outputs are attached without adding graph branches. Reruns all checks with the last
-              scan scope and settings. Nodes may lack pruned or unconfirmed parent data. Unavailable
-              data stays unknown; cancellation discards this attempt.
+            <WalletHelp title={t('Missing input data')} active={active}>
+              {t(
+                'Reuses loaded and attached outputs. Refreshes affected spends, then unresolved parents only. Up to 20 transaction lookups, three at once, with a 30-second timeout. Parent outputs are attached without adding graph branches. Reruns all checks with the last scan scope and settings. Nodes may lack pruned or unconfirmed parent data. Unavailable data stays unknown; cancellation discards this attempt.',
+              )}
             </WalletHelp>
           </div>
         )}
@@ -936,7 +969,7 @@ function AnalysisWorkbenchView({
                 'Filters results only; Scan still runs every check. Types match with OR. Counts show all known findings of each type in this result scope. Help shows scan status.',
             }}
           />
-          <div className="scan-priorities" aria-label="Review priority filters">
+          <div className="scan-priorities" aria-label={t('Review priority filters')}>
             {reviewPriorities.map((priority) => (
               <button
                 key={priority}
@@ -959,26 +992,28 @@ function AnalysisWorkbenchView({
             ))}
           </div>
           <select
-            aria-label="Finding evidence"
+            aria-label={t('Finding evidence')}
             value={kind}
             onChange={(event) => {
               setKind(event.target.value);
               setLimit(40);
             }}
           >
-            <option value="all">All evidence</option>
-            <option value="observation">Observations</option>
-            <option value="hypothesis">Hypotheses</option>
-            <option value="incomplete">Incomplete data</option>
+            <option value="all">{t('All evidence')}</option>
+            <option value="observation">{t('Observations')}</option>
+            <option value="hypothesis">{t('Hypotheses')}</option>
+            <option value="incomplete">{t('Incomplete data')}</option>
           </select>
           {scanned && (
             <span className="muted">
-              {findings.length} result{findings.length === 1 ? '' : 's'}
+              {t(findings.length === 1 ? '{count} result' : '{count} results', {
+                count: findings.length,
+              })}
             </span>
           )}
           {filteredResults && (
             <button className="text-button" onClick={resetFilters}>
-              Reset filters
+              {t('Reset filters')}
             </button>
           )}
         </div>
@@ -992,7 +1027,7 @@ function AnalysisWorkbenchView({
           </p>
         ) : (
           <div className="scan-results">
-            <div className="scan-result-list" aria-label="Analysis findings">
+            <div className="scan-result-list" aria-label={t('Analysis findings')}>
               {findings.slice(0, limit).map((finding) => (
                 <button
                   key={finding.id}
@@ -1006,32 +1041,38 @@ function AnalysisWorkbenchView({
                     {finding.excluded ? ' · Excluded' : ''}
                     {finding.stale ? ' · Needs rerun' : ''}
                   </span>
-                  <strong>{finding.title}</strong>
+                  <strong>{revealText(finding.title)}</strong>
                   <span className="muted">
-                    {finding.txids.length} supporting transaction
-                    {finding.txids.length === 1 ? '' : 's'}
+                    {t(
+                      finding.txids.length === 1
+                        ? '{count} supporting transaction'
+                        : '{count} supporting transactions',
+                      { count: finding.txids.length },
+                    )}
                   </span>
                 </button>
               ))}
               {findings.length > limit && (
                 <button onClick={() => setLimit((current) => current + 40)}>
-                  Show more findings ({findings.length - limit} remaining)
+                  {t('Show more findings ({count} remaining)', { count: findings.length - limit })}
                 </button>
               )}
             </div>
             {detail && (
-              <article key={detail.id} className="scan-detail" aria-label="Selected finding">
+              <article key={detail.id} className="scan-detail" aria-label={t('Selected finding')}>
                 <span className="scan-result-kind">
                   <PriorityIcon priority={findingReview(detail).priority} />
-                  {findingReview(detail).priority} priority · {detail.kind ?? 'hypothesis'}
+                  {findingReview(detail).priority} {t('priority ·')} {detail.kind ?? 'hypothesis'}
                   {detail.excluded ? ' · Excluded finding' : ''}
-                  <WalletHelp title="Why this priority" active={active}>
+                  <WalletHelp title={t('Why this priority')} active={active}>
                     {findingReview(detail).reason}
                   </WalletHelp>
                 </span>
-                <h2>{detail.title}</h2>
-                <p>{detail.description}</p>
-                {detail.guidance && <FindingGuidance guidance={detail.guidance} />}
+                <h2>{revealText(detail.title)}</h2>
+                <p>{revealText(detail.description)}</p>
+                {detail.guidance && (
+                  <FindingGuidance guidance={detail.guidance} reveal={revealText} />
+                )}
                 {detailGaps.length > 0 && (
                   <div className="scan-recovery-detail">
                     <button
@@ -1049,7 +1090,9 @@ function AnalysisWorkbenchView({
                 )}
                 {detail.stale && (
                   <p className="scan-notice">
-                    Loaded data changed after this finding. Scan again to refresh its evidence.
+                    {t(
+                      'Loaded data changed after this finding. Scan again to refresh its evidence.',
+                    )}
                   </p>
                 )}
                 <div className="button-row compact-controls">
@@ -1058,14 +1101,14 @@ function AnalysisWorkbenchView({
                     onClick={() => showGraph(detail.nodeIds)}
                   >
                     <Network size={14} />
-                    Show on graph
+                    {t('Show on graph')}
                   </button>
                   <button
                     disabled={!detail.nodeIds.length && !detail.txids.length}
                     onClick={() => showGraph(detail.nodeIds, true)}
                   >
                     <Focus size={14} />
-                    Isolate
+                    {t('Isolate')}
                   </button>
                   <button
                     onClick={() =>
@@ -1084,13 +1127,16 @@ function AnalysisWorkbenchView({
                 </div>
                 {graphNotice && graphNotice.findingId === detail.id && (
                   <p className="scan-notice" role="status">
-                    {graphNotice.message}
+                    {revealText(graphNotice.message)}
                   </p>
                 )}
                 {(detail.nodeIds.length > 0 || detail.txids.length > 0) && (
                   <>
-                    <h3>Related transactions and outputs</h3>
-                    <ul className="scan-evidence" aria-label="Related transactions and outputs">
+                    <h3>{t('Related transactions and outputs')}</h3>
+                    <ul
+                      className="scan-evidence"
+                      aria-label={t('Related transactions and outputs')}
+                    >
                       {[
                         ...new Set([...detail.nodeIds, ...detail.txids.map(transactionReference)]),
                       ].map((id) => (
@@ -1107,21 +1153,20 @@ function AnalysisWorkbenchView({
                 )}
                 {detail.details && (
                   <details>
-                    <summary>Details</summary>
-                    <p>{detail.details}</p>
+                    <summary>{t('Details')}</summary>
+                    <p>{revealText(detail.details)}</p>
                   </details>
                 )}
                 <details>
-                  <summary>Interpretation and limits</summary>
+                  <summary>{t('Interpretation and limits')}</summary>
                   <p>
-                    Checks use the available workspace data. Missing input details, unscanned wallet
-                    addresses and unloaded transactions limit coverage. Co-spending does not prove
-                    shared ownership: CoinJoin and PayJoin can invalidate that assumption. Bitcoin
-                    does not record which input funded a particular output.
+                    {t(
+                      'Checks use the available workspace data. Missing input details, unscanned wallet addresses and unloaded transactions limit coverage. Co-spending does not prove shared ownership: CoinJoin and PayJoin can invalidate that assumption. Bitcoin does not record which input funded a particular output.',
+                    )}
                   </p>
                   {tool && (
                     <a href={tool.source.url} target="_blank" rel="noreferrer">
-                      Method reference: {tool.source.title}
+                      {t('Method reference:')} {tool.source.title}
                     </a>
                   )}
                 </details>
@@ -1150,6 +1195,7 @@ export { MemoizedAnalysisWorkbench as AnalysisWorkbenchView };
 
 /** Binds the workspace controller to the view Workspace mounts. */
 export function AnalysisWorkbench({ workspace }: { workspace: WorkspaceController }) {
+  const t = useTranslation();
   const {
     activeWorkspace,
     workbench,
@@ -1173,7 +1219,7 @@ export function AnalysisWorkbench({ workspace }: { workspace: WorkspaceControlle
       ref={sectionRef}
       id="analysis-workspace"
       tabIndex={-1}
-      aria-label="Analysis workspace"
+      aria-label={t('Analysis workspace')}
     >
       <AnalysisWorkbenchView
         key={activeWorkspace.id}

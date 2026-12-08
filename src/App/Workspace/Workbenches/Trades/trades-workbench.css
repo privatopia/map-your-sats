@@ -185,7 +185,7 @@
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
-.trade-chart svg {
+.trade-chart > svg {
   display: block;
   width: 100%;
   height: auto;
@@ -233,18 +233,24 @@
 }
 .trade-chart-legend {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 2px 12px;
   margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
   color: var(--color-muted);
 }
-.trade-chart-legend span {
+/* Each symbol stays beside its label; whole entries wrap. */
+.trade-chart-legend li {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   white-space: nowrap;
 }
 .trade-chart-legend svg {
+  display: block;
   flex: none;
+  overflow: visible;
 }
 
 .trades-section {
@@ -268,7 +274,7 @@
 
 .trade-accounts {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   gap: 8px;
   margin: 0;
   padding: 0;
@@ -280,12 +286,14 @@
   align-items: center;
   gap: 4px 12px;
   width: 100%;
+  min-width: 0;
   padding: 8px 12px;
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
   color: var(--color-ink);
   text-align: left;
+  white-space: normal;
 }
 .trades-workbench button.trade-account[aria-pressed='true'] {
   border-color: var(--color-accent);
@@ -305,7 +313,11 @@
 }
 .trade-account-flow {
   grid-column: 1 / -1;
+  min-width: 0;
   font-variant-numeric: tabular-nums;
+}
+.trade-account-flow > span {
+  white-space: nowrap;
 }
 
 .trade-filters {
@@ -340,6 +352,10 @@
   border-radius: var(--radius-card);
   background: var(--color-surface);
   box-shadow: var(--shadow-ambient);
+}
+/* The trade editor opens inside the scrolling ledger and sizes itself to the visible width. */
+.trade-ledger-scroll {
+  container-type: inline-size;
 }
 .trade-table {
   width: 100%;
@@ -474,6 +490,7 @@
   left: 0;
   box-sizing: border-box;
   width: min(1278px, calc(100vw - 2 * clamp(14px, 2vw, 28px) - 4px));
+  width: min(1278px, 100cqw);
   display: grid;
   gap: 10px;
   padding: 12px 14px 14px;
@@ -717,4 +734,452 @@
 .trades-workbench .trades-section-link {
   margin-right: auto;
   padding: 0;
+}
+
+.fifo-report h3,
+.fifo-report h4 {
+  margin: 0;
+  color: var(--color-heading);
+}
+.fifo-report {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 16px 0;
+  padding: clamp(12px, 2vw, 20px);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+.fifo-heading,
+.fifo-heading .trade-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.fifo-heading {
+  justify-content: space-between;
+}
+.fifo-heading .trade-filter {
+  flex-direction: row;
+  gap: 6px;
+}
+.fifo-heading select {
+  width: auto;
+}
+.fifo-report h4,
+.fifo-report summary {
+  font-size: var(--text-sm);
+}
+.fifo-report p {
+  margin: 0;
+}
+.fifo-report details {
+  min-width: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-rule);
+}
+.fifo-report summary {
+  cursor: pointer;
+}
+.fifo-report details[open] > summary {
+  margin-bottom: 8px;
+}
+.fifo-other input {
+  max-width: 14rem;
+}
+.fifo-exports {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.trade-view-nav {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-rule);
+}
+.trade-view-nav button[aria-current='page'] {
+  color: var(--color-accent);
+  border-color: currentColor;
+  font-weight: 650;
+}
+
+.fifo-gain-quantity {
+  display: block;
+  font-weight: normal;
+}
+
+.trade-table.fifo-years-table th,
+.trade-table.fifo-years-table td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: 0.6rem;
+}
+.fifo-years-table > * > tr:not(.trade-editor-row-host) > :nth-child(2) {
+  position: static;
+  box-shadow: none;
+}
+.fifo-years-table td strong {
+  color: var(--color-heading);
+}
+
+.fifo-sales {
+  min-width: 0;
+}
+.fifo-sales > h4,
+.fifo-sales > p {
+  margin-bottom: 6px;
+}
+.fifo-sale > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 0;
+  list-style: none;
+}
+.fifo-sale > summary::-webkit-details-marker {
+  display: none;
+}
+.fifo-sale-chevron {
+  flex-shrink: 0;
+  align-self: flex-start;
+  margin-top: 2px;
+}
+details[open] > summary > .fifo-sale-chevron {
+  transform: rotate(90deg);
+}
+.fifo-sale-summary {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(10rem, 1fr) minmax(9rem, 0.6fr) minmax(14rem, 1fr);
+  gap: 4px 16px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.fifo-sale-identity,
+.fifo-sale-result {
+  display: grid;
+  align-content: start;
+}
+.fifo-sale-identity small,
+.fifo-sale-result small {
+  color: var(--color-muted);
+}
+.fifo-sale-details {
+  margin: 0 0 10px 22px;
+}
+.fifo-sale-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.fifo-sale-lots,
+.fifo-sale-transfers {
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+}
+.fifo-sale-lots > li {
+  padding: 8px 0;
+  border-top: 1px solid var(--color-rule);
+}
+.fifo-sale-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr));
+  gap: 4px 10px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.fifo-sale-values dt {
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+.fifo-sale-values dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.fifo-sale-transfers li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 820px) {
+  .fifo-sale-summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .fifo-sale-result {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 480px) {
+  .fifo-sale-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.trade-kpi dt,
+.fifo-info-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+.trades-workbench .info-button {
+  flex: none;
+  min-width: 24px;
+  min-height: 24px;
+  justify-content: center;
+  padding: 2px;
+  color: var(--color-muted);
+}
+
+.sale-profit-chart {
+  margin: 1rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+.sale-profit-chart figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.sale-profit-chart p {
+  margin-block-end: 0;
+}
+.sale-profit-scroll {
+  max-height: 19rem;
+  overflow: auto;
+}
+.sale-profit-chart table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.sale-profit-chart thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-surface);
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+.sale-profit-chart td,
+.sale-profit-chart th {
+  text-align: start;
+  padding: 0.35rem 0.5rem;
+}
+.sale-profit-chart tbody th {
+  font-weight: normal;
+}
+.sale-profit-chart td:last-child,
+.sale-profit-chart th:last-child {
+  text-align: end;
+}
+.sale-profit-chart .sale-profit-bars {
+  width: 52%;
+  position: relative;
+}
+.sale-profit-chart tbody .sale-profit-bars {
+  background: linear-gradient(
+    to right,
+    transparent calc(50% - 0.5px),
+    var(--color-rule-strong) calc(50% - 0.5px),
+    var(--color-rule-strong) calc(50% + 0.5px),
+    transparent calc(50% + 0.5px)
+  );
+}
+.sale-profit-bars span:not(.visually-hidden) {
+  min-width: 2px;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 0.55rem;
+}
+.sale-profit-bars .is-profit {
+  left: 50%;
+  background: var(--color-success);
+}
+.sale-profit-bars .is-loss {
+  right: 50%;
+  background: var(--color-error);
+}
+.sale-profit-bars .is-even {
+  left: calc(50% - 2px);
+  width: 4px;
+  background: var(--color-muted);
+}
+.sale-profit-chart td small {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+
+.sale-profit-chart .sale-profit-month th {
+  padding-inline-start: 1.5rem;
+  color: var(--color-muted);
+}
+.sale-profit-chart td small {
+  overflow-wrap: anywhere;
+}
+
+.trade-section-links {
+  display: flex;
+  gap: 1rem;
+  margin-block: 0.5rem 1rem;
+}
+
+.trades-sheet-toggle,
+.trades-sheet-toggle:hover {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.trade-withdrawal-owner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+}
+.trade-withdrawal-owner input {
+  width: auto;
+  margin: 0;
+}
+.fifo-notes > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.fifo-notes > div {
+  margin: 8px 0 0 12px;
+}
+.fifo-notes p {
+  margin: 0 0 4px;
+}
+.fifo-notes li {
+  overflow-wrap: anywhere;
+}
+.fifo-notes li button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.fifo-questions,
+.fifo-uncovered {
+  margin: 12px 0;
+}
+.fifo-questions-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.fifo-questions-heading h3,
+.fifo-uncovered h3 {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.fifo-questions-heading > button:last-child {
+  margin-left: auto;
+}
+.fifo-questions ul,
+.fifo-uncovered ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.fifo-question {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--color-rule);
+}
+.fifo-question-booking,
+.fifo-question-value {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.fifo-question-value {
+  color: var(--color-muted);
+}
+.fifo-question-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.fifo-question-actions input {
+  width: 8rem;
+}
+.fifo-question-error {
+  flex-basis: 100%;
+  color: var(--color-warning);
+}
+.fifo-uncovered {
+  padding: 8px 10px;
+  border-left: 3px solid var(--color-warning);
+}
+.fifo-uncovered h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fifo-uncovered h3 svg,
+.fifo-year-warning {
+  color: var(--color-warning);
+}
+.fifo-uncovered-item {
+  padding: 6px 0;
+}
+.fifo-uncovered-item + .fifo-uncovered-item {
+  border-top: 1px solid var(--color-rule);
+}
+.fifo-uncovered-item p {
+  margin: 0 0 4px;
+}
+.fifo-uncovered-question {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.fifo-uncovered-purchase {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px 12px;
+  margin-top: 6px;
+}
+.fifo-year-warning {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 4px;
+}
+.fifo-market-price {
+  display: block;
+  font-weight: normal;
+  color: var(--color-muted);
+}
+.trade-market-price {
+  white-space: nowrap;
 }

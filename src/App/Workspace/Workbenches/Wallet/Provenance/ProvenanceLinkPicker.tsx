@@ -10,6 +10,8 @@ import {
 import { rankLinkCandidates } from '../../../../../Core/Workspace/Provenance/bridgeCandidates';
 import { AnchoredPopover } from '../../../../Controls/AnchoredPopover';
 import { Amount } from '../../../../Controls/Display/Amount';
+import { Private } from '../../../../Controls/Display/Private';
+import { usePrivate } from '../../../../privacyMode';
 import {
   counterpartyName,
   sourceNames,
@@ -78,6 +80,7 @@ function LinkPicker({
   onDone: () => void;
 }) {
   const { workspace, result } = editing;
+  const reveal = usePrivate();
   const transactions = workspace.chainData.transactions;
   const candidates = useMemo(
     () => rankLinkCandidates(result, transactions, transactionId),
@@ -132,7 +135,7 @@ function LinkPicker({
               <input
                 type="checkbox"
                 checked={checked}
-                aria-label={`Outflow ${short(candidate.transactionId)} output ${candidate.outputId.split(':').at(-1)}`}
+                aria-label={`Outflow ${reveal(short(candidate.transactionId))} output ${candidate.outputId.split(':').at(-1)}`}
                 onChange={() =>
                   setSelected((current) =>
                     checked
@@ -162,12 +165,14 @@ function LinkPicker({
                 </span>
                 <span className="small muted">
                   {candidate.address ? (
-                    <code title={candidate.address}>{short(candidate.address)}</code>
+                    <code title={reveal(candidate.address)}>
+                      <Private>{short(candidate.address)}</Private>
+                    </code>
                   ) : (
                     `Output ${candidate.outputId.split(':').at(-1)}`
                   )}
-                  {recipients.length > 0 && ` · ${recipients.join(', ')}`}
-                  {funded.length > 0 && ` · from ${funded.slice(0, 3).join(', ')}`}
+                  {recipients.length > 0 && ` · ${recipients.map(reveal).join(', ')}`}
+                  {funded.length > 0 && ` · from ${funded.slice(0, 3).map(reveal).join(', ')}`}
                   {funded.length > 3 && ` +${funded.length - 3}`}
                 </span>
               </span>

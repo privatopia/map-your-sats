@@ -1,0 +1,178 @@
+.statement-map {
+  padding: 16px;
+  background: var(--color-surface);
+  min-width: 0;
+}
+.statement-map h2,
+.statement-map h3 {
+  margin: 0 0 8px;
+}
+.statement-map p {
+  margin: 6px 0 14px;
+}
+.statement-controls,
+.statement-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-block: 10px;
+}
+.statement-controls label {
+  display: grid;
+  gap: 4px;
+  font-size: var(--text-xs);
+  min-width: 0;
+}
+.statement-controls select,
+.statement-controls input {
+  width: 100%;
+  max-width: 22em;
+}
+.statement-evidence {
+  margin-block: 14px;
+}
+.statement-evidence h3,
+.statement-map td code {
+  overflow-wrap: anywhere;
+}
+.statement-map .trade-table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.graph-statement-panel {
+  overflow: auto;
+  max-height: 55%;
+  flex: 0 1 auto;
+  background: var(--color-surface);
+}
+.statement-txids button {
+  display: inline;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.statement-paths {
+  border-bottom: 1px solid var(--color-rule);
+  padding-bottom: 16px;
+  margin-bottom: 14px;
+}
+.statement-paths details {
+  margin: 8px 0;
+}
+.statement-paths li {
+  overflow-wrap: anywhere;
+}
+
+.statement-booking-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border-block-start: 1px solid var(--color-rule);
+}
+.statement-booking-list > li {
+  border-block-end: 1px solid var(--color-rule);
+}
+.statement-booking-list .statement-booking-toggle {
+  display: grid;
+  grid-template-columns: 1em minmax(0, 23ch) minmax(0, 1fr) auto;
+  align-items: center;
+  text-align: start;
+  width: 100%;
+  min-height: 2.5rem;
+  gap: 0.25rem 0.75rem;
+  padding: 0.5rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+.statement-booking-toggle code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.statement-booking-toggle[aria-expanded='true'] {
+  background: var(--color-tint);
+}
+.statement-booking-list .statement-evidence {
+  margin: 0;
+  padding: 0.5rem 0.5rem 1rem;
+}
+.statement-map .trade-table-scroll .trade-table tr > :nth-child(-n + 2) {
+  position: static;
+  width: auto;
+  min-width: 0;
+  box-shadow: none;
+}
+.statement-map .trade-table td:last-child,
+.statement-map .trade-table td .text-button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.statement-map {
+  container-type: inline-size;
+}
+@container (max-width: 32rem) {
+  .statement-booking-list .statement-booking-toggle {
+    grid-template-columns: 1em minmax(0, 1fr) auto;
+  }
+  .statement-booking-toggle > span:nth-child(3) {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .statement-booking-toggle > small {
+    grid-column: 3;
+    grid-row: 1 / 3;
+  }
+}
+
+.board-answers {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-inline-end: auto;
+}
+.graph-statement-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  padding: 6px 12px;
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+}
+
+.global-address-search {
+  display: flex;
+  flex-direction: column;
+  max-height: 38%;
+  overflow: hidden;
+  flex: 0 1 auto;
+}
+.global-search-results {
+  overflow: auto;
+  min-height: 0;
+  padding: 8px 16px;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-rule);
+  overflow-wrap: anywhere;
+}
+.global-search-results > label {
+  margin-right: 12px;
+}
+.global-search-results select {
+  width: auto;
+  max-width: 100%;
+}
+.global-search-results .statement-controls label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.global-search-results .statement-controls input {
+  width: auto;
+}
+.global-search-results ul {
+  padding-inline-start: 22px;
+}

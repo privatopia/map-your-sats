@@ -9,7 +9,12 @@ import type { Transaction } from './transaction';
 import type { TransactionObservations } from './prevouts';
 import { validateTransactionAddresses } from './transactionValidation';
 import { withHistoryHeight } from './transactionStatus';
-import { type Network, outputScriptHash, addressToScriptHash } from '../Bitcoin';
+import {
+  type Network,
+  outputScriptHash,
+  outputScriptAddress,
+  addressToScriptHash,
+} from '../Bitcoin';
 import { buildChainDataUnavailableReason, HOSTED_MODE } from '../../buildMode';
 
 import { parseVerboseTransaction } from './verboseTransaction';
@@ -60,10 +65,28 @@ export type RpcFailureKind =
   | 'invalid-response'
   | 'lookup-failed'
   | 'conflicting-evidence';
+/** Transport failures the backend reports by category, never with upstream text. */
+const UPSTREAM_FAILURES: Record<string, RpcFailureKind> = {
+  upstream_tls_failed: 'backend-unavailable',
+  upstream_unreachable: 'backend-unavailable',
+  upstream_timeout: 'timeout',
+  upstream_protocol_error: 'invalid-response',
+};
+/** The connection check reaches only Electrum, so its failures name that server. */
+const ELECTRUM_CONNECTION_FAILURES: Record<string, string> = {
+  upstream_tls_failed: "Couldn't reach your Electrum server: its certificate was not accepted.",
+  upstream_unreachable:
+    "Couldn't reach your Electrum server: the connection was refused or the host was not found.",
+  upstream_timeout: "Couldn't reach your Electrum server: it did not respond in time.",
+  upstream_protocol_error:
+    "Couldn't use your Electrum server: it did not answer as an Electrum server for this network.",
+};
 /** Stable categories only. Never infer status from or return upstream message text. */
 export function classifyRpcFailure(error: unknown): RpcFailureKind {
   if (error instanceof RpcError) {
     if (error.code === 'network_not_configured') return 'backend-unavailable';
+    if (error.code && Object.hasOwn(UPSTREAM_FAILURES, error.code))
+      return UPSTREAM_FAILURES[error.code];
     if (error.status === 429) return 'rate-limited';
     if (error.code === 'address_history_limit') return 'history-limit';
     // Optional spending-index capability loss still permits the existing history fallback.
@@ -141,8 +164,11 @@ export async function rpc<T>(
 }
 const networkSchema = z.enum(['mainnet', 'testnet4']);
 let spenderIndexNetworks = new Set<Network>();
+/** Networks whose backend has no Bitcoin Core: observations come from Electrum and mempool. */
+let electrumSourceNetworks = new Set<Network>();
 const capabilitiesSchema = z.object({
   spenderIndexNetworks: z.array(networkSchema).max(2).optional(),
+  electrumSourceNetworks: z.array(networkSchema).max(2).optional(),
   networks: z
     .array(networkSchema)
     .max(2)
@@ -153,6 +179,7 @@ const statusSchema = z.object({
   connected: z.boolean(),
   height: z.number().int().min(0).max(0x7fffffff).optional(),
   error: z.string().max(1000).optional(),
+  code: z.string().max(64).optional(),
 });
 function assertNetwork(network: Network): void {
   if (!networkSchema.safeParse(network).success)
@@ -168,12 +195,16 @@ export async function backendNetworks(signal?: AbortSignal): Promise<Network[]> 
   signal?.throwIfAborted();
   if (!parsed.success) throw new Error('Backend returned invalid network capabilities.');
   const enabled = parsed.data.spenderIndexNetworks ?? [];
+  const electrum = parsed.data.electrumSourceNetworks ?? [];
   if (
-    new Set(enabled).size !== enabled.length ||
-    enabled.some((n) => !parsed.data.networks.includes(n))
+    [enabled, electrum].some(
+      (list) =>
+        new Set(list).size !== list.length || list.some((n) => !parsed.data.networks.includes(n)),
+    )
   )
     throw new Error('Backend returned invalid network capabilities.');
   spenderIndexNetworks = new Set(enabled);
+  electrumSourceNetworks = new Set(electrum);
   return parsed.data.networks;
 }
 export async function backendStatus(
@@ -189,7 +220,10 @@ export async function backendStatus(
   if (!parsed.success) throw new Error('Backend returned invalid network status.');
   if (parsed.data.network !== network)
     throw new Error('Backend status belongs to a different Bitcoin network.');
-  return parsed.data;
+  const { code, ...status } = parsed.data;
+  return code && Object.hasOwn(ELECTRUM_CONNECTION_FAILURES, code)
+    ? { ...status, error: ELECTRUM_CONNECTION_FAILURES[code] }
+    : status;
 }
 // A block hash fixes its height. Keep only bounded immutable coordinates in
 // browser memory, never cached active-chain status or backend workspace state.
@@ -378,12 +412,15 @@ async function fetchTransactionRequest(
       });
   }
   if (tx.status?.kind === 'inactive') return observed(tx);
-  // Core's no-blockhash lookup returns mempool transactions without a blockhash.
-  // A bare zero confirmation count from imported or Electrum verbose data is
-  // insufficient evidence. Coinbase transactions can never enter the mempool.
+  // Core's no-blockhash lookup returns mempool transactions without a blockhash, and the
+  // Electrum chain source adds mempool's explicit `confirmed: false` placement. A bare zero
+  // confirmation count from imported or Electrum verbose data is insufficient evidence.
+  // Coinbase transactions can never enter the mempool.
   if (
-    fromCore &&
-    !blockhash &&
+    (fromCore
+      ? !blockhash
+      : electrumSourceNetworks.has(network) &&
+        (data as { confirmed?: unknown }).confirmed === false) &&
     !tx.status?.blockhash &&
     (tx.status?.confirmations === undefined || tx.status?.confirmations === 0) &&
     !tx.vin.some((input) => input.coinbase !== undefined)
@@ -456,12 +493,13 @@ export async function fetchHistory(
   network: Network,
   scripthash: string,
   signal?: AbortSignal,
+  address?: string,
 ): Promise<HistoryEntry[]> {
   const data = await rpc<HistoryEntry[]>(
     network,
     'electrum',
     'blockchain.scripthash.get_history',
-    [scripthash],
+    address ? [scripthash, address] : [scripthash],
     signal,
   );
   if (
@@ -669,6 +707,8 @@ export interface SpendingOutpoint {
 }
 const pointKey = (point: SpendingOutpoint) => `${point.txid}:${point.vout}`;
 const spenderHash = z.string().regex(/^[0-9a-f]{64}$/);
+/** Distinct funding transactions per spender request; the Electrum source accepts no more. */
+const MAX_SPENDER_FUNDING_TRANSACTIONS = 50;
 const spenderPoint = z.strictObject({
   txid: spenderHash,
   vout: z.number().int().min(0).max(0x7fffffff),
@@ -737,50 +777,65 @@ export async function fetchIndexedSpenders(
       inspected: 0,
       unavailableTxids: [],
     };
-  let rows: z.infer<typeof spenderReply>;
-  try {
-    rows = spenderReply.parse(
-      await rpc(
-        network,
-        'core',
-        'gettxspendingprevout',
-        [unique, { mempool_only: false, return_spending_tx: false }],
-        signal,
-      ),
-    );
-    if (
-      rows.length !== unique.length ||
-      new Set(rows.map(pointKey)).size !== unique.length ||
-      rows.some(
-        (row) =>
-          !wanted.has(pointKey(row)) ||
-          (row.blockhash !== undefined && row.spendingtxid === undefined),
+  // Split by funding transaction so every request stays within the backend's bound.
+  const byFunding = new Map<string, SpendingOutpoint[]>();
+  for (const point of unique)
+    byFunding.set(point.txid, [...(byFunding.get(point.txid) ?? []), point]);
+  const fundingGroups = [...byFunding.values()];
+  const requests: SpendingOutpoint[][] = [];
+  for (let n = 0; n < fundingGroups.length; n += MAX_SPENDER_FUNDING_TRANSACTIONS)
+    requests.push(fundingGroups.slice(n, n + MAX_SPENDER_FUNDING_TRANSACTIONS).flat());
+  // A failed request leaves only its own outpoints unresolved; validated replies are kept.
+  let rows: z.infer<typeof spenderReply> = [];
+  const unresolved: SpendingOutpoint[] = [];
+  for (const [n, request] of requests.entries()) {
+    try {
+      const reply = spenderReply.parse(
+        await rpc(
+          network,
+          'core',
+          'gettxspendingprevout',
+          [request, { mempool_only: false, return_spending_tx: false }],
+          signal,
+        ),
+      );
+      const requested = new Set(request.map(pointKey));
+      if (
+        reply.length !== request.length ||
+        new Set(reply.map(pointKey)).size !== request.length ||
+        reply.some(
+          (row) =>
+            !requested.has(pointKey(row)) ||
+            (row.blockhash !== undefined && row.spendingtxid === undefined),
+        )
       )
-    )
-      throw new Error('Invalid spender coverage.');
-    // One transaction cannot simultaneously have inconsistent block observations.
-    const blocks = new Map<string, string | undefined>();
-    for (const row of rows)
-      if (row.spendingtxid) {
-        if (blocks.has(row.spendingtxid) && blocks.get(row.spendingtxid) !== row.blockhash)
-          throw new Error('Conflicting spender observations.');
-        blocks.set(row.spendingtxid, row.blockhash);
-      }
-  } catch (error) {
-    signal?.throwIfAborted();
-    if (
-      beforeInspect &&
-      ['backend-unavailable', 'rate-limited'].includes(classifyRpcFailure(error))
-    )
-      throw error;
-    return {
-      exact: 'unavailable',
-      transactions: [...transactions.values()],
-      unresolved: unique,
-      inspected: 0,
-      unavailableTxids: [],
-    };
+        throw new Error('Invalid spender coverage.');
+      rows = [...rows, ...reply];
+    } catch (error) {
+      signal?.throwIfAborted();
+      const failure = classifyRpcFailure(error);
+      const unavailable = ['backend-unavailable', 'rate-limited'].includes(failure);
+      if (beforeInspect && unavailable) throw error;
+      // An unavailable backend will not answer the remaining requests either.
+      for (const skipped of unavailable ? requests.slice(n) : [request])
+        unresolved.push(...skipped);
+      if (unavailable) break;
+    }
   }
+  // One transaction cannot simultaneously have inconsistent block observations.
+  const blocks = new Map<string, string | undefined>();
+  for (const row of rows)
+    if (row.spendingtxid) {
+      if (blocks.has(row.spendingtxid) && blocks.get(row.spendingtxid) !== row.blockhash)
+        return {
+          exact: 'unavailable',
+          transactions: [...transactions.values()],
+          unresolved: unique,
+          inspected: 0,
+          unavailableTxids: [],
+        };
+      blocks.set(row.spendingtxid, row.blockhash);
+    }
   const groups = new Map<string, typeof rows>();
   for (const row of rows)
     if (row.spendingtxid) {
@@ -788,7 +843,6 @@ export async function fetchIndexedSpenders(
       group.push(row);
       groups.set(row.spendingtxid, group);
     }
-  const unresolved: SpendingOutpoint[] = [];
   const boundedGroups = [...groups].slice(0, 250);
   let inspected = 0;
   for (const [, group] of [...groups].slice(250))
@@ -837,7 +891,10 @@ export async function fetchIndexedSpenders(
             ...tx,
             status: {
               ...tx.status!,
-              observation: { source: 'core', observedAt: new Date().toISOString() },
+              observation: {
+                source: electrumSourceNetworks.has(network) ? 'electrum' : 'core',
+                observedAt: new Date().toISOString(),
+              },
             },
           },
           fetchHints.observation!,
@@ -945,23 +1002,28 @@ export async function loadSpending(
     };
   const outputs = selected;
   const hashes = outputs.map((output) => outputScriptHash(output, w.network));
-  const scripts = [...new Set(hashes.filter((h): h is string => h !== undefined))];
-  if (!scripts.length && indexed)
+  // Use the same verified address hint for forward hops as for an initial address search.
+  const scripts = new Map<string, string | undefined>();
+  hashes.forEach((hash, index) => {
+    if (hash && !scripts.has(hash))
+      scripts.set(hash, outputScriptAddress(outputs[index], w.network));
+  });
+  if (!scripts.size && indexed)
     return {
       transactions: indexed.transactions,
       truncated: true,
       lookup: 'electrum-fallback',
       provenance: { exact: indexed.exact, fallback: 'partial' },
     };
-  if (!scripts.length)
+  if (!scripts.size)
     throw new Error(
       'Load the creating transaction first: these outputs have no script data to search.',
     );
   let failed = 0;
   let historyLimit = false;
-  const histories = await mapLimit(scripts, 4, async (hash) => {
+  const histories = await mapLimit([...scripts], 4, async ([hash, address]) => {
     try {
-      return await fetchHistory(w.network, hash, signal);
+      return await fetchHistory(w.network, hash, signal, address);
     } catch (error) {
       signal?.throwIfAborted();
       if (classifyRpcFailure(error) === 'history-limit') {

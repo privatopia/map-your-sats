@@ -1,3 +1,4 @@
+import { TRADE_KINDS, isBtcCredit, isFiatMovement, type TradeKind } from './tradeKinds';
 import { z } from 'zod';
 import {
   FIAT_CURRENCIES,
@@ -29,8 +30,7 @@ import {
  * mean "not recorded", never zero. A trade linked to a transaction may leave its kind, BTC
  * amount and date to the transaction.
  */
-export const TRADE_KINDS = ['buy', 'sell', 'withdrawal', 'deposit', 'fee'] as const;
-export type TradeKind = (typeof TRADE_KINDS)[number];
+export { TRADE_KINDS, type TradeKind } from './tradeKinds';
 
 export const PAYMENT_ACCOUNT_TYPES = IMPORT_PAYMENT_TYPES;
 export type PaymentAccountType = (typeof PAYMENT_ACCOUNT_TYPES)[number];
@@ -39,6 +39,115 @@ export const COST_BASIS_METHODS = ['fifo', 'moving-average'] as const;
 export type CostBasisMethod = (typeof COST_BASIS_METHODS)[number];
 
 export type TradeFeeCurrency = FiatCurrency | 'BTC';
+
+export const FIAT_AMOUNT_SOURCES = ['market-price', 'entered'] as const;
+export type FiatAmountSource = (typeof FIAT_AMOUNT_SOURCES)[number];
+
+/** Whether the trade holds the EUR value its `fiatAmountSource` describes. */
+export function hasSourcedEurValue(trade: Trade): boolean {
+  if (isBtcCredit(trade.kind)) return trade.creditBasisEur !== undefined;
+  if (trade.eurValue !== undefined) return true;
+  return trade.fiatAmount !== undefined && (trade.fiatCurrency ?? 'EUR') === 'EUR';
+}
+
+/** The BTC fee a trade records, in sats. */
+const btcFeeOf = (trade: Trade) => (trade.feeCurrency === 'BTC' ? trade.feeAmount : undefined);
+
+/** Keep the source marker only while the value it describes is unchanged since `previous`.
+ * A EUR value answered for an amount in another currency goes with it when that amount,
+ * its currency, the BTC amount or the kind changes. */
+export function withCurrentEurSource(previous: Trade | undefined, next: Trade): Trade {
+  const result = withCurrentSource(previous, next);
+  // The gross sats belong to the basis: whoever sets a basis (an answer, or the editor) sets the
+  // gross it covers with it, so they go only with the basis.
+  if (result.creditBasisSats === undefined || result.creditBasisEur !== undefined) return result;
+  const { creditBasisSats: _sats, ...rest } = result;
+  return rest;
+}
+
+function withCurrentSource(previous: Trade | undefined, next: Trade): Trade {
+  if (
+    next.eurValue !== undefined &&
+    ((next.fiatCurrency ?? 'EUR') === 'EUR' ||
+      next.fiatAmount === undefined ||
+      (previous &&
+        (previous.fiatAmount !== next.fiatAmount ||
+          previous.fiatCurrency !== next.fiatCurrency ||
+          previous.sats !== next.sats ||
+          previous.kind !== next.kind)))
+  ) {
+    const { eurValue: _value, fiatAmountSource: _source, ...rest } = next;
+    return rest;
+  }
+  if (!next.fiatAmountSource || !previous) return next;
+  // The same EUR value saved again as entered keeps the source it had.
+  if (
+    next.fiatAmountSource === 'entered' &&
+    (next.eurValue !== undefined || next.creditBasisEur !== undefined) &&
+    previous.eurValue === next.eurValue &&
+    previous.creditBasisEur === next.creditBasisEur
+  ) {
+    const { fiatAmountSource: _entered, ...rest } = next;
+    next = previous.fiatAmountSource
+      ? { ...rest, fiatAmountSource: previous.fiatAmountSource }
+      : rest;
+    if (!next.fiatAmountSource) return next;
+  }
+  // A confirmed market price is the price of the booking's day times its BTC amount, for a
+  // credit its gross receipt including the withheld BTC fee. A new amount, fee or date drops
+  // it with its marker, so the EUR question returns for the new values.
+  if (
+    previous.fiatAmountSource === 'market-price' &&
+    next.fiatAmountSource === 'market-price' &&
+    (previous.sats !== next.sats ||
+      previous.occurredAt !== next.occurredAt ||
+      (isBtcCredit(next.kind) && btcFeeOf(previous) !== btcFeeOf(next)))
+  ) {
+    if (isBtcCredit(next.kind)) {
+      if (previous.creditBasisEur === next.creditBasisEur) {
+        const { creditBasisEur: _basis, fiatAmountSource: _source, ...rest } = next;
+        return rest;
+      }
+    } else if (next.eurValue !== undefined) {
+      if (previous.eurValue === next.eurValue) {
+        const { eurValue: _value, fiatAmountSource: _source, ...rest } = next;
+        return rest;
+      }
+    } else if (
+      previous.fiatAmount === next.fiatAmount &&
+      previous.fiatCurrency === next.fiatCurrency
+    ) {
+      const {
+        fiatAmount: _amount,
+        fiatCurrency: _currency,
+        fiatAmountSource: _source,
+        ...rest
+      } = next;
+      return rest;
+    }
+  }
+  // A EUR value or credit basis the user typed over the previous one, for the same booking.
+  if (
+    next.fiatAmountSource === 'entered' &&
+    (previous.eurValue !== next.eurValue || previous.creditBasisEur !== next.creditBasisEur) &&
+    previous.kind === next.kind &&
+    previous.sats === next.sats &&
+    previous.fiatAmount === next.fiatAmount &&
+    previous.fiatCurrency === next.fiatCurrency
+  )
+    return next;
+  if (
+    previous.fiatAmountSource === next.fiatAmountSource &&
+    previous.kind === next.kind &&
+    previous.fiatAmount === next.fiatAmount &&
+    previous.fiatCurrency === next.fiatCurrency &&
+    previous.creditBasisEur === next.creditBasisEur &&
+    previous.eurValue === next.eurValue
+  )
+    return next;
+  const { fiatAmountSource: _dropped, ...rest } = next;
+  return rest;
+}
 
 export interface Trade {
   id: string;
@@ -50,6 +159,23 @@ export interface Trade {
   sats?: number;
   /** Fiat paid (buy) or received (sell) including any premium, excluding fees. */
   fiatAmount?: number;
+  /** User-confirmed total EUR acquisition basis of the gross BTC credit, including applicable fees. */
+  creditBasisEur?: number;
+  /** The gross sats `creditBasisEur` was answered for: the credit with every BTC fee withheld
+   * from it, also fee bookings tied to it. While the gross differs the answer no longer
+   * counts and the EUR question returns. Set with every basis, answered or typed in the
+   * editor. Absent: a basis saved without it, which counts while no fee booking is tied to the
+   * credit; otherwise the question returns once. */
+  creditBasisSats?: number;
+  /** The EUR value of a buy or sale whose `fiatAmount` is in another currency, as the user
+   * answered it. It goes when that amount, its currency, the BTC amount or the kind changes. */
+  eurValue?: number;
+  /** How the user answered a missing EUR value: the market price of the day, or an amount they
+   * entered. It describes `fiatAmount` (EUR), `eurValue`, or `creditBasisEur` on a BTC credit.
+   * `entered` also when typed in the editor over `eurValue` or `creditBasisEur`. Absent: the
+   * value came from an import or the editor's paid or received amount. Changing that value
+   * otherwise drops the marker. */
+  fiatAmountSource?: FiatAmountSource;
   fiatCurrency?: FiatCurrency;
   /** Premium over the market price in percent; may be zero or negative. */
   premiumPercent?: number;
@@ -64,6 +190,25 @@ export interface Trade {
   txid?: string;
   /** Venue account the trade was booked on. */
   accountId?: string;
+  /** User-confirmed reciprocal movement on another own venue account. */
+  pairedTransferId?: string;
+  /** User excluded this entry from automatic statement matching. */
+  skipAutomaticTransfer?: boolean;
+  /** The user accepted purchase cost 0 for BTC this disposal sold beyond the recorded
+   * purchases (German FIFO); the warning becomes a note. */
+  uncoveredAcknowledged?: true;
+  /** The sats beyond the recorded purchases the user accepted at cost 0. The acceptance counts
+   * only while the disposal's uncovered sats do not exceed it; an acceptance saved without it
+   * counts for nothing, so the user confirms again. */
+  uncoveredAcknowledgedSats?: number;
+  /** The user's answer for a withdrawal. True: sent to someone else, for tax a disposal at
+   * the market price. False: still the user's. Absent: a decision about its reported
+   * address applies, otherwise the bitcoin stayed the user's. */
+  sentToSomeoneElse?: boolean;
+  /** On a purchase the user entered to answer a "sold more than bought" question
+   * (`enterCoveringPurchase`): the sale or trade it covers. An import compares its buys with
+   * such purchases so the same purchase is not counted twice. */
+  coversSaleId?: string;
   /** Own wallet that received or sent the bitcoin, for a trade not linked yet. */
   walletId?: string;
   /** The person (cash), the platform or broker (online P2P) or the venue. */
@@ -71,12 +216,14 @@ export interface Trade {
   /** Trade partner on a P2P platform, when known. */
   partnerId?: string;
   paymentAccountId?: string;
-  /** Importer that created the trade, e.g. "kraken-ledger"; absent for manual entries. */
+  /** Importer that created the trade, e.g. "kraken-ledger"; absent for manual entries.
+   * `manual` marks a purchase the user entered to cover a sale; it needs no link. */
   source?: string;
   /** Destination or source address from an import, used to suggest a transaction. */
   address?: string;
   /** Transaction ID an import reported: a suggestion until the user links it. */
   reportedTxid?: string;
+  reportedBankLast4?: string;
 }
 
 /** A custodial account at an exchange or service: the user's own account, not their wallet.
@@ -100,6 +247,13 @@ export interface TradeSettings {
 }
 
 export interface TradeRecords {
+  /** No longer used: kept as saved so older answers are not lost. */
+  exchangeHistoryDeclaration?: string;
+  /** No longer used: kept as saved so older answers are not lost. */
+  depositFunding?: {
+    history: string;
+    answers: Record<string, { withdrawal: string; sats: number }[]>;
+  };
   entries: Trade[];
   venueAccounts?: VenueAccount[];
   paymentAccounts?: PaymentAccount[];
@@ -126,19 +280,24 @@ export function isTradeTime(value: string): boolean {
   return z.iso.datetime({ offset: true }).safeParse(value).success;
 }
 
+const fiatAmountSchema = z
+  .number()
+  .finite()
+  .min(0)
+  .max(MAX_FIAT_AMOUNT)
+  .refine(hasTwoDecimals, 'Use at most two decimals.');
+
 const tradeSchema = z
   .object({
     id: uuid,
     kind: z.enum(TRADE_KINDS).optional(),
     occurredAt: z.string().refine(isTradeTime, 'Use a date such as 2024-03-15.').optional(),
-    sats: z.number().int().positive().max(MAX_TRADE_SATS).optional(),
-    fiatAmount: z
-      .number()
-      .finite()
-      .min(0)
-      .max(MAX_FIAT_AMOUNT)
-      .refine(hasTwoDecimals, 'Use at most two decimals.')
-      .optional(),
+    sats: z.number().int().nonnegative().max(MAX_TRADE_SATS).optional(),
+    fiatAmount: fiatAmountSchema.optional(),
+    creditBasisEur: fiatAmountSchema.optional(),
+    creditBasisSats: z.number().int().positive().max(MAX_TRADE_SATS).optional(),
+    eurValue: fiatAmountSchema.optional(),
+    fiatAmountSource: z.enum(FIAT_AMOUNT_SOURCES).optional(),
     fiatCurrency: z.enum(FIAT_CURRENCIES).optional(),
     premiumPercent: z
       .number()
@@ -154,6 +313,12 @@ const tradeSchema = z
     note: z.string().trim().min(1).max(1000).optional(),
     txid: txid.optional(),
     accountId: uuid.optional(),
+    pairedTransferId: uuid.optional(),
+    skipAutomaticTransfer: z.boolean().optional(),
+    sentToSomeoneElse: z.boolean().optional(),
+    coversSaleId: uuid.optional(),
+    uncoveredAcknowledged: z.literal(true).optional(),
+    uncoveredAcknowledgedSats: z.number().int().positive().max(MAX_TRADE_SATS).optional(),
     walletId: uuid.optional(),
     counterpartyId: uuid.optional(),
     partnerId: uuid.optional(),
@@ -161,7 +326,42 @@ const tradeSchema = z
     source: z.string().trim().min(1).max(60).optional(),
     address: z.string().trim().min(1).max(120).optional(),
     reportedTxid: txid.optional(),
+    reportedBankLast4: z
+      .string()
+      .regex(/^[A-Z0-9]{4}$/)
+      .optional(),
   })
+  .refine(
+    (trade) =>
+      isFiatMovement(trade.kind)
+        ? trade.sats === 0 &&
+          !!trade.fiatCurrency &&
+          (trade.fiatAmount ?? 0) > 0 &&
+          trade.feeCurrency !== 'BTC' &&
+          !trade.txid
+        : trade.sats !== 0,
+    'A fiat movement needs a positive fiat amount, currency and zero BTC. Bitcoin amounts must be positive.',
+  )
+  .refine(
+    (trade) => trade.creditBasisEur === undefined || isBtcCredit(trade.kind),
+    'Clear the credit acquisition basis before changing the type.',
+  )
+  .refine(
+    (trade) => trade.creditBasisSats === undefined || trade.creditBasisEur !== undefined,
+    'The gross sats of a credit basis need the basis.',
+  )
+  .refine(
+    (trade) =>
+      trade.eurValue === undefined ||
+      ((trade.kind === undefined || trade.kind === 'buy' || trade.kind === 'sell') &&
+        trade.fiatAmount !== undefined &&
+        (trade.fiatCurrency ?? 'EUR') !== 'EUR'),
+    'A EUR value belongs to a buy or sale recorded in another currency.',
+  )
+  .refine(
+    (trade) => trade.fiatAmountSource === undefined || hasSourcedEurValue(trade),
+    'A EUR value source needs its EUR value.',
+  )
   .refine(
     (trade) => trade.kind !== undefined || trade.txid !== undefined,
     'A trade needs a kind unless it is linked to a transaction.',
@@ -186,6 +386,24 @@ const tradeSchema = z
   );
 
 export const tradeRecordsSchema: z.ZodType<TradeRecords> = z.object({
+  exchangeHistoryDeclaration: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
+  depositFunding: z
+    .object({
+      history: z.string().regex(/^[0-9a-f]{64}$/),
+      answers: z.record(
+        uuid,
+        z
+          .array(
+            z.object({ withdrawal: uuid, sats: z.number().int().positive().max(MAX_TRADE_SATS) }),
+          )
+          .min(1)
+          .max(100),
+      ),
+    })
+    .optional(),
   entries: z.array(tradeSchema).max(MAX_TRADES),
   venueAccounts: z
     .array(z.object({ id: uuid, counterpartyId: uuid }))
@@ -213,11 +431,19 @@ export const tradeRecordsSchema: z.ZodType<TradeRecords> = z.object({
 export function assertTradeBudget(data: unknown): void {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return;
   const raw = data as {
+    depositFunding?: { answers?: Record<string, unknown> };
     entries?: unknown;
     venueAccounts?: unknown;
     paymentAccounts?: unknown;
     importTemplates?: unknown;
   };
+  if (raw.depositFunding?.answers && typeof raw.depositFunding.answers === 'object') {
+    let parts = 0;
+    for (const answer of Object.values(raw.depositFunding.answers)) {
+      if (!Array.isArray(answer) || answer.length > 100 || (parts += answer.length) > MAX_TRADES)
+        throw new Error('Too many transfer funding records.');
+    }
+  }
   if (Array.isArray(raw.entries) && raw.entries.length > MAX_TRADES)
     throw new Error(`Workspace supports at most ${MAX_TRADES.toLocaleString('en-US')} trades.`);
   if (Array.isArray(raw.venueAccounts) && raw.venueAccounts.length > MAX_VENUE_ACCOUNTS)
@@ -248,6 +474,44 @@ export const isTransactionTrade = (trade: Trade) =>
   trade.txid !== undefined &&
   (trade.kind === undefined || trade.kind === 'buy' || trade.kind === 'sell');
 
+/** A Bitvavo or mapped withdrawal may report the debit including its BTC fee.
+ * Bitcoin.de books its network fee separately; manual amounts already denote BTC moved. */
+export function venueTransferAmounts(entry: Trade): number[] {
+  if (!entry.sats) return [];
+  if (
+    entry.kind === 'withdrawal' &&
+    (entry.source === 'bitvavo' || entry.source === 'csv') &&
+    entry.feeCurrency === 'BTC' &&
+    entry.feeAmount &&
+    entry.feeAmount < entry.sats
+  )
+    return [entry.sats, entry.sats - entry.feeAmount];
+  return [entry.sats];
+}
+
+/** Whether two booked movements can represent the same direct transfer, apart from existing pairs. */
+export function compatibleVenueTransfers(a: Trade, b: Trade): boolean {
+  const [out, incoming] = a.kind === 'withdrawal' ? [a, b] : [b, a];
+  return (
+    out.kind === 'withdrawal' &&
+    incoming.kind === 'deposit' &&
+    !!out.accountId &&
+    !!incoming.accountId &&
+    out.accountId !== incoming.accountId &&
+    !out.txid &&
+    !incoming.txid &&
+    !out.walletId &&
+    !incoming.walletId &&
+    !!incoming.sats &&
+    venueTransferAmounts(out).includes(incoming.sats) &&
+    !(incoming.feeCurrency === 'BTC' && incoming.feeAmount) &&
+    !(out.reportedTxid && incoming.reportedTxid && out.reportedTxid !== incoming.reportedTxid) &&
+    !!out.occurredAt &&
+    !!incoming.occurredAt &&
+    Date.parse(out.occurredAt) <= Date.parse(incoming.occurredAt)
+  );
+}
+
 /** Cross-record rules: unique IDs, references inside the trade records resolve, a
  * transaction carries at most one purchase or sale and one movement per venue account. */
 export function validateTradeRecords(records: TradeRecords): TradeRecords {
@@ -271,6 +535,7 @@ export function validateTradeRecords(records: TradeRecords): TradeRecords {
     payments.add(account.id);
   }
   validateImportTemplates(records.importTemplates ?? []);
+  const entriesById = new Map(records.entries.map((entry) => [entry.id, entry]));
   const transactionTrades = new Set<string>();
   const movements = new Set<string>();
   for (const trade of records.entries) {
@@ -279,6 +544,11 @@ export function validateTradeRecords(records: TradeRecords): TradeRecords {
       throw new Error('A trade refers to a venue account that does not exist.');
     if (trade.paymentAccountId && !payments.has(trade.paymentAccountId))
       throw new Error('A trade refers to a payment account that does not exist.');
+    if (trade.pairedTransferId) {
+      const other = entriesById.get(trade.pairedTransferId);
+      if (other?.pairedTransferId !== trade.id || !compatibleVenueTransfers(trade, other))
+        throw new Error('Unlink the venue transfer before changing its booking details.');
+    }
     if (!trade.txid) continue;
     if (isTransactionTrade(trade)) {
       if (transactionTrades.has(trade.txid))
@@ -316,6 +586,10 @@ export function withTradeRecords<T extends { trades?: TradeRecords }>(
     return next;
   }
   const clean: TradeRecords = { entries: records.entries };
+  // Retired answers carry over unchanged; nothing reads them, but they are the user's.
+  if (records.exchangeHistoryDeclaration)
+    clean.exchangeHistoryDeclaration = records.exchangeHistoryDeclaration;
+  if (records.depositFunding) clean.depositFunding = records.depositFunding;
   if (records.venueAccounts?.length) clean.venueAccounts = records.venueAccounts;
   if (records.paymentAccounts?.length) clean.paymentAccounts = records.paymentAccounts;
   if (records.settings?.costBasis) clean.settings = { costBasis: records.settings.costBasis };

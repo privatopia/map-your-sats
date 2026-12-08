@@ -1,3 +1,5 @@
+import { useTranslation } from '../../../../i18n';
+import { useTradesFormat } from '../useTradesFormat';
 import { useState } from 'react';
 import { Bookmark, Pencil, Trash2 } from 'lucide-react';
 import type { TradeImportTemplate } from '../../../../../Core/Workspace/Trades/import/templateRecords';
@@ -14,19 +16,22 @@ export function ImportTemplateBar({
   onEdit: () => void;
   onForget: () => void;
 }) {
+  const t = useTranslation();
+  const { privateText } = useTradesFormat();
   return (
     <div className="trade-import-template" role="status">
       <Bookmark size={14} aria-hidden="true" />
       <span>
-        Using template <strong>{template.name}</strong>
+        {t('Using template') + ' '}
+        <strong>{privateText(template.name)}</strong>
       </span>
       {!editing && (
         <button type="button" className="text-button" onClick={onEdit}>
-          Edit mapping
+          {t('Edit mapping')}
         </button>
       )}
       <button type="button" className="text-button" onClick={onForget}>
-        Forget template
+        {t('Forget template')}
       </button>
     </div>
   );
@@ -42,10 +47,15 @@ export function ImportTemplateList({
   onRename: (id: string, name: string) => void;
   onRemove: (id: string) => void;
 }) {
+  const t = useTranslation();
+  const { privateText } = useTradesFormat();
   const [renaming, setRenaming] = useState<{ id: string; name: string }>();
   return (
     <details className="trade-import-templates">
-      <summary>Saved templates ({templates.length})</summary>
+      <summary>
+        {t('Saved templates (')}
+        {templates.length})
+      </summary>
       <ul>
         {templates.map((template) => (
           <li key={template.id}>
@@ -58,7 +68,7 @@ export function ImportTemplateList({
                 }}
               >
                 <input
-                  aria-label="Template name"
+                  aria-label={t('Template name')}
                   maxLength={100}
                   value={renaming.name}
                   autoFocus
@@ -70,18 +80,20 @@ export function ImportTemplateList({
                     }
                   }}
                 />
-                <button type="submit">Save</button>
+                <button type="submit">{t('Save')}</button>
               </form>
             ) : (
               <>
-                <span className="trade-import-template-name">{template.name}</span>
+                <span className="trade-import-template-name">{privateText(template.name)}</span>
                 <small className="muted">
-                  {template.headers.length} columns · {template.updatedAt.slice(0, 10)}
+                  {template.headers.length}
+                  {' ' + t('columns ·') + ' '}
+                  {template.updatedAt.slice(0, 10)}
                 </small>
                 <button
                   type="button"
                   className="icon-button"
-                  aria-label={`Rename template ${template.name}`}
+                  aria-label={`Rename template ${privateText(template.name)}`}
                   onClick={() => setRenaming({ id: template.id, name: template.name })}
                 >
                   <Pencil size={13} aria-hidden="true" />
@@ -89,7 +101,7 @@ export function ImportTemplateList({
                 <button
                   type="button"
                   className="icon-button"
-                  aria-label={`Delete template ${template.name}`}
+                  aria-label={`Delete template ${privateText(template.name)}`}
                   onClick={() => onRemove(template.id)}
                 >
                   <Trash2 size={13} aria-hidden="true" />

@@ -5,6 +5,8 @@ import type {
   LabelExportPlan,
   LabelIssue,
 } from '../../../Core/Workspace/Annotations/labels';
+import { PrivateMask } from '../../Controls/Display/Private';
+import { PRIVATE_MASK, usePrivacyMode } from '../../privacyMode';
 
 const PAGE_SIZE = 8;
 const referenceNames: Record<string, string> = {
@@ -67,7 +69,14 @@ function PageControls({
 
 /** Display excerpts as excerpts; the complete value is always available. */
 function TextValue({ value, reference = false }: { value: string; reference?: boolean }) {
+  const hidden = usePrivacyMode();
   if (!value) return <span className="muted">Empty</span>;
+  if (hidden)
+    return (
+      <span className={reference ? 'label-reference' : 'label-preview-text'}>
+        <PrivateMask />
+      </span>
+    );
   const limit = reference ? 24 : 72;
   if (value.length <= limit && !value.includes('\n'))
     return <span className={reference ? 'label-reference' : 'label-preview-text'}>{value}</span>;
@@ -194,6 +203,7 @@ export function ExportFilePreview({
   onViewChange: (view: 'table' | 'jsonl') => void;
 }) {
   const id = useId();
+  const hidden = usePrivacyMode();
   // This is the download's content, not a second export projection. Decode only
   // the visible page for the table; raw lines preserve their exact serialization.
   const lines = plan.content ? plan.content.split('\n') : [];
@@ -256,7 +266,7 @@ export function ExportFilePreview({
           </table>
         ) : (
           <pre className="label-raw-preview" aria-label="Exported JSONL lines" tabIndex={0}>
-            {visible.join('\n')}
+            {hidden ? visible.map(() => PRIVATE_MASK).join('\n') : visible.join('\n')}
           </pre>
         )}
       </div>

@@ -359,7 +359,10 @@ describe('read-only proxy', () => {
     const f = await fixture({ electrum: (rpc) => rpc.method === 'blockchain.transaction.get' });
     const response = await f.rpc('blockchain.transaction.get', [hash]);
     expect(response.status).toBe(504);
-    expect(await response.json()).toEqual({ error: 'Electrum request timed out' });
+    expect(await response.json()).toEqual({
+      error: 'Electrum request timed out',
+      code: 'upstream_timeout',
+    });
   });
   it('limits response bytes and address history without partial successful results', async () => {
     const f = await fixture({
@@ -473,6 +476,7 @@ describe('read-only proxy', () => {
     });
     expect(await (await f.rpc('blockchain.transaction.get', [hash])).json()).toEqual({
       error: 'Invalid Electrum response',
+      code: 'upstream_protocol_error',
     });
     expect((await f.rpc('blockchain.transaction.get', [hash])).status).toBe(200);
   });
@@ -1028,5 +1032,48 @@ describe('optional exact-outpoint spender lookup', () => {
       pair.spendingPrevouts([outputs, options], new AbortController().signal),
     ).resolves.toEqual(outputs);
     expect(f.coreCalls.filter((call) => call.method === 'gettxspendingprevout')).toHaveLength(2);
+  });
+});
+
+describe('Electrum transport failure categories', () => {
+  it('distinguishes a refused connection, a failed TLS handshake and a stalled handshake without upstream text', async () => {
+    const closed = net.createServer();
+    const closedPort = await listen(closed);
+    await new Promise<void>((resolve) => closed.close(() => resolve()));
+    const plain = net.createServer((socket) => {
+      socket.on('error', () => {});
+      cleanups.push(() => void socket.destroy());
+      socket.end('plain text, not TLS\n');
+    });
+    const plainPort = await listen(plain);
+    const silent = net.createServer((socket) => {
+      socket.on('error', () => {});
+      cleanups.push(() => void socket.destroy());
+    });
+    const silentPort = await listen(silent);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const outcome = async (env: NodeJS.ProcessEnv) => {
+      const f = await fixture({ env: { UPSTREAM_CONNECT_TIMEOUT_MS: '200', ...env } });
+      const response = await f.rpc('blockchain.transaction.get', [hash]);
+      const status = await (await fetch(`${f.base}/api/status?network=testnet4`)).json();
+      const body = await response.json();
+      expect(JSON.stringify([body, status])).not.toContain('127.0.0.1');
+      return { status: response.status, body, statusCode: status.code };
+    };
+    try {
+      expect(await outcome({ FULCRUM_PORT: String(closedPort) })).toEqual({
+        status: 502,
+        body: { error: 'Electrum server is unreachable', code: 'upstream_unreachable' },
+        statusCode: 'upstream_unreachable',
+      });
+      expect(await outcome({ FULCRUM_PORT: String(plainPort), FULCRUM_TLS: 'true' })).toMatchObject(
+        { status: 502, body: { code: 'upstream_tls_failed' }, statusCode: 'upstream_tls_failed' },
+      );
+      expect(
+        await outcome({ FULCRUM_PORT: String(silentPort), FULCRUM_TLS: 'true' }),
+      ).toMatchObject({ status: 504, body: { code: 'upstream_timeout' } });
+    } finally {
+      log.mockRestore();
+    }
   });
 });

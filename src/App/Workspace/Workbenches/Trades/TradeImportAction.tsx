@@ -1,10 +1,18 @@
+import { KIND_NAMES, displayDay } from './tradesView';
+import { useTradesFormat } from './useTradesFormat';
+import { useTranslation, useLocale } from '../../../i18n';
 import { useId, useState } from 'react';
 import { Upload } from 'lucide-react';
 import {
+  enteredCoveringPurchases,
   importTradeDrafts,
   ledgerTradeIdentities,
   type TradeDraftResult,
 } from '../../../../Core/Workspace/Trades/addTradeDrafts';
+import { counterpartyClass } from '../../../../Core/Workspace/Counterparties/rampProfiles';
+import { counterpartyReference } from '../../../../Core/Workspace/annotationReferences';
+import { setProvenanceClass } from '../../../../Core/Workspace/Provenance/provenanceTags';
+import { createVenueAccount } from '../../../../Core/Workspace/Trades/tradeEdits';
 import { knownEntities } from '../../../../Core/Workspace/Trades/import/entityLinks';
 import {
   removeImportTemplate,
@@ -42,13 +50,27 @@ export function TradeImportAction({
   active,
   onChange,
   onNotice,
+  onImported,
+  openRequest = 0,
 }: {
   workspace: Workspace;
   active: boolean;
+  /** Each increase opens the import dialog, for example from the tax area. */
+  openRequest?: number;
   onChange: (update: (workspace: Workspace) => Workspace) => void;
   onNotice: (message: string) => void;
+  onImported?: () => void;
 }) {
+  const locale = useLocale();
+  const t = useTranslation();
+  // References of rows not added are masked while privacy mode is on.
+  const { privateText } = useTradesFormat();
   const [open, setOpen] = useState(false);
+  const [handledRequest, setHandledRequest] = useState(openRequest);
+  if (openRequest !== handledRequest) {
+    setHandledRequest(openRequest);
+    if (active) setOpen(true);
+  }
   const [rejected, setRejected] = useState<{
     anchor: HTMLElement;
     rows: TradeDraftResult<Workspace>['rejected'];
@@ -62,6 +84,7 @@ export function TradeImportAction({
       id: account.id,
       label: names.account(account.id),
       kind: 'venue' as const,
+      kycClass: counterpartyClass(workspace, account.counterpartyId),
     })),
     ...workspace.wallets.definitions.map((wallet) => ({
       id: wallet.id,
@@ -73,48 +96,82 @@ export function TradeImportAction({
     // Fixed IDs, so the dry run below and the applied edit create the same records.
     const sequence = replayableIds();
     const now = new Date();
-    const run = (current: Workspace) =>
-      importTradeDrafts(
-        current,
+    const counterpartyId = extras.newVenueName && crypto.randomUUID();
+    const run = (current: Workspace) => {
+      let destination = counterpartyId
+        ? createVenueAccount(current, {
+            id: target.id,
+            name: extras.newVenueName,
+            counterpartyId,
+            kycClass: extras.kycClass,
+            colors: PROVENANCE_CLASS_COLORS,
+          })
+        : current;
+      const account = current.trades?.venueAccounts?.find((venue) => venue.id === target.id);
+      if (
+        target.kind === 'venue' &&
+        account &&
+        extras.kycClass &&
+        counterpartyClass(current, account.counterpartyId) !== extras.kycClass
+      ) {
+        destination = setProvenanceClass(
+          current,
+          [counterpartyReference(account.counterpartyId)],
+          extras.kycClass,
+          PROVENANCE_CLASS_COLORS,
+        );
+      }
+      return importTradeDrafts(
+        destination,
         {
           drafts,
           target: target.kind === 'venue' ? { accountId: target.id } : { walletId: target.id },
           links: extras.links,
           template: extras.template,
+          replace: extras.replace,
         },
         // The dialog flagged duplicates; rows still chosen were kept on purpose.
         { colors: PROVENANCE_CLASS_COLORS, createId: sequence(), keepDuplicates: true, now },
       );
+    };
     const result = run(workspace);
     if (!result.added.length)
       throw new Error(
         result.rejected[0]?.reason ?? 'None of the chosen rows could be added to the ledger.',
       );
     onChange((current) => run(current).workspace);
-    onNotice(
-      `Added ${result.added.length.toLocaleString()} trades${
-        result.rejected.length
-          ? `; ${result.rejected.length.toLocaleString()} rows were not added`
-          : ''
-      }.`,
-    );
+    onImported?.();
+    const added = t(result.added.length === 1 ? 'Added {count} trade' : 'Added {count} trades', {
+      count: result.added.length,
+    });
+    const skipped = result.rejected.length
+      ? t(
+          result.rejected.length === 1
+            ? '{count} row was not added'
+            : '{count} rows were not added',
+          { count: result.rejected.length },
+        )
+      : '';
+    onNotice([added, skipped].filter(Boolean).join('; ') + '.');
     if (result.rejected.length && button) setRejected({ anchor: button, rows: result.rejected });
   };
   return (
     <>
       <button
         type="button"
+        className="primary"
         ref={setButton}
-        disabled={!active || !targets.length}
-        title={targets.length ? undefined : 'Add a venue account or a wallet first'}
+        disabled={!active}
         onClick={() => setOpen(true)}
       >
-        <Upload size={14} aria-hidden="true" /> Import CSV
+        <Upload size={14} aria-hidden="true" />
+        {' ' + t('Import CSV')}
       </button>
       {open && (
         <ImportTradesDialog
           targets={targets}
           existing={ledgerTradeIdentities(workspace)}
+          covering={enteredCoveringPurchases(workspace)}
           known={knownEntities(workspace)}
           templates={workspace.trades?.importTemplates ?? []}
           onRenameTemplate={(id, name) =>
@@ -129,7 +186,7 @@ export function TradeImportAction({
         <AnchoredPopover
           id={popoverId}
           anchor={rejected.anchor}
-          title="Rows not added"
+          title={t('Rows not added')}
           width={380}
           onClose={() => setRejected(undefined)}
         >
@@ -137,15 +194,18 @@ export function TradeImportAction({
             {rejected.rows.slice(0, 50).map(({ draft, reason }, index) => (
               <li key={index}>
                 <span>
-                  {draft.occurredAt.slice(0, 10)} {draft.kind}
-                  {draft.externalRef ? ` ${draft.externalRef}` : ''}
+                  {displayDay(draft.occurredAt, locale)} {t(KIND_NAMES[draft.kind])}
+                  {draft.externalRef ? ` ${privateText(draft.externalRef)}` : ''}
                 </span>
-                <small className="muted">{reason}</small>
+                <small className="muted">{t(reason)}</small>
               </li>
             ))}
           </ul>
           {rejected.rows.length > 50 && (
-            <p className="small muted">{rejected.rows.length - 50} more not shown.</p>
+            <p className="small muted">
+              {rejected.rows.length - 50}
+              {' ' + t('more not shown.')}
+            </p>
           )}
         </AnchoredPopover>
       )}

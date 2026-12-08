@@ -1,5 +1,7 @@
 import { formatBitcoinAmount, formatSats } from '../../../../../Core/Formatting';
 import { Amount } from '../../../../Controls/Display/Amount';
+import { Private, PrivateMask } from '../../../../Controls/Display/Private';
+import { usePrivacyMode } from '../../../../privacyMode';
 import {
   useEffect,
   useEffectEvent,
@@ -40,6 +42,7 @@ export function WalletReviewFlow({
   onVisibleInputsChange?: (inputs: readonly WalletReviewFlowEntry[]) => void;
 }) {
   const columnsRef = useRef<HTMLDivElement>(null);
+  const privacy = usePrivacyMode();
   useEffect(() => {
     if (context.status !== 'loaded') onVisibleInputsChange?.([]);
   }, [context.status, onVisibleInputsChange]);
@@ -77,9 +80,11 @@ export function WalletReviewFlow({
             className={`wallet-flow-node wallet-flow-transaction-node${editingTransaction ? ' is-selected' : ''}`}
             role="group"
             aria-label={editingTransaction ? 'Editing transaction' : 'Transaction'}
-            title={[context.transactionId, transactionAnnotation?.label]
-              .filter(Boolean)
-              .join(' · ')}
+            title={
+              privacy
+                ? undefined
+                : [context.transactionId, transactionAnnotation?.label].filter(Boolean).join(' · ')
+            }
           >
             <div className="wallet-flow-transaction-heading">
               <Box className="wallet-flow-transaction-icon" size={16} aria-hidden="true" />
@@ -96,7 +101,9 @@ export function WalletReviewFlow({
               </span>
             </div>
             {transactionAnnotation?.label && (
-              <strong title={transactionAnnotation.label}>{transactionAnnotation.label}</strong>
+              <strong title={privacy ? undefined : transactionAnnotation.label}>
+                <Private>{transactionAnnotation.label}</Private>
+              </strong>
             )}
             <FlowTags
               workspace={workspace}
@@ -316,6 +323,7 @@ function FlowTransactionFacts({
   transaction: WalletReviewContext['transaction'];
   workspace: Workspace;
 }) {
+  const privacy = usePrivacyMode();
   const status = transactionStatus(transaction);
   const time = transactionBlockTime(transaction);
   const fee = transactionFee(workspace, transaction);
@@ -323,7 +331,13 @@ function FlowTransactionFacts({
     <dl className="wallet-flow-transaction-facts">
       <div className="wallet-flow-placement">
         <dt className="sr-only">Block</dt>
-        <dd title={status.title}>{status.label}</dd>
+        <dd title={status.title}>
+          {privacy && transaction?.status?.blockHeight !== undefined ? (
+            <PrivateMask />
+          ) : (
+            status.label
+          )}
+        </dd>
       </div>
       {fee && (
         <div className="wallet-flow-fee-rate">
@@ -344,7 +358,7 @@ function FlowTransactionFacts({
       {status.kind === 'confirmed' && (
         <div className="wallet-flow-fee">
           <dt className="sr-only">Fee</dt>
-          <dd>{fee ? formatSats(fee.feeSats) : 'Fee unknown'}</dd>
+          <dd>{fee ? privacy ? <PrivateMask /> : formatSats(fee.feeSats) : 'Fee unknown'}</dd>
         </div>
       )}
     </dl>
@@ -367,6 +381,7 @@ function FlowColumn({
   onVisibleEntriesChange?: (entries: readonly WalletReviewFlowEntry[]) => void;
 }) {
   const [limit, setLimit] = useState(2);
+  const privacy = usePrivacyMode();
   const list = useRef<HTMLDivElement>(null);
   const editingAddress = editingId?.startsWith('addr:') ? editingId.slice(5) : undefined;
   const isEditing = (entry: WalletReviewFlowEntry) => isWalletFlowEditTarget(entry, editingId);
@@ -471,16 +486,20 @@ function FlowColumn({
                     ? 'Input'
                     : 'Output'
               }
-              title={[
-                role,
-                entry.id,
-                entry.address,
-                annotation?.label,
-                addressAnnotation?.label,
-                value,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
+              title={
+                privacy
+                  ? role
+                  : [
+                      role,
+                      entry.id,
+                      entry.address,
+                      annotation?.label,
+                      addressAnnotation?.label,
+                      value,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+              }
             >
               {entry.coinbase ? (
                 <strong>Newly mined coins</strong>
@@ -547,14 +566,15 @@ function FlowColumn({
 }
 
 function FlowTags({ workspace, node }: { workspace: Workspace; node: GraphNode }) {
+  const privacy = usePrivacyMode();
   const tags = listTagsForNode(workspace, node);
   if (!tags.length) return null;
   return (
     <span className="wallet-flow-tags" aria-label="Tags">
       {tags.map((tag) => (
-        <span className="wallet-flow-tag" key={tag.id} title={tag.name}>
+        <span className="wallet-flow-tag" key={tag.id} title={privacy ? undefined : tag.name}>
           <i style={{ backgroundColor: tag.color }} aria-hidden="true" />
-          {tag.name}
+          <Private>{tag.name}</Private>
         </span>
       ))}
     </span>

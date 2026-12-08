@@ -3,6 +3,7 @@
 // Added here: the host's attention markers (GraphStyleProvider.nodeAttention). Not in upstream.
 import type { KeyboardEvent, MouseEvent } from 'react';
 import type { GraphAttention } from '../../../../explorerContract';
+import { useTranslation } from '../../../lib/i18n';
 
 /** Marker radius in graph units: a 26px badge at zoom 1. */
 export const ATTENTION_R = 13;
@@ -38,8 +39,10 @@ interface NodeAttentionProps {
  * them. Several items of one kind share a marker and its accessible name.
  */
 export function NodeAttention({ x, y, items, onActivate }: NodeAttentionProps) {
+  const { t } = useTranslation();
   if (!items?.length) return null;
-  const kinds = attentionKinds(items);
+  // The host's labels are English copy, translated here.
+  const kinds = attentionKinds(items.map((item) => ({ ...item, label: t(item.label) })));
   return (
     <g className="cgx-attention-group">
       {kinds.map(({ kind, label }, index) => {

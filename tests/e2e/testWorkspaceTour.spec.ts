@@ -17,7 +17,11 @@ const SECTIONS = [
 ];
 
 async function workbench(page: Page, name: string) {
-  await page.getByRole('navigation', { name: 'Workbench' }).getByRole('button', { name }).click();
+  const nav = page.getByRole('navigation', { name: 'Workbench' });
+  if (['Graph', 'Analysis', 'Provenance'].includes(name)) {
+    await page.getByRole('button', { name: 'Workspace menu' }).click();
+    await page.getByRole('combobox', { name: 'Investigation tools' }).selectOption({ label: name });
+  } else await nav.getByRole('button', { name, exact: true }).click();
 }
 
 async function shot(page: Page, name: string) {
@@ -57,7 +61,7 @@ for (const theme of ['light', 'dark'] as const) {
     await openFixtureWorkspace(page, workspace, TEST_WORKSPACE_PASSWORD);
     await shot(page, `${theme}-00-opened`);
 
-    await workbench(page, 'Wallet');
+    await workbench(page, 'Wallets');
     await shot(page, `${theme}-01-wallet`);
 
     await workbench(page, 'Graph');

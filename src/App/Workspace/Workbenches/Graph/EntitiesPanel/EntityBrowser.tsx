@@ -51,6 +51,8 @@ import {
 import { SelectionCheckbox } from '../../../Selection/SelectionToolbar';
 import type { EntitySelection } from '../../../Selection/useEntitySelection';
 import { ResponsiveIdentifier } from '../../../../Controls/Display/ResponsiveIdentifier';
+import { usePrivate } from '../../../../privacyMode';
+import { useTranslation } from '../../../../i18n';
 
 /** Icons mirror the transaction flow block (Box), output rows (ArrowRightFromLine)
  * and address lists (Layers), so entities read the same way everywhere. */
@@ -83,6 +85,7 @@ function EntitySortButton({
   sort: EntitySort;
   onChange: (sort: EntitySort) => void;
 }) {
+  const t = useTranslation();
   const [open, setOpen] = useState(false);
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const id = useId();
@@ -95,20 +98,20 @@ function EntitySortButton({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        title="Sort the entity list"
+        title={t('Sort the entity list')}
         onClick={(event) => {
           setTrigger(event.currentTarget);
           setOpen((value) => !value);
         }}
       >
         <ArrowUpDown size={12} />
-        <span>{current?.label ?? 'Sort'}</span>
+        <span>{t(current?.label ?? 'Sort')}</span>
       </button>
       {open && trigger && (
         <AnchoredPopover
           id={id}
           anchor={trigger}
-          title="Sort entities"
+          title={t('Sort entities')}
           width={200}
           className="entity-sort-popover"
           onClose={() => setOpen(false)}
@@ -126,7 +129,7 @@ function EntitySortButton({
                   setOpen(false);
                 }}
               >
-                {option.label}
+                {t(option.label)}
               </button>
             ))}
           </div>
@@ -234,8 +237,11 @@ const EntityRow = memo(function EntityRow({
   batchSelected,
   actions,
 }: EntityRowProps) {
+  const mask = usePrivate();
+  const t = useTranslation();
   const KindIcon = TYPE_ICON[node.kind];
   const status = transaction ? transactionStatus(transaction) : undefined;
+  const label = mask(node.label);
   return (
     <div
       className={`entity-list-entry ${hidden ? 'is-hidden' : ''} ${canSetHidden ? 'has-visibility' : ''} ${canRemove ? 'has-removal' : ''} ${batchSelected ? 'is-batch-selected' : ''}`}
@@ -266,12 +272,12 @@ const EntityRow = memo(function EntityRow({
             actions.current.toggleSelection(node.id);
           else actions.current.onSelect(node.id);
         }}
-        title={node.id}
+        title={mask(node.id)}
       >
         <span className="entity-row-header">
           <KindIcon size={12} className={`entity-row-icon ${node.kind}`} />
           {annotation?.bookmarked && (
-            <Bookmark size={12} className="entity-row-bookmark" aria-label="Bookmarked" />
+            <Bookmark size={12} className="entity-row-bookmark" aria-label={t('Bookmarked')} />
           )}
           <span className="entity-row-title">
             <strong>
@@ -289,7 +295,7 @@ const EntityRow = memo(function EntityRow({
             {annotation?.label && (
               <small className="entity-row-label">
                 {annotation!.icon ? `${annotation!.icon} ` : ''}
-                {annotation!.label}
+                {mask(annotation!.label)}
               </small>
             )}
             <span className="entity-row-amount-line">
@@ -303,7 +309,7 @@ const EntityRow = memo(function EntityRow({
             {transaction && status && (
               <span className="entity-row-metadata">
                 <small className="entity-chain-status" title={status.title}>
-                  {status.label}
+                  {status.kind === 'confirmed' ? mask(status.label) : status.label}
                 </small>
                 <span className="entity-row-time">
                   <TransactionTimestamp transaction={transaction} />
@@ -316,8 +322,10 @@ const EntityRow = memo(function EntityRow({
               <button
                 type="button"
                 className="icon-button entity-row-restore"
-                aria-label={`${hidden ? 'Show' : 'Hide'} ${node.label} ${hidden ? 'in' : 'from'} graph`}
-                title={hidden ? 'Show hidden entity' : 'Hide entity'}
+                aria-label={t(hidden ? 'Show {name} in graph' : 'Hide {name} from graph', {
+                  name: label,
+                })}
+                title={hidden ? t('Show hidden entity') : t('Hide entity')}
                 onClick={(event) => {
                   event.stopPropagation();
                   actions.current.onSetHidden?.([node.id], !hidden);
@@ -332,13 +340,13 @@ const EntityRow = memo(function EntityRow({
                 className="icon-button danger entity-row-remove"
                 aria-label={
                   node.kind === 'address'
-                    ? `Stop watching ${node.label}`
-                    : `Remove ${node.label} from workspace`
+                    ? t('Stop watching {name}', { name: label })
+                    : t('Remove {name} from workspace', { name: label })
                 }
                 title={
                   node.kind === 'address'
-                    ? 'Stop watching address'
-                    : 'Remove transaction from workspace'
+                    ? t('Stop watching address')
+                    : t('Remove transaction from workspace')
                 }
                 onClick={(event) => {
                   event.stopPropagation();
@@ -382,6 +390,7 @@ export default function EntityBrowser({
   tags = [],
   selection,
 }: Props) {
+  const t = useTranslation();
   const loadedCount = totalCount ?? nodes.length;
   // Rows read actions only from event handlers. Refresh after commit so new
   // parent callbacks do not invalidate every row or retain stale selection logic.
@@ -452,14 +461,14 @@ export default function EntityBrowser({
       <div className="entity-filters">
         <input
           data-testid="entity-filter-query"
-          aria-label="Filter entities"
+          aria-label={t('Filter entities')}
           type="search"
-          placeholder="Search labels, IDs, notes…"
+          placeholder={t('Search labels, IDs, notes…')}
           value={filters.query ?? ''}
           onChange={(event) => patch({ query: event.target.value })}
         />
         <div className="entity-icon-row">
-          <div className="entity-type-toggle" role="group" aria-label="Filter by entity type">
+          <div className="entity-type-toggle" role="group" aria-label={t('Filter by entity type')}>
             {TYPE_FILTERS.map(({ value, label, Icon }) => {
               const active = filters.kind === value;
               return (
@@ -469,11 +478,13 @@ export default function EntityBrowser({
                   data-testid={`entity-type-filter-${value}`}
                   className={`entity-icon-toggle entity-type-${value} ${active ? 'active' : ''}`}
                   aria-pressed={active}
-                  aria-label={label}
+                  aria-label={t(label)}
                   title={
                     active
-                      ? `Showing ${label.toLowerCase()} only. Click to show all types.`
-                      : `Show ${label.toLowerCase()} only`
+                      ? t('Showing {kind} only. Click to show all types.', {
+                          kind: t(label.toLowerCase()),
+                        })
+                      : t('Show {kind} only', { kind: t(label.toLowerCase()) })
                   }
                   onClick={() => patch({ kind: active ? 'all' : value })}
                 >
@@ -490,12 +501,14 @@ export default function EntityBrowser({
                   type="button"
                   data-testid="entity-visibility-toggle"
                   className={`entity-icon-toggle entity-visibility-toggle ${visibility !== 'graph' && visibility !== 'visible' ? 'active' : ''}`}
-                  title={`${meta.hint} Click to cycle visibility.`}
-                  aria-label={`Entity visibility: ${meta.label}. Click to cycle.`}
+                  title={`${t(meta.hint)} ${t('Click to cycle visibility.')}`}
+                  aria-label={t('Entity visibility: {state}. Click to cycle.', {
+                    state: t(meta.label),
+                  })}
                   onClick={() => onVisibilityChange(nextVisibility(visibility))}
                 >
                   <meta.Icon size={13} />
-                  <span>{meta.label}</span>
+                  <span>{t(meta.label)}</span>
                   {hiddenCount > 0 && visibility !== 'hidden' && (
                     <span className="entity-visibility-badge">{hiddenCount}</span>
                   )}
@@ -505,12 +518,12 @@ export default function EntityBrowser({
         </div>
         <div className="entity-filter-actions">
           <GraphFilterButton
-            triggerLabel="More filters"
+            triggerLabel={t('More filters')}
             className="entity-more-filters"
             filters={filters}
             onChange={onFiltersChange}
             onReset={onResetFilters}
-            title="Filter the entity list and the transactions Flow starts from"
+            title={t('Filter the entity list and the transactions Flow starts from')}
             wallets={wallets}
             tags={tags}
           />
@@ -519,10 +532,12 @@ export default function EntityBrowser({
               type="button"
               className={`selection-mode-toggle ${selection.mode ? 'active' : ''}`}
               aria-pressed={selection.mode}
-              title="Show checkboxes for choosing several entities. Single click still inspects an entity."
+              title={t(
+                'Show checkboxes for choosing several entities. Single click still inspects an entity.',
+              )}
               onClick={() => selection.setMode(!selection.mode)}
             >
-              <CheckSquare size={13} /> Select
+              <CheckSquare size={13} /> {t('Select')}
             </button>
           )}
         </div>
@@ -533,7 +548,7 @@ export default function EntityBrowser({
             onReset={onResetFilters}
             names={{
               walletNames: selectedWalletFilterIds(filters).map(
-                (id) => wallets.find((wallet) => wallet.id === id)?.name ?? 'Removed wallet',
+                (id) => wallets.find((wallet) => wallet.id === id)?.name ?? t('Removed wallet'),
               ),
               tagName: tags.find((tag) => tag.id === filters.tagId)?.name,
             }}
@@ -545,29 +560,38 @@ export default function EntityBrowser({
               <button
                 type="button"
                 className="entity-selection-primary"
-                aria-label={`Select all (${selectable.length.toLocaleString()})`}
+                aria-label={t('Select all ({count})', {
+                  count: selectable.length.toLocaleString(),
+                })}
                 disabled={contextPreviewPending}
                 title={
                   excludedContext > 0
-                    ? `Replace the selection with these matches. ${excludedContext.toLocaleString()} connected context entities are excluded.`
-                    : 'Replace the selection with the entities listed here.'
+                    ? t(
+                        'Replace the selection with these matches. {count} connected context entities are excluded.',
+                        { count: excludedContext.toLocaleString() },
+                      )
+                    : t('Replace the selection with the entities listed here.')
                 }
                 onClick={() => {
                   if (!contextPreviewPending) selection.replace(selectable.map((node) => node.id));
                 }}
               >
-                Select all ({selectable.length.toLocaleString()})
+                {t('Select all ({count})', { count: selectable.length.toLocaleString() })}
               </button>
             )}
             {excludedContext > 0 && (
               <span>
-                {excludedContext.toLocaleString()} context{' '}
-                {excludedContext === 1 ? 'entity' : 'entities'} excluded
+                {t(
+                  excludedContext === 1
+                    ? '{count} context entity excluded'
+                    : '{count} context entities excluded',
+                  { count: excludedContext.toLocaleString() },
+                )}
               </span>
             )}
             {selection.count > 0 && (
               <button type="button" onClick={selection.clear}>
-                Clear ({selection.count.toLocaleString()})
+                {t('Clear ({count})', { count: selection.count.toLocaleString() })}
               </button>
             )}
           </div>
@@ -588,8 +612,13 @@ export default function EntityBrowser({
         <div className="entity-result-count" tabIndex={-1}>
           <span role="status">
             {contextPreviewPending
-              ? 'Filtering…'
-              : `${nodes.length.toLocaleString()} ${visibility === 'graph' ? 'shown' : 'matches'} / ${loadedCount.toLocaleString()} loaded`}
+              ? t('Filtering…')
+              : t(
+                  visibility === 'graph'
+                    ? '{count} shown / {loaded} loaded'
+                    : '{count} matches / {loaded} loaded',
+                  { count: nodes.length.toLocaleString(), loaded: loadedCount.toLocaleString() },
+                )}
           </span>
           <div className="entity-result-actions">
             <EntitySortButton sort={sort} onChange={setSort} />
@@ -597,24 +626,29 @@ export default function EntityBrowser({
         </div>
         {visibility === 'hidden' && hiddenCount > 0 && onShowAllHidden && (
           <button type="button" className="text-button entity-show-all" onClick={onShowAllHidden}>
-            <Eye size={12} /> Show all {hiddenCount} hidden entities
+            <Eye size={12} /> {t('Show all {count} hidden entities', { count: hiddenCount })}
           </button>
         )}
         {contextCount > 0 && (
           <p className="entity-context-note">
-            Also listing {contextCount.toLocaleString()} connected context entities that do not
-            match these filters.
+            {t('Also listing {count} connected context entities that do not match these filters.', {
+              count: contextCount.toLocaleString(),
+            })}
           </p>
         )}
         {filters.focus && (
           <p className="entity-context-note">
-            Limited to {filters.focus.hops} {filters.focus.hops === 1 ? 'hop' : 'hops'} from the
-            focused entity.
+            {t(
+              filters.focus.hops === 1
+                ? 'Limited to {count} hop from the focused entity.'
+                : 'Limited to {count} hops from the focused entity.',
+              { count: filters.focus.hops },
+            )}
           </p>
         )}
         {filters.includeIds && (
           <p className="entity-context-note">
-            Limited to the isolated finding. Clear filters to return.
+            {t('Limited to the isolated finding. Clear filters to return.')}
           </p>
         )}
       </div>
@@ -622,7 +656,7 @@ export default function EntityBrowser({
         ref={listRef}
         className="entity-list"
         data-testid="entity-list"
-        aria-label="Matching entities"
+        aria-label={t('Matching entities')}
       >
         {sorted.slice(first, first + pageSize).map((node) => (
           <EntityRow
@@ -643,8 +677,8 @@ export default function EntityBrowser({
         {!nodes.length && (
           <p className="empty-panel">
             {loadedCount
-              ? 'No matching entities. Adjust or clear the filters.'
-              : 'Load a wallet, address or transaction to begin.'}
+              ? t('No matching entities. Adjust or clear the filters.')
+              : t('Load a wallet, address or transaction to begin.')}
           </p>
         )}
       </div>
@@ -652,13 +686,17 @@ export default function EntityBrowser({
         <div>
           <span>
             {nodes.length
-              ? `${first + 1}–${Math.min(first + pageSize, nodes.length)} of ${nodes.length.toLocaleString()}`
-              : '0 results'}
+              ? t('{from}–{to} of {total}', {
+                  from: first + 1,
+                  to: Math.min(first + pageSize, nodes.length),
+                  total: nodes.length.toLocaleString(),
+                })
+              : t('0 results')}
           </span>
           <label>
-            Per page
+            {t('Per page')}
             <select
-              aria-label="Entities per page"
+              aria-label={t('Entities per page')}
               value={pageSize}
               onChange={(event) => setPageSize(Number(event.target.value))}
             >
@@ -668,21 +706,19 @@ export default function EntityBrowser({
             </select>
           </label>
         </div>
-        <nav aria-label="Entity pages">
+        <nav aria-label={t('Entity pages')}>
           <button
             type="button"
-            aria-label="Previous entity page"
+            aria-label={t('Previous entity page')}
             disabled={activePage === 0}
             onClick={() => setPage(activePage - 1)}
           >
             <ChevronLeft size={14} />
           </button>
-          <span>
-            Page {activePage + 1} / {pageCount}
-          </span>
+          <span>{t('Page {page} / {total}', { page: activePage + 1, total: pageCount })}</span>
           <button
             type="button"
-            aria-label="Next entity page"
+            aria-label={t('Next entity page')}
             disabled={activePage + 1 >= pageCount}
             onClick={() => setPage(activePage + 1)}
           >

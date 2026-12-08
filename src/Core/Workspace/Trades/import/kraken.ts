@@ -28,10 +28,21 @@ function krakenQuote(pair: string): string | undefined {
   return match ? krakenAsset(match[2]) : undefined;
 }
 
+/** The base asset of a pair without bitcoin on either side ("XETHZEUR" is ETH), or undefined. */
+function otherAssetPair(pair: string): string | undefined {
+  const upper = pair.trim().toUpperCase();
+  if (!upper || /XBT|BTC/.test(upper)) return undefined;
+  if (upper.includes('/')) return krakenAsset(upper.split('/')[0]);
+  if (/^X[A-Z0-9]{3}Z[A-Z]{3}$/.test(upper)) return krakenAsset(upper.slice(0, 4));
+  const quote = /(?:Z?EUR|Z?USD|Z?GBP|Z?CHF|Z?CAD|Z?JPY|AUD|USDT|USDC|DAI|ETH)$/.exec(upper);
+  return quote && quote.index > 0 ? krakenAsset(upper.slice(0, quote.index)) : upper;
+}
+
 const TRADE_HEADERS = ['txid', 'ordertxid', 'pair', 'vol', 'cost'];
 
 export const krakenTradesImporter: TradeImporter = {
   id: 'kraken-trades',
+  venueName: 'Kraken',
   label: 'Kraken (trades export)',
   detect: (text) => hasHeaders(text, TRADE_HEADERS),
   parse(text) {
@@ -39,6 +50,8 @@ export const krakenTradesImporter: TradeImporter = {
     const table = readCsvTable(text, TRADE_HEADERS);
     for (const row of table?.rows ?? [])
       out.row(row.line, () => {
+        const other = otherAssetPair(row.get('pair'));
+        if (other) return out.leaveOut(row.line, { asset: other });
         const status = row.get('status', 'postatuscode').toLowerCase();
         if (status === 'canceled' || status === 'cancelled')
           return out.skip(row.line, 'Cancelled order');
@@ -71,6 +84,7 @@ const LEDGER_HEADERS = ['txid', 'refid', 'time', 'type', 'asset', 'amount', 'fee
  */
 export const krakenLedgerImporter: TradeImporter = {
   id: 'kraken-ledger',
+  venueName: 'Kraken',
   label: 'Kraken (ledger export)',
   detect: (text) => hasHeaders(text, LEDGER_HEADERS) && hasHeaders(text, ['balance']),
   parse(text) {
@@ -88,15 +102,18 @@ export const krakenLedgerImporter: TradeImporter = {
         if (!row.get('txid'))
           return out.skip(row.line, 'Pending entry; the completed entry follows');
         const asset = row.get('asset');
-        if (asset.includes('.')) return out.skip(row.line, 'Staking or futures balance');
         const code = krakenAsset(asset);
+        if (asset.includes('.'))
+          return isBitcoin(krakenAsset(asset.split('.')[0]))
+            ? out.skip(row.line, 'Staking or futures balance')
+            : out.leaveOut(row.line, { asset: code });
         const type = row.get('type').toLowerCase();
         const refid = row.get('refid');
         if (!isBitcoin(code)) {
           const paired = (legs.get(refid) ?? []).some(
             (other) => other !== row && isBitcoin(krakenAsset(other.get('asset'))),
           );
-          if (!paired) out.skip(row.line, 'No bitcoin in this row');
+          if (!paired) out.leaveOut(row.line, { asset: code });
           return;
         }
         const signed = parseSats(row.get('amount')) ?? 0;

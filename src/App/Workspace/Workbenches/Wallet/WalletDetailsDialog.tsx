@@ -5,6 +5,8 @@ import type { Network } from '../../../../Core/Bitcoin';
 import { inspectExtendedPublicKey } from '../../../../Core/Workspace/Wallets/walletDerivation';
 import { Modal } from '../../../Dialogs/Modal';
 import { CopyButton } from '../../../Controls/CopyButton';
+import { Private } from '../../../Controls/Display/Private';
+import { usePrivacyMode } from '../../../privacyMode';
 
 const scriptNames = {
   p2pkh: 'Legacy · P2PKH',
@@ -26,6 +28,7 @@ export function WalletDetailsDialog({
   onEditWallet?: (walletId: string) => void;
 }) {
   const [keyVisible, setKeyVisible] = useState(false);
+  const hidden = usePrivacyMode();
   const keyId = useId();
   let account: ReturnType<typeof inspectExtendedPublicKey> | undefined;
   try {
@@ -38,7 +41,9 @@ export function WalletDetailsDialog({
       <div className="stack">
         <dl className="wallet-details-facts">
           <dt>Name</dt>
-          <dd>{wallet.name}</dd>
+          <dd>
+            <Private>{wallet.name}</Private>
+          </dd>
           <dt>Network</dt>
           <dd>{network === 'mainnet' ? 'Mainnet' : 'Testnet4'}</dd>
           {wallet.changeScriptType && wallet.changeScriptType !== wallet.scriptType ? (
@@ -100,7 +105,7 @@ export function WalletDetailsDialog({
               rows={3}
               readOnly
               spellCheck={false}
-              value={keyVisible ? wallet.key : '••••••••••••••••••••••••'}
+              value={keyVisible && !hidden ? wallet.key : '••••••••••••••••••••••••'}
             />
           </div>
         )}

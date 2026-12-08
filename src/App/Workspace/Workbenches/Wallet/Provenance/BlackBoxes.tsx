@@ -26,6 +26,8 @@ import {
 import { buildTradeLedger } from '../../../../../Core/Workspace/Trades/ledger';
 import { AnchoredPopover } from '../../../../Controls/AnchoredPopover';
 import { Amount } from '../../../../Controls/Display/Amount';
+import { Private } from '../../../../Controls/Display/Private';
+import { PRIVATE_MASK, usePrivacyMode, usePrivate } from '../../../../privacyMode';
 import { BlackBoxKindIcon, blackBoxKindCssColor } from '../../../../Controls/Display/blackBoxKind';
 import { ProvenanceStatusBadge } from '../../../../Controls/Display/ProvenanceStatusBadge';
 import { PROVENANCE_CLASS_COLORS } from '../../../../Controls/Display/provenanceStatus';
@@ -57,6 +59,10 @@ function movementName(movement: AccountMovement): string {
       return 'Deposit';
     case 'withdrawal':
       return 'Withdrawal';
+    case 'affiliate-credit':
+      return 'BTC affiliate credit';
+    case 'rebate-credit':
+      return 'BTC rebate';
     case 'buy':
       return 'Buy';
     case 'sell':
@@ -332,6 +338,7 @@ function Figure({ label, value, signed }: { label: string; value: number; signed
 
 function BlackBoxCard({ box, editing }: { box: BlackBox; editing: ProvenanceEditing }) {
   const [open, setOpen] = useState<'movements' | 'balances' | undefined>();
+  const reveal = usePrivate();
   const disabled = !editing.active || editing.busy;
   const txids = [...new Set(box.movements.flatMap((entry) => (entry.txid ? [entry.txid] : [])))];
   const listId = useId();
@@ -345,14 +352,16 @@ function BlackBoxCard({ box, editing }: { box: BlackBox; editing: ProvenanceEdit
   return (
     <li
       className="black-box"
-      aria-label={box.name}
+      aria-label={reveal(box.name)}
       style={{ '--box-color': blackBoxKindCssColor(box.kind) } as React.CSSProperties}
     >
       <div className="black-box-header">
         <span className="black-box-icon">
           <BlackBoxKindIcon kind={box.kind} size={16} label={BLACK_BOX_KIND_NAMES[box.kind]} />
         </span>
-        <h3>{box.name}</h3>
+        <h3>
+          <Private>{box.name}</Private>
+        </h3>
         <ProvenanceStatusBadge status={box.status} />
         {box.incomplete && (
           <span className="provenance-badge warning" title="Some movements are missing or unknown">
@@ -361,7 +370,7 @@ function BlackBoxCard({ box, editing }: { box: BlackBox; editing: ProvenanceEdit
         )}
         <span className="black-box-header-actions">
           <KindSelect
-            label={`Kind of ${box.name}`}
+            label={`Kind of ${reveal(box.name)}`}
             value={box.kind}
             disabled={disabled}
             onChange={(kind) => {
@@ -370,7 +379,7 @@ function BlackBoxCard({ box, editing }: { box: BlackBox; editing: ProvenanceEdit
           />
           <button
             className="icon-button"
-            aria-label={`Open ${box.name} in Flow`}
+            aria-label={`Open ${reveal(box.name)} in Flow`}
             title="Open in Flow"
             disabled={!editing.active || !txids.length}
             onClick={() =>
@@ -432,6 +441,7 @@ function BlackBoxCard({ box, editing }: { box: BlackBox; editing: ProvenanceEdit
 }
 
 function Movements({ box, editing }: { box: BlackBox; editing: ProvenanceEditing }) {
+  const reveal = usePrivate();
   const disabled = !editing.active || editing.busy;
   return (
     <>
@@ -464,8 +474,8 @@ function Movements({ box, editing }: { box: BlackBox; editing: ProvenanceEditing
                   {assigned && (
                     <button
                       className="icon-button"
-                      aria-label={`Remove ${label} from ${box.name}`}
-                      title={`Remove from ${box.name}`}
+                      aria-label={`Remove ${label} from ${reveal(box.name)}`}
+                      title={`Remove from ${reveal(box.name)}`}
                       disabled={disabled}
                       onClick={() => {
                         editing.onChange((current) =>
@@ -501,11 +511,13 @@ function AssignTransaction({ box, editing }: { box: BlackBox; editing: Provenanc
   const [direction, setDirection] = useState<'sent' | 'received'>('sent');
   const [txid, setTxid] = useState('');
   const candidates = assignable(editing, box.counterpartyId, direction);
+  const reveal = usePrivate();
+  const privacy = usePrivacyMode();
   const disabled = !editing.active || editing.busy;
   return (
     <form
       className="black-box-form"
-      aria-label={`Add a deposit or withdrawal to ${box.name}`}
+      aria-label={`Add a deposit or withdrawal to ${reveal(box.name)}`}
       onSubmit={(event) => {
         event.preventDefault();
         if (!txid) return;
@@ -549,7 +561,7 @@ function AssignTransaction({ box, editing }: { box: BlackBox; editing: Provenanc
         </option>
         {candidates.map((candidate) => (
           <option key={candidate.txid} value={candidate.txid}>
-            {`${transactionDate(editing.workspace, candidate.txid)} · ${formatBitcoinAmount(candidate.sats)} · ${candidate.label}`}
+            {`${transactionDate(editing.workspace, candidate.txid)} · ${privacy ? PRIVATE_MASK : formatBitcoinAmount(candidate.sats)} · ${reveal(candidate.label)}`}
           </option>
         ))}
       </select>
@@ -561,6 +573,7 @@ function AssignTransaction({ box, editing }: { box: BlackBox; editing: Provenanc
 }
 
 function Balances({ box, editing }: { box: BlackBox; editing: ProvenanceEditing }) {
+  const reveal = usePrivate();
   const disabled = !editing.active || editing.busy;
   const [date, setDate] = useState(todayDate);
   const [amount, setAmount] = useState('');
@@ -588,7 +601,11 @@ function Balances({ box, editing }: { box: BlackBox; editing: ProvenanceEditing 
                   'Matches the chain'
                 )}
               </span>
-              {result.check.note && <span className="small">{result.check.note}</span>}
+              {result.check.note && (
+                <span className="small">
+                  <Private>{result.check.note}</Private>
+                </span>
+              )}
               {result.overdrawnAfter && (
                 <span className="black-box-issue small">
                   More left afterwards than this balance and later deposits explain.
@@ -616,7 +633,7 @@ function Balances({ box, editing }: { box: BlackBox; editing: ProvenanceEditing 
       )}
       <form
         className="black-box-form"
-        aria-label={`Record a balance of ${box.name}`}
+        aria-label={`Record a balance of ${reveal(box.name)}`}
         onSubmit={(event) => {
           event.preventDefault();
           let update;

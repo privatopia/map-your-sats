@@ -8,6 +8,7 @@ import { formatSats } from '../../../lib/format';
 import { truncateId } from '../../../lib/constants';
 import { getScriptTypeColor } from './scriptStyles';
 import { CopyButton } from '../../ui/CopyButton';
+import { usePrivate } from '../../../../../../../../privacyMode';
 import type { MempoolVin, MempoolVout, MempoolOutspend } from '../../../lib/api/types';
 import { isOpReturnOutput } from '../../../lib/analysis/heuristics/tx-utils';
 import { isKnownUnspent, isSpenderUnknown } from '../../../lib/graph/outspends';
@@ -52,6 +53,7 @@ export interface InputRowProps {
 
 export function InputRow({ vin, index, txid, onExpandInput }: InputRowProps) {
   const { t } = useTranslation();
+  const mask = usePrivate();
   const address = vin.prevout?.scriptpubkey_address;
   const scriptType = vin.prevout?.scriptpubkey_type ?? 'unknown';
 
@@ -63,14 +65,14 @@ export function InputRow({ vin, index, txid, onExpandInput }: InputRowProps) {
           {vin.is_coinbase
             ? t('graph.coinbase', { defaultValue: 'coinbase' })
             : address
-              ? truncateId(address, 6)
+              ? mask(truncateId(address, 6))
               : t('graph.unknown', { defaultValue: 'unknown' })}
         </span>
         {!vin.is_coinbase && address && <CopyButton text={address} variant="inline" />}
       </div>
       <span className="cgx-io__value">
         {vin.prevout
-          ? formatSats(vin.prevout.value)
+          ? mask(formatSats(vin.prevout.value))
           : t('graph.valueUnknown', { defaultValue: 'Value unknown' })}
       </span>
       {onExpandInput && !vin.is_coinbase && (
@@ -109,6 +111,7 @@ export function OutputRow({
   autoTracing,
 }: OutputRowProps) {
   const { t } = useTranslation();
+  const mask = usePrivate();
   const addr =
     vout.scriptpubkey_address ??
     (isOpReturnOutput(vout)
@@ -136,7 +139,9 @@ export function OutputRow({
         style={{ background: getScriptTypeColor(vout.scriptpubkey_type) }}
       />
       <div className="cgx-io__main">
-        <span className="cgx-mono cgx-truncate">{truncateId(addr, 6)}</span>
+        <span className="cgx-mono cgx-truncate">
+          {vout.scriptpubkey_address ? mask(truncateId(addr, 6)) : addr}
+        </span>
         {vout.scriptpubkey_address && (
           <CopyButton text={vout.scriptpubkey_address} variant="inline" />
         )}
@@ -168,7 +173,7 @@ export function OutputRow({
           </svg>
         )}
       </span>
-      <span className="cgx-io__value">{formatSats(vout.value)}</span>
+      <span className="cgx-io__value">{mask(formatSats(vout.value))}</span>
       {isChange && (
         <span className="cgx-chip cgx-chip--change">
           {t('graph.change', { defaultValue: 'change' })}

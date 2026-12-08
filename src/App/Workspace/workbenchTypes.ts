@@ -9,7 +9,7 @@ export interface WorkbenchSwitchOptions {
 }
 
 export const WORKBENCH_LABELS: Record<WorkbenchMode, string> = {
-  wallet: 'Wallet',
+  wallet: 'Wallets',
   graph: 'Graph',
   analysis: 'Analysis',
   provenance: 'Provenance',
