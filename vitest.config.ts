@@ -24,6 +24,6 @@ export default defineConfig({
       'tests/integration/**/*.test.{ts,tsx}',
     ],
     testTimeout: 20000,
-    reporters: ['agent'],
+    reporters: ['default'],
   },
 });
