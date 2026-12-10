@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { MAPPED_COLUMN_FIELDS } from '../Workspace/Trades/import/mapped';
 import {
+  ASSISTANT_IDENTIFIER_COLUMN_FIELDS,
   ASSISTANT_MAPPED_FIELDS,
   ASSISTANT_PLACEHOLDER_PATTERN,
   assistantContextPacketSchema,
   assistantPacketCategories,
+  isRoundedAssistantAmount,
+  roundAssistantPacketAmount,
   type AssistantContextPacket,
 } from './contextPacket';
 import type { AssistantTier } from './vocabulary';
@@ -189,6 +192,108 @@ describe('assistant context packet', () => {
       expect(ASSISTANT_PLACEHOLDER_PATTERN.test(ref)).toBe(true);
     for (const ref of ['T0', 'X1', 'T1:', 't1', 'T1:0:1', 'A1:0', `T1 ${TXID}`])
       expect(ASSISTANT_PLACEHOLDER_PATTERN.test(ref)).toBe(false);
+  });
+
+  it('rejects samples of a column mapped to an identifier on remote tiers', () => {
+    const header = { txid: 'TxID', address: 'Withdrawal address', reference: 'Reference' };
+    for (const field of ASSISTANT_IDENTIFIER_COLUMN_FIELDS) {
+      const packet = (tier: AssistantTier, samples?: string[]) => ({
+        version: 1,
+        tier,
+        context: {
+          feature: 'import-mapping',
+          columns: [
+            { header: 'Date', samples: ['2026-01-02'] },
+            { header: header[field], ...(samples ? { samples } : {}) },
+          ],
+          mapped: [
+            { field: 'date', header: 'Date' },
+            { field, header: header[field] },
+          ],
+        },
+      });
+      for (const tier of ['tee', 'cloud'] as const) {
+        expect(parse(packet(tier, ['bc1qsyntheticaddress', 'x'])).success).toBe(false);
+        expect(parse(packet(tier)).success).toBe(true);
+      }
+      expect(parse(packet('local', ['bc1qsyntheticaddress'])).success).toBe(true);
+    }
+  });
+
+  it('treats a txid inside any text as a txid', () => {
+    const noted = labelPacket('cloud', {}, { note: `Sent with ${TXID} to Anna` });
+    expect(parse(noted).success).toBe(false);
+    expect(parse(labelPacket('tee', { question: `What is ${TXID.toUpperCase()}?` })).success).toBe(
+      false,
+    );
+    const csv = importPacket('cloud');
+    csv.context.columns[2] = { header: 'Menge', samples: [`id:${TXID}`] };
+    expect(parse(csv).success).toBe(false);
+    const local = parse(labelPacket('local', {}, { label: `from ${TXID}` }));
+    expect(local.success).toBe(true);
+    expect(assistantPacketCategories(local.data as AssistantContextPacket)).toContain('txids');
+    // A longer hex run is not a txid; the redactor deals with it.
+    expect(parse(labelPacket('cloud', {}, { note: `${TXID}ab` })).success).toBe(true);
+  });
+
+  it('defines rounded amounts as two significant digits and enforces them', () => {
+    expect(roundAssistantPacketAmount(123_456)).toBe(120_000);
+    expect(roundAssistantPacketAmount(1_049)).toBe(1_000);
+    expect(roundAssistantPacketAmount(99_999)).toBe(100_000);
+    expect(roundAssistantPacketAmount(87)).toBe(87);
+    for (const amount of [0, 7, 99, 100, 120_000, 2_100_000_000_000_000])
+      expect(isRoundedAssistantAmount(amount)).toBe(true);
+    for (const amount of [101, 123_456_789, 1_049, -100, 1.5])
+      expect(isRoundedAssistantAmount(amount)).toBe(false);
+    for (const amount of [1, 123_456_789, 5_555_555])
+      expect(isRoundedAssistantAmount(roundAssistantPacketAmount(amount))).toBe(true);
+
+    const exactAmount = {
+      outputs: [{ ref: 'T1:0', owner: 'wallet', amount: 123_456_789, addressRef: 'A1' }],
+    };
+    expect(parse(labelPacket('cloud', {}, exactAmount)).success).toBe(false);
+    expect(
+      parse(labelPacket('cloud', { precision: { amounts: 'exact', times: 'day' } }, exactAmount))
+        .success,
+    ).toBe(true);
+  });
+
+  it('derives exact categories from an exact precision', () => {
+    const result = parse(
+      labelPacket(
+        'local',
+        { precision: { amounts: 'exact', times: 'exact' } },
+        { time: '2026-03-14T10:00:00+01:00' },
+      ),
+    );
+    expect(result.success).toBe(true);
+    const categories = assistantPacketCategories(result.data as AssistantContextPacket);
+    expect(categories).toContain('amounts-exact');
+    expect(categories).toContain('times-exact');
+    expect(categories).not.toContain('amounts-rounded');
+    expect(categories).not.toContain('times-rounded');
+  });
+
+  it('accepts an unknown-source packet with findings', () => {
+    const packet = {
+      version: 1,
+      tier: 'cloud',
+      precision: { amounts: 'rounded', times: 'month' },
+      context: {
+        feature: 'unknown-source',
+        transaction: transaction({ time: '2026-03' }),
+        related: [],
+        findings: [{ kind: 'co-spent-outside-inputs', refs: ['T2:0', 'A2'], count: 1 }],
+        counterparties: [],
+      },
+    };
+    const result = parse(packet);
+    expect(result.success).toBe(true);
+    expect(assistantPacketCategories(result.data as AssistantContextPacket)).toContain(
+      'derived-provenance',
+    );
+    packet.context.findings[0].refs = [TXID];
+    expect(parse(packet).success).toBe(false);
   });
 
   it('lists every field of the generic CSV importer', () => {

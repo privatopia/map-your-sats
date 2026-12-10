@@ -188,7 +188,32 @@ export type AssistantContextFor<F extends AssistantFeature> = Extract<
   { feature: F }
 >;
 
+/**
+ * Rounded amounts keep this many significant digits; amounts below 100 base units stay as
+ * they are. 123,456 sats are sent as 120,000 and 1,049 as 1,000.
+ */
+export const ASSISTANT_ROUNDED_AMOUNT_DIGITS = 2;
+
+/** Rounds an amount in base units to `ASSISTANT_ROUNDED_AMOUNT_DIGITS` significant digits. */
+export function roundAssistantPacketAmount(amount: number): number {
+  const digits = String(Math.trunc(amount)).length;
+  if (digits <= ASSISTANT_ROUNDED_AMOUNT_DIGITS) return amount;
+  const step = 10 ** (digits - ASSISTANT_ROUNDED_AMOUNT_DIGITS);
+  return Math.round(amount / step) * step;
+}
+
+/** Whether an amount in base units already has the precision of a rounded packet. */
+export function isRoundedAssistantAmount(amount: number): boolean {
+  if (!Number.isSafeInteger(amount) || amount < 0) return false;
+  const digits = String(amount).length;
+  return (
+    digits <= ASSISTANT_ROUNDED_AMOUNT_DIGITS ||
+    amount % 10 ** (digits - ASSISTANT_ROUNDED_AMOUNT_DIGITS) === 0
+  );
+}
+
 export interface AssistantPrecision {
+  /** `rounded`: every amount satisfies `isRoundedAssistantAmount`. */
   amounts: 'exact' | 'rounded';
   times: 'exact' | 'day' | 'month';
 }
@@ -341,6 +366,26 @@ const transactionsOf = (context: AssistantFeatureContext): AssistantTransactionF
     ? [context.transaction, ...context.related]
     : [];
 
+/**
+ * Columns whose values are transaction IDs, addresses or references to them. On remote tiers
+ * the packet names such a column but carries none of its values.
+ */
+export const ASSISTANT_IDENTIFIER_COLUMN_FIELDS = [
+  'txid',
+  'address',
+  'reference',
+] as const satisfies readonly MappedColumnField[];
+
+/** A transaction ID inside text: exactly 64 hex digits, not part of a longer hex run. */
+export const ASSISTANT_TXID_TEXT_PATTERN = /(?<![0-9a-fA-F])[0-9a-fA-F]{64}(?![0-9a-fA-F])/;
+
+function* stringsOf(value: unknown): Generator<string> {
+  if (typeof value === 'string') yield value;
+  else if (Array.isArray(value)) for (const item of value) yield* stringsOf(item);
+  else if (value && typeof value === 'object')
+    for (const item of Object.values(value)) yield* stringsOf(item);
+}
+
 const countersOf = (context: AssistantFeatureContext): AssistantCounterpartyFacts[] =>
   context.feature === 'label-suggestion' || context.feature === 'unknown-source'
     ? context.counterparties
@@ -380,6 +425,9 @@ export function assistantPacketCategories(
   }
   if (context.feature === 'export-help') found.add('export-formats');
   if (packet.question) found.add('user-question');
+  // A txid typed into a label, note, CSV cell or question is still a txid.
+  for (const value of stringsOf([context, packet.question]))
+    if (ASSISTANT_TXID_TEXT_PATTERN.test(value)) found.add('txids');
   return ASSISTANT_DATA_CATEGORIES.filter((category) => found.has(category));
 }
 
@@ -394,8 +442,12 @@ const timeMatches = (time: string, precision: AssistantPrecision['times']) =>
 
 /**
  * Validates a packet as the last gate before its prompt is built and previewed. Beyond shape
- * and bounds it enforces the floor that holds on every remote tier: no real txids, addresses
- * or full CSV rows. Times must match the declared precision. Unknown fields are dropped.
+ * and bounds it enforces the floor that holds on every remote tier: no `txid` or `address`
+ * fields, no 64-hex-digit run in any text, no full CSV rows and no sample values of a column
+ * mapped to an identifier (`ASSISTANT_IDENTIFIER_COLUMN_FIELDS`). Addresses inside free text
+ * (labels, notes, names, CSV cells, the question) are not recognised here: finding them needs
+ * checksums, and removing them is the job of the `AssistantRedactor` that runs before this
+ * gate. Times and amounts must match the declared precision. Unknown fields are dropped.
  */
 export const assistantContextPacketSchema: z.ZodType<AssistantContextPacket> = z
   .object({
@@ -429,6 +481,18 @@ export const assistantContextPacketSchema: z.ZodType<AssistantContextPacket> = z
           path: ['context'],
           message: 'A transaction time does not match the declared precision.',
         });
+    if (packet.precision?.amounts === 'rounded')
+      for (const transaction of transactions)
+        if (
+          [...transaction.inputs, ...transaction.outputs].some(
+            (io) => io.amount !== undefined && !isRoundedAssistantAmount(io.amount),
+          )
+        )
+          issues.addIssue({
+            code: 'custom',
+            path: ['context'],
+            message: 'An amount is more precise than the declared rounding.',
+          });
     if (packet.tier !== 'local') {
       const categories = assistantPacketCategories(packet);
       for (const category of ASSISTANT_LOCAL_ONLY_CATEGORIES)
@@ -438,5 +502,23 @@ export const assistantContextPacketSchema: z.ZodType<AssistantContextPacket> = z
             path: ['context'],
             message: `A ${packet.tier} packet cannot carry ${category}.`,
           });
+      const { context } = packet;
+      if (context.feature === 'import-mapping') {
+        const identifierHeaders = new Set(
+          context.mapped
+            .filter(({ field }) =>
+              (ASSISTANT_IDENTIFIER_COLUMN_FIELDS as readonly string[]).includes(field),
+            )
+            .map(({ header }) => header),
+        );
+        context.columns.forEach((column, index) => {
+          if (column.samples?.length && identifierHeaders.has(column.header))
+            issues.addIssue({
+              code: 'custom',
+              path: ['context', 'columns', index, 'samples'],
+              message: `A ${packet.tier} packet cannot carry samples of an identifier column.`,
+            });
+        });
+      }
     }
   });
