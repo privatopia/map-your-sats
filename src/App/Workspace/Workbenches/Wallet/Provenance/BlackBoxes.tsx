@@ -33,6 +33,16 @@ import { ProvenanceStatusBadge } from '../../../../Controls/Display/ProvenanceSt
 import { PROVENANCE_CLASS_COLORS } from '../../../../Controls/Display/provenanceStatus';
 import { parseBtcAmount, todayDate } from '../../Trades/tradesView';
 import { transactionDate, walletNames, type ProvenanceEditing } from './provenanceView';
+import {
+  LightningImportAction,
+  LightningLedgerPanel,
+  LightningNotices,
+  takesLightningFiles,
+  useLightningSuggestions,
+  type LightningSuggestions,
+} from './LightningLedger';
+import { lightningLedger } from '../../../../../Core/Workspace/Lightning/ledger';
+import { useTranslation } from '../../../../i18n';
 
 const OWN_ACCOUNT_TEMPLATES = RAMP_TEMPLATES.filter(
   (template) => template.rampKind === 'own-account' && template.boxKind,
@@ -135,6 +145,7 @@ export function BlackBoxList({ editing }: { editing: ProvenanceEditing }) {
     () => blackBoxes(workspace, buildTradeLedger(workspace, result).rows, result),
     [workspace, result],
   );
+  const lightning = useLightningSuggestions(workspace);
   const taken = new Set(boxes.map((box) => box.name.toLowerCase()));
   return (
     <section className="black-boxes" aria-labelledby={headingId}>
@@ -178,7 +189,12 @@ export function BlackBoxList({ editing }: { editing: ProvenanceEditing }) {
       {boxes.length ? (
         <ul className="black-box-list">
           {boxes.map((box) => (
-            <BlackBoxCard key={box.counterpartyId} box={box} editing={editing} />
+            <BlackBoxCard
+              key={box.counterpartyId}
+              box={box}
+              editing={editing}
+              lightning={lightning}
+            />
           ))}
         </ul>
       ) : (
@@ -278,10 +294,47 @@ function KindSelect({
 }
 
 const CHART = { width: 240, height: 56, pad: 4 };
+/** Points beyond which the chart draws the line only, without a mark per movement. */
+const MAX_CHART_MARKS = 60;
+
+/**
+ * A long series reduced to what one chart column can show: per column the first, lowest,
+ * highest and last balance, in time order. A Lightning history with tens of thousands of
+ * payments then draws as a few hundred points with the same shape.
+ */
+function chartSeries<T extends { time: number; balanceSats: number }>(
+  points: readonly T[],
+  columns = CHART.width,
+): readonly T[] {
+  if (points.length <= columns * 4) return points;
+  const t0 = points[0].time;
+  const span = points.at(-1)!.time - t0 || 1;
+  const out: T[] = [];
+  let bucket: T[] = [];
+  let current = -1;
+  const flush = () => {
+    if (!bucket.length) return;
+    const low = bucket.reduce((a, b) => (b.balanceSats < a.balanceSats ? b : a));
+    const high = bucket.reduce((a, b) => (b.balanceSats > a.balanceSats ? b : a));
+    const kept = new Set([bucket[0], low, high, bucket.at(-1)!]);
+    out.push(...bucket.filter((point) => kept.has(point)));
+    bucket = [];
+  };
+  for (const point of points) {
+    const column = Math.min(columns - 1, Math.floor(((point.time - t0) / span) * columns));
+    if (column !== current) {
+      flush();
+      current = column;
+    }
+    bucket.push(point);
+  }
+  flush();
+  return out;
+}
 
 /** The balance over time as a step line, with the zero line when the balance crosses it. */
 function BalanceChart({ box }: { box: BlackBox }) {
-  const points = box.series;
+  const points = useMemo(() => chartSeries(box.series), [box.series]);
   if (points.length < 2) return null;
   const t0 = points[0].time;
   const t1 = points.at(-1)!.time;
@@ -314,15 +367,16 @@ function BalanceChart({ box }: { box: BlackBox }) {
         y2={y(0)}
       />
       <path className="black-box-chart-line" d={path} />
-      {points.map((point, index) => (
-        <circle
-          key={index}
-          className="black-box-chart-mark"
-          cx={x(point.time)}
-          cy={y(point.balanceSats)}
-          r={2}
-        />
-      ))}
+      {points.length <= MAX_CHART_MARKS &&
+        points.map((point, index) => (
+          <circle
+            key={index}
+            className="black-box-chart-mark"
+            cx={x(point.time)}
+            cy={y(point.balanceSats)}
+            r={2}
+          />
+        ))}
     </svg>
   );
 }
@@ -336,8 +390,19 @@ function Figure({ label, value, signed }: { label: string; value: number; signed
   );
 }
 
-function BlackBoxCard({ box, editing }: { box: BlackBox; editing: ProvenanceEditing }) {
-  const [open, setOpen] = useState<'movements' | 'balances' | undefined>();
+function BlackBoxCard({
+  box,
+  editing,
+  lightning,
+}: {
+  box: BlackBox;
+  editing: ProvenanceEditing;
+  lightning: LightningSuggestions;
+}) {
+  const t = useTranslation();
+  const [open, setOpen] = useState<'movements' | 'balances' | 'ledger' | undefined>();
+  const lightningFiles = takesLightningFiles(editing.workspace, box);
+  const ledgerEntries = lightningLedger(editing.workspace, box.counterpartyId)?.entries.length ?? 0;
   const reveal = usePrivate();
   const disabled = !editing.active || editing.busy;
   const txids = [...new Set(box.movements.flatMap((entry) => (entry.txid ? [entry.txid] : [])))];
@@ -414,6 +479,7 @@ function BlackBoxCard({ box, editing }: { box: BlackBox; editing: ProvenanceEdit
           {ISSUE_TEXT[issue]}
         </p>
       ))}
+      <LightningNotices box={box} editing={editing} suggestions={lightning} />
       <div className="black-box-toggles">
         <button
           className="text-button"
@@ -431,10 +497,24 @@ function BlackBoxCard({ box, editing }: { box: BlackBox; editing: ProvenanceEdit
         >
           Recorded balances ({box.checks.length.toLocaleString()})
         </button>
+        {lightningFiles && (
+          <>
+            <button
+              className="text-button"
+              aria-expanded={open === 'ledger'}
+              aria-controls={listId}
+              onClick={() => setOpen(open === 'ledger' ? undefined : 'ledger')}
+            >
+              {t('Lightning history ({count})', { count: ledgerEntries.toLocaleString() })}
+            </button>
+            <LightningImportAction box={box} editing={editing} />
+          </>
+        )}
       </div>
       <div id={listId}>
         {open === 'movements' && <Movements box={box} editing={editing} />}
         {open === 'balances' && <Balances box={box} editing={editing} />}
+        {open === 'ledger' && <LightningLedgerPanel box={box} editing={editing} />}
       </div>
     </li>
   );
@@ -443,11 +523,13 @@ function BlackBoxCard({ box, editing }: { box: BlackBox; editing: ProvenanceEdit
 function Movements({ box, editing }: { box: BlackBox; editing: ProvenanceEditing }) {
   const reveal = usePrivate();
   const disabled = !editing.active || editing.busy;
+  // What a Lightning history places inside is listed with that history.
+  const listed = box.movements.filter((entry) => !entry.lightningEntryIds);
   return (
     <>
-      {box.movements.length ? (
+      {listed.length ? (
         <ol className="black-box-movements">
-          {box.movements.map((entry) => {
+          {listed.map((entry) => {
             const assigned =
               !entry.tradeId &&
               !entry.bridgeId &&
@@ -573,6 +655,7 @@ function AssignTransaction({ box, editing }: { box: BlackBox; editing: Provenanc
 }
 
 function Balances({ box, editing }: { box: BlackBox; editing: ProvenanceEditing }) {
+  const t = useTranslation();
   const reveal = usePrivate();
   const disabled = !editing.active || editing.busy;
   const [date, setDate] = useState(todayDate);
@@ -589,7 +672,14 @@ function Balances({ box, editing }: { box: BlackBox; editing: ProvenanceEditing 
               <span className="provenance-date">{result.check.date}</span>
               <Amount value={result.check.sats} as="strong" />
               <span className="small muted">
-                {result.spentInsideSats > 0 ? (
+                {result.mismatchSats !== undefined ? (
+                  <span className="black-box-issue">
+                    {t('Differs from the Lightning history by')}{' '}
+                    <Amount value={result.mismatchSats} signed />
+                  </span>
+                ) : result.ledgerCovered ? (
+                  t('Matches the Lightning history')
+                ) : result.spentInsideSats > 0 ? (
                   <>
                     Spent inside <Amount value={result.spentInsideSats} />
                   </>
