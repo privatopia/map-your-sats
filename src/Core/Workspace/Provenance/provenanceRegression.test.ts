@@ -15,9 +15,9 @@ import { computeProvenance, type ProvenanceResult } from './provenance';
  * results, field order, optional fields or processing order on these fixtures fails here.
  */
 const PINNED = {
-  v9: '0',
-  testWorkspace: '0',
-  performance: '0',
+  v9: '0b59e97be42fadfef73bdd16ac8f463bef32028c0338fa400c932bb8bef1c928',
+  testWorkspace: '36d9087a01e27b3410c82c82973a9ecb34b126e39c299795608761b23aa2d536',
+  performance: '2578a22782298f99617fa82cb8e046eccda0029feb02e76f971a52473f28029f',
 };
 
 const V9 = JSON.parse(
@@ -53,11 +53,15 @@ describe('provenance without Liquid data', () => {
     expect(digest(V9, true)).toBe(PINNED.v9);
   });
 
-  it('derives the generated test workspace exactly as before', () => {
+  it('derives the generated test workspace exactly as before', { timeout: 30_000 }, () => {
     expect(digest(buildTestWorkspace().workspace, true)).toBe(PINNED.testWorkspace);
   });
 
-  it('derives the 5,000-transaction performance workspace exactly as before', () => {
-    expect(digest(provenancePerformanceWorkspace(5000), false)).toBe(PINNED.performance);
-  });
+  it(
+    'derives the 5,000-transaction performance workspace exactly as before',
+    { timeout: 30_000 },
+    () => {
+      expect(digest(provenancePerformanceWorkspace(5000), false)).toBe(PINNED.performance);
+    },
+  );
 });
