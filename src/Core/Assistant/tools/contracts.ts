@@ -16,6 +16,8 @@ import {
   ASSISTANT_DATA_CATEGORIES,
   ASSISTANT_NOTICES,
   ASSISTANT_TIERS,
+  isRemoteTier,
+  type AssistantDataCategory,
   type AssistantTier,
 } from '../vocabulary';
 
@@ -554,16 +556,25 @@ export const assistantToolDenied = (
 // ---------------------------------------------------------------------------------------------
 
 /**
- * How a tool is consented. Map Your Sats asks per call for every write and egress; Kassiber's
- * `auto` and `full_access` modes are not ported. `once-only` is a per-call consent that a
- * future "allow for this chat" option must still ask for each time.
+ * How a call is consented (Timo's decision P2, 10 Dec 2026). Kassiber's `auto` and
+ * `full_access` modes and its "allow for this chat" for writes are not ported.
+ * - `none`: a read on the local tier; nothing leaves the machine.
+ * - `chat-area`: a read on `tee` or `cloud`. Its result goes to the provider, so the user
+ *   allows reads once per chat, provider and area (`AssistantReadGrant`), and the chat's
+ *   running receipt (`AssistantChatRunningReceipt`) shows what was sent under the grant.
+ * - `per-call`: a write, or a tool that itself contacts a network service; asked every call.
+ * - `once-only`: a per-call consent that no grant or later setting may ever remember.
  */
-export const ASSISTANT_CONSENT_CLASSES = ['none', 'per-call', 'once-only'] as const;
+export const ASSISTANT_CONSENT_CLASSES = ['none', 'chat-area', 'per-call', 'once-only'] as const;
 export type AssistantConsentClass = (typeof ASSISTANT_CONSENT_CLASSES)[number];
 
-export function assistantConsentClass(tool: AssistantToolDefinition): AssistantConsentClass {
-  if (!assistantToolRequiresConsent(tool)) return 'none';
-  return tool.onceOnly ? 'once-only' : 'per-call';
+/** The class of a call to this tool on this tier. */
+export function assistantConsentClass(
+  tool: AssistantToolDefinition,
+  tier: AssistantTier,
+): AssistantConsentClass {
+  if (assistantToolRequiresConsent(tool)) return tool.onceOnly ? 'once-only' : 'per-call';
+  return isRemoteTier(tier) ? 'chat-area' : 'none';
 }
 
 /** What the user decided, or why no decision came. */
@@ -575,15 +586,18 @@ export const ASSISTANT_CONSENT_DENIAL_REASONS: Readonly<
   Record<Exclude<AssistantConsentDecision, 'allow-once'>, AssistantToolDenialReason>
 > = { deny: 'user_denied', timeout: 'consent_timeout', cancelled: 'cancelled' };
 
+/** The classes a single call's consent record can have. */
+export type AssistantCallConsentClass = Extract<AssistantConsentClass, 'per-call' | 'once-only'>;
+
 /**
- * The audited record of one consent decision. It binds the decision to the call id, the tool
+ * The audited record of one per-call consent decision. It binds the decision to the call id, the tool
  * and the digest of the exact arguments shown, and for a plan-bound apply to the plan digest,
  * so nothing but the call the user saw can run on it.
  */
 export interface AssistantConsentRecord {
   callId: string;
   tool: string;
-  consentClass: Exclude<AssistantConsentClass, 'none'>;
+  consentClass: AssistantCallConsentClass;
   decision: AssistantConsentDecision;
   /** When the consent card was shown. */
   requestedAt: string;
@@ -613,9 +627,107 @@ export function assistantConsentAllows(
     record.decision === 'allow-once' &&
     record.callId === call.callId &&
     record.tool === tool.name &&
-    record.consentClass === assistantConsentClass(tool) &&
+    assistantToolRequiresConsent(tool) &&
+    record.consentClass === (tool.onceOnly ? 'once-only' : 'per-call') &&
     record.argumentsDigest === assistantDigest(call.arguments)
   );
+}
+
+/**
+ * The user's allowance for reads of one area in one chat on a remote tier (`chat-area`). It is
+ * bound to the chat, the provider and its tier: a new chat, another provider or a changed tier
+ * asks again. It never covers a write or an egress. Withdrawing it ends it for the chat.
+ */
+export interface AssistantReadGrant {
+  chatId: string;
+  providerId: string;
+  tier: Exclude<AssistantTier, 'local'>;
+  area: AssistantToolArea;
+  grantedAt: string;
+}
+
+export const assistantReadGrantSchema: z.ZodType<AssistantReadGrant> = z.strictObject({
+  chatId: recordId,
+  providerId: z.string().min(1).max(64),
+  tier: z.enum(['tee', 'cloud']),
+  area: z.enum(ASSISTANT_TOOL_AREAS),
+  grantedAt: isoTime,
+});
+
+/** Whether a grant of this chat lets this call run without asking. */
+export function assistantReadGrantAllows(
+  grants: readonly AssistantReadGrant[],
+  chat: { chatId: string; providerId: string; tier: AssistantTier },
+  tool: AssistantToolDefinition,
+): boolean {
+  return (
+    assistantConsentClass(tool, chat.tier) === 'chat-area' &&
+    grants.some(
+      (grant) =>
+        grant.chatId === chat.chatId &&
+        grant.providerId === chat.providerId &&
+        grant.tier === chat.tier &&
+        grant.area === tool.area,
+    )
+  );
+}
+
+/**
+ * What one chat has sent so far under its grants, shown beside the chat while grants are
+ * active and updated after every turn: the areas allowed, turns, requests, bytes, data
+ * categories and tools run.
+ */
+export interface AssistantChatRunningReceipt {
+  chatId: string;
+  grants: AssistantReadGrant[];
+  turns: number;
+  requests: number;
+  bytesSent: number;
+  categories: AssistantDataCategory[];
+  toolsRun: string[];
+}
+
+export const emptyAssistantChatRunningReceipt = (chatId: string): AssistantChatRunningReceipt => ({
+  chatId,
+  grants: [],
+  turns: 0,
+  requests: 0,
+  bytesSent: 0,
+  categories: [],
+  toolsRun: [],
+});
+
+/** Adds a grant, replacing an earlier one for the same provider, tier and area. */
+export function addAssistantReadGrant(
+  running: AssistantChatRunningReceipt,
+  grant: AssistantReadGrant,
+): AssistantChatRunningReceipt {
+  if (grant.chatId !== running.chatId)
+    throw new AssistantToolContractError('A grant belongs to its own chat.');
+  const others = running.grants.filter(
+    (kept) =>
+      kept.providerId !== grant.providerId || kept.tier !== grant.tier || kept.area !== grant.area,
+  );
+  return { ...running, grants: [...others, grant] };
+}
+
+/** Adds one finished turn's receipt. */
+export function addAssistantTurnToRunningReceipt(
+  running: AssistantChatRunningReceipt,
+  receipt: AssistantToolReceipt,
+): AssistantChatRunningReceipt {
+  const categories = new Set([...running.categories, ...receipt.categories]);
+  return {
+    ...running,
+    turns: running.turns + 1,
+    requests: running.requests + receipt.requests,
+    bytesSent: running.bytesSent + receipt.bytesSent,
+    categories: ASSISTANT_DATA_CATEGORIES.filter((category) => categories.has(category)),
+    toolsRun: [...new Set([...running.toolsRun, ...receipt.toolsRun])].slice(
+      0,
+      MAX_RECEIPT_TOOL_ENTRIES,
+    ),
+  };
 }
 
 // ---------------------------------------------------------------------------------------------

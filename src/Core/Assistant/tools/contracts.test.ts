@@ -13,7 +13,12 @@ import {
   assistantArgumentKeys,
   assistantChatTurnSchema,
   assistantConsentAllows,
+  addAssistantReadGrant,
+  addAssistantTurnToRunningReceipt,
   assistantConsentClass,
+  assistantReadGrantAllows,
+  assistantReadGrantSchema,
+  emptyAssistantChatRunningReceipt,
   assistantConsentRecordSchema,
   assistantDigest,
   assistantPlanSchema,
@@ -162,13 +167,17 @@ describe('tool definitions', () => {
     expect(() => createAssistantToolCatalog([setLabel, clash])).toThrow(AssistantToolContractError);
   });
 
-  it('derives the consent class from kind, egress and once-only', () => {
-    expect(assistantConsentClass(summaryTool)).toBe('none');
-    expect(assistantConsentClass(setLabel)).toBe('per-call');
-    expect(assistantConsentClass(applyImport)).toBe('once-only');
-    expect(assistantConsentClass(defineAssistantTool({ ...base, egresses: true }))).toBe(
-      'per-call',
-    );
+  it('derives the consent class from kind, egress, once-only and tier', () => {
+    expect(assistantConsentClass(summaryTool, 'local')).toBe('none');
+    expect(assistantConsentClass(summaryTool, 'tee')).toBe('chat-area');
+    expect(assistantConsentClass(summaryTool, 'cloud')).toBe('chat-area');
+    for (const tier of ['local', 'tee', 'cloud'] as const) {
+      expect(assistantConsentClass(setLabel, tier)).toBe('per-call');
+      expect(assistantConsentClass(applyImport, tier)).toBe('once-only');
+      expect(assistantConsentClass(defineAssistantTool({ ...base, egresses: true }), tier)).toBe(
+        'per-call',
+      );
+    }
   });
 
   it('maps every gate to known denial reasons', () => {
@@ -299,6 +308,89 @@ describe('consent', () => {
     expect(
       assistantConsentRecordSchema.safeParse({ ...allowed(args), consentClass: 'none' }).success,
     ).toBe(false);
+  });
+});
+
+describe('read grants per chat and area', () => {
+  const chat = { chatId: 'chat-1', providerId: 'cloud-1', tier: 'cloud' as const };
+  const grant = {
+    chatId: 'chat-1',
+    providerId: 'cloud-1',
+    tier: 'cloud' as const,
+    area: 'core' as const,
+    grantedAt: '2026-12-10T12:00:00Z',
+  };
+  const transactionsRead = defineAssistantTool({
+    ...base,
+    name: 'transactions.list',
+    area: 'transactions',
+  });
+
+  it('lets a remote read run only under a grant for its chat, provider, tier and area', () => {
+    expect(assistantReadGrantSchema.safeParse(grant).success).toBe(true);
+    expect(assistantReadGrantAllows([grant], chat, summaryTool)).toBe(true);
+    expect(assistantReadGrantAllows([], chat, summaryTool)).toBe(false);
+    expect(assistantReadGrantAllows([grant], chat, transactionsRead)).toBe(false);
+    expect(assistantReadGrantAllows([grant], { ...chat, chatId: 'chat-2' }, summaryTool)).toBe(
+      false,
+    );
+    expect(assistantReadGrantAllows([grant], { ...chat, providerId: 'cloud-2' }, summaryTool)).toBe(
+      false,
+    );
+    expect(assistantReadGrantAllows([grant], { ...chat, tier: 'tee' }, summaryTool)).toBe(false);
+  });
+
+  it('never covers writes, egress or the local tier, and is never granted for local', () => {
+    const coreWrite = defineAssistantTool({ ...setLabel, area: 'core' });
+    const coreEgress = defineAssistantTool({ ...base, area: 'core', egresses: true });
+    expect(assistantReadGrantAllows([grant], chat, coreWrite)).toBe(false);
+    expect(assistantReadGrantAllows([grant], chat, coreEgress)).toBe(false);
+    expect(assistantReadGrantAllows([grant], { ...chat, tier: 'local' }, summaryTool)).toBe(false);
+    expect(assistantReadGrantSchema.safeParse({ ...grant, tier: 'local' }).success).toBe(false);
+  });
+
+  it('keeps a running receipt across turns', () => {
+    let running = emptyAssistantChatRunningReceipt('chat-1');
+    running = addAssistantReadGrant(running, grant);
+    running = addAssistantReadGrant(running, { ...grant, grantedAt: '2026-12-10T12:05:00Z' });
+    expect(running.grants).toHaveLength(1);
+    expect(() => addAssistantReadGrant(running, { ...grant, chatId: 'chat-2' })).toThrow(
+      AssistantToolContractError,
+    );
+    const turn = (tool: string, categories: AssistantReceipt['categories']) =>
+      assistantToolReceipt(
+        {
+          providerName: 'Cloud',
+          tier: 'cloud',
+          model: 'm',
+          attestation: 'none',
+          categories,
+          notices: [],
+          bytesSent: 1000,
+        },
+        recordAssistantToolUsage(emptyAssistantToolUsage([]), {
+          ok: true,
+          callId: 'c',
+          tool,
+          data: {},
+        }),
+        { requests: 2, saved: false },
+      );
+    running = addAssistantTurnToRunningReceipt(
+      running,
+      turn('workspace.summary', ['placeholders']),
+    );
+    running = addAssistantTurnToRunningReceipt(
+      running,
+      turn('workspace.summary', ['transaction-structure', 'placeholders']),
+    );
+    expect(running).toMatchObject({
+      turns: 2,
+      requests: 4,
+      bytesSent: 2000,
+      categories: ['transaction-structure', 'placeholders'],
+      toolsRun: ['workspace.summary'],
+    });
   });
 });
 
