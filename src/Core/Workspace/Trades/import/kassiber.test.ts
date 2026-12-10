@@ -186,18 +186,18 @@ describe('Kassiber Strike exports', () => {
     expectLine(strikeImporter, 'strike', 'smoke.csv', 7);
   });
 
-  // The Activity export writes dates month first ("8/22/2026 9:39").
-  for (const line of [10, 11])
+  // The Activity export writes dates month first ("8/22/2026 9:39"). Line 5 is the executed
+  // target sale: two rows under one Reference, the BTC on the initiation and the fiat on the
+  // execution.
+  for (const line of [5, 10, 11])
     it(`books line ${line} of the Strike Activity export like Kassiber`, () => {
       expectLine(strikeImporter, 'strike', 'activity.csv', line);
     });
 
   // Difference: line 3 is a sale whose `Amount EUR` 99 and `Fee EUR` 1 add up to the bitcoin
-  // at its price, so 99 is the proceeds after the fee (see the fee reading below); line 5 is
-  // the executed target sale (two rows under one Reference, the BTC on the initiation and the
-  // fiat on the execution), which the importer does not book; line 9 is a send whose
-  // `Amount BTC` includes its `Fee BTC` (see the on-chain send of strike:smoke).
-  for (const line of [3, 5, 9])
+  // at its price, so 99 is the proceeds after the fee (see the fee reading below); line 9 is a
+  // send whose `Amount BTC` includes its `Fee BTC` (see the on-chain send of strike:smoke).
+  for (const line of [3, 9])
     it.fails(`books line ${line} of the Strike Activity export like Kassiber`, () => {
       expectLine(strikeImporter, 'strike', 'activity.csv', line);
     });

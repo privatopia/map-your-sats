@@ -116,3 +116,45 @@ describe('Strike Activity export dates', () => {
     }
   });
 });
+
+describe('Strike target sales', () => {
+  const HEADER =
+    'Reference,Date & Time (UTC),Transaction Type,Amount EUR,Fee EUR,Amount BTC,Fee BTC,BTC Price,Destination,Description,Transaction Hash,Note';
+  const parse = (...rows: string[]) => strikeImporter.parse([HEADER, ...rows].join('\n'));
+
+  it('books an executed target sale once, at the execution, with the reserved bitcoin', () => {
+    const result = parse(
+      'done,8/21/2026 21:45,Sale,198,,,,99000,,Executed target order,,',
+      'done,8/21/2026 21:42,Sale,,,-0.00202,0.00002,100000,,Initiated target order,,',
+    );
+    expect(result.drafts).toEqual([
+      {
+        source: 'strike',
+        externalRef: 'done',
+        occurredAt: '2026-08-21T21:45:00.000Z',
+        kind: 'sell',
+        sats: 200_000,
+        fiatAmount: 198,
+        fiatCurrency: 'EUR',
+        feeAmount: 2_000,
+        feeCurrency: 'BTC',
+        note: 'Target order',
+      },
+    ]);
+    expect(result.lines).toEqual([2]);
+    expect(result.skipped.map((row) => row.line)).toEqual([3]);
+  });
+
+  it('books nothing for open and cancelled target sales and reports incomplete ones', () => {
+    const result = parse(
+      'open,8/23/2026 10:00,Sale,,,-0.00404,0.00004,100000,,Initiated target order,,',
+      'gone,8/21/2026 21:30,Sale,,,0.00303,,100000,,Cancelled/expired target order,,',
+      'gone,8/21/2026 20:47,Sale,,,-0.00303,0.00003,100000,,Initiated target order,,',
+      'lone,8/20/2026 20:00,Sale,50,,,,100000,,Executed target order,,',
+      'both,8/19/2026 20:01,Sale,50,,,0.00001,100000,,Executed target order,,',
+      'both,8/19/2026 20:00,Sale,,,-0.0005,,100000,,Initiated target order,,',
+    );
+    expect(result.drafts).toEqual([]);
+    expect(result.skipped.map((row) => row.line)).toEqual([2, 3, 4, 5, 6, 7]);
+  });
+});

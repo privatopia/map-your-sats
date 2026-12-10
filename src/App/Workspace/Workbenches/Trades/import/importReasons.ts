@@ -37,6 +37,18 @@ const reasons: Record<string, string> = {
   'No fiat amount': 'Geldbetrag fehlt',
   'Date not recognised': 'Datum nicht erkannt',
   'Row not recognised': 'Zeile nicht erkannt',
+  'Open target order; its bitcoin is still in the account':
+    'Offene Limit-Order; ihre Bitcoin sind noch im Konto',
+  'Executed target order without the row that reserved its bitcoin':
+    'Ausgeführte Limit-Order ohne die Zeile, die ihre Bitcoin reserviert hat',
+  'Target order row not recognised': 'Zeile der Limit-Order nicht erkannt',
+  'Target order rows not recognised': 'Zeilen der Limit-Order nicht erkannt',
+  'Cancelled target order': 'Stornierte Limit-Order',
+  'Target order reservation; booked with its execution':
+    'Reservierung der Limit-Order; mit ihrer Ausführung gebucht',
+  'Check the bitcoin amount and fee': 'BTC-Betrag und Gebühr prüfen',
+  'The sale has both a bitcoin fee and a fiat fee':
+    'Der Verkauf hat eine BTC-Gebühr und eine Gebühr in Fiatwährung',
   'The file does not show whether its dates are month or day first':
     'Die Datei zeigt nicht, ob ihre Daten mit dem Monat oder dem Tag beginnen',
   'Currency not supported; the amount is kept in the note':

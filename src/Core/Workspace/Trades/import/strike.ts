@@ -58,6 +58,87 @@ function monthFirstDates(values: readonly string[]): boolean | null | undefined 
   return asMonthFirst !== ordered(false) ? asMonthFirst : null;
 }
 
+type SaleStage = 'instant' | 'initiated' | 'executed' | 'cancelled' | 'unknown';
+
+/** Where a sale row stands in a target order's life, as its description says. */
+function saleStage(description: string): SaleStage {
+  const text = description.trim().toLowerCase();
+  if (text.includes('cancel') || text.includes('expire')) return 'cancelled';
+  if (!text.includes('target order') && !text.includes('limit order')) return 'instant';
+  if (text.startsWith('initiated')) return 'initiated';
+  if (text.startsWith('executed')) return 'executed';
+  return 'unknown';
+}
+
+/** How a sale row of a target order books: as the sale with its reservation, or not at all. */
+type TargetRole = { execution: CsvRow; reservation: CsvRow } | { skip: string };
+
+/**
+ * The Activity export books a target sale in two rows under one Reference: "Initiated target
+ * order" reserves the bitcoin (its BTC amount with the fee in it, no fiat), then "Executed target
+ * order" credits the fiat (no BTC) or "Cancelled/expired target order" returns the bitcoin. An
+ * executed pair is one sale at the execution; an open or cancelled order moves nothing. Any
+ * other set of sale rows under one Reference is reported, never guessed.
+ */
+function targetSaleRoles(rows: readonly CsvRow[], amountColumn: string) {
+  const groups = new Map<string, CsvRow[]>();
+  for (const row of rows) {
+    const type = row.get('transaction type').toLowerCase();
+    const reference = row.get('reference');
+    if ((type === 'sale' || type === 'sell') && reference)
+      groups.set(reference, [...(groups.get(reference) ?? []), row]);
+  }
+  const roles = new Map<CsvRow, TargetRole>();
+  const legOf = (row: CsvRow) => ({
+    row,
+    btc: parseSats(row.get('amount btc')) ?? 0,
+    cash: parseCents(row.get(amountColumn)) ?? 0,
+    stage: saleStage(row.get('description')),
+  });
+  for (const members of groups.values()) {
+    const legs = members.map(legOf);
+    if (legs.every((leg) => leg.stage === 'instant')) continue;
+    const reserves = (leg: (typeof legs)[number]) =>
+      leg.stage === 'initiated' && leg.btc < 0 && !leg.cash;
+    const skipAll = (reason: string) => {
+      for (const leg of legs) roles.set(leg.row, { skip: reason });
+    };
+    if (legs.length === 1) {
+      const [leg] = legs;
+      skipAll(
+        reserves(leg)
+          ? 'Open target order; its bitcoin is still in the account'
+          : leg.stage === 'executed'
+            ? 'Executed target order without the row that reserved its bitcoin'
+            : 'Target order row not recognised',
+      );
+      continue;
+    }
+    const reservation = legs.length === 2 ? legs.find(reserves) : undefined;
+    const then = legs.find((leg) => leg !== reservation);
+    if (!reservation || !then) {
+      skipAll('Target order rows not recognised');
+      continue;
+    }
+    if (then.stage === 'cancelled' && then.btc === -reservation.btc && !then.cash) {
+      skipAll('Cancelled target order');
+      continue;
+    }
+    if (
+      then.stage === 'executed' &&
+      !then.btc &&
+      then.cash > 0 &&
+      !parseSats(then.row.get('fee btc'))
+    ) {
+      roles.set(then.row, { execution: then.row, reservation: reservation.row });
+      roles.set(reservation.row, { skip: 'Target order reservation; booked with its execution' });
+      continue;
+    }
+    skipAll('Target order rows not recognised');
+  }
+  return roles;
+}
+
 /** The account currency from an "Amount EUR" style header. */
 function strikeCurrency(headers: string[]): string | undefined {
   for (const header of headers) {
@@ -87,10 +168,35 @@ export const strikeImporter: TradeImporter = {
       for (const row of rows) out.skip(row.line, STRIKE_DATE_ORDER_UNCLEAR);
       return out.result();
     }
+    /** An executed target sale: the reservation's bitcoin, with its fee in it, sold at the
+     * execution's time for its fiat. */
+    const bookTargetSale = (reservation: CsvRow, execution: CsvRow) => {
+      const gross = Math.abs(parseSats(reservation.get('amount btc')) ?? 0);
+      const fee = Math.abs(parseSats(reservation.get('fee btc')) ?? 0);
+      if (fee >= gross) return out.skip(execution.line, 'Check the bitcoin amount and fee');
+      const fiatFee = feeFields(execution.get(feeColumn), currency);
+      if (fee && fiatFee.feeAmount)
+        return out.skip(execution.line, 'The sale has both a bitcoin fee and a fiat fee');
+      out.add(execution.line, {
+        externalRef: execution.get('reference'),
+        occurredAt: parseTimestamp(dateOf(execution), { monthFirst: !!monthFirst }) ?? '',
+        kind: 'sell',
+        sats: gross - fee,
+        ...amounts(
+          fiatFields(parseCents(execution.get(amountColumn)), currency),
+          fee ? feeFields(reservation.get('fee btc'), 'BTC') : fiatFee,
+          'Target order',
+        ),
+      });
+    };
+    const targetSales = targetSaleRoles(rows, amountColumn);
     for (const row of rows)
       out.row(row.line, () => {
         if (row.get('status').toLowerCase() === 'reversed')
           return out.skip(row.line, 'Reversed transaction');
+        const target = targetSales.get(row);
+        if (target && 'skip' in target) return out.skip(row.line, target.skip);
+        if (target) return bookTargetSale(target.reservation, target.execution);
         const type = row.get('transaction type').toLowerCase();
         const description = row.get('description').toLowerCase();
         const sats = parseSats(row.get('amount btc')) ?? 0;
