@@ -307,6 +307,12 @@ export interface AssistantToolDefinition<
   readonly summary: string;
   /** A line for one call, computed by the program from its arguments, never by the model. */
   describeCall?(args: A): string;
+  /**
+   * Top-level string arguments that name a plan or a digest. The model never sees a 64-hex
+   * digest: it sends the short handle it was shown (`P1`, or 16 hex digits), and the executor
+   * maps it back to the full digest after validation, so the tool receives the digest.
+   */
+  readonly digestArguments?: readonly string[];
   /** What the model sees of a result on this tier. */
   project(result: R, tier: AssistantTier): AssistantJsonValue;
 }
@@ -385,7 +391,24 @@ export function defineAssistantTool<A extends Record<string, unknown>, R>(
   }
   if (parameters?.type !== 'object' || parameters.additionalProperties !== false)
     fail('parameters must be a strict object schema');
-  return Object.freeze({ ...tool, tiers: Object.freeze([...tool.tiers]) });
+  const properties = parameters?.properties;
+  if (
+    tool.digestArguments?.some(
+      (key) =>
+        properties === null ||
+        typeof properties !== 'object' ||
+        Array.isArray(properties) ||
+        !Object.hasOwn(properties, key),
+    )
+  )
+    fail('digest arguments must be parameters');
+  return Object.freeze({
+    ...tool,
+    tiers: Object.freeze([...tool.tiers]),
+    ...(tool.digestArguments === undefined
+      ? {}
+      : { digestArguments: Object.freeze([...tool.digestArguments]) }),
+  });
 }
 
 /** Kassiber's `TOOL_CATALOG` with `TOOL_BY_NAME`: ordered, and found by name or wire name. */
@@ -736,7 +759,8 @@ export function addAssistantTurnToRunningReceipt(
 
 /**
  * The workspace state a plan was computed against (Kassiber binds `input_version` and the
- * file's SHA-256). Stays on this device: the model sees a plan's id and digest, never this.
+ * file's SHA-256). Stays on this device: the model sees a plan's id and the short handle of its
+ * digest (`digestArguments`), never this.
  */
 export interface AssistantPlanBinding {
   workspaceId: string;

@@ -37,6 +37,7 @@ import {
   type AssistantConsentRecord,
   type AssistantJsonObject,
   type AssistantJsonValue,
+  type AssistantPlan,
   type AssistantReadGrant,
   type AssistantRemediation,
   type AssistantToolCall,
@@ -50,6 +51,7 @@ import {
 import {
   assistantBoundedText,
   assistantFailureCode,
+  assistantIdLevelDetails,
   type AssistantFailureOutcome,
   type AssistantFailureScope,
   type AssistantToolFailureStore,
@@ -283,9 +285,25 @@ export function validateAssistantToolArguments<A extends Record<string, unknown>
 // ---------------------------------------------------------------------------------------------
 
 const URL_PATTERN = /\b[a-z][a-z0-9+.-]*:\/\/[^\s'"<>]+/gi;
-/** At least two segments, so app routes such as `/transactions` are not taken for paths. */
-const PATH_PATTERN =
-  /(?:[A-Za-z]:[\\/]|[\\/]{2}|~[\\/]|(?<![A-Za-z0-9_])[\\/])[\w@.+ -]+(?:[\\/][\w@.+ -]+)+/;
+/**
+ * Real absolute paths only: a home or system root (`/home/`, `/Users/`, `/tmp/`, …), `~/`, a
+ * drive letter or a UNC share. Ordinary text with slashes ("Coffee / lunch / dinner", "50/50",
+ * app routes such as `/transactions/123`) is not a path. A path runs to the next whitespace;
+ * it continues past a space only when the next word goes on with a separator, as in
+ * `/Users/Jane Doe/file.csv`.
+ */
+const PATH_PATTERN = new RegExp(
+  [
+    '(?:',
+    String.raw`(?<![\w.~-])~(?=[\\/])`,
+    String.raw`|(?<![\w.~-])\/(?:home|Users|root|tmp|var|etc|opt|mnt|media|private|Volumes|srv|usr|run|Library)(?=[\\/])`,
+    String.raw`|(?<![A-Za-z0-9])[A-Za-z]:[\\/]`,
+    String.raw`|\\\\(?=[^\s\\])`,
+    ')',
+    String.raw`[^\s'"<>]*(?:[ \t][^\s'"<>\\/]+[\\/][^\s'"<>]*)*`,
+  ].join(''),
+  'g',
+);
 const EXTENDED_KEY_PATTERN = /\b[xyztuvYZUV](?:pub|prv)[1-9A-HJ-NP-Za-km-z]{100,112}\b/g;
 const WIF_PATTERN = /\b[5KLc9][1-9A-HJ-NP-Za-km-z]{50,51}\b/g;
 const DESCRIPTOR_PATTERN =
@@ -295,16 +313,14 @@ const SECRET_TOKEN_PATTERN = /\bsk-[A-Za-z0-9_-]{8,}/g;
 
 /** Kassiber's `scrub_text`: secrets in free text, then URLs, then local paths. */
 function scrubText(text: string): string {
-  const scrubbed = text
+  return text
     .replace(EXTENDED_KEY_PATTERN, ASSISTANT_REDACTED)
     .replace(WIF_PATTERN, ASSISTANT_REDACTED)
     .replace(DESCRIPTOR_PATTERN, ASSISTANT_REDACTED)
     .replace(BEARER_PATTERN, `Bearer ${ASSISTANT_REDACTED}`)
     .replace(SECRET_TOKEN_PATTERN, ASSISTANT_REDACTED)
-    .replace(URL_PATTERN, ASSISTANT_REDACTED);
-  const path = PATH_PATTERN.exec(scrubbed);
-  // A path may hold spaces and punctuation, so it has no safe end: the rest goes with it.
-  return path === null ? scrubbed : `${scrubbed.slice(0, path.index)}${ASSISTANT_REDACTED}`;
+    .replace(URL_PATTERN, ASSISTANT_REDACTED)
+    .replace(PATH_PATTERN, ASSISTANT_REDACTED);
 }
 
 /**
@@ -343,6 +359,79 @@ function refusalText(text: string | undefined, max: number): string | undefined 
   const floored = scrubText(text);
   const plain = assistantBoundedText(floored, max - 1).trim();
   return plain.length > 0 && isPlainToolText(plain) ? plain : undefined;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Digest handles
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * What the model sends in a `digestArguments` field: a plan handle (`P1`, `P2`, …) or the first
+ * 16 hex digits of another digest it was shown. Tools use it in their argument schema.
+ */
+export const ASSISTANT_DIGEST_HANDLE_PATTERN = /^(?:P[1-9][0-9]{0,8}|[0-9a-f]{16})$/;
+
+const DIGEST_RUN = /(?<![0-9a-fA-F])[0-9a-f]{64}(?![0-9a-fA-F])/g;
+
+/**
+ * The model never sees a 64-hex digest (it would also look like a txid to a remote tier's
+ * floor). Plans are shown as `P1`, `P2`, …; other digests a tool reports (such as an argument
+ * digest) as their first 16 hex digits. The table maps a handle back to the full digest, on
+ * this device only. Keep one per chat, so a plan shown in one turn can be applied in the next.
+ */
+export interface AssistantDigestHandles {
+  /** The handle of a plan's digest; the same digest keeps its handle. */
+  plan(plan: Pick<AssistantPlan, 'digest'>): string;
+  /** The 16-hex handle of another digest, or `undefined` when that prefix names another one. */
+  digest(digest: string): string | undefined;
+  /** The digest a handle names, and whether it is a plan's. */
+  resolve(handle: string): { digest: string; plan: boolean } | undefined;
+  /** Text with every known digest replaced by its handle. */
+  shorten(text: string): string;
+}
+
+export function createAssistantDigestHandles(): AssistantDigestHandles {
+  const byDigest = new Map<string, string>();
+  const byHandle = new Map<string, { digest: string; plan: boolean }>();
+  let plans = 0;
+  return {
+    plan({ digest }) {
+      const known = byDigest.get(digest);
+      if (known !== undefined && byHandle.get(known)?.plan === true) return known;
+      plans += 1;
+      const handle = `P${plans}`;
+      byDigest.set(digest, handle);
+      byHandle.set(handle, { digest, plan: true });
+      return handle;
+    },
+    digest(digest) {
+      const known = byDigest.get(digest);
+      if (known !== undefined) return known;
+      const handle = digest.slice(0, 16);
+      if (!/^[0-9a-f]{64}$/.test(digest) || byHandle.has(handle)) return undefined;
+      byDigest.set(digest, handle);
+      byHandle.set(handle, { digest, plan: false });
+      return handle;
+    },
+    resolve: (handle) => byHandle.get(handle),
+    shorten: (text) => text.replace(DIGEST_RUN, (run) => byDigest.get(run) ?? run),
+  };
+}
+
+/** A value with every known digest in its strings replaced by its handle. */
+function shortenDigests(value: unknown, handles: AssistantDigestHandles, depth = 0): unknown {
+  if (depth > MAX_CANONICAL_JSON_DEPTH) return value;
+  if (typeof value === 'string') return handles.shorten(value);
+  if (Array.isArray(value)) return value.map((item) => shortenDigests(item, handles, depth + 1));
+  if (value !== null && typeof value === 'object') {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return value;
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value))
+      out[key] = shortenDigests(item, handles, depth + 1);
+    return out;
+  }
+  return value;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -401,6 +490,10 @@ export interface AssistantToolRunOutput {
   undo?: AssistantUndoHint;
   /** A plan preview that answered but cannot be applied; recorded as a failure. */
   planFailure?: { code: string; hint?: string; details?: AssistantJsonObject };
+  /** Plans this call computed; the model sees each digest as a plan handle (`P1`). */
+  plans?: readonly Pick<AssistantPlan, 'digest'>[];
+  /** Other digests the result reports; the model sees each as its 16-hex handle. */
+  digests?: readonly string[];
 }
 
 /**
@@ -418,13 +511,22 @@ export interface AssistantToolRegistry {
 
 /** What the consent card shows for one call; computed by the program, never by the model. */
 export interface AssistantCallConsentRequest {
+  /**
+   * The call as it will run: its arguments are the validated ones the tool receives (defaults
+   * applied, digest handles mapped back). The record's `argumentsDigest` is taken over these.
+   */
   call: AssistantToolCall;
   tool: AssistantToolDefinition;
   consentClass: AssistantCallConsentClass;
   /** `tool.describeCall` over the validated arguments, when the tool has one. */
   line?: string;
-  /** The arguments after the floor, for the card's details. */
+  /**
+   * Exactly the arguments the write will use, unfiltered, so the card hides nothing the user
+   * approves. The card is shown on this device only.
+   */
   argumentsPreview: AssistantJsonValue;
+  /** For a plan-bound apply: the plan's digest; the record must carry it as `planDigest`. */
+  planDigest?: string;
   requestedAt: string;
 }
 
@@ -477,8 +579,10 @@ export interface AssistantToolTurn {
   scope: AssistantFailureScope;
   failures?: AssistantToolFailureStore;
   signal?: AbortSignal;
-  /** A tier redactor run over every result after the floor (the context redactor). */
+  /** A tier redactor run over every result and refusal after the floor (the context redactor). */
   redactor?: AssistantRedactor;
+  /** The chat's digest handles; without one, handles last for this executor only. */
+  handles?: AssistantDigestHandles;
   now?: () => Date;
 }
 
@@ -536,6 +640,7 @@ export function createAssistantToolExecutor(
   turn: AssistantToolTurn,
 ): AssistantToolExecutor {
   const seen = new Set<string>();
+  const handles = turn.handles ?? createAssistantDigestHandles();
   const now = () => (turn.now ?? (() => new Date()))();
   const advertised = turn.advertised === undefined ? undefined : new Set(turn.advertised);
 
@@ -559,10 +664,15 @@ export function createAssistantToolExecutor(
   const classAllows = (tool: AssistantToolDefinition): boolean =>
     turn.surface !== 'auto-read' || (tool.kind === 'read' && !tool.egresses);
 
+  /**
+   * `call` carries the validated arguments the tool will receive; `planDigest` is the plan a
+   * plan-bound apply names.
+   */
   const consentGate = async (
     call: AssistantToolCall,
     tool: AssistantToolDefinition,
     args: Record<string, unknown>,
+    planDigest: string | undefined,
   ): Promise<Gate> => {
     const deny = (reason: AssistantToolDenialReason) =>
       refuse(assistantToolDenied(call, tool.name, reason));
@@ -594,18 +704,13 @@ export function createAssistantToolExecutor(
     } catch {
       line = undefined;
     }
-    let preview: AssistantJsonValue;
-    try {
-      preview = assistantToolResultFloor(call.arguments);
-    } catch {
-      preview = {};
-    }
     const request: AssistantCallConsentRequest = {
       call,
       tool,
       consentClass,
       ...(line === undefined ? {} : { line }),
-      argumentsPreview: preview,
+      argumentsPreview: call.arguments,
+      ...(planDigest === undefined ? {} : { planDigest }),
       requestedAt: now().toISOString(),
     };
     const answer = await wait((signal) => port.askCall(request, signal), turn.signal);
@@ -616,7 +721,76 @@ export function createAssistantToolExecutor(
     if (!record.success) return deny('consent_required');
     if (record.data.decision !== 'allow-once' && record.data.callId === call.callId)
       return deny(ASSISTANT_CONSENT_DENIAL_REASONS[record.data.decision]);
-    return assistantConsentAllows(record.data, call, tool) ? pass : deny('consent_required');
+    return assistantConsentAllows(record.data, call, tool) && record.data.planDigest === planDigest
+      ? pass
+      : deny('consent_required');
+  };
+
+  /**
+   * What the model may see of a value, on every tier: digests as handles, the floor, then the
+   * tier redactor. `undefined` when the value is not plain JSON or the redactor fails.
+   */
+  const forModel = (value: unknown): AssistantJsonValue | undefined => {
+    try {
+      let shown = assistantToolResultFloor(shortenDigests(value, handles));
+      if (turn.redactor !== undefined) shown = turn.redactor.redact(shown, turn.tier).value;
+      canonicalAssistantJson(shown);
+      return shown;
+    } catch {
+      return undefined;
+    }
+  };
+
+  /**
+   * A refusal as the model may see it: its message, hint, remediation text and details pass
+   * the same steps as a result. On a remote tier, a refusal whose text still holds a 64-hex
+   * run keeps only its reason and a fixed message.
+   */
+  const present = (denial: AssistantToolDenial): AssistantToolDenial => {
+    const text: AssistantJsonObject = {};
+    if (denial.message !== undefined) text.message = denial.message;
+    if (denial.hint !== undefined) text.hint = denial.hint;
+    if (denial.remediation?.message !== undefined) text.remediation = denial.remediation.message;
+    if (denial.details !== undefined) text.details = denial.details;
+    if (Object.keys(text).length === 0) return denial;
+    const shown = forModel(text);
+    const usable =
+      shown !== undefined &&
+      shown !== null &&
+      typeof shown === 'object' &&
+      !Array.isArray(shown) &&
+      !(isRemoteTier(turn.tier) && holdsTxid(shown));
+    const out: AssistantToolDenial = { ...denial };
+    delete out.message;
+    delete out.hint;
+    delete out.details;
+    if (out.remediation !== undefined) {
+      out.remediation = { ...out.remediation };
+      delete out.remediation.message;
+    }
+    if (!usable) {
+      if (denial.message !== undefined || denial.hint !== undefined || denial.details !== undefined)
+        out.message = 'The tool refused the call; its text was withheld from this provider.';
+      return out;
+    }
+    const plainText = (value: AssistantJsonValue | undefined, max: number) =>
+      typeof value === 'string' ? refusalText(value, max) : undefined;
+    const message = plainText(shown.message, 1_000);
+    if (message !== undefined) out.message = message;
+    const hint = plainText(shown.hint, MAX_FAILURE_HINT_CHARS);
+    if (hint !== undefined) out.hint = hint;
+    const remediation = plainText(shown.remediation, 1_000);
+    if (remediation !== undefined && out.remediation !== undefined)
+      out.remediation.message = remediation;
+    const details = shown.details;
+    if (
+      details !== undefined &&
+      details !== null &&
+      typeof details === 'object' &&
+      !Array.isArray(details)
+    )
+      out.details = details;
+    return out;
   };
 
   const fromError = (
@@ -680,24 +854,25 @@ export function createAssistantToolExecutor(
     } catch {
       details = undefined;
     }
-    let detailsShown = false;
-    if (
-      details !== undefined &&
-      Object.keys(details).length > 0 &&
-      ASSISTANT_TOOL_ERROR_DETAIL_CODES.includes(code)
-    ) {
-      if (canonicalAssistantJson(details).length <= MAX_TOOL_ERROR_DETAILS_CHARS) {
-        denial.details = details;
-        detailsShown = true;
-      } else denial.detailsTruncated = true;
+    if (details !== undefined && ASSISTANT_TOOL_ERROR_DETAIL_CODES.includes(code)) {
+      // Shown details are id-level, as the record keeps them: no labels or other free text.
+      const idLevel = assistantIdLevelDetails(details, call.arguments);
+      if (idLevel.details !== undefined) {
+        if (canonicalAssistantJson(idLevel.details).length <= MAX_TOOL_ERROR_DETAILS_CHARS)
+          denial.details = idLevel.details;
+        else denial.detailsTruncated = true;
+      } else if (idLevel.truncated) denial.detailsTruncated = true;
     }
+    const shown = present(denial);
+    const detailsShown = shown.details !== undefined;
     return {
-      denial,
+      denial: shown,
       outcome: {
         kind: 'error',
         code,
-        ...(hint === undefined ? {} : { hint }),
-        ...(details === undefined ? {} : { details }),
+        ...(shown.hint === undefined ? {} : { hint: shown.hint }),
+        // A record keeps what was shown, or else the floored details (reduced by the store).
+        ...(detailsShown ? { details: shown.details } : details === undefined ? {} : { details }),
         detailsShown,
       },
     };
@@ -717,14 +892,16 @@ export function createAssistantToolExecutor(
       time: now(),
     });
 
+  /** Every refusal is presented here; presenting twice changes nothing. */
   const refused = (
     call: AssistantToolCall,
     tool: AssistantToolDefinition | undefined,
     denial: AssistantToolDenial,
-    outcome: AssistantFailureOutcome = { kind: 'denied', result: denial },
+    outcome?: AssistantFailureOutcome,
   ): AssistantToolDenial => {
-    const traceId = observe(call, tool, outcome);
-    return traceId === undefined ? denial : { ...denial, traceId };
+    const shown = present(denial);
+    const traceId = observe(call, tool, outcome ?? { kind: 'denied', result: shown });
+    return traceId === undefined ? shown : { ...shown, traceId };
   };
 
   const finish = (
@@ -732,12 +909,13 @@ export function createAssistantToolExecutor(
     tool: AssistantToolDefinition,
     output: AssistantToolRunOutput,
   ): AssistantToolResult => {
+    for (const plan of output.plans ?? []) handles.plan(plan);
+    for (const digest of output.digests ?? []) handles.digest(digest);
     let data: AssistantJsonValue | undefined;
     try {
-      data = assistantToolResultFloor(tool.project(output.result, turn.tier));
-      if (turn.redactor !== undefined) data = turn.redactor.redact(data, turn.tier).value;
-      canonicalAssistantJson(data);
+      data = forModel(tool.project(output.result, turn.tier));
     } catch {
+      // A projection that throws is a result that cannot be read.
       data = undefined;
     }
     // A write that ran still reports that it ran; only its result is held back.
@@ -770,6 +948,29 @@ export function createAssistantToolExecutor(
     };
   };
 
+  /** Maps the handles in a tool's `digestArguments` back to full digests. */
+  const resolveDigestArguments = (
+    tool: AssistantToolDefinition,
+    args: Record<string, unknown>,
+  ): { args: Record<string, unknown>; planDigest?: string } => {
+    const keys = tool.digestArguments ?? [];
+    if (keys.length === 0) return { args };
+    const out = { ...args };
+    const plans = new Set<string>();
+    for (const key of keys) {
+      const value = out[key];
+      if (value === undefined) continue;
+      const known = typeof value === 'string' ? handles.resolve(value) : undefined;
+      if (known === undefined)
+        throw pathError(`${tool.name}.${key}`, ' names no plan or digest shown in this chat.');
+      out[key] = known.digest;
+      if (known.plan) plans.add(known.digest);
+    }
+    if (plans.size > 1) throw pathError(tool.name, ' names more than one plan.');
+    const [planDigest] = plans;
+    return planDigest === undefined ? { args: out } : { args: out, planDigest };
+  };
+
   return {
     async execute(call) {
       const parsed = parseGate(call);
@@ -796,8 +997,19 @@ export function createAssistantToolExecutor(
       if (!offered)
         return refused(call, tool, assistantToolDenied(call, tool.name, 'tool_not_advertised'));
       let args: Record<string, unknown>;
+      let effective: AssistantToolCall;
+      let planDigest: string | undefined;
       try {
         args = validateAssistantToolArguments(tool, call.arguments);
+        const resolved = resolveDigestArguments(tool, args);
+        args = resolved.args;
+        planDigest = resolved.planDigest;
+        canonicalAssistantJson(args);
+        effective = {
+          callId: call.callId,
+          name: call.name,
+          arguments: args as AssistantJsonObject,
+        };
       } catch (error) {
         const denial: AssistantToolDenial = {
           ...assistantToolDenied(call, tool.name, 'validation'),
@@ -817,7 +1029,7 @@ export function createAssistantToolExecutor(
         return refused(call, tool, assistantToolDenied(call, tool.name, 'read_only'));
       if (turn.signal?.aborted)
         return refused(call, tool, assistantToolDenied(call, tool.name, 'cancelled'));
-      const consent = await consentGate(call, tool, args);
+      const consent = await consentGate(effective, tool, args, planDigest);
       if (!consent.ok) return refused(call, tool, consent.denial);
       if (turn.signal?.aborted)
         return refused(call, tool, assistantToolDenied(call, tool.name, 'cancelled'));

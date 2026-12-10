@@ -216,6 +216,17 @@ function safeDetails(
   return { details: kept, truncated: false };
 }
 
+/**
+ * Details reduced the way a record keeps them (id-level fields, no echo of the caller's own
+ * argument values, the size bound), so a refusal shows the model no more than its record keeps.
+ */
+export function assistantIdLevelDetails(
+  details: AssistantJsonObject | undefined,
+  args: unknown,
+): { details?: AssistantJsonObject; truncated: boolean } {
+  return safeDetails(details, argumentValues(args));
+}
+
 const safeCode = (code: string): string =>
   ASSISTANT_TOOL_CODE_PATTERN.test(code) ? code : 'tool_error';
 

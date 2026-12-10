@@ -7,6 +7,7 @@ import {
   MAX_TOOL_ARGUMENT_CHARS,
   assistantDigest,
   assistantToolFailureSchema,
+  createAssistantPlan,
   assistantToolResultSchema,
   assistantToolWireName,
   createAssistantToolCatalog,
@@ -19,8 +20,10 @@ import {
   type AssistantToolResult,
 } from './contracts';
 import {
+  ASSISTANT_DIGEST_HANDLE_PATTERN,
   AssistantToolError,
   assistantToolResultFloor,
+  createAssistantDigestHandles,
   createAssistantToolExecutor,
   validateAssistantSchemaValue,
   validateAssistantToolArguments,
@@ -216,6 +219,7 @@ function consentPort(
         requestedAt: request.requestedAt,
         decidedAt: TIME,
         argumentsDigest: assistantDigest(request.call.arguments),
+        ...(request.planDigest === undefined ? {} : { planDigest: request.planDigest }),
         ...answer(request),
       };
     },
@@ -1017,7 +1021,7 @@ describe('assistant tool result floor', () => {
       }),
     ).toEqual({
       label: 'see [removed]',
-      path: '[removed]',
+      path: '[removed] was read',
       route: '/transactions',
       rpcPassword: '[removed]',
       list: ['ok', '[removed]'],
@@ -1027,5 +1031,283 @@ describe('assistant tool result floor', () => {
   it('refuses values that are not plain JSON', () => {
     expect(() => assistantToolResultFloor({ when: new Date(0) })).toThrow(TypeError);
     expect(() => assistantToolResultFloor({ n: Number.NaN })).toThrow(TypeError);
+  });
+});
+
+describe('assistant tool executor: refusals on remote tiers', () => {
+  const chat = { chatId: 'chat-1', providerId: 'p1' };
+  const txid = 'cd'.repeat(32);
+
+  it('shows refusal details at id level and withholds a refusal holding a txid', async () => {
+    for (const tier of ['tee', 'cloud'] as const) {
+      const fake = fakeRegistry();
+      const store = createAssistantToolFailureStore();
+      fake.error = new AssistantToolError('ambiguous_reference', `Two rows match ${txid}.`, {
+        hint: 'Name the transaction.',
+        details: {
+          reason: 'two_matches',
+          candidates: [{ label: 'Salary from ACME', txid }],
+        },
+      });
+      const result = await createAssistantToolExecutor(
+        fake,
+        turn({ tier, chat, consent: consentPort(), failures: store }),
+      ).execute(call('core.status'));
+      const output = JSON.stringify(result);
+      expect(output, tier).not.toContain(txid);
+      expect(output, tier).not.toContain('Salary');
+      expect(result).toMatchObject({ ok: false, reason: 'ambiguous_reference' });
+      expect(result.ok || result.message).toBe(
+        'The tool refused the call; its text was withheld from this provider.',
+      );
+      expect(result.ok || result.details).toBeUndefined();
+      expect(result.ok || result.hint).toBeUndefined();
+      expect(assistantToolResultSchema.safeParse(result).success).toBe(true);
+      expect(JSON.stringify(store.after(0).records)).not.toContain(txid);
+    }
+    // Without the txid, the id-level details are shown; the label is never shown.
+    const fake = fakeRegistry();
+    fake.error = new AssistantToolError('ambiguous_reference', 'Two rows match.', {
+      details: { reason: 'two_matches', candidates: [{ label: 'Salary from ACME' }] },
+    });
+    const result = await createAssistantToolExecutor(
+      fake,
+      turn({ tier: 'cloud', chat, consent: consentPort() }),
+    ).execute(call('core.status'));
+    expect(result).toMatchObject({
+      ok: false,
+      message: 'Two rows match.',
+      details: { reason: 'two_matches' },
+    });
+    expect(JSON.stringify(result)).not.toContain('Salary');
+  });
+
+  it('runs the tier redactor over refusals as over results', async () => {
+    const redactor = {
+      redact<T>(value: T) {
+        return {
+          value: JSON.parse(JSON.stringify(value).replaceAll('Alice', '[removed]')) as T,
+          findings: [],
+        };
+      },
+    };
+    const fake = fakeRegistry();
+    fake.error = new AssistantToolError('plan_stale', 'Alice changed the workspace.', {
+      hint: 'Ask Alice.',
+      details: { stale_reason: 'revision-changed' },
+    });
+    const result = await createAssistantToolExecutor(
+      fake,
+      turn({ tier: 'cloud', chat, consent: consentPort(), redactor }),
+    ).execute(call('imports.apply_plan', { plan: 'p-1' }));
+    expect(result).toMatchObject({
+      ok: false,
+      reason: 'plan_stale',
+      message: '[removed] changed the workspace.',
+      hint: 'Ask [removed].',
+      details: { stale_reason: 'revision-changed' },
+    });
+    fake.error = undefined;
+    fake.payload = { owner: 'Alice' };
+    const read = await createAssistantToolExecutor(
+      fake,
+      turn({ tier: 'cloud', chat, consent: consentPort(), redactor }),
+    ).execute(call('core.status'));
+    expect(read).toMatchObject({ ok: true, data: { owner: '[removed]' } });
+  });
+});
+
+describe('assistant tool executor: text with slashes', () => {
+  const chat = { chatId: 'chat-1', providerId: 'p1' };
+  const texts = [
+    'Coffee / lunch / dinner',
+    'Kraken / Binance / Bitstamp transfer',
+    '50/50 split',
+    'route /transactions/123',
+  ];
+
+  it('keeps ordinary text with slashes in results on every tier', async () => {
+    for (const tier of ['local', 'tee', 'cloud'] as const) {
+      const fake = fakeRegistry();
+      fake.payload = { labels: texts };
+      const result = await createAssistantToolExecutor(
+        fake,
+        turn({ tier, chat, consent: consentPort() }),
+      ).execute(call('core.status'));
+      expect(result, tier).toMatchObject({ ok: true, data: { labels: texts } });
+    }
+  });
+
+  it('removes only the path itself, and keeps the text after it', () => {
+    expect(
+      assistantToolResultFloor([
+        `read ${LOCAL_DIR}/tax/file.pdf / then sorted`,
+        `${['', 'home', 'bob'].join('/')}/wallet.json and Coffee / lunch / dinner`,
+        'D:\\Data\\John Smith\\export.csv was read',
+        'open ~/notes.txt now',
+        'see file:///tmp/x.json here',
+      ]),
+    ).toEqual([
+      'read [removed] / then sorted',
+      '[removed] and Coffee / lunch / dinner',
+      '[removed] was read',
+      'open [removed] now',
+      'see [removed] here',
+    ]);
+  });
+
+  it('shows the consent card exactly the arguments the write will use, on every tier', async () => {
+    const label = 'Cold / Hot / see https://example.org/x';
+    for (const tier of ['local', 'tee', 'cloud'] as const) {
+      const fake = fakeRegistry();
+      const ran: Record<string, unknown>[] = [];
+      const run = fake.run.bind(fake);
+      fake.run = async (tool, args, context) => {
+        ran.push(args);
+        return run(tool, args, context);
+      };
+      const port = consentPort();
+      const result = await createAssistantToolExecutor(
+        fake,
+        turn({ tier, chat, consent: port }),
+      ).execute(call('transactions.set_label', { transaction: 'T1', label }));
+      expect(result.ok, tier).toBe(true);
+      expect(port.asks[0]?.argumentsPreview, tier).toEqual({ transaction: 'T1', label });
+      expect(port.asks[0]?.call.arguments, tier).toEqual({ transaction: 'T1', label });
+      expect(ran, tier).toEqual([{ transaction: 'T1', label }]);
+    }
+  });
+});
+
+describe('assistant tool executor: plan handles', () => {
+  const chat = { chatId: 'chat-1', providerId: 'p1' };
+
+  const planImport = defineAssistantTool({
+    name: 'imports.plan',
+    area: 'imports',
+    description: 'Computes an import plan.',
+    parameters: z.strictObject({}),
+    kind: 'read',
+    egresses: false,
+    reversible: false,
+    onceOnly: false,
+    tiers: ['local', 'tee', 'cloud'],
+    summary: 'Plan an import',
+    project,
+  });
+
+  const applyImport = defineAssistantTool({
+    name: 'imports.apply',
+    area: 'imports',
+    description: 'Applies an import plan.',
+    parameters: z.strictObject({ plan: z.string().regex(ASSISTANT_DIGEST_HANDLE_PATTERN) }),
+    kind: 'write',
+    egresses: false,
+    reversible: true,
+    onceOnly: true,
+    tiers: ['local', 'tee', 'cloud'],
+    summary: 'Apply an import plan',
+    digestArguments: ['plan'],
+    project,
+  });
+
+  const plan = createAssistantPlan({
+    id: 'plan-1',
+    tool: 'imports.apply',
+    createdAt: TIME,
+    body: { rows: 2 },
+    binding: { workspaceId: 'w1', revision: 3 },
+  });
+
+  function planRegistry() {
+    const catalog = createAssistantToolCatalog([planImport, applyImport]);
+    const runs: { tool: string; args: Record<string, unknown> }[] = [];
+    const registry: AssistantToolRegistry = {
+      get: (name) => catalog.get(name),
+      async run(tool, args) {
+        runs.push({ tool: tool.name, args });
+        return tool === planImport
+          ? { result: { planId: plan.id, digest: plan.digest, rows: 2 }, plans: [plan] }
+          : { result: { applied: args.plan } };
+      },
+    };
+    return { registry, runs };
+  }
+
+  it('plans, then applies by handle on a remote tier; the model never sees the digest', async () => {
+    for (const tier of ['local', 'tee', 'cloud'] as const) {
+      const { registry, runs } = planRegistry();
+      const port = consentPort();
+      const handles = createAssistantDigestHandles();
+      const settings = {
+        tier,
+        chat,
+        consent: port,
+        handles,
+        advertised: wire(planImport, applyImport),
+      };
+      // The plan in one turn ...
+      const planned = await createAssistantToolExecutor(registry, turn(settings)).execute(
+        call('imports.plan'),
+      );
+      expect(planned, tier).toMatchObject({
+        ok: true,
+        data: { planId: 'plan-1', digest: 'P1', rows: 2 },
+      });
+      expect(JSON.stringify(planned)).not.toContain(plan.digest);
+      // ... and the apply in the next, by the handle the model was shown.
+      const applied = await createAssistantToolExecutor(registry, turn(settings)).execute(
+        call('imports.apply', { plan: 'P1' }, 'call_2'),
+      );
+      expect(applied, tier).toMatchObject({ ok: true, data: { applied: 'P1' } });
+      expect(JSON.stringify(applied)).not.toContain(plan.digest);
+      expect(runs.at(-1), tier).toEqual({ tool: 'imports.apply', args: { plan: plan.digest } });
+      expect(port.asks.at(-1)?.argumentsPreview).toEqual({ plan: plan.digest });
+      expect(port.asks.at(-1)?.planDigest).toBe(plan.digest);
+    }
+  });
+
+  it('refuses an unknown handle, and a consent not bound to the plan', async () => {
+    const { registry, runs } = planRegistry();
+    const port = consentPort();
+    const handles = createAssistantDigestHandles();
+    const settings = {
+      tier: 'cloud' as const,
+      chat,
+      consent: port,
+      handles,
+      advertised: wire(planImport, applyImport),
+    };
+    const unknown = await createAssistantToolExecutor(registry, turn(settings)).execute(
+      call('imports.apply', { plan: 'P1' }),
+    );
+    expect(reason(unknown)).toBe('validation');
+    expect(port.asks).toHaveLength(0);
+    await createAssistantToolExecutor(registry, turn(settings)).execute(
+      call('imports.plan', {}, 'call_2'),
+    );
+    const unbound = await createAssistantToolExecutor(
+      registry,
+      turn({ ...settings, consent: consentPort(() => ({ planDigest: undefined })) }),
+    ).execute(call('imports.apply', { plan: 'P1' }, 'call_3'));
+    expect(reason(unbound)).toBe('consent_required');
+    expect(runs.map((run) => run.tool)).toEqual(['imports.plan']);
+  });
+
+  it('shows other reported digests as 16 hex digits and maps them back', () => {
+    const handles = createAssistantDigestHandles();
+    const digest = assistantDigest({ a: 1 });
+    const handle = handles.digest(digest);
+    expect(handle).toBe(digest.slice(0, 16));
+    expect(handles.shorten(`digest ${digest}`)).toBe(`digest ${handle}`);
+    expect(handles.resolve(handle ?? '')).toEqual({ digest, plan: false });
+    expect(handles.plan(plan)).toBe('P1');
+    expect(handles.plan(plan)).toBe('P1');
+  });
+
+  it('accepts digest arguments only when they are parameters', () => {
+    expect(() => defineAssistantTool({ ...applyImport, digestArguments: ['other'] })).toThrow(
+      /digest arguments/,
+    );
   });
 });

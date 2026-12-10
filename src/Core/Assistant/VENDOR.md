@@ -51,7 +51,10 @@ All upstream paths are relative to `crates/ai/src/` at commit `7a0a2dbf` unless 
   the tool and the digest of the exact arguments; Kassiber binds the call id.
 - **Plans.** A plan binds the workspace id, its session revision and the source file's SHA-256
   instead of Kassiber's book input version. The digest is SHA-256 over canonical JSON (sorted
-  keys, compact), as Kassiber's.
+  keys, compact), as Kassiber's. The model never sees a 64-hex digest: the executor shows a
+  plan's digest as a handle (`P1`, `P2`, ...) and other reported digests as their first 16 hex
+  digits, and maps a handle in a tool's `digestArguments` back to the digest after validation.
+  A plan-bound apply's consent must carry the plan digest.
 - **Undo.** A write's undo hint names a step on the session undo stack instead of an inverse
   tool call.
 - **Receipt.** A0's receipt gains tools offered, attempted, run and denied, request count and
@@ -68,12 +71,16 @@ All upstream paths are relative to `crates/ai/src/` at commit `7a0a2dbf` unless 
   Consent is asked through an injected queue and checked again in the executor, including the
   300-second timeout and cancellation; remote-tier reads need a read grant per chat, provider,
   tier and area (P2). After validation the tool's own zod schema runs too, and the tool gets
-  the parsed arguments.
+  the parsed arguments. The consent card shows exactly those arguments, unfiltered, and the
+  consent digest is taken over them.
 - **Result floor.** Values of secret-named fields (`../redaction.ts`) are blanked, `debug`
-  fields dropped, and URLs, local paths, extended keys, WIF keys, descriptors, bearer tokens
-  and `sk-` tokens in text replaced with `[removed]`; a smaller text rule set than Kassiber's
-  envelope floor. On `tee` and `cloud` a result holding a 64-hex run is withheld (A0's txid
-  floor). The executor floors every refusal text too.
+  fields dropped, and URLs, absolute local paths (home and system roots, `~`, drive letters,
+  UNC shares), extended keys, WIF keys, descriptors, bearer tokens and `sk-` tokens in text
+  replaced with `[removed]`; a smaller text rule set than Kassiber's envelope floor. Only the
+  match is replaced, so text such as "Coffee / lunch / dinner" stays whole. The tier redactor
+  runs after the floor. On `tee` and `cloud` a result holding a 64-hex run is withheld (A0's
+  txid floor). Refusals pass the same steps: their shown details are id-level, and on a remote
+  tier a refusal holding a 64-hex run keeps only its reason and a fixed message.
 - **Failure records.** The store is created per app session and injected, not process-wide,
   and can be cleared when the workspace locks. Detail keys are reduced to the codes Map Your
   Sats tools report; numbers ending in `_sat` are kept besides `_count` and `_msat`. The
