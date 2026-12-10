@@ -13,6 +13,7 @@ import { describeWorkspaceChange } from './undoDescription';
 import { carryScanMetadata, walletEvidenceChanged } from '../Wallets/walletActivity';
 import { invalidateFindings } from '../Analysis/findingStaleness';
 import { carryAcceptedObservations } from './observationHistory';
+import { carryLiquidObservations } from './liquidObservationHistory';
 import { carryObservationContext } from './observationContextHistory';
 import { reconcileChainObservations } from './observations';
 import type { SavedWorkspace, WorkspacePersistence } from '../Persistence';
@@ -278,7 +279,14 @@ export class WorkspaceStore {
     const carryPresentation = (entry: UndoEntry): UndoEntry => {
       const snapshot = entry.workspace;
       const carried = carryObservationContext(
-        carryScanMetadata(carryAcceptedObservations(snapshot, current.data, data), data),
+        carryScanMetadata(
+          carryLiquidObservations(
+            carryAcceptedObservations(snapshot, current.data, data),
+            current.data,
+            data,
+          ),
+          data,
+        ),
         current.data,
         data,
       );
