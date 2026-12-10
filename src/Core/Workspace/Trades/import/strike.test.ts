@@ -182,3 +182,28 @@ describe('Strike fiat fees', () => {
     expect(fiat('d,Mar 08 2026 09:15:00,Sale,99,1,-0.001,,90000,,,,')).toEqual([99, 1]);
   });
 });
+
+describe('Strike Lightning payments', () => {
+  const HEADER =
+    'Reference,Date & Time (UTC),Transaction Type,Amount EUR,Fee EUR,Amount BTC,Fee BTC,BTC Price,Destination,Description,Transaction Hash,Note';
+  const PAYMENT_HASH = 'cd'.repeat(32);
+
+  it('keeps the payment hash of a Lightning row as a Lightning reference, not as a txid', () => {
+    const result = strikeImporter.parse(
+      [
+        HEADER,
+        `in,Mar 08 2026 10:37:13,Receive,,,0.002,,,lnbc1sampleinvoice,,${PAYMENT_HASH},Coffee`,
+        `out,Mar 09 2026 10:37:13,Send,,,-0.001,0.00001,,someone@example.com,,${PAYMENT_HASH},`,
+        `chain,Mar 10 2026 10:37:13,Send,,,-0.001,0.00001,,bc1qexampledestination,,${HASH},`,
+      ].join('\n'),
+    );
+    const [receive, send, chain] = result.drafts;
+    expect(receive.txid).toBeUndefined();
+    expect(receive.note).toBe(`Coffee · Lightning payment hash ${PAYMENT_HASH}`);
+    expect(send).toMatchObject({ kind: 'withdrawal', sats: 99_000 });
+    expect(send.txid).toBeUndefined();
+    expect(send.address).toBeUndefined();
+    expect(send.note).toBe(`Lightning payment hash ${PAYMENT_HASH}`);
+    expect(chain).toMatchObject({ txid: HASH, address: 'bc1qexampledestination' });
+  });
+});

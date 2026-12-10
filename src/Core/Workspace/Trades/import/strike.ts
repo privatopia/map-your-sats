@@ -17,7 +17,7 @@ import type { TradeImporter } from '../tradeDraft';
 import { parseCents, parseSats, satsTimesPrice } from './amounts';
 import { headerCandidates, readCsvTable, type CsvRow } from './csv';
 import { parseTimestamp } from './dates';
-import { amounts, feeFields, fiatFields, ImportCollector, isTxid } from './drafts';
+import { amounts, feeFields, fiatFields, ImportCollector, isTxid, joinNotes } from './drafts';
 
 const REQUIRED = ['transaction type', 'amount btc', 'fee btc'];
 
@@ -155,6 +155,19 @@ function fiatBeforeFee(cash: number, fee: number, buy: boolean, worth: number | 
   return gap(other) <= PRICE_TOLERANCE_CENTS && gap(other) < gap(cash) ? other : cash;
 }
 
+/**
+ * A row paid over Lightning: its destination is an invoice, LNURL or Lightning address, or its
+ * type or description says so. Its `Transaction Hash` is then a payment hash.
+ */
+function isLightningPayment(type: string, description: string, destination: string) {
+  const target = destination.trim().toLowerCase();
+  return (
+    /^(?:lightning:)?(?:lnbc|lntb|lntbs|lnbcrt|lnurl)/.test(target) ||
+    /^[a-z0-9._+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(target) ||
+    `${type} ${description}`.includes('lightning')
+  );
+}
+
 /** The account currency from an "Amount EUR" style header. */
 function strikeCurrency(headers: string[]): string | undefined {
   for (const header of headers) {
@@ -221,7 +234,15 @@ export const strikeImporter: TradeImporter = {
         const occurredAt = parseTimestamp(dateOf(row), { monthFirst: !!monthFirst }) ?? '';
         const externalRef = row.get('transaction id', 'reference') || undefined;
         const hash = row.get('transaction hash');
-        const note = row.get('note') || undefined;
+        const destination = row.get('destination');
+        const lightning = isLightningPayment(type, description, destination);
+        // A Lightning row's hash is its payment hash, never an on-chain transaction id.
+        const txid = !lightning && isTxid(hash) ? hash.toLowerCase() : undefined;
+        const paymentHash = lightning && isTxid(hash) ? hash.toLowerCase() : undefined;
+        const note = joinNotes(
+          row.get('note'),
+          paymentHash && `Lightning payment hash ${paymentHash}`,
+        );
         const base = { externalRef, occurredAt, sats: Math.abs(sats) };
 
         if (type === 'deposit' || type === 'withdrawal')
@@ -234,8 +255,8 @@ export const strikeImporter: TradeImporter = {
             ...base,
             sats: -sats - fee,
             kind: 'withdrawal',
-            txid: isTxid(hash) ? hash.toLowerCase() : undefined,
-            address: row.get('destination') || undefined,
+            txid,
+            address: (!lightning && destination) || undefined,
             ...amounts({}, feeFields(row.get('fee btc'), 'BTC'), note),
           });
           return;
@@ -244,7 +265,7 @@ export const strikeImporter: TradeImporter = {
           out.add(row.line, {
             ...base,
             kind: 'deposit',
-            txid: isTxid(hash) ? hash.toLowerCase() : undefined,
+            txid,
             note: hash ? note : (note ?? 'Lightning'),
           });
           return;

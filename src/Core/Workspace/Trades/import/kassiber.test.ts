@@ -163,10 +163,9 @@ describe('Kassiber Strike exports', () => {
     expectLine(strikeImporter, 'strike', 'smoke.csv', 5);
   });
 
-  // Difference: the row pays an invoice (`Destination` lnbc...), so its `Transaction Hash` is a
-  // Lightning payment hash. Kassiber keeps it as the payment hash and never as a chain
-  // transaction id; the importer sets it as the draft's on-chain `txid`.
-  it.fails('does not take the payment hash of a Lightning receive as a txid', () => {
+  // The row pays an invoice (`Destination` lnbc...), so its `Transaction Hash` is a Lightning
+  // payment hash, never a chain transaction id.
+  it('does not take the payment hash of a Lightning receive as a txid', () => {
     const result = read(strikeImporter, 'strike', 'smoke.csv');
     expect(draftAt(result, 5)).toBeDefined();
     expect(draftAt(result, 5)?.txid).toBeUndefined();
