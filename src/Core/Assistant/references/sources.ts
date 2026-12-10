@@ -38,10 +38,34 @@ export function markdownSection(document: string, heading: string): string {
 
 const normalized = (document: string): string => document.replace(/\r\n?/g, '\n').trim();
 
+/** Words a section about the assistant must use, one per tier, case ignored. */
+export const ASSISTANT_TIER_WORDS = ['local', 'TEE', 'cloud'] as const;
+
+/**
+ * Whether a document describes the assistant: it has a level-2 section whose heading names
+ * the assistant and whose text names every tier. The privacy and FAQ documents answer "what
+ * leaves my computer"; until they cover the assistant, the assistant would read an answer
+ * that leaves out its own chat, so they are not offered.
+ */
+export function describesAssistant(document: string): boolean {
+  const headings = normalized(document)
+    .split('\n')
+    .filter((line) => line.startsWith('## ') && /assistant/i.test(line))
+    .map((line) => line.slice(3));
+  return headings.some((heading) => {
+    const section = markdownSection(document, heading).toLowerCase();
+    return ASSISTANT_TIER_WORDS.every((word) => section.includes(word.toLowerCase()));
+  });
+}
+
+/** A whole document, or `null` while it does not describe the assistant. */
+const documentAboutAssistant = (document: string): string | null =>
+  describesAssistant(document) ? normalized(document) : null;
+
 /** Source text of each documentation reference, read lazily so a missing section is caught. */
 export const ASSISTANT_REFERENCE_SOURCES = {
-  privacy: () => normalized(privacyDocument),
-  faq: () => normalized(faqDocument),
+  privacy: () => documentAboutAssistant(privacyDocument),
+  faq: () => documentAboutAssistant(faqDocument),
   provenance: () => markdownSection(userGuideDocument, 'Provenance'),
   'tax-methods': () => TAX_METHODS_TEXT,
 } as const satisfies Record<string, () => string | null>;
