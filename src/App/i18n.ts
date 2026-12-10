@@ -2,6 +2,8 @@ import { useSyncExternalStore } from 'react';
 import { germanTranslations } from './germanTranslations';
 import { workspaceTranslations } from './workspaceTranslations';
 import { taxTranslations } from './taxTranslations';
+import { liquidTranslations } from './liquidTranslations';
+import { lightningTranslations } from './lightningTranslations';
 
 export type Locale = 'en' | 'de';
 const storageKey = 'map-your-sats.language';
@@ -38,6 +40,8 @@ function translate(language: Locale, source: string, values?: Values): string {
       ? (germanTranslations[source] ??
         taxTranslations[source] ??
         workspaceTranslations[source] ??
+        liquidTranslations[source] ??
+        lightningTranslations[source] ??
         source)
       : source;
   return values
