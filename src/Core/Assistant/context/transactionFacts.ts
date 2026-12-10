@@ -24,26 +24,20 @@ import {
 import type { Workspace } from '../../Workspace/workspace';
 import {
   MAX_PACKET_COUNTERPARTIES,
+  roundAssistantPacketAmount,
   type AssistantCounterpartyFacts,
   type AssistantIoFacts,
   type AssistantTransactionFacts,
 } from '../contextPacket';
 import type { AssistantPlaceholders } from './placeholders';
 import { substituteIdentifiers } from './placeholders';
-import {
-  formatAssistantTime,
-  roundAssistantAmount,
-  type AssistantResolvedChoices,
-} from './tierPolicy';
+import { formatAssistantTime, type AssistantResolvedChoices } from './tierPolicy';
 
 /** Inputs or outputs per side of the transaction a request is about. */
 export const MAX_SUBJECT_IOS = 200;
 /** Inputs or outputs per side of a neighbouring transaction. */
 export const MAX_RELATED_IOS = 25;
 
-const MAX_LABEL = 480;
-const MAX_NOTE = 1_900;
-const MAX_NAME = 190;
 const MAX_TAGS = 50;
 
 const SCRIPT_TYPES: Readonly<Record<OutputScriptType, string>> = {
@@ -56,9 +50,6 @@ const SCRIPT_TYPES: Readonly<Record<OutputScriptType, string>> = {
   multisig: 'multisig',
   anchor: 'anchor',
 };
-
-const clip = (text: string, max: number) =>
-  text.length > max ? `${text.slice(0, max - 1)}…` : text;
 
 /**
  * Turns workspace data into transaction and counterparty facts for one packet, applying the
@@ -93,19 +84,21 @@ export class AssistantFactsBuilder {
     !!this.#workspace.chainData.transactions[txid] ||
     !!this.#workspace.chainData.liquid?.transactions[txid];
 
-  /** Free text the user wrote, with on-chain identifiers replaced on remote tiers. */
-  text(value: string | undefined, max: number): string | undefined {
+  /**
+   * Free text the user wrote, with on-chain identifiers replaced on remote tiers. It stays
+   * whole: the packet clips it only after the secret floor has run over all of it.
+   */
+  text(value: string | undefined): string | undefined {
     const trimmed = value?.trim();
     if (!trimmed) return undefined;
-    const text = this.#choices.localData
+    return this.#choices.localData
       ? trimmed
       : substituteIdentifiers(trimmed, this.#placeholders, this.isKnownTransaction);
-    return clip(text, max);
   }
 
   #label(reference: string): string | undefined {
     if (!this.#choices.labels) return undefined;
-    return this.text(this.#workspace.annotations.entities[reference]?.label, MAX_LABEL);
+    return this.text(this.#workspace.annotations.entities[reference]?.label);
   }
 
   #tags(reference: string): string[] {
@@ -143,7 +136,7 @@ export class AssistantFactsBuilder {
 
   #amount(value: number | undefined): number | undefined {
     if (value === undefined || !Number.isFinite(value) || value < 0) return undefined;
-    return this.#choices.precision.amounts === 'exact' ? value : roundAssistantAmount(value);
+    return this.#choices.precision.amounts === 'exact' ? value : roundAssistantPacketAmount(value);
   }
 
   #time(status: Transaction['status']): string | undefined {
@@ -212,12 +205,12 @@ export class AssistantFactsBuilder {
     const entity = this.#choices.labels
       ? this.#workspace.annotations.entities[reference]
       : undefined;
-    const label = this.text(entity?.label, MAX_LABEL);
-    const note = this.text(entity?.note, MAX_NOTE);
+    const label = this.text(entity?.label);
+    const note = this.text(entity?.note);
     const tags = this.#choices.labels
       ? this.#tags(reference)
           .slice(0, MAX_TAGS)
-          .flatMap((tag) => this.text(tag, 100) ?? [])
+          .flatMap((tag) => this.text(tag) ?? [])
       : [];
     const time = this.#time(status);
     return {
@@ -390,9 +383,9 @@ export class AssistantFactsBuilder {
             ? 'kyc'
             : 'noKyc';
       const name = this.#choices.labels
-        ? this.text(this.#workspace.annotations.entities[reference]?.label, MAX_NAME)
+        ? this.text(this.#workspace.annotations.entities[reference]?.label)
         : undefined;
-      const platform = this.#choices.labels ? this.text(definition.platform, 100) : undefined;
+      const platform = this.#choices.labels ? this.text(definition.platform) : undefined;
       return {
         ref: this.#placeholders.counterparty(id),
         ...(name && { name }),

@@ -12,12 +12,17 @@ import type { AssistantTier } from '../vocabulary';
  * | Structure (counts, script types)     | yes   | yes                       | yes                    |
  * | Real txids and addresses             | yes   | placeholders              | placeholders           |
  * | Amounts and times                    | exact | exact                     | rounded, opt-in exact  |
- * | Labels, names, notes, tags           | yes   | yes, shown in the preview | opt-in per request     |
+ * | Labels, names, notes, tags           | yes   | opt-in per request        | opt-in per request     |
  * | CSV headers and three sample values  | yes   | yes                       | headers, opt-in samples|
  * | Full CSV rows                        | yes   | no                        | no                     |
  *
  * An enclave provider without end-to-end encryption receives the request in plain text at its
  * API, so its operator can read it: it gets the cloud column. The tier itself stays as declared.
+ *
+ * Labels stay opt-in even with end-to-end encryption: the encryption covers the request, but
+ * the provider's own front end handles the answer, and an answer often repeats the labels and
+ * notes it was given. Until answers are protected the same way, labels leave only when the
+ * user turns them on for that request, as on the cloud.
  */
 export type AssistantProviderPrivacy = Pick<AssistantProviderConfig, 'tier' | 'e2ee'>;
 
@@ -56,7 +61,8 @@ export function assistantTierPolicy(provider: AssistantProviderPrivacy): Assista
       tier: 'tee',
       providerSeesContent: false,
       localData: false,
-      labels: 'on',
+      // Opt-in, not on: answers are not protected from the provider's front end (see above).
+      labels: 'opt-in',
       precision: { amounts: 'exact', times: 'exact' },
       csvSamples: 'on',
       mayRememberConsent: false,
@@ -108,13 +114,6 @@ export function resolveAssistantChoices(
     csvSamples: choices.csvSamples ?? policy.csvSamples === 'on',
     csvRows: policy.localData && (choices.csvRows ?? true),
   };
-}
-
-/** Rounds an amount to two significant digits, so it no longer matches one output exactly. */
-export function roundAssistantAmount(amount: number): number {
-  if (amount < 100) return amount;
-  const step = 10 ** (Math.floor(Math.log10(amount)) - 1);
-  return Math.round(amount / step) * step;
 }
 
 /** A Unix time in seconds at the given precision: ISO 8601 in UTC, a day or a month. */

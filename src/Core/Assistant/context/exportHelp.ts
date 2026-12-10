@@ -8,8 +8,6 @@ import {
   type AssistantProviderPrivacy,
 } from './tierPolicy';
 
-const MAX_QUESTION = 1_900;
-
 export interface ExportHelpInput {
   provider: AssistantProviderPrivacy;
   /** The app's own description of its exports, the same for every user. The feature that
@@ -34,10 +32,9 @@ export function buildExportHelpContext(
     secrets: input.secrets ?? [],
     precision: false,
     question: question
-      ? (choices.localData
-          ? question
-          : substituteIdentifiers(question, placeholders, () => false)
-        ).slice(0, MAX_QUESTION)
+      ? choices.localData
+        ? question
+        : substituteIdentifiers(question, placeholders, () => false)
       : undefined,
     context: {
       feature: 'export-help',

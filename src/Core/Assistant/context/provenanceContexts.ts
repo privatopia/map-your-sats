@@ -22,8 +22,6 @@ import {
 } from './tierPolicy';
 import { AssistantFactsBuilder, MAX_RELATED_IOS, MAX_SUBJECT_IOS } from './transactionFacts';
 
-const MAX_QUESTION = 1_900;
-
 /** What every workspace-based builder takes. */
 export interface AssistantWorkspaceContextInput {
   workspace: Workspace;
@@ -135,7 +133,7 @@ export function buildLabelSuggestionContext(
       ? children(input.workspace, input.txid)
       : [...(bridge?.fundingTransactionIds ?? []), ...parents(input.workspace, input.txid)];
   const relatedFacts = related(facts, input.txid, neighbours);
-  const userQuestion = facts.text(input.question, MAX_QUESTION);
+  const userQuestion = facts.text(input.question);
   return finishAssistantPacket({
     policy,
     choices,
@@ -232,7 +230,7 @@ export function buildUnknownSourceContext(
     placeholders,
     secrets,
     precision: true,
-    question: facts.text(input.question, MAX_QUESTION),
+    question: facts.text(input.question),
     context: {
       feature: 'unknown-source',
       transaction,

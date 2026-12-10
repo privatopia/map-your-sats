@@ -7,6 +7,7 @@ import {
   type AssistantRedactor,
 } from '../redaction';
 import { isRemoteTier, type AssistantTier } from '../vocabulary';
+import { BIP39_ENGLISH } from '../../Workspace/Wallets/bip39English';
 import type { Workspace } from '../../Workspace/workspace';
 import {
   API_KEYS,
@@ -77,6 +78,51 @@ interface Detector {
   pattern: RegExp;
   /** Further check of a match; the match is removed when it returns an item. */
   check?: (match: string) => AssistantNeverSentItem | undefined;
+  /** Searched only in free text the user wrote, never in enums, placeholders or ids. */
+  freeTextOnly?: boolean;
+}
+
+/**
+ * The workspace name as a whole word, in any case. A name such as "Wallet" or "Cafe" is an
+ * ordinary word or hex run, so a substring match would hit enum values like `wallet` and the
+ * letters of txids and addresses.
+ */
+const wholeWord = (value: string) =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(value)}(?![\\p{L}\\p{N}])`, 'giu');
+
+/** The shortest BIP39 mnemonic. */
+const SEED_WORDS = 12;
+const BIP39_WORDS = new Set(BIP39_ENGLISH);
+/** Letters form words; digits, punctuation and line breaks (a numbered list) separate them. */
+const WORD = /\p{L}+/gu;
+
+/**
+ * Removes every run of at least twelve consecutive BIP39 English words, whatever separates
+ * them: spaces, commas, line breaks or numbering. Returns how many runs it removed.
+ */
+function removeSeedPhrases(text: string): { text: string; count: number } {
+  const spans: [number, number][] = [];
+  let start = -1;
+  let end = -1;
+  let run = 0;
+  const close = () => {
+    if (run >= SEED_WORDS) spans.push([start, end]);
+    run = 0;
+  };
+  for (const match of text.matchAll(WORD)) {
+    if (!BIP39_WORDS.has(match[0].toLowerCase())) {
+      close();
+      continue;
+    }
+    if (run === 0) start = match.index;
+    end = match.index + match[0].length;
+    run += 1;
+  }
+  close();
+  let result = text;
+  for (const [from, to] of spans.reverse())
+    result = `${result.slice(0, from)}${ASSISTANT_REDACTED}${result.slice(to)}`;
+  return { text: result, count: spans.length };
 }
 
 /**
@@ -88,7 +134,11 @@ function detectors(tier: AssistantTier, known: readonly AssistantKnownSecret[]):
   const list: Detector[] = known
     .filter(({ value }) => value.trim().length >= MIN_KNOWN_SECRET_LENGTH)
     .sort((a, b) => b.value.length - a.value.length)
-    .map(({ item, value }) => ({ item, pattern: new RegExp(escapeRegExp(value.trim()), 'gi') }));
+    .map(({ item, value }) =>
+      item === 'workspace-name'
+        ? { item, pattern: wholeWord(value.trim()), freeTextOnly: true }
+        : { item, pattern: new RegExp(escapeRegExp(value.trim()), 'gi') },
+    );
   list.push(
     { item: 'descriptor', pattern: DESCRIPTOR },
     ...SERVICE_URLS.map((pattern) => ({ item: 'service-url' as const, pattern })),
@@ -102,9 +152,7 @@ function detectors(tier: AssistantTier, known: readonly AssistantKnownSecret[]):
       pattern: BASE58_TOKEN,
       check: (match) => {
         const kind = classifyBase58Token(match);
-        // The never-sent list has no item for on-chain identifiers, so an address left in
-        // text on a remote tier is reported under the strictest one.
-        if (kind === 'address') return remote ? 'private-material' : undefined;
+        if (kind === 'address') return remote ? 'onchain-identifier' : undefined;
         return kind;
       },
     },
@@ -116,8 +164,8 @@ function detectors(tier: AssistantTier, known: readonly AssistantKnownSecret[]):
     list.push(
       // Placeholders stand for every txid and address on remote tiers, so a remaining one is
       // a leak; a bare hex run may equally be a raw or blinding key.
-      { item: 'private-material', pattern: BECH32_ADDRESS },
-      { item: 'private-material', pattern: LONG_HEX },
+      { item: 'onchain-identifier', pattern: BECH32_ADDRESS },
+      { item: 'onchain-identifier', pattern: LONG_HEX },
     );
   return list;
 }
@@ -127,9 +175,14 @@ function redactText(
   list: readonly Detector[],
   path: string,
   findings: AssistantRedactionFinding[],
+  freeText: boolean,
 ): string {
-  let result = text;
-  for (const { item, pattern, check } of list) {
+  const seeds = removeSeedPhrases(text);
+  for (let index = 0; index < seeds.count; index += 1)
+    findings.push({ item: 'private-material', path });
+  let result = seeds.text;
+  for (const { item, pattern, check, freeTextOnly } of list) {
+    if (freeTextOnly && !freeText) continue;
     result = result.replace(pattern, (match) => {
       const found = check ? check(match) : item;
       if (!found) return match;
@@ -140,14 +193,30 @@ function redactText(
   return result;
 }
 
+export interface AssistantRedactorOptions {
+  /**
+   * Which strings are free text the user wrote, by their path of field names and indexes:
+   * returns the length the text is clipped to after redaction (`Infinity` for no limit), or
+   * undefined for a structural string such as an enum value, a placeholder or an id. Without
+   * it every string is free text and nothing is clipped.
+   */
+  freeText?: (path: readonly string[]) => number | undefined;
+}
+
+/** Clips after redaction, so a secret across the limit is removed whole, never cut in part. */
+const clip = (text: string, max: number) =>
+  text.length > max ? `${text.slice(0, max - 1)}…` : text;
+
 /**
  * The secret floor over a packet or message text. Fields named after secrets are blanked
- * whatever they hold; every string is searched for the workspace's known secrets and for the
- * shapes of keys, descriptors, URLs, file names and API keys. On remote tiers any remaining
- * txid, long hex run or address is removed as well. Pure; never throws on content.
+ * whatever they hold; every string is searched for the workspace's known secrets, seed
+ * phrases and the shapes of keys, descriptors, URLs, file names and API keys. The workspace
+ * name is searched for in free text only. On remote tiers any remaining txid, long hex run or
+ * address is removed as well. Pure; never throws on content.
  */
 export function createAssistantRedactor(
   known: readonly AssistantKnownSecret[] = [],
+  options: AssistantRedactorOptions = {},
 ): AssistantRedactor {
   return {
     redact<T>(value: T, tier: AssistantTier): AssistantRedactionResult<T> {
@@ -156,7 +225,11 @@ export function createAssistantRedactor(
       // Objects on the current path only: a cycle is cut, a shared value is visited again.
       const ancestors = new Set<object>();
       const visit = (node: unknown, path: string[]): unknown => {
-        if (typeof node === 'string') return redactText(node, list, path.join('.'), findings);
+        if (typeof node === 'string') {
+          const limit = options.freeText ? options.freeText(path) : Infinity;
+          const redacted = redactText(node, list, path.join('.'), findings, limit !== undefined);
+          return limit === undefined ? redacted : clip(redacted, limit);
+        }
         if (!node || typeof node !== 'object') return node;
         if (ancestors.has(node)) return ASSISTANT_REDACTED;
         ancestors.add(node);

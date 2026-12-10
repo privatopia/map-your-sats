@@ -8,6 +8,7 @@ import {
 } from '../../Workspace/Trades/import/mapped';
 import type { Workspace } from '../../Workspace/workspace';
 import {
+  ASSISTANT_IDENTIFIER_COLUMN_FIELDS,
   MAX_PACKET_COLUMNS,
   MAX_PACKET_KIND_VALUES,
   MAX_PACKET_ROWS,
@@ -24,11 +25,6 @@ import {
   type AssistantContextChoices,
   type AssistantProviderPrivacy,
 } from './tierPolicy';
-
-const MAX_CELL = 200;
-const MAX_QUESTION = 1_900;
-
-const clip = (text: string) => (text.length > MAX_CELL ? `${text.slice(0, MAX_CELL - 1)}…` : text);
 
 /**
  * A sample cell for a remote tier: a transaction ID or address in it becomes a marker that
@@ -66,27 +62,25 @@ export function buildImportMappingContext(
   const policy = assistantTierPolicy(input.provider);
   const choices = resolveAssistantChoices(policy, input.choices);
   const placeholders = new AssistantPlaceholders();
-  const cell = (value: string) => clip(choices.localData ? value : maskCell(value));
+  // Cells stay whole here; the packet clips them after the secret floor has run.
+  const cell = (value: string) => (choices.localData ? value : maskCell(value));
   const samples = columnSamples(input.text).slice(0, MAX_PACKET_COLUMNS);
   if (!samples.length)
     throw new AssistantContextError('empty-csv', 'The file has no header line to map.');
   const headers = samples.map(({ header }) => header);
   const mapping = input.mapping ?? suggestMapping(headers, input.text);
-  // On remote tiers a column mapped to transaction IDs or addresses shows only what it holds.
-  const marker = (header: string) =>
+  // On remote tiers a column mapped to transaction IDs, addresses or references to them is
+  // named, but none of its values is sent; the header and the mapping say what it holds.
+  const identifierHeaders = new Set<string>(
     choices.localData
-      ? undefined
-      : header === mapping.txid
-        ? '[txid]'
-        : header === mapping.address
-          ? '[address]'
-          : undefined;
+      ? []
+      : ASSISTANT_IDENTIFIER_COLUMN_FIELDS.flatMap((field) => mapping[field] ?? []),
+  );
   const columns: AssistantCsvColumn[] = samples.map(({ header, samples: values }) => ({
-    header: clip(header),
+    header,
     ...(choices.csvSamples &&
-      values.length > 0 && {
-        samples: values.slice(0, 3).map((value) => marker(header) ?? cell(value)),
-      }),
+      values.length > 0 &&
+      !identifierHeaders.has(header) && { samples: values.slice(0, 3).map(cell) }),
   }));
   const kindValues =
     choices.csvSamples && mapping.kind
@@ -101,12 +95,10 @@ export function buildImportMappingContext(
     : undefined;
   const rows = (table?.rows ?? [])
     .slice(0, MAX_PACKET_ROWS)
-    .map((row) => row.cells.slice(0, MAX_PACKET_COLUMNS).map((value) => clip(value)));
+    .map((row) => row.cells.slice(0, MAX_PACKET_COLUMNS));
   const mapped = MAPPED_COLUMN_FIELDS.flatMap(({ field }) => {
     const header = mapping[field];
-    return typeof header === 'string' && headers.includes(header)
-      ? [{ field, header: clip(header) }]
-      : [];
+    return typeof header === 'string' && headers.includes(header) ? [{ field, header }] : [];
   });
   const context: ImportMappingContext = {
     feature: 'import-mapping',
@@ -126,10 +118,9 @@ export function buildImportMappingContext(
     ],
     precision: false,
     question: question
-      ? (choices.localData
-          ? question
-          : substituteIdentifiers(question, placeholders, () => false)
-        ).slice(0, MAX_QUESTION)
+      ? choices.localData
+        ? question
+        : substituteIdentifiers(question, placeholders, () => false)
       : undefined,
     headersOnly: !choices.csvSamples && samples.some(({ samples: values }) => values.length > 0),
     context,

@@ -18,6 +18,12 @@ const base58check = createBase58check(sha256);
 const WIF = base58check.encode(Uint8Array.from([0xef, ...new Uint8Array(32).fill(7), 0x01]));
 const LEGACY_ADDRESS = base58check.encode(Uint8Array.from([0x00, ...new Uint8Array(20).fill(3)]));
 
+/** Published BIP39 test vectors (English, from the reference implementation's vectors). */
+const SEED_12 = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+const SEED_24 =
+  'letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount ' +
+  'doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless';
+
 const redactor = createAssistantRedactor([
   { item: 'api-key', value: 'provider-key-1234567890' },
   { item: 'workspace-name', value: 'Family savings' },
@@ -65,7 +71,11 @@ describe('assistant secret floor', () => {
     for (const tier of ['tee', 'cloud'] as const) {
       const result = clean(text, tier);
       expect(result.value).toBe('paid [removed] to [removed] and [removed]');
-      expect(result.findings).toHaveLength(3);
+      expect(result.findings.map((finding) => finding.item)).toEqual([
+        'onchain-identifier',
+        'onchain-identifier',
+        'onchain-identifier',
+      ]);
     }
   });
 
@@ -130,6 +140,69 @@ describe('assistant secret floor', () => {
       expect(JSON.stringify(result.value).toLowerCase()).not.toContain('5a'.repeat(32));
       expect(JSON.stringify(result.value)).not.toContain(descriptor);
       expect(JSON.stringify(result.value)).not.toContain(workspace.name);
+    }
+  });
+
+  it('removes seed phrases written plainly, numbered, on separate lines or with commas', () => {
+    const words12 = SEED_12.split(' ');
+    const words24 = SEED_24.split(' ');
+    const forms = [
+      `backup: ${SEED_12} keep safe`,
+      `seed\n${words24.map((word, index) => `${index + 1}. ${word}`).join('\n')}\nend`,
+      `Words: ${words12.map((word) => word.toUpperCase()).join(', ')}.`,
+      `${words24.map((word, index) => `${index + 1}) ${word}`).join('  ')}`,
+    ];
+    for (const tier of ['local', 'tee', 'cloud'] as const)
+      for (const text of forms) {
+        const result = clean(text, tier);
+        expect(result.value).toContain(ASSISTANT_REDACTED);
+        expect(result.findings.map((finding) => finding.item)).toContain('private-material');
+        for (const word of ['sausage', 'yellow', 'bless', 'letter', 'legal'])
+          expect(result.value.toLowerCase()).not.toContain(word);
+      }
+  });
+
+  it('keeps ordinary sentences and runs shorter than twelve words', () => {
+    const eleven = SEED_12.split(' ').slice(0, 11).join(' ');
+    for (const text of [eleven, 'Bought a coffee at the market with friends after work today.'])
+      expect(clean(text, 'local')).toEqual({ value: text, findings: [] });
+  });
+
+  it('searches for the workspace name as a whole word in free text only', () => {
+    for (const name of ['Wallet', 'Cafe']) {
+      const floor = createAssistantRedactor([{ item: 'workspace-name', value: name }], {
+        freeText: (path) => (path.at(-1) === 'label' ? Infinity : undefined),
+      });
+      const hex = `00${'cafe'.repeat(15)}00`;
+      const packet = {
+        owner: 'wallet',
+        kind: 'cafe',
+        label: `${name} money, ref ${hex}, mywallet, ${name.toUpperCase()}.`,
+      };
+      const result = floor.redact(packet, 'local');
+      expect(result.value).toEqual({
+        owner: 'wallet',
+        kind: 'cafe',
+        label: `${ASSISTANT_REDACTED} money, ref ${hex}, mywallet, ${ASSISTANT_REDACTED}.`,
+      });
+      expect(result.findings).toEqual([
+        { item: 'workspace-name', path: 'label' },
+        { item: 'workspace-name', path: 'label' },
+      ]);
+    }
+  });
+
+  it('removes a secret across the clip limit whole, then clips free text', () => {
+    const key = '5a'.repeat(32);
+    const floor = createAssistantRedactor([{ item: 'blinding-key', value: key }], {
+      freeText: (path) => (path.at(-1) === 'note' ? 42 : undefined),
+    });
+    const note = `${'x'.repeat(30)} ${key} ${'y'.repeat(30)}`;
+    for (const tier of ['local', 'tee', 'cloud'] as const) {
+      const result = floor.redact({ note }, tier);
+      expect(result.value.note).toHaveLength(42);
+      expect(result.value.note).toBe(`${'x'.repeat(30)} ${ASSISTANT_REDACTED} …`);
+      expect(result.findings).toEqual([{ item: 'blinding-key', path: 'note' }]);
     }
   });
 });

@@ -47,6 +47,38 @@ export interface AssistantBuiltContext<F extends AssistantFeature = AssistantFea
   redactions: readonly AssistantRedactionFinding[];
 }
 
+/**
+ * Free text in a packet and the length it is clipped to once the secret floor has run over
+ * the whole text. Builders pass free text in full; clipping first could cut a secret so that
+ * the floor no longer recognises the part that remains. Clipping last also keeps a text
+ * within its schema bound when a removed value is longer than what it replaced.
+ */
+const FREE_TEXT_LIMITS: Readonly<Record<string, number>> = {
+  label: 480,
+  note: 1_900,
+  tags: 100,
+  name: 190,
+  platform: 100,
+  header: 200,
+  samples: 200,
+  kindValues: 200,
+  rows: 200,
+};
+const MAX_QUESTION = 1_900;
+
+/**
+ * The clip length of a string in a packet when it is free text, by its path. Enum values,
+ * placeholders, ids and the app's own export catalogue are not free text.
+ */
+export function assistantPacketFreeText(path: readonly string[]): number | undefined {
+  if (path.length === 1 && path[0] === 'question') return MAX_QUESTION;
+  if (path[0] !== 'context' || path[1] === 'formats') return undefined;
+  const field = [...path].reverse().find((segment) => !/^\d+$/.test(segment));
+  return field !== undefined && Object.hasOwn(FREE_TEXT_LIMITS, field)
+    ? FREE_TEXT_LIMITS[field]
+    : undefined;
+}
+
 /** Every placeholder string a packet holds, in its fields or inside its text. */
 function usedPlaceholders(value: unknown, found = new Set<string>()): Set<string> {
   if (typeof value === 'string') for (const ref of placeholdersIn(value)) found.add(ref);
@@ -112,7 +144,7 @@ export function finishAssistantPacket<F extends AssistantFeature>(
     ...(input.question && { question: input.question }),
     context: input.context,
   };
-  const redactor = createAssistantRedactor(input.secrets);
+  const redactor = createAssistantRedactor(input.secrets, { freeText: assistantPacketFreeText });
   const { value, findings } = redactor.redact(draft, input.policy.tier);
   const parsed = assistantContextPacketSchema.safeParse(value);
   if (!parsed.success)

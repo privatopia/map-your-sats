@@ -5,6 +5,7 @@ import {
   buildTestWorkspace,
   TEST_WORKSPACE_SEED_PHRASE,
 } from '../../../../tests/fixtures/test-workspace';
+import { containsSeedPhrase } from '../../Workspace/Wallets/privateMaterial';
 import {
   LIQUID_TEST_BLINDING_KEY,
   liquidLightningWorkspace,
@@ -17,6 +18,7 @@ import { computeProvenance } from '../../Workspace/Provenance/provenance';
 import type { Workspace } from '../../Workspace/workspace';
 import {
   assistantContextPacketSchema,
+  roundAssistantPacketAmount,
   type AssistantExportFormat,
   type AssistantPlaceholderMap,
   type AssistantTransactionFacts,
@@ -36,13 +38,20 @@ import {
 import {
   assistantTierPolicy,
   resolveAssistantChoices,
-  roundAssistantAmount,
   type AssistantContextChoices,
 } from './tierPolicy';
 import { AssistantFactsBuilder } from './transactionFacts';
 
 const API_KEY = 'sk-test-0123456789abcdefghij';
 const SERVICE_URL = 'https://electrum.example.org:50002';
+/** Published BIP39 test vectors (English), in the format a user would keep them. */
+const SEED_12 = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+const SEED_24 =
+  'letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount ' +
+  'doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless';
+const SEED_24_NUMBERED = SEED_24.split(' ')
+  .map((word, index) => `${index + 1}. ${word}`)
+  .join('\n');
 
 type Setup = {
   name: string;
@@ -53,6 +62,11 @@ type Setup = {
 const SETUPS: Setup[] = [
   { name: 'local', provider: { tier: 'local' } },
   { name: 'tee e2ee', provider: { tier: 'tee', e2ee: 'venice-e2ee' } },
+  {
+    name: 'tee e2ee with labels',
+    provider: { tier: 'tee', e2ee: 'venice-e2ee' },
+    choices: { labels: true },
+  },
   { name: 'tee plain', provider: { tier: 'tee' } },
   { name: 'cloud', provider: { tier: 'cloud' } },
   {
@@ -87,6 +101,8 @@ function poisonedWorkspace() {
     `server ${SERVICE_URL}`,
     `file kraken-2025.csv`,
     `in ${workspace.name}`,
+    `words ${SEED_12}`,
+    `backup\n${SEED_24_NUMBERED}\ndone`,
   ].join(' | ');
   const entities = workspace.annotations.entities;
   for (const reference of Object.keys(entities))
@@ -104,13 +120,21 @@ function poisonedWorkspace() {
     LIQUID_TEST_BLINDING_KEY,
     xprv,
     master.publicExtendedKey,
-    TEST_WORKSPACE_SEED_PHRASE,
+    SEED_12,
+    'sausage',
     API_KEY,
     SERVICE_URL,
     'kraken-2025.csv',
     workspace.name,
   ];
   return { workspace, forbidden, story };
+}
+
+function* stringsOf(value: unknown): Generator<string> {
+  if (typeof value === 'string') yield value;
+  else if (Array.isArray(value)) for (const entry of value) yield* stringsOf(entry);
+  else if (value && typeof value === 'object')
+    for (const entry of Object.values(value)) yield* stringsOf(entry);
 }
 
 function errorCode(run: () => unknown): string | undefined {
@@ -158,6 +182,7 @@ function expectFloor<F extends AssistantFeature>(
   const sent = JSON.stringify(built.packet);
   const lower = sent.toLowerCase();
   for (const secret of forbidden) expect(lower).not.toContain(secret.toLowerCase());
+  for (const text of stringsOf(built.packet)) expect(containsSeedPhrase(text)).toBe(false);
   expect(assistantContextPacketSchema.safeParse(built.packet).success).toBe(true);
   expect(built.packet.tier).toBe(setup.provider.tier);
   if (setup.provider.tier === 'local') return;
@@ -341,7 +366,7 @@ describe('assistant context builders over the synthetic test workspace', () => {
     const rounded = cloud.packet.context.transaction.outputs.map((output) => output.amount);
     expect(rounded).toHaveLength(exact.length);
     rounded.forEach((amount, index) => {
-      expect(amount).toBe(roundAssistantAmount(exact[index]!));
+      expect(amount).toBe(roundAssistantPacketAmount(exact[index]!));
       expect(Math.abs(amount! - exact[index]!)).toBeLessThanOrEqual(exact[index]! * 0.05);
     });
     // Somewhere in the workspace an exact amount is not already round; the cloud never sees it.
@@ -369,14 +394,14 @@ describe('assistant context builders over the synthetic test workspace', () => {
       ];
       exactIos.forEach((io, index) => {
         if (io.amount === undefined) return;
-        expect(cloudIos[index].amount).toBe(roundAssistantAmount(io.amount));
+        expect(cloudIos[index].amount).toBe(roundAssistantPacketAmount(io.amount));
         if (cloudIos[index].amount !== io.amount) changed += 1;
       });
     }
     expect(changed).toBeGreaterThan(0);
     for (const transaction of [cloud.packet.context.transaction, ...cloud.packet.context.related])
       for (const io of [...transaction.inputs, ...transaction.outputs])
-        if (io.amount !== undefined) expect(io.amount).toBe(roundAssistantAmount(io.amount));
+        if (io.amount !== undefined) expect(io.amount).toBe(roundAssistantPacketAmount(io.amount));
     expect(local.packet.context.transaction.txid).toBe(txid);
     expect(cloud.packet.context.transaction.txid).toBeUndefined();
   });
@@ -404,6 +429,120 @@ describe('assistant context builders over the synthetic test workspace', () => {
       ),
     ).toBe('no-open-question');
   });
+});
+
+describe('assistant context builders with ordinary-word workspace names', () => {
+  const { workspace: poisoned, story } = poisonedWorkspace();
+  const provenance = computeProvenance(poisoned);
+  const questions = provenanceAttention(provenance).questions;
+  const subject = story.unlabeledInflow;
+  // A name that is also a schema value, one made of hex letters, and the first four hex
+  // digits of the subject's own txid.
+  const names = ['Wallet', 'Cafe', 'Kind', subject.slice(0, 4)];
+
+  for (const name of names)
+    it(`keeps enum values, ids and txids intact for a workspace named ${name}`, () => {
+      const workspace: Workspace = structuredClone(poisoned);
+      workspace.name = name;
+      const reference = `tx:${subject}`;
+      workspace.annotations.entities[reference] = {
+        ...workspace.annotations.entities[reference],
+        label: `Paid from ${name} savings`,
+        note: `Bought at the ${name.toUpperCase()}`,
+        icon: '',
+        bookmarked: false,
+      };
+      for (const setup of SETUPS) {
+        const choices = { ...setup.choices, labels: true };
+        for (const txid of questions)
+          for (const labelQuestion of openLabelQuestions(provenance, txid)) {
+            const built = buildLabelSuggestionContext({
+              workspace,
+              provenance,
+              txid,
+              labelQuestion,
+              provider: setup.provider,
+              choices,
+            });
+            expect(built.packet.context.question).toBe(labelQuestion);
+          }
+        const built = buildUnknownSourceContext({
+          workspace,
+          provenance,
+          txid: subject,
+          provider: setup.provider,
+          choices,
+        });
+        const { transaction } = built.packet.context;
+        expect([...transaction.inputs, ...transaction.outputs].map((io) => io.owner)).toContain(
+          'wallet',
+        );
+        expect(transaction.label).toBe(`Paid from ${ASSISTANT_REDACTED} savings`);
+        expect(transaction.note).toBe(`Bought at the ${ASSISTANT_REDACTED}`);
+        if (setup.provider.tier === 'local') {
+          expect(transaction.txid).toBe(subject);
+          for (const io of [...transaction.inputs, ...transaction.outputs])
+            if (io.address) expect(built.placeholders.get(io.addressRef!)?.value).toBe(io.address);
+        }
+        const csv = ['Datum,Vorgang,Menge,Notiz', `2025-01-02,Kauf,0.01,${name} fund`].join('\n');
+        const mapping = buildImportMappingContext({
+          text: csv,
+          provider: setup.provider,
+          choices: { csvSamples: true },
+          workspace,
+        });
+        expect(mapping.packet.context.mapped.map((entry) => entry.field)).toEqual(
+          expect.arrayContaining(['date', 'kind', 'btc', 'note']),
+        );
+        expect(
+          mapping.packet.context.columns.find((column) => column.header === 'Notiz')?.samples,
+        ).toEqual([`${ASSISTANT_REDACTED} fund`]);
+      }
+    });
+});
+
+describe('assistant context builders with secrets across the clip limit', () => {
+  const { workspace: poisoned, story } = poisonedWorkspace();
+  const provenance = computeProvenance(poisoned);
+  const subject = story.unlabeledInflow;
+  const foreignHex = '3c'.repeat(32);
+  const workspace: Workspace = structuredClone(poisoned);
+  const reference = `tx:${subject}`;
+  workspace.annotations.entities[reference] = {
+    ...workspace.annotations.entities[reference],
+    // The note is clipped at 1,900 characters and the label at 480: both secrets start
+    // shortly before the limit, so clipping first would leave a long piece of each.
+    note: `${'n'.repeat(1_880)} ${LIQUID_TEST_BLINDING_KEY} ${'m'.repeat(2_000)}`,
+    label: `${'k'.repeat(440)} ${foreignHex} after`,
+    icon: '',
+    bookmarked: false,
+  };
+  /** Every 16-character piece of `secret`. */
+  const pieces = (secret: string) =>
+    Array.from({ length: secret.length - 15 }, (_, index) =>
+      secret.slice(index, index + 16).toLowerCase(),
+    );
+
+  for (const setup of SETUPS)
+    it(`removes a secret whole before clipping: ${setup.name}`, () => {
+      const built = buildUnknownSourceContext({
+        workspace,
+        provenance,
+        txid: subject,
+        provider: setup.provider,
+        choices: { ...setup.choices, labels: true },
+      });
+      const { transaction } = built.packet.context;
+      const sent = JSON.stringify(built.packet).toLowerCase();
+      for (const piece of pieces(LIQUID_TEST_BLINDING_KEY)) expect(sent).not.toContain(piece);
+      expect(transaction.note).toBe(`${'n'.repeat(1_880)} ${ASSISTANT_REDACTED} ${'m'.repeat(8)}…`);
+      expect(transaction.note!.length).toBe(1_900);
+      expect(transaction.label!.length).toBeLessThanOrEqual(480);
+      expect(built.redactions.map((finding) => finding.item)).toContain('blinding-key');
+      if (setup.provider.tier === 'local') return;
+      for (const piece of pieces(foreignHex)) expect(sent).not.toContain(piece);
+      expect(transaction.label).toBe(`${'k'.repeat(440)} ${ASSISTANT_REDACTED} after`);
+    });
 });
 
 describe('assistant transaction facts on Liquid', () => {
@@ -468,13 +607,19 @@ describe('assistant import mapping context', () => {
     expect(teeText).not.toContain(TXID);
     expect(teeText).not.toContain(ADDRESS);
     expect(teeText).not.toContain('https://example.org');
-    const txidColumn = tee.packet.context.columns.find(
-      (column) => column.header === 'Blockchain TXID',
+    // Columns mapped to txids or addresses are named, but none of their values leaves.
+    const column = (header: string) =>
+      tee.packet.context.columns.find((entry) => entry.header === header);
+    expect(tee.packet.context.mapped).toEqual(
+      expect.arrayContaining([
+        { field: 'txid', header: 'Blockchain TXID' },
+        { field: 'address', header: 'Zieladresse' },
+      ]),
     );
-    expect(txidColumn?.samples?.[0]).toBe('[txid]');
-    expect(
-      tee.packet.context.columns.find((column) => column.header === 'Zieladresse')?.samples?.[0],
-    ).toBe('[address]');
+    expect(column('Blockchain TXID')).toEqual({ header: 'Blockchain TXID' });
+    expect(column('Zieladresse')).toEqual({ header: 'Zieladresse' });
+    expect(column('Vorgang')?.samples).toEqual(['Kauf', 'Auszahlung', 'Zinsen']);
+    expect(column('Notiz')?.samples?.[0]).toBe('first');
     expect(tee.notices).toContain('content-redacted');
 
     const cloud = buildImportMappingContext({ text: csv, provider: { tier: 'cloud' } });
@@ -490,6 +635,9 @@ describe('assistant import mapping context', () => {
     });
     expect(optedIn.packet.context.rows).toBeUndefined();
     expect(JSON.stringify(optedIn.packet)).not.toContain(TXID);
+    expect(
+      optedIn.packet.context.columns.find((entry) => entry.header === 'Blockchain TXID')?.samples,
+    ).toBeUndefined();
     expect(optedIn.categories).toContain('csv-samples');
   });
 

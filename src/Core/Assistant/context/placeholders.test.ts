@@ -7,12 +7,7 @@ import {
   restoreAssistantPlaceholders,
   substituteIdentifiers,
 } from './placeholders';
-import {
-  assistantTierPolicy,
-  formatAssistantTime,
-  resolveAssistantChoices,
-  roundAssistantAmount,
-} from './tierPolicy';
+import { assistantTierPolicy, formatAssistantTime, resolveAssistantChoices } from './tierPolicy';
 
 const TX_A = 'aa'.repeat(32);
 const TX_B = 'bb'.repeat(32);
@@ -68,20 +63,27 @@ describe('assistant placeholders', () => {
 });
 
 describe('assistant tier table', () => {
-  it('sends exact values with labels locally and to end-to-end encrypted enclaves', () => {
+  it('sends exact values locally and to end-to-end encrypted enclaves', () => {
     for (const provider of [
       { tier: 'local' as const },
       { tier: 'tee' as const, e2ee: 'venice-e2ee' as const },
     ]) {
       const choices = resolveAssistantChoices(assistantTierPolicy(provider));
       expect(choices).toMatchObject({
-        labels: true,
         precision: { amounts: 'exact', times: 'exact' },
         csvSamples: true,
       });
       expect(choices.localData).toBe(provider.tier === 'local');
       expect(choices.csvRows).toBe(provider.tier === 'local');
     }
+  });
+
+  it('sends labels by default only locally; an end-to-end encrypted enclave gets them on request', () => {
+    expect(resolveAssistantChoices(assistantTierPolicy({ tier: 'local' })).labels).toBe(true);
+    const tee = assistantTierPolicy({ tier: 'tee', e2ee: 'venice-e2ee' });
+    expect(tee.labels).toBe('opt-in');
+    expect(resolveAssistantChoices(tee).labels).toBe(false);
+    expect(resolveAssistantChoices(tee, { labels: true }).labels).toBe(true);
   });
 
   it('treats the cloud and enclaves without end-to-end encryption alike', () => {
@@ -117,11 +119,7 @@ describe('assistant tier table', () => {
     expect(assistantTierPolicy({ tier: 'cloud' }).mayRememberConsent).toBe(false);
   });
 
-  it('rounds amounts to two significant digits and times to a day or month', () => {
-    expect(roundAssistantAmount(0)).toBe(0);
-    expect(roundAssistantAmount(57)).toBe(57);
-    expect(roundAssistantAmount(123_456)).toBe(120_000);
-    expect(roundAssistantAmount(1_550_000)).toBe(1_600_000);
+  it('rounds times to a day or month', () => {
     const seconds = Date.UTC(2026, 2, 14, 10, 5, 9) / 1000;
     expect(formatAssistantTime(seconds, 'exact')).toBe('2026-03-14T10:05:09Z');
     expect(formatAssistantTime(seconds, 'day')).toBe('2026-03-14');
