@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { containsPrivateMaterial, containsSeedPhrase } from './privateMaterial';
+import { base58check } from '@scure/base';
+import { sha256 } from '@noble/hashes/sha2.js';
+import {
+  assertLiquidImportHasOnlyBlindingKey,
+  containsPrivateMaterial,
+  containsSeedPhrase,
+  LiquidImportSecretError,
+  MAX_LIQUID_IMPORT_TEXT,
+} from './privateMaterial';
 
 // Mnemonics from the BIP39 English test vectors (trezor/python-mnemonic vectors.json).
 const vectors = [
@@ -97,5 +105,56 @@ describe('seed phrase detection', () => {
     expect(containsSeedPhrase(vectors[4].split(' ').slice(1).join(' '))).toBe(false);
     expect(containsSeedPhrase(vectors[4].replace('kick', 'kicks'))).toBe(false);
     expect(containsSeedPhrase(vectors[4].replace('kick', 'kick the'))).toBe(false);
+  });
+});
+
+describe('Liquid import accepts only the SLIP-77 master blinding key', () => {
+  // BIP32 test vector 1 keys and WIF encodings of a made-up private key.
+  const xpub =
+    'xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8';
+  const xprv =
+    'xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi';
+  const wifCodec = base58check(sha256);
+  const secret = new Uint8Array(32).fill(1);
+  const wifs = [
+    wifCodec.encode(Uint8Array.from([0x80, ...secret])),
+    wifCodec.encode(Uint8Array.from([0x80, ...secret, 0x01])),
+    wifCodec.encode(Uint8Array.from([0xef, ...secret, 0x01])),
+  ];
+  const blindingKey = '5a'.repeat(32);
+  const descriptor = `ct(slip77(${blindingKey}),elwpkh([5abf90c6/84h/1776h/0h]${xpub}/<0;1>/*))`;
+  const reject = (text: string) => {
+    try {
+      assertLiquidImportHasOnlyBlindingKey(text);
+    } catch (error) {
+      expect(error).toBeInstanceOf(LiquidImportSecretError);
+      expect((error as Error).message).not.toContain(blindingKey);
+      expect((error as Error).message).not.toContain(xprv.slice(4, 30));
+      return (error as LiquidImportSecretError).code;
+    }
+    return undefined;
+  };
+
+  it('lets a CT descriptor with its blinding key through', () => {
+    expect(reject(descriptor)).toBeUndefined();
+    expect(
+      reject(`  ${descriptor.replace(blindingKey, blindingKey.toUpperCase())}#abcdefgh\n`),
+    ).toBe(undefined);
+  });
+
+  it('rejects every other secret, alone or inside the descriptor text', () => {
+    expect(reject(vectors[0])).toBe('seed');
+    expect(reject(`${descriptor}\n${vectors[4]}`)).toBe('seed');
+    expect(reject(xprv)).toBe('extended-private-key');
+    expect(reject(descriptor.replace(xpub, xprv))).toBe('extended-private-key');
+    expect(reject(descriptor.replace(xpub, `tprv${xprv.slice(4)}`))).toBe('extended-private-key');
+    for (const wif of wifs) {
+      expect(reject(wif)).toBe('wif');
+      expect(reject(descriptor.replace(`[5abf90c6/84h/1776h/0h]${xpub}/<0;1>/*`, wif))).toBe('wif');
+    }
+    expect(reject(blindingKey)).toBe('raw-hex-key');
+    expect(reject(`ct(${blindingKey},elwpkh(${xpub}/<0;1>/*))`)).toBe('raw-hex-key');
+    expect(reject(`${descriptor} ${'7c'.repeat(32)}`)).toBe('raw-hex-key');
+    expect(reject('x'.repeat(MAX_LIQUID_IMPORT_TEXT + 1))).toBe('too-long');
   });
 });

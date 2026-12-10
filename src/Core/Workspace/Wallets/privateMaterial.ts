@@ -48,15 +48,66 @@ export function containsRawHexKey(text: string): boolean {
   return RAW_HEX_KEY.test(text);
 }
 
+export type PrivateMaterialKind = 'extended-private-key' | 'wif' | 'seed' | 'raw-hex-key';
+
+/**
+ * The first kind of private material in `text`: an extended private key, a WIF key, a seed
+ * phrase or, unless `rawHex` is false, a 64-character hex key. Searches anywhere, not only whole
+ * fields.
+ */
+export function findPrivateMaterial(
+  text: string,
+  options: { rawHex?: boolean } = {},
+): PrivateMaterialKind | undefined {
+  if (EXTENDED_PRIVATE_KEY.test(text)) return 'extended-private-key';
+  if ([...text.matchAll(WIF_CANDIDATE)].some((match) => isWif(match[0]))) return 'wif';
+  if (containsSeedPhrase(text)) return 'seed';
+  if (options.rawHex !== false && containsRawHexKey(text)) return 'raw-hex-key';
+  return undefined;
+}
+
 /**
  * True when `text` holds an extended private key, a WIF key, a seed phrase or, unless
  * `rawHex` is false, a 64-character hex key. Searches anywhere, not only whole fields.
  */
 export function containsPrivateMaterial(text: string, options: { rawHex?: boolean } = {}): boolean {
-  return (
-    EXTENDED_PRIVATE_KEY.test(text) ||
-    [...text.matchAll(WIF_CANDIDATE)].some((match) => isWif(match[0])) ||
-    containsSeedPhrase(text) ||
-    (options.rawHex !== false && containsRawHexKey(text))
-  );
+  return findPrivateMaterial(text, options) !== undefined;
+}
+
+/** Longest text the Liquid import inspects; a CT descriptor is far shorter. */
+export const MAX_LIQUID_IMPORT_TEXT = 10_000;
+
+const LIQUID_IMPORT_MESSAGES: Record<PrivateMaterialKind | 'too-long', string> = {
+  'extended-private-key':
+    'The Liquid wallet was not added: the text contains an extended private key. Import the watch-only CT descriptor instead.',
+  wif: 'The Liquid wallet was not added: the text contains a private key. Import the watch-only CT descriptor instead.',
+  seed: 'The Liquid wallet was not added: the text contains a recovery phrase. Import the watch-only CT descriptor instead.',
+  'raw-hex-key':
+    'The Liquid wallet was not added: the text contains a bare key. Only a SLIP-77 master blinding key inside a CT descriptor is accepted.',
+  'too-long': 'The Liquid wallet was not added: the text is too long for a CT descriptor.',
+};
+
+/** Rejection of Liquid import text that holds a secret other than the master blinding key.
+ * The message never repeats any part of the input. */
+export class LiquidImportSecretError extends Error {
+  constructor(readonly code: PrivateMaterialKind | 'too-long') {
+    super(LIQUID_IMPORT_MESSAGES[code]);
+    this.name = 'LiquidImportSecretError';
+  }
+}
+
+/** The one secret a Liquid import may hold, in its one accepted place. */
+const SLIP77_BLINDING_KEY = /slip77\([0-9a-fA-F]{64}\)/g;
+
+/**
+ * Liquid wallet import accepts exactly one secret: the SLIP-77 master blinding key inside
+ * `slip77(...)` of a CT descriptor. Any other secret anywhere in the text rejects the whole
+ * text: seed phrases, extended private keys, WIF keys and bare 64-character hex keys (including
+ * a blinding key outside `slip77(...)`). Runs before the text is parsed as a descriptor.
+ */
+export function assertLiquidImportHasOnlyBlindingKey(text: string): void {
+  if (typeof text !== 'string' || text.length > MAX_LIQUID_IMPORT_TEXT)
+    throw new LiquidImportSecretError('too-long');
+  const kind = findPrivateMaterial(text.replace(SLIP77_BLINDING_KEY, 'slip77()'));
+  if (kind) throw new LiquidImportSecretError(kind);
 }
