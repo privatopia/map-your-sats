@@ -11,8 +11,8 @@ export const liquidTranslations: Record<string, string> = {
   'Liquid support is not installed yet.': 'Liquid-Unterstützung ist noch nicht installiert.',
   'Liquid support could not be loaded. Reload the page to try again.':
     'Die Liquid-Unterstützung konnte nicht geladen werden. Lade die Seite neu, um es noch einmal zu versuchen.',
-  'The descriptor holds the wallet’s blinding key, which reveals amounts but cannot spend. It stays in this browser and in the encrypted workspace, and is never sent to the server or written to an export. Seeds and spending keys are refused.':
-    'Der Deskriptor enthält den Blinding Key der Wallet. Er macht Beträge sichtbar, kann aber nichts ausgeben. Er bleibt in diesem Browser und im verschlüsselten Workspace und wird nie an den Server geschickt oder in einen Export geschrieben. Seeds und Ausgabeschlüssel werden abgelehnt.',
+  'The descriptor holds the wallet’s blinding key, which reveals amounts but cannot spend. It stays in this browser and in the encrypted workspace, and is never sent to the server or written to an export. Recognised spending keys are refused.':
+    'Der Deskriptor enthält den Blinding Key der Wallet. Er macht Beträge sichtbar, kann aber nichts ausgeben. Er bleibt in diesem Browser und im verschlüsselten Workspace und wird nie an den Server geschickt oder in einen Export geschrieben. Erkannte Ausgabeschlüssel werden abgelehnt.',
   'This server has no Liquid network for this workspace. The wallet is scanned once one is set up.':
     'Dieser Server bietet kein Liquid-Netzwerk für diesen Workspace. Die Wallet wird gescannt, sobald eines eingerichtet ist.',
   'The server’s Liquid network could not be checked. The wallet is scanned later.':
