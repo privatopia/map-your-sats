@@ -1,3 +1,4 @@
+import { ProvenanceAmount } from './ProvenanceAmount';
 import {
   useId,
   useLayoutEffect,
@@ -36,6 +37,7 @@ import { CounterpartyPicker } from '../WalletCounterparties';
 import { PROVENANCE_CLASS_COLORS } from '../../../../Controls/Display/provenanceStatus';
 import {
   counterpartyName,
+  paidSats,
   sourceNames,
   transactionDate,
   walletNames,
@@ -541,6 +543,8 @@ function OutflowRow({
   const destinations = (transaction?.externalOutputs ?? []).filter((output) =>
     row.outputIds.includes(output.outputId),
   );
+  // A confidential Liquid output hides its amount; the row then shows no misleading total.
+  const paid = paidSats(destinations);
   const recipients = (transaction?.recipientIds ?? []).map((id) => counterpartyName(workspace, id));
   const funded = sourceNames(result, transaction?.senderSourceIds ?? []);
   const reveal = usePrivate();
@@ -562,7 +566,7 @@ function OutflowRow({
     >
       <div className="provenance-row-summary">
         <span className="provenance-date">{transactionDate(workspace, row.transactionId)}</span>
-        <Amount value={row.valueSats} as="strong" />
+        <ProvenanceAmount value={paid === undefined ? undefined : row.valueSats} as="strong" />
         <span className="muted">
           From <Private>{walletNames(workspace, row.walletIds)}</Private>
         </span>
@@ -613,9 +617,7 @@ function OutflowRow({
           workspace={workspace}
           txid={row.transactionId}
           direction="received"
-          referenceSats={(transaction?.externalOutputs ?? [])
-            .filter((output) => output.payable)
-            .reduce((sum, output) => sum + output.valueSats, 0)}
+          referenceSats={paidSats(transaction?.externalOutputs ?? [])}
           disabled={!editing.active || editing.busy}
           onChange={editing.onChange}
         />
@@ -631,7 +633,13 @@ const DESTINATIONS_SHOWN = 3;
 function Destinations({
   outputs,
 }: {
-  outputs: readonly { outputId: string; address?: string; vout: number; valueSats: number }[];
+  outputs: readonly {
+    outputId: string;
+    address?: string;
+    vout: number;
+    valueSats: number;
+    valueUnknown?: true;
+  }[];
 }) {
   const [all, setAll] = useState(false);
   const reveal = usePrivate();
@@ -643,7 +651,7 @@ function Destinations({
           <code title={reveal(output.address ?? output.outputId)}>
             {output.address ? <Private>{short(output.address)}</Private> : `Output ${output.vout}`}
           </code>
-          <Amount value={output.valueSats} as="small" />
+          <ProvenanceAmount value={output.valueUnknown ? undefined : output.valueSats} as="small" />
         </span>
       ))}
       {outputs.length > DESTINATIONS_SHOWN && (
@@ -855,7 +863,11 @@ export function BridgedList({
                         disabled={!editing.active || editing.busy}
                         onClick={() => {
                           editing.onChange((current) =>
-                            unlinkInflow(current, bridge.transactionId),
+                            unlinkInflow(
+                              current,
+                              bridge.transactionId,
+                              transaction?.chain ?? 'bitcoin',
+                            ),
                           );
                           editing.onNotice('Link removed.');
                         }}

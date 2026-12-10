@@ -968,3 +968,9 @@
 .black-box-templates button:hover {
   background: var(--color-hover);
 }
+.provenance-pegins {
+  margin-bottom: 12px;
+}
+.provenance-pegins > p {
+  margin: 0 0 4px;
+}

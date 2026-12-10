@@ -5,6 +5,7 @@ import {
   BRIDGE_PROVIDER_NAMES,
   BRIDGE_PROVIDERS,
   linkInflowToOutflows,
+  type BridgeChain,
   type BridgeProvider,
 } from '../../../../../Core/Workspace/Annotations/bridges';
 import { rankLinkCandidates } from '../../../../../Core/Workspace/Provenance/bridgeCandidates';
@@ -12,6 +13,7 @@ import { AnchoredPopover } from '../../../../Controls/AnchoredPopover';
 import { Amount } from '../../../../Controls/Display/Amount';
 import { Private } from '../../../../Controls/Display/Private';
 import { usePrivate } from '../../../../privacyMode';
+import { useTranslation } from '../../../../i18n';
 import {
   counterpartyName,
   sourceNames,
@@ -80,23 +82,43 @@ function LinkPicker({
   onDone: () => void;
 }) {
   const { workspace, result } = editing;
+  const t = useTranslation();
   const reveal = usePrivate();
   const transactions = workspace.chainData.transactions;
+  const liquidTransactions = workspace.chainData.liquid?.transactions;
   const candidates = useMemo(
-    () => rankLinkCandidates(result, transactions, transactionId),
-    [result, transactions, transactionId],
+    () => rankLinkCandidates(result, transactions, transactionId, undefined, liquidTransactions),
+    [result, transactions, transactionId, liquidTransactions],
   );
-  const [selected, setSelected] = useState<string[]>([]);
-  const [provider, setProvider] = useState<BridgeProvider>('boltz');
+  const inflowChain: BridgeChain = result.transactions.get(transactionId)?.chain ?? 'bitcoin';
+  // A peg-in that claims a Bitcoin output on chain is offered checked; the user still confirms.
+  const exact = candidates.filter((candidate) => candidate.match === 'exact');
+  const [selected, setSelected] = useState<string[]>(() =>
+    exact.map((candidate) => candidate.outputId),
+  );
+  const [provider, setProvider] = useState<BridgeProvider>(() =>
+    exact.length || candidates.some((candidate) => (candidate.chain ?? 'bitcoin') !== inflowChain)
+      ? 'peg'
+      : 'boltz',
+  );
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
+  const chainOf = (outputId: string): BridgeChain =>
+    candidates.find((candidate) => candidate.outputId === outputId)?.chain ?? 'bitcoin';
   const confirm = () => {
+    const chains = new Set(selected.map(chainOf));
+    if (chains.size > 1) {
+      setError(t('Choose outflows on one chain: Bitcoin or Liquid.'));
+      return;
+    }
     const change = {
       id: crypto.randomUUID(),
       inflowTransactionId: transactionId,
       outflowOutputIds: selected,
       provider,
       note,
+      outflowChain: [...chains][0] ?? 'bitcoin',
+      inflowChain,
     };
     try {
       linkInflowToOutflows(workspace, change);
@@ -156,10 +178,21 @@ function LinkPicker({
                     {candidate.secondsBefore !== undefined &&
                       ` · ${hours(candidate.secondsBefore)} before`}
                   </span>
+                  {candidate.match === 'exact' && (
+                    <span
+                      className="provenance-badge"
+                      title={t('The peg-in claims this output on chain.')}
+                    >
+                      {t('Exact')}
+                    </span>
+                  )}
                   {candidate.match === 'near' && (
                     <span className="provenance-badge" title="Outside the usual 0.1 to 1% fee">
                       Near
                     </span>
+                  )}
+                  {candidate.chain === 'liquid' && (
+                    <span className="provenance-badge">{t('Liquid')}</span>
                   )}
                   {candidate.linked && <span className="provenance-badge">Linked</span>}
                 </span>
