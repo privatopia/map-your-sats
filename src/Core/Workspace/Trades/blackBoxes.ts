@@ -8,6 +8,8 @@ import {
   type BlackBoxKind,
 } from '../Counterparties/ownAccounts';
 import { counterpartyClass } from '../Counterparties/rampProfiles';
+import { lightningLedger, lightningSteps } from '../Lightning/ledger';
+import type { LightningEntry, LightningEntryKind } from '../Lightning/lightningRecords';
 import {
   provenanceStatus,
   transactionProvenanceStatus,
@@ -24,8 +26,9 @@ import type { VenueAccount } from './tradeRecords';
  * Lightning, Liquid, ecash and other custodial wallets). Each is an `own-account` counterparty,
  * optionally with a venue account in Trades. Only what crosses the chain is seen: deposits
  * from the wallets, withdrawals into them, swaps and pegs linked through the account, and
- * trades booked on its venue account. Balances the user read in the account explain the rest
- * as spent or received inside. Pure: derived from the workspace, the ledger and provenance.
+ * trades booked on its venue account. An imported Lightning ledger places what happened
+ * inside; without one, balances the user read in the account explain the rest as spent or
+ * received inside. Pure: derived from the workspace, the trade ledger and provenance.
  */
 
 export type AccountMovementKind =
@@ -40,8 +43,10 @@ export type AccountMovementKind =
   | 'received-inside';
 
 export interface AccountMovement {
-  /** Trade ID, `tx:<txid>` for an on-chain movement no trade describes, or `check:<date>`
-   * for what a recorded balance says happened inside. */
+  /** Trade ID, `tx:<txid>` for an on-chain movement no trade describes, `check:<date>`
+   * for what a recorded balance says happened inside, `lightning:<entry ID>` for a Lightning
+   * ledger entry, or `lightning-tx:<txid>` for what the ledger adds to an on-chain movement
+   * (such as a swap fee). */
   id: string;
   kind: AccountMovementKind;
   /** Milliseconds since the epoch; absent for an unconfirmed or unplaced transaction. */
@@ -57,6 +62,9 @@ export interface AccountMovement {
   provider?: BridgeProvider;
   /** The recorded balance an inside movement comes from. */
   checkDate?: string;
+  /** The Lightning ledger entries an inside movement comes from. */
+  lightningEntryIds?: string[];
+  lightningKind?: LightningEntryKind;
 }
 
 export interface BalanceCheckResult {
@@ -71,6 +79,12 @@ export interface BalanceCheckResult {
   receivedInsideSats: number;
   /** After this balance, more left the account than it and later deposits explain. */
   overdrawnAfter: boolean;
+  /** A Lightning ledger covers the day, so the ledger places the movements inside and this
+   * balance only checks them. */
+  ledgerCovered?: boolean;
+  /** Recorded less derived, when a ledger covers the day and they differ by more than
+   * rounding. Nothing is invented to close the gap. */
+  mismatchSats?: number;
 }
 
 export type BlackBoxIssue =
@@ -80,7 +94,8 @@ export type BlackBoxIssue =
   | 'unknown-amounts'
   /** A link through the account names a payment that is not loaded. */
   | 'unloaded-link'
-  /** A recorded balance is followed by more withdrawals than it covers. */
+  /** A recorded balance is followed by more withdrawals than it covers, or disagrees with
+   * the Lightning ledger covering its day. */
   | 'inconsistent-balance';
 
 export interface BlackBox {
@@ -92,7 +107,8 @@ export interface BlackBox {
   kind: BlackBoxKind;
   /** The user chose the kind; otherwise it is derived from the name. */
   kindChosen: boolean;
-  /** Every movement in time order, with inside movements from recorded balances. */
+  /** Every movement in time order, with inside movements from the Lightning ledger and
+   * recorded balances. */
   movements: AccountMovement[];
   /** Balance after each placed movement, for a chart. */
   series: { time: number; balanceSats: number }[];
@@ -112,7 +128,8 @@ export interface BlackBox {
   netSats: number;
   spentInsideSats: number;
   receivedInsideSats: number;
-  /** Current balance: the latest recorded balance plus what moved after it. */
+  /** Current balance: the latest recorded balance plus what moved after it. A balance on a
+   * day the Lightning ledger covers only checks, so there the ledger's balance carries on. */
   balanceSats: number;
   checks: BalanceCheckResult[];
   /** Class of what comes out: the venue's own class combined with every deposit's. */
@@ -125,13 +142,18 @@ export interface BlackBox {
   incomplete: boolean;
 }
 
-type BoxWorkspace = Pick<Workspace, 'annotations' | 'counterparties' | 'trades' | 'chainData'>;
+type BoxWorkspace = Pick<Workspace, 'annotations' | 'counterparties' | 'trades' | 'chainData'> &
+  Partial<Pick<Workspace, 'lightning'>>;
+
+/** A recorded balance read in the app may differ from the msat ledger by rounding. */
+const LEDGER_ROUNDING_SATS = 1;
 
 const blockTime = (workspace: BoxWorkspace, txid: string) => {
   const time = workspace.chainData.transactions[txid]?.status?.blocktime;
   return time === undefined ? undefined : time * 1000;
 };
 const endOfDay = (date: string) => Date.parse(`${date}T23:59:59.999Z`);
+const startOfDay = (date: string) => Date.parse(`${date}T00:00:00.000Z`);
 const byTime = (a: AccountMovement, b: AccountMovement) =>
   (a.time ?? Number.POSITIVE_INFINITY) - (b.time ?? Number.POSITIVE_INFINITY) ||
   a.id.localeCompare(b.id);
@@ -235,13 +257,86 @@ function chainAndTradeMovements(
   };
 }
 
+interface LedgerCoverage {
+  from: number;
+  until: number;
+}
+
+/**
+ * Inside movements from a Lightning ledger. An entry naming an on-chain transaction that
+ * already moves the account is that movement: only what the ledger shows beyond it (a swap or
+ * closing fee, for instance) is added inside. Every other entry is inside, including a channel
+ * open or swap whose transaction is not assigned yet; assigning it turns that entry into the
+ * on-chain movement without changing the balance.
+ */
+function ledgerMovements(
+  entries: readonly LightningEntry[],
+  chain: readonly AccountMovement[],
+): { movements: AccountMovement[]; coverage?: LedgerCoverage } {
+  const steps = lightningSteps(entries);
+  if (!steps.length) return { movements: [] };
+  const crossed = new Map<string, number>();
+  for (const entry of chain)
+    if (entry.txid) crossed.set(entry.txid, (crossed.get(entry.txid) ?? 0) + entry.sats);
+  const inside = (
+    id: string,
+    time: number,
+    sats: number,
+    feeSats: number,
+    entryIds: string[],
+    kind: LightningEntryKind,
+  ): AccountMovement => ({
+    id,
+    kind: sats < 0 ? 'spent-inside' : 'received-inside',
+    time,
+    sats,
+    ...(feeSats > 0 && sats < 0 ? { feeSats: Math.min(feeSats, -sats) } : {}),
+    lightningEntryIds: entryIds,
+    lightningKind: kind,
+  });
+  const movements: AccountMovement[] = [];
+  const matched = new Map<
+    string,
+    { time: number; sats: number; feeSats: number; entryIds: string[]; kind: LightningEntryKind }
+  >();
+  for (const { entry, time, sats, feeSats } of steps) {
+    if (entry.txid && crossed.has(entry.txid)) {
+      const group = matched.get(entry.txid);
+      if (group) {
+        group.time = time;
+        group.sats += sats;
+        group.feeSats += feeSats;
+        group.entryIds.push(entry.id);
+      } else
+        matched.set(entry.txid, { time, sats, feeSats, entryIds: [entry.id], kind: entry.kind });
+      continue;
+    }
+    if (sats)
+      movements.push(inside(`lightning:${entry.id}`, time, sats, feeSats, [entry.id], entry.kind));
+  }
+  for (const [txid, group] of matched) {
+    const rest = group.sats - crossed.get(txid)!;
+    if (rest)
+      movements.push(
+        inside(`lightning-tx:${txid}`, group.time, rest, group.feeSats, group.entryIds, group.kind),
+      );
+  }
+  return { movements, coverage: { from: steps[0].time, until: steps.at(-1)!.time } };
+}
+
 /**
  * Apply recorded balances. Between two recorded balances the movements run from the first;
  * the difference to the second happened inside. A receipt inside is placed at the start of its
  * stretch and a payment inside at its end, the order that keeps the balance from going below
  * zero; when it still does, more left than the records explain and the stretch is flagged.
+ * Where a Lightning ledger covers a recorded day, the ledger has placed the inside movements:
+ * the balance only checks them and a difference is reported, not filled in.
  */
-function reconcile(movements: AccountMovement[], checks: readonly BalanceCheck[]) {
+function reconcile(
+  movements: AccountMovement[],
+  checks: readonly BalanceCheck[],
+  coverage?: LedgerCoverage,
+) {
   const placed = movements.filter((entry) => entry.time !== undefined).sort(byTime);
   const unplaced = movements.filter((entry) => entry.time === undefined).sort(byTime);
   const sorted = [...checks].sort((a, b) => a.date.localeCompare(b.date));
@@ -259,7 +354,10 @@ function reconcile(movements: AccountMovement[], checks: readonly BalanceCheck[]
     while (index < placed.length && placed[index].time! <= until) members.push(placed[index++]);
     if (!check) members.push(...unplaced);
     const derived = members.reduce((sum, entry) => sum + entry.sats, start);
-    const difference = check ? check.sats - derived : 0;
+    const covered =
+      !!check && !!coverage && until >= coverage.from && startOfDay(check.date) <= coverage.until;
+    const difference = check && !covered ? check.sats - derived : 0;
+    const mismatch = check && covered ? check.sats - derived : 0;
     let balance = start;
     if (difference > 0) {
       // Received inside: at the start of the stretch.
@@ -305,8 +403,10 @@ function reconcile(movements: AccountMovement[], checks: readonly BalanceCheck[]
         spentInsideSats: Math.max(0, -difference),
         receivedInsideSats: Math.max(0, difference),
         overdrawnAfter: false,
+        ...(covered ? { ledgerCovered: true } : {}),
+        ...(Math.abs(mismatch) > LEDGER_ROUNDING_SATS ? { mismatchSats: mismatch } : {}),
       });
-    start = check ? check.sats : balance;
+    start = check && !covered ? check.sats : balance;
   }
   return { movements: out, series, checks: results, balanceSats: start, beforeDeposit, overdrawn };
 }
@@ -358,7 +458,15 @@ function blackBox(
     provenance,
     withheld,
   );
-  const reconciled = reconcile(raw.movements, party?.balanceChecks ?? []);
+  const ledger = lightningLedger(workspace, counterpartyId);
+  const lightning = ledger
+    ? ledgerMovements(ledger.entries, raw.movements)
+    : { movements: [], coverage: undefined };
+  const reconciled = reconcile(
+    [...raw.movements, ...lightning.movements],
+    party?.balanceChecks ?? [],
+    lightning.coverage,
+  );
   const total = (...kinds: AccountMovementKind[]) =>
     reconciled.movements.reduce(
       (sum, entry) => sum + (kinds.includes(entry.kind) ? Math.abs(entry.sats) : 0),
@@ -391,7 +499,8 @@ function blackBox(
   if (reconciled.beforeDeposit) issues.push('withdrawal-before-deposit');
   if (raw.unknownAmounts) issues.push('unknown-amounts');
   if (raw.unloadedLink) issues.push('unloaded-link');
-  if (reconciled.checks.some((check) => check.overdrawnAfter)) issues.push('inconsistent-balance');
+  if (reconciled.checks.some((check) => check.overdrawnAfter || check.mismatchSats !== undefined))
+    issues.push('inconsistent-balance');
   const { kind, chosen } = blackBoxKind(workspace, counterpartyId);
   return {
     counterpartyId,
