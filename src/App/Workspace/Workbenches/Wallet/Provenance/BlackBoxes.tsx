@@ -98,20 +98,23 @@ function parseBalance(text: string): number {
 }
 
 /** Wallet transactions that could be assigned to the account in a direction, newest first. */
-function assignable(
+export function assignableTransactions(
   editing: Pick<ProvenanceEditing, 'workspace' | 'result'>,
   counterpartyId: string,
   direction: 'sent' | 'received',
 ) {
   const { workspace, result } = editing;
-  const rows: { txid: string; sats: number; label: string }[] = [];
+  // `sats` is undefined when a confidential Liquid output hides part of the amount.
+  const rows: { txid: string; sats?: number; label: string }[] = [];
   for (const transaction of result.transactions.values()) {
     if (direction === 'sent') {
       if (transaction.kind !== 'outflow' && transaction.kind !== 'mixed') continue;
       const payable = transaction.externalOutputs.filter((output) => output.payable);
       if (!payable.length || payable.some((output) => output.recipientIds.includes(counterpartyId)))
         continue;
-      const sats = payable.reduce((sum, output) => sum + output.valueSats, 0);
+      const sats = payable.some((output) => output.valueUnknown)
+        ? undefined
+        : payable.reduce((sum, output) => sum + output.valueSats, 0);
       rows.push({
         txid: transaction.transactionId,
         sats,
@@ -592,9 +595,10 @@ function Movements({ box, editing }: { box: BlackBox; editing: ProvenanceEditing
 function AssignTransaction({ box, editing }: { box: BlackBox; editing: ProvenanceEditing }) {
   const [direction, setDirection] = useState<'sent' | 'received'>('sent');
   const [txid, setTxid] = useState('');
-  const candidates = assignable(editing, box.counterpartyId, direction);
+  const candidates = assignableTransactions(editing, box.counterpartyId, direction);
   const reveal = usePrivate();
   const privacy = usePrivacyMode();
+  const t = useTranslation();
   const disabled = !editing.active || editing.busy;
   return (
     <form
@@ -643,7 +647,7 @@ function AssignTransaction({ box, editing }: { box: BlackBox; editing: Provenanc
         </option>
         {candidates.map((candidate) => (
           <option key={candidate.txid} value={candidate.txid}>
-            {`${transactionDate(editing.workspace, candidate.txid)} · ${privacy ? PRIVATE_MASK : formatBitcoinAmount(candidate.sats)} · ${reveal(candidate.label)}`}
+            {`${transactionDate(editing.workspace, candidate.txid)} · ${privacy ? PRIVATE_MASK : candidate.sats === undefined ? t('Amount hidden') : formatBitcoinAmount(candidate.sats)} · ${reveal(candidate.label)}`}
           </option>
         ))}
       </select>

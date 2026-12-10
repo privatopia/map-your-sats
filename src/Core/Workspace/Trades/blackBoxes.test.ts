@@ -252,6 +252,31 @@ describe('black box derivation', () => {
     });
   });
 
+  it('counts a confidential deposit of unknown amount as unknown, not as zero', () => {
+    const workspace = scenario();
+    const provenance = computeProvenance(workspace);
+    // Provenance reports a confidential Liquid payment it cannot see as value 0 with a marker.
+    const deposit = provenance.transactions.get(txid(3))!;
+    (provenance.transactions as Map<string, typeof deposit>).set(txid(3), {
+      ...deposit,
+      externalOutputs: deposit.externalOutputs.map((entry) =>
+        entry.recipientIds.includes(PHOENIX)
+          ? { ...entry, valueSats: 0, valueUnknown: true as const }
+          : entry,
+      ),
+    });
+    const phoenix = blackBoxes(
+      workspace,
+      buildTradeLedger(workspace, provenance).rows,
+      provenance,
+    ).find((box) => box.counterpartyId === PHOENIX)!;
+    expect(phoenix.movements.map((entry) => [entry.kind, entry.sats, entry.txid])).toEqual([
+      ['withdrawal', -5_000_000, txid(4)],
+    ]);
+    expect(phoenix).toMatchObject({ unknownAmounts: 1, incomplete: true });
+    expect(phoenix.issues).toContain('unknown-amounts');
+  });
+
   it('counts a linked peg-in and peg-out through a Liquid box, without changing provenance', () => {
     const workspace = scenario();
     const aqua = boxOf(workspace, AQUA);

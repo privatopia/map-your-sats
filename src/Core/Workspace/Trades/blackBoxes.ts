@@ -226,6 +226,7 @@ function chainAndTradeMovements(
     if (tradeTxids.has(txid)) continue;
     const time = blockTime(workspace, txid);
     let deposited = 0;
+    let hidden = false;
     let via: { bridgeId: string; provider: BridgeProvider } | undefined;
     for (const output of transaction.externalOutputs) {
       const link = linkedOutputs.get(output.outputId);
@@ -234,10 +235,16 @@ function chainAndTradeMovements(
         via ??= link;
       }
       if (link || (output.payable && output.recipientIds.includes(counterpartyId))) {
+        // A confidential Liquid output whose amount the wallet cannot see is no zero deposit.
+        if (output.valueUnknown) {
+          hidden = true;
+          continue;
+        }
         deposited += output.valueSats;
         depositedOutputs.set(output.outputId, output.valueSats);
       }
     }
+    if (hidden) unknownAmounts++;
     if (deposited)
       movements.push({
         id: `tx:${txid}`,
