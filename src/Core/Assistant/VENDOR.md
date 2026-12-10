@@ -14,21 +14,28 @@ change is used. The full licence is in [`Kassiber.LICENSE.txt`](Kassiber.LICENSE
 
 ## What was ported from where
 
-All upstream paths are relative to `crates/ai/src/` at commit `7a0a2dbf`.
+All upstream paths are relative to `crates/ai/src/` at commit `7a0a2dbf` unless written from `crates/`.
 
-| Item                        | Upstream                                                         | Here                                                                                      |
-| --------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Catalogue entry format      | `catalog.rs` (`ToolEntry`, `TOOL_BY_NAME`), `data/catalog.json`  | `tools/contracts.ts`: `AssistantToolDefinition`, `createAssistantToolCatalog`             |
-| Consent class and decisions | `consent.rs` (`ONCE_ONLY_CONSENT`, timeout), `chat/turn.rs`      | `tools/contracts.ts`: `assistantConsentClass`, `AssistantConsentRecord`                   |
-| Executor gate order         | `executor.rs`, `mutate.rs` (denial reasons)                      | `tools/contracts.ts`: `ASSISTANT_TOOL_GATES`, `ASSISTANT_TOOL_DENIAL_REASONS`             |
-| Call and result shape       | `executor.rs` (`ParsedCall`, `_tool_result_denied`, remediation) | `tools/contracts.ts`: `AssistantToolCall`, `AssistantToolResult`                          |
-| Undo hint                   | `undo.rs`                                                        | `tools/contracts.ts`: `AssistantUndoHint`                                                 |
-| Plan and apply binding      | `import_runs.rs`, `chat_imports.rs` (digest, input version)      | `tools/contracts.ts`: `AssistantPlan`, `assistantPlanStaleness`                           |
-| Receipt fields              | `provenance.rs` (`privacy_receipt`, `_record_ai_tool_usage`)     | `tools/contracts.ts`: `AssistantToolReceipt`, `recordAssistantToolUsage`                  |
-| Chat turn record            | `chat/history.rs` (`Exchange`), finish reasons in `chat/turn.rs` | `tools/contracts.ts`: `AssistantChatTurn`                                                 |
-| Failure record format       | `failures.rs` (`Failure`, `argument_keys`, `trace_id`)           | `tools/contracts.ts`: `AssistantToolFailure`, `assistantArgumentKeys`, `assistantTraceId` |
-| Bounds                      | `validate.rs`, `consent.rs`, `failures.rs`, `chat/args.rs`       | `tools/contracts.ts`: the `MAX_*` constants marked as Kassiber's                          |
-| Test cases                  | `failures.rs` tests (argument key paths, bounds)                 | `tools/contracts.test.ts`                                                                 |
+| Item                        | Upstream                                                                                        | Here                                                                                      |
+| --------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Catalogue entry format      | `catalog.rs` (`ToolEntry`, `TOOL_BY_NAME`), `data/catalog.json`                                 | `tools/contracts.ts`: `AssistantToolDefinition`, `createAssistantToolCatalog`             |
+| Consent class and decisions | `consent.rs` (`ONCE_ONLY_CONSENT`, timeout), `chat/turn.rs`                                     | `tools/contracts.ts`: `assistantConsentClass`, `AssistantConsentRecord`                   |
+| Executor gate order         | `executor.rs`, `mutate.rs` (denial reasons)                                                     | `tools/contracts.ts`: `ASSISTANT_TOOL_GATES`, `ASSISTANT_TOOL_DENIAL_REASONS`             |
+| Call and result shape       | `executor.rs` (`ParsedCall`, `_tool_result_denied`, remediation)                                | `tools/contracts.ts`: `AssistantToolCall`, `AssistantToolResult`                          |
+| Undo hint                   | `undo.rs`                                                                                       | `tools/contracts.ts`: `AssistantUndoHint`                                                 |
+| Plan and apply binding      | `import_runs.rs`, `chat_imports.rs` (digest, input version)                                     | `tools/contracts.ts`: `AssistantPlan`, `assistantPlanStaleness`                           |
+| Receipt fields              | `provenance.rs` (`privacy_receipt`, `_record_ai_tool_usage`)                                    | `tools/contracts.ts`: `AssistantToolReceipt`, `recordAssistantToolUsage`                  |
+| Chat turn record            | `chat/history.rs` (`Exchange`), finish reasons in `chat/turn.rs`                                | `tools/contracts.ts`: `AssistantChatTurn`                                                 |
+| Failure record format       | `failures.rs` (`Failure`, `argument_keys`, `trace_id`)                                          | `tools/contracts.ts`: `AssistantToolFailure`, `assistantArgumentKeys`, `assistantTraceId` |
+| Bounds                      | `validate.rs`, `consent.rs`, `failures.rs`, `chat/args.rs`                                      | `tools/contracts.ts`: the `MAX_*` constants marked as Kassiber's                          |
+| Test cases                  | `failures.rs` tests (argument key paths, bounds)                                                | `tools/contracts.test.ts`                                                                 |
+| Argument validation order   | `validate.rs` (`validate_value`, `validate_arguments`)                                          | `tools/executor.ts`: `validateAssistantSchemaValue`, `validateAssistantToolArguments`     |
+| Executor gates and run      | `executor.rs` (`execute_read_only`), `mutate.rs` (`execute_mutating`)                           | `tools/executor.ts`: `createAssistantToolExecutor`                                        |
+| Tool error mapping          | `executor.rs` (`tool_result_from_app_error`, `ERROR_DETAIL_CODES`)                              | `tools/executor.ts`: `AssistantToolError`, `ASSISTANT_TOOL_ERROR_DETAIL_CODES`            |
+| Result floor                | `redact.rs` (`redact_ai_tool_result`); text rules from `crates/envelope/src/redaction/floor.rs` | `tools/executor.ts`: `assistantToolResultFloor`                                           |
+| Failure store and readback  | `failures.rs` (`record`, `id_level`, `DETAIL_KEYS`, `Viewer`, `read_recent`, `for_ai`)          | `tools/failures.ts`                                                                       |
+| Executor test cases         | `crates/ai/tests/fences.rs`, `validate.rs` order                                                | `tools/executor.test.ts`                                                                  |
+| Failure test cases          | `failures.rs` tests                                                                             | `tools/failures.test.ts`                                                                  |
 
 ## What was adapted
 
@@ -52,5 +59,24 @@ All upstream paths are relative to `crates/ai/src/` at commit `7a0a2dbf`.
 - **Failure records.** Book scope becomes workspace scope; the MCP surface is dropped; the
   `full_access_only` flag becomes `localOnly`. Key paths use the assistant's secret key-name
   floor (`../redaction.ts`).
+- **Executor.** One executor serves reads and writes; Kassiber's split by `kind_class` becomes
+  the catalogue gate refusing writes and egress on the auto-read surface. The gate order is
+  `ASSISTANT_TOOL_GATES`: the schema runs before the "may propose changes" setting and consent
+  (Kassiber's write executor checks consent before the schema), so the user is never asked
+  about a call that would fail validation. A chat or auto-read call without an advertised list
+  is refused (Kassiber allowed a missing list, and its planned auto-reads skipped the check).
+  Consent is asked through an injected queue and checked again in the executor, including the
+  300-second timeout and cancellation; remote-tier reads need a read grant per chat, provider,
+  tier and area (P2). After validation the tool's own zod schema runs too, and the tool gets
+  the parsed arguments.
+- **Result floor.** Values of secret-named fields (`../redaction.ts`) are blanked, `debug`
+  fields dropped, and URLs, local paths, extended keys, WIF keys, descriptors, bearer tokens
+  and `sk-` tokens in text replaced with `[removed]`; a smaller text rule set than Kassiber's
+  envelope floor. On `tee` and `cloud` a result holding a 64-hex run is withheld (A0's txid
+  floor). The executor floors every refusal text too.
+- **Failure records.** The store is created per app session and injected, not process-wide,
+  and can be cleared when the workspace locks. Detail keys are reduced to the codes Map Your
+  Sats tools report; numbers ending in `_sat` are kept besides `_count` and `_msat`. The
+  readback is a function for a later read tool, not a tool itself.
 - **Not ported.** MCP server, CLI agent providers, provider and operator brokers, permission
   modes, the egress ledger and Kassiber's accounting-specific tools.
