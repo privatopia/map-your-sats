@@ -14,6 +14,12 @@ import {
 import type { Workspace } from '../workspace';
 import type { Trade, TradeKind } from './tradeRecords';
 import { dayAveragePrice, priceAt as lookupPrice, type PriceSeries } from './prices/priceSeries';
+import {
+  liquidSpendingWalletIds,
+  liquidSwapSuggestions,
+  liquidTransactionTime,
+  type LiquidSwapSuggestions,
+} from './liquidSwapTrades';
 
 /**
  * The ledger: one row per trade with everything the Buys & sells table, filters, KPIs,
@@ -123,6 +129,7 @@ export interface LedgerRow {
   kycStatus?: ProvenanceStatus;
   kycGroup: KycGroup;
   paymentAccountId?: string;
+  /** `transaction`: linked to a Bitcoin or a Liquid transaction. */
   link: 'transaction' | 'account' | 'missing';
   issues: readonly TradeIssue[];
   warnings: readonly TradeWarning[];
@@ -132,6 +139,9 @@ export interface TradeLedger {
   rows: LedgerRow[];
   /** Rows that need information, in ledger order: the "Next missing" sequence. */
   missing: LedgerRow[];
+  /** Liquid swaps: suggested sales the user confirms, and reverse swaps shown as a hint.
+   * Absent without Liquid chain data. */
+  liquidSwaps?: LiquidSwapSuggestions;
 }
 
 type LedgerWorkspace = Pick<
@@ -216,6 +226,8 @@ export function ledgerRow(
   const transferPeerId = transferPeer?.id ?? trade.pairedTransferId;
   const transaction = trade.txid ? provenance?.transactions.get(trade.txid) : undefined;
   const loaded = trade.txid ? !!workspace.chainData.transactions[trade.txid] : false;
+  const liquidLoaded =
+    trade.liquidTxid !== undefined && !!workspace.chainData.liquid?.transactions[trade.liquidTxid];
   const account = trade.accountId
     ? workspace.trades?.venueAccounts?.find((entry) => entry.id === trade.accountId)
     : undefined;
@@ -235,7 +247,8 @@ export function ledgerRow(
     : undefined;
   const occurredAt =
     trade.occurredAt ??
-    (blockTime !== undefined ? new Date(blockTime * 1000).toISOString() : undefined);
+    (blockTime !== undefined ? new Date(blockTime * 1000).toISOString() : undefined) ??
+    (trade.liquidTxid ? liquidTransactionTime(workspace, trade.liquidTxid) : undefined);
   const time = tradeTime(occurredAt);
   const fiatCurrency = trade.fiatCurrency ?? 'EUR';
   const feeFiat =
@@ -294,7 +307,9 @@ export function ledgerRow(
       ? [trade.walletId]
       : receivingWallet
         ? [receivingWallet]
-        : [];
+        : trade.liquidTxid
+          ? liquidSpendingWalletIds(workspace, trade.liquidTxid)
+          : [];
   const linkedParty = transaction
     ? incoming(kind)
       ? transaction.assignedSenderIds[0]
@@ -332,8 +347,10 @@ export function ledgerRow(
     if ((gift || feeSats) && time === undefined) issues.push('date');
   } else {
     // A purchase entered to cover a sale may predate every recorded account.
-    if (!trade.txid && !trade.accountId && trade.source !== 'manual') issues.push('link');
-    if (trade.txid && !loaded) issues.push('transaction-not-loaded');
+    if (!trade.txid && !trade.liquidTxid && !trade.accountId && trade.source !== 'manual')
+      issues.push('link');
+    if ((trade.txid && !loaded) || (trade.liquidTxid && !liquidLoaded))
+      issues.push('transaction-not-loaded');
     if (!kind) issues.push('kind');
     if (kind === 'fee' ? trade.feeAmount === undefined && !feeSats : sats === undefined)
       issues.push('sats');
@@ -384,7 +401,7 @@ export function ledgerRow(
     kycStatus,
     kycGroup: kycGroupOf(kycStatus),
     paymentAccountId: trade.paymentAccountId,
-    link: trade.txid ? 'transaction' : account ? 'account' : 'missing',
+    link: trade.txid || trade.liquidTxid ? 'transaction' : account ? 'account' : 'missing',
     issues,
     warnings,
   };
@@ -415,7 +432,11 @@ export function buildTradeLedger(
         (a.time ?? Number.POSITIVE_INFINITY) - (b.time ?? Number.POSITIVE_INFINITY) ||
         a.id.localeCompare(b.id),
     );
-  return { rows, missing: rows.filter((row) => row.issues.length > 0) };
+  return {
+    rows,
+    missing: rows.filter((row) => row.issues.length > 0),
+    ...(workspace.chainData.liquid && { liquidSwaps: liquidSwapSuggestions(workspace) }),
+  };
 }
 
 /** Withdrawals whose receiving address no decision covers, grouped by that exact address.

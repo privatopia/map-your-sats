@@ -35,7 +35,14 @@ export function suggestTradeMatches(
   row: LedgerRow,
   limit = 8,
 ): TradeMatch[] {
-  if (!row.kind || isFiatMovement(row.kind) || isBtcCredit(row.kind) || row.kind === 'fee')
+  // A trade recording a Liquid transaction is linked already, on the other chain.
+  if (
+    !row.kind ||
+    isFiatMovement(row.kind) ||
+    isBtcCredit(row.kind) ||
+    row.kind === 'fee' ||
+    row.trade.liquidTxid
+  )
     return [];
   const incoming = row.kind === 'buy' || row.kind === 'withdrawal';
   // Transactions another trade already uses the same way are left out.
