@@ -14,6 +14,10 @@ export const LIGHTNING_ENTRY_KINDS = [
   'swap-in',
   'swap-out',
   'fee',
+  // On-chain moves into and out of the node's own wallet, which belongs to the account (Core
+  // Lightning `deposit` and `withdrawal`). Not a swap: no service is involved.
+  'deposit',
+  'withdrawal',
 ] as const;
 export type LightningEntryKind = (typeof LIGHTNING_ENTRY_KINDS)[number];
 
@@ -30,7 +34,8 @@ export interface LightningEntry {
   kind: LightningEntryKind;
   /** Payment hash, lowercase hex. Used to find duplicates and payments between own ledgers. */
   paymentHash?: string;
-  /** On-chain transaction the entry names (channel open or close, swap in or out). */
+  /** On-chain transaction the entry names (channel open or close, swap in or out, deposit or
+   * withdrawal). */
   txid?: string;
   /** Description or label from the source file. */
   note?: string;

@@ -85,6 +85,35 @@ describe('Liquid swap rule', () => {
     });
   });
 
+  it('finds an atomic swap whose counterparty inputs come from transactions not loaded', () => {
+    // The market maker's USDt input spends a transaction outside the wallet's histories.
+    const swap = detectLiquidSwap(
+      'liquid',
+      transaction(
+        [
+          ['1'.repeat(64), 0],
+          ['6'.repeat(64), 2],
+        ],
+        [
+          { n: 0, kind: 'unblinded', scriptPubKey: OWN, asset: USDT_ASSET_ID, amount: 6_000_000 },
+          { n: 0, kind: 'unblinded', scriptPubKey: OWN_CHANGE, asset: LBTC, amount: 39_970 },
+          { n: 0, kind: 'blinded', scriptPubKey: FOREIGN },
+          { n: 0, kind: 'blinded', scriptPubKey: FOREIGN },
+          fee,
+        ],
+      ),
+      isOwn,
+      lookup,
+    );
+    expect(lookup('6'.repeat(64), 2)).toBeUndefined();
+    expect(swap).toMatchObject({
+      direction: 'from-bitcoin',
+      sent: { asset: { ticker: 'L-BTC' }, amount: 60_030 },
+      received: { asset: { ticker: 'USDt' }, amount: 6_000_000 },
+      fee: { amount: 30 },
+    });
+  });
+
   it('finds the reverse swap into L-BTC', () => {
     const swap = detectLiquidSwap(
       'liquid',
@@ -127,7 +156,8 @@ describe('Liquid swap rule', () => {
       ],
     );
     expect(detectLiquidSwap('liquid', unopened, isOwn, lookup)).toBeUndefined();
-    // An own input whose value is unknown, or a previous transaction not loaded.
+    // An own input whose value is unknown; an input whose previous transaction is not loaded
+    // is foreign, so the wallet gave nothing.
     for (const input of [
       ['4'.repeat(64), 0] as [string, number],
       ['5'.repeat(64), 0] as [string, number],

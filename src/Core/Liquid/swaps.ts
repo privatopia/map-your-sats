@@ -27,10 +27,14 @@ export interface LiquidSwap {
 }
 
 /**
- * The swap one transaction makes for one wallet, or undefined. Any own input or output whose
- * asset or amount is unknown (unblinding failed, previous transaction not loaded) means the
- * rule cannot decide, so it answers undefined rather than guessing. Movement of an asset that
- * is not one of the known assets also means no swap.
+ * The swap one transaction makes for one wallet, or undefined. Ownership is decided from the
+ * wallet's own outputs: every output the wallet ever received sits in a transaction of its own
+ * script histories, so `previousOutput` finds it among the loaded transactions. An input whose
+ * previous transaction is not loaded is therefore foreign, such as the counterparty's inputs
+ * in an atomic swap. This holds only when the wallet's histories are complete, so callers ask
+ * only for wallets whose scan is complete. Any own input or output whose asset or amount is
+ * unknown (unblinding failed) means the rule cannot decide, so it answers undefined rather
+ * than guessing. Movement of an asset that is not one of the known assets also means no swap.
  */
 export function detectLiquidSwap(
   network: LiquidNetwork,
@@ -48,8 +52,7 @@ export function detectLiquidSwap(
   for (const input of transaction.vin) {
     if (input.pegin) continue;
     const previous = previousOutput(input.txid, input.vout);
-    if (!previous) return undefined;
-    if (previous.scriptPubKey === undefined || !isOwnScript(previous.scriptPubKey)) continue;
+    if (!previous?.scriptPubKey || !isOwnScript(previous.scriptPubKey)) continue;
     ownInputs++;
     if (!add(previous, -1n)) return undefined;
   }
