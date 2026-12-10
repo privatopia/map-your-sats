@@ -20,6 +20,7 @@ import {
 } from '../Provenance/provenance';
 import type { Workspace } from '../workspace';
 import { counterpartyLabel, fifoInputRows, receivedSats, type LedgerRow } from './ledger';
+import { liquidTransactionTime } from './liquidSwapTrades';
 import { creditFeeBookings } from './pooledFifo';
 import type { VenueAccount } from './tradeRecords';
 
@@ -150,7 +151,12 @@ type BoxWorkspace = Pick<Workspace, 'annotations' | 'counterparties' | 'trades' 
 /** A recorded balance read in the app may differ from the msat ledger by rounding. */
 const LEDGER_ROUNDING_SATS = 1;
 
-const blockTime = (workspace: BoxWorkspace, txid: string) => {
+/** The block time of a transaction on its own chain, in ms; absent while unconfirmed. */
+const blockTime = (workspace: BoxWorkspace, txid: string, chain?: 'liquid') => {
+  if (chain === 'liquid') {
+    const time = liquidTransactionTime(workspace, txid);
+    return time === undefined ? undefined : Date.parse(time);
+  }
   const time = workspace.chainData.transactions[txid]?.status?.blocktime;
   return time === undefined ? undefined : time * 1000;
 };
@@ -224,7 +230,7 @@ function chainAndTradeMovements(
   for (const transaction of provenance.transactions.values()) {
     const txid = transaction.transactionId;
     if (tradeTxids.has(txid)) continue;
-    const time = blockTime(workspace, txid);
+    const time = blockTime(workspace, txid, transaction.chain);
     let deposited = 0;
     let hidden = false;
     let via: { bridgeId: string; provider: BridgeProvider } | undefined;

@@ -282,6 +282,9 @@ export function linkTradeToTransaction(
   const trade = recordsOf(workspace).entries.find((entry) => entry.id === tradeId);
   if (!trade) throw new Error('That trade is no longer part of this workspace.');
   if (!/^[0-9a-f]{64}$/.test(txid)) throw new Error('Choose a transaction to link.');
+  // `txid` names a Bitcoin transaction; a Liquid one is recorded only through `liquidTxid`.
+  if (workspace.chainData.liquid?.transactions[txid] && !workspace.chainData.transactions[txid])
+    throw new Error('That is a Liquid transaction, not a Bitcoin one.');
   const linked = { ...trade, txid };
   if (
     isTransactionTrade(linked) &&

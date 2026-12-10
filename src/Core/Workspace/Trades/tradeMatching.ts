@@ -64,6 +64,8 @@ export function suggestTradeMatches(
   const fee = row.feeSats ?? 0;
   const matches: TradeMatch[] = [];
   for (const transaction of provenance.transactions.values()) {
+    // A trade's `txid` is a Bitcoin transaction: Liquid ones are never its link.
+    if (transaction.chain === 'liquid') continue;
     if (taken.has(transaction.transactionId) || transaction.transactionId === row.trade.txid)
       continue;
     if (incoming ? transaction.kind !== 'inflow' : transaction.kind !== 'outflow') continue;
