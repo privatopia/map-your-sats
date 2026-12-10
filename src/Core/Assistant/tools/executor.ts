@@ -290,7 +290,7 @@ const URL_PATTERN = /\b[a-z][a-z0-9+.-]*:\/\/[^\s'"<>]+/gi;
  * drive letter or a UNC share. Ordinary text with slashes ("Coffee / lunch / dinner", "50/50",
  * app routes such as `/transactions/123`) is not a path. A path runs to the next whitespace;
  * it continues past a space only when the next word goes on with a separator, as in
- * `/Users/Jane Doe/file.csv`.
+ * a user folder named with a space.
  */
 const PATH_PATTERN = new RegExp(
   [
