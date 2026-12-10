@@ -128,11 +128,19 @@ export async function classifyNetworkFailure(
     const pageIsLoopback =
       environment.pageHostname !== undefined && isLoopbackHost(environment.pageHostname);
     const permission = pageIsLoopback ? undefined : await loopbackPermission(environment);
-    // Still `prompt` after a failed request: the prompt was dismissed. Probing would ask again.
-    if (permission === 'denied' || permission === 'prompt') return 'local-permission-denied';
-    return (await loopbackAnswers(url, environment, options.signal))
-      ? 'local-cors-not-allowed'
-      : 'local-unreachable';
+    if (permission === 'denied') return 'local-permission-denied';
+    const answers = await loopbackAnswers(url, environment, options.signal);
+    if (permission === 'prompt') {
+      // `prompt` does not mean the prompt was shown: the browser asks only once a connection
+      // exists, so a server that is not running leaves the state at `prompt`. A refused
+      // connection cannot prompt; a running server makes the probe ask, and the answer to that
+      // prompt decides the cause. Granted only now means the earlier request lacked it.
+      const after = await loopbackPermission(environment);
+      if (after === 'denied' || (answers && after === 'granted')) return 'local-permission-denied';
+    }
+    // A failed probe with the state still `prompt` means nothing listens or the prompt was
+    // dismissed again; the unreachable message names both causes.
+    return answers ? 'local-cors-not-allowed' : 'local-unreachable';
   }
   if (
     options.keySent &&

@@ -53,16 +53,48 @@ describe('network failure without an HTTP response', () => {
     expect(env.fetch).not.toHaveBeenCalled();
   });
 
-  it('reports a denied or dismissed loopback permission without probing again', async () => {
-    for (const state of ['denied', 'prompt'] as const) {
-      const env = environment({
-        permissionState: vi.fn(async (name: string) =>
-          name === 'loopback-network' ? state : undefined,
-        ),
-      });
-      expect(await classify(LOCAL, env)).toBe('local-permission-denied');
-      expect(env.fetch).not.toHaveBeenCalled();
-    }
+  it('reports a denied loopback permission without probing', async () => {
+    const env = environment({
+      permissionState: vi.fn(async (name: string) =>
+        name === 'loopback-network' ? ('denied' as const) : undefined,
+      ),
+    });
+    expect(await classify(LOCAL, env)).toBe('local-permission-denied');
+    expect(env.fetch).not.toHaveBeenCalled();
+  });
+
+  it('probes when the permission is still ask and reports a closed port as unreachable', async () => {
+    const env = environment({
+      permissionState: vi.fn(async (name: string) =>
+        name === 'loopback-network' ? ('prompt' as const) : undefined,
+      ),
+    });
+    expect(await classify(LOCAL, env)).toBe('local-unreachable');
+    expect(env.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the permission when the probe prompt is denied', async () => {
+    const states: PermissionState[] = ['prompt', 'denied'];
+    const env = environment({ permissionState: vi.fn(async () => states.shift()) });
+    expect(await classify(LOCAL, env)).toBe('local-permission-denied');
+    expect(env.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the permission when access is granted only on the probe', async () => {
+    const states: PermissionState[] = ['prompt', 'granted'];
+    const env = environment({
+      permissionState: vi.fn(async () => states.shift()),
+      fetch: vi.fn<typeof globalThis.fetch>(async () => new Response(null)),
+    });
+    expect(await classify(LOCAL, env)).toBe('local-permission-denied');
+  });
+
+  it('reports CORS when the server answers and the permission stays ask', async () => {
+    const env = environment({
+      permissionState: vi.fn(async () => 'prompt' as const),
+      fetch: vi.fn<typeof globalThis.fetch>(async () => new Response(null)),
+    });
+    expect(await classify(LOCAL, env)).toBe('local-cors-not-allowed');
   });
 
   it('uses the older permission name when the browser rejects the current one', async () => {
