@@ -51,6 +51,9 @@ const UPSTREAM_FAILURES: Record<string, RpcFailureKind> = {
 export function classifyLiquidRpcFailure(error: unknown): RpcFailureKind {
   if (error instanceof LiquidRpcError) {
     if (error.code === 'network_not_configured') return 'backend-unavailable';
+    // An indexer-only Liquid pair has no Elements node: a node call is refused by configuration,
+    // not by an outage, and fails the same way on every retry.
+    if (error.code === 'elements_rpc_not_configured') return 'backend-unavailable';
     if (error.code && Object.hasOwn(UPSTREAM_FAILURES, error.code))
       return UPSTREAM_FAILURES[error.code];
     if (error.status === 429) return 'rate-limited';
@@ -143,19 +146,32 @@ async function liquidRpc(
 
 const liquidNetworksSchema = z
   .array(
-    z.object({ network: z.enum(LIQUID_NETWORKS), bitcoinNetwork: z.enum(['mainnet', 'testnet4']) }),
+    z.object({
+      network: z.enum(LIQUID_NETWORKS),
+      bitcoinNetwork: z.enum(['mainnet', 'testnet4']),
+      // Absent from proxies that predate it; those always had an Elements node.
+      indexerOnly: z.boolean().optional(),
+    }),
   )
   .max(LIQUID_NETWORKS.length);
 
+/** A Liquid network the backend serves. `indexerOnly` means it has a Liquid indexer and no
+ * Elements node: scans work (they use the indexer alone), node calls are refused with the code
+ * `elements_rpc_not_configured`. */
+export interface BackendLiquidNetwork {
+  network: LiquidNetwork;
+  indexerOnly: boolean;
+}
+
 /**
- * Liquid networks the backend serves, from the separate `liquidNetworks` field of
- * `/api/networks`. Each must be paired with its fixed Bitcoin network. With `bitcoinNetwork`,
- * only the Liquid network paired with it is returned.
+ * Liquid networks the backend serves with their mode, from the separate `liquidNetworks` field
+ * of `/api/networks`. Each must be paired with its fixed Bitcoin network. With
+ * `bitcoinNetwork`, only the Liquid network paired with it is returned.
  */
-export async function backendLiquidNetworks(
+export async function backendLiquidNetworkModes(
   signal?: AbortSignal,
   bitcoinNetwork?: Network,
-): Promise<LiquidNetwork[]> {
+): Promise<BackendLiquidNetwork[]> {
   if (HOSTED_MODE) return [];
   const response = await fetch('/api/networks', { signal });
   if (!response.ok) throw new Error('Could not discover configured Liquid networks.');
@@ -172,7 +188,15 @@ export async function backendLiquidNetworks(
     throw new Error('Backend returned invalid Liquid network capabilities.');
   return parsed.data
     .filter((entry) => bitcoinNetwork === undefined || entry.bitcoinNetwork === bitcoinNetwork)
-    .map((entry) => entry.network);
+    .map((entry) => ({ network: entry.network, indexerOnly: entry.indexerOnly ?? false }));
+}
+
+/** The Liquid networks the backend serves, whatever their mode (see `backendLiquidNetworkModes`). */
+export async function backendLiquidNetworks(
+  signal?: AbortSignal,
+  bitcoinNetwork?: Network,
+): Promise<LiquidNetwork[]> {
+  return (await backendLiquidNetworkModes(signal, bitcoinNetwork)).map((entry) => entry.network);
 }
 
 /** Electrum history of one Liquid output script, by script hash only. */

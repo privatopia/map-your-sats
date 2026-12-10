@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  backendLiquidNetworkModes,
   backendLiquidNetworks,
   classifyLiquidRpcFailure,
   fetchLiquidBlockTime,
@@ -49,6 +50,50 @@ describe('Liquid network discovery', () => {
       },
     });
     await expect(backendLiquidNetworks()).rejects.toThrow('invalid Liquid network');
+  });
+});
+
+describe('Liquid network modes', () => {
+  it('reads which Liquid networks run on an indexer alone', async () => {
+    reply(undefined, {
+      body: {
+        networks: ['mainnet', 'testnet4'],
+        liquidNetworks: [
+          { network: 'liquid', bitcoinNetwork: 'mainnet', indexerOnly: false },
+          { network: 'liquidtestnet', bitcoinNetwork: 'testnet4', indexerOnly: true },
+        ],
+      },
+    });
+    await expect(backendLiquidNetworkModes()).resolves.toEqual([
+      { network: 'liquid', indexerOnly: false },
+      { network: 'liquidtestnet', indexerOnly: true },
+    ]);
+    await expect(backendLiquidNetworks(undefined, 'testnet4')).resolves.toEqual(['liquidtestnet']);
+    // A proxy that predates the field always had an Elements node.
+    reply(undefined, {
+      body: { liquidNetworks: [{ network: 'liquid', bitcoinNetwork: 'mainnet' }] },
+    });
+    await expect(backendLiquidNetworkModes()).resolves.toEqual([
+      { network: 'liquid', indexerOnly: false },
+    ]);
+    reply(undefined, {
+      body: { liquidNetworks: [{ network: 'liquid', bitcoinNetwork: 'mainnet', indexerOnly: 1 }] },
+    });
+    await expect(backendLiquidNetworkModes()).rejects.toThrow('invalid Liquid network');
+  });
+
+  it('classifies a node call refused by an indexer-only pair by its code', async () => {
+    reply(undefined, {
+      ok: false,
+      status: 503,
+      body: {
+        error: 'Elements RPC is not configured for this Liquid network',
+        code: 'elements_rpc_not_configured',
+      },
+    });
+    const error = await fetchLiquidHistory('liquid', hash('b')).catch((cause: unknown) => cause);
+    expect(error).toMatchObject({ code: 'elements_rpc_not_configured', status: 503 });
+    expect(classifyLiquidRpcFailure(error)).toBe('backend-unavailable');
   });
 });
 
