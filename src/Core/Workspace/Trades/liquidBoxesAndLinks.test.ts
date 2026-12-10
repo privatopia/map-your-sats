@@ -14,8 +14,10 @@ import type { LiquidWallet } from '../Wallets/wallets';
 import type { Workspace } from '../workspace';
 import { blackBoxes } from './blackBoxes';
 import { buildTradeLedger } from './ledger';
+import { WALLET_POOL, accountPool, computeLedgerLots, ledgerLotEvents } from './ledgerLots';
 import { linkTradeToTransaction, saveTrade } from './tradeEdits';
 import { suggestTradeMatches } from './tradeMatching';
+import { venueAccountSummaries } from './venueAccounts';
 
 /** Liquid transaction IDs of these scenarios; no Bitcoin transaction is loaded. */
 const lid = (n: number) => 'e'.repeat(8) + n.toString(16).padStart(56, '0');
@@ -173,5 +175,55 @@ describe('Bitcoin links of trades', () => {
       'That is a Liquid transaction, not a Bitcoin one.',
     );
     expect(workspace.trades?.entries.find((trade) => trade.id === TRADE)?.txid).toBeUndefined();
+  });
+});
+
+describe('Liquid movements of a venue account in moving average', () => {
+  const ACCOUNT = uuid(30);
+  const BUY = uuid(31);
+  /** A recorded purchase of 2,000,000 sats for 1,000 EUR into the wallets, before the Liquid
+   * wallet pays 1,000,000 sats into Exchange X, which is a venue account. */
+  function withAccount(): Workspace {
+    const workspace = saveTrade(scenario(), {
+      id: BUY,
+      kind: 'buy',
+      occurredAt: '2025-01-10T12:00:00Z',
+      sats: 2_000_000,
+      fiatAmount: 1_000,
+      fiatCurrency: 'EUR',
+      source: 'csv',
+    });
+    workspace.trades!.venueAccounts = [{ id: ACCOUNT, counterpartyId: BOX }];
+    return workspace;
+  }
+
+  it('moves no Bitcoin lots into the account for a Liquid deposit', () => {
+    const workspace = withAccount();
+    const provenance = computeProvenance(workspace);
+    const { rows } = buildTradeLedger(workspace, provenance);
+    const accounts = venueAccountSummaries(workspace, rows, provenance);
+    // The box still knows the Liquid deposit and its time.
+    expect(accounts[0].movements.map((entry) => [entry.kind, entry.txid])).toEqual([
+      ['deposit', lid(2)],
+    ]);
+    const { events } = ledgerLotEvents(workspace, rows, accounts, provenance);
+    expect(events.map((event) => [event.kind, event.id])).toEqual([['acquire', BUY]]);
+    const lots = computeLedgerLots(workspace, rows, accounts, provenance, 'moving-average');
+    expect(lots.open).toEqual([
+      expect.objectContaining({ pool: WALLET_POOL, sats: 2_000_000, cost: 1_000 }),
+    ]);
+    expect(lots.open.some((lot) => lot.pool === accountPool(ACCOUNT))).toBe(false);
+  });
+
+  it('leaves German FIFO unchanged', () => {
+    const workspace = withAccount();
+    const provenance = computeProvenance(workspace);
+    const { rows } = buildTradeLedger(workspace, provenance);
+    const accounts = venueAccountSummaries(workspace, rows, provenance);
+    const fifo = computeLedgerLots(workspace, rows, accounts, provenance, 'fifo');
+    expect(fifo).toEqual(computeLedgerLots(workspace, rows, [], provenance, 'fifo'));
+    expect(fifo.disposals).toEqual([]);
+    expect(fifo.open.reduce((sum, lot) => sum + lot.sats, 0)).toBe(2_000_000);
+    expect(fifo.open.reduce((sum, lot) => sum + (lot.cost ?? 0), 0)).toBe(1_000);
   });
 });

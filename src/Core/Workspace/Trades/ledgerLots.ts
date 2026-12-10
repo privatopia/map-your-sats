@@ -25,6 +25,10 @@ export const accountPool = (accountId: string) => `account:${accountId}`;
 
 export type { FifoReview } from './germanFifo';
 
+/** A loaded Liquid transaction that is no Bitcoin one. */
+const isLiquidOnly = (workspace: Pick<Workspace, 'chainData'>, txid: string) =>
+  !!workspace.chainData.liquid?.transactions[txid] && !workspace.chainData.transactions[txid];
+
 export interface LedgerLotInput {
   events: LotEvent[];
   /** Rows left out because their date, BTC amount, kind or account is unknown. */
@@ -37,7 +41,8 @@ export interface LedgerLotInput {
  * Moving-average lot events from the ledger, the venue accounts' on-chain movements and,
  * with provenance, the wallets' other inflows (unknown cost) and payments (unknown
  * proceeds), so a sale is matched against what the wallets really held. Swaps and
- * own-account pools a link or a trade already explains are left out.
+ * own-account pools a link or a trade already explains are left out, and so is Liquid chain
+ * activity no trade records: only a recorded trade (such as a confirmed swap) books it.
  */
 export function ledgerLotEvents(
   workspace: Pick<Workspace, 'chainData' | 'trades'>,
@@ -147,6 +152,9 @@ export function ledgerLotEvents(
   for (const summary of accounts) {
     for (const movement of summary.movements) {
       if (movement.tradeId || movement.time === undefined || !movement.txid) continue;
+      // The wallet pool holds only Bitcoin chain activity and recorded trades: a Liquid
+      // movement's other side never entered it, so moving it would shift Bitcoin lots.
+      if (isLiquidOnly(workspace, movement.txid)) continue;
       used.add(movement.txid);
       const pool = accountPool(summary.account.id);
       events.push({
