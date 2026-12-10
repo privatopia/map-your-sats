@@ -633,6 +633,103 @@ describe('Lightning ledgers in black boxes', () => {
     expect(lightningTransactionSuggestions(assigned)).toEqual([]);
   });
 
+  it('suggests a funding transaction once, as sent, when the open also pushed an amount', () => {
+    // LND lists a push at opening as a payment on the funding transaction, next to the open.
+    let workspace = scenario();
+    workspace.chainData.transactions[txid(7)] = tx(
+      7,
+      [spend(3, 1)],
+      [output(0, CHANNEL, 40_000_000), output(1, 3, 39_980_000)],
+      9,
+    );
+    const point = `${txid(7)}:0`;
+    workspace = withLedger(workspace, PHOENIX, [
+      lightning(`lnd:channel-open:${point}`, '2026-07-10T12:00:00Z', 40_000_000_000, {
+        kind: 'channel-open',
+        txid: txid(7),
+      }),
+      lightning(`lnd:push:${point}`, '2026-07-10T12:00:00Z', -1_000_000_000, {
+        kind: 'payment',
+        txid: txid(7),
+      }),
+    ]);
+    // The wallet's change output is in the funding transaction too, so a received suggestion
+    // would pass the wallet check; the channel open decides the direction.
+    expect(walletTransactionCounterpartySubject(workspace, HOT, txid(7), 'received')).toBeTruthy();
+    const suggestions = lightningTransactionSuggestions(workspace);
+    expect(suggestions).toEqual([
+      {
+        counterpartyId: PHOENIX,
+        txid: txid(7),
+        direction: 'sent',
+        entryIds: [`lnd:channel-open:${point}`, `lnd:push:${point}`],
+        kind: 'channel-open',
+        time: Date.parse('2026-07-10T12:00:00Z'),
+      },
+    ]);
+    const assigned = assignOwnAccountTransaction(workspace, PHOENIX, txid(7), 'sent');
+    expect(lightningTransactionSuggestions(assigned)).toEqual([]);
+    const phoenix = boxOf(assigned, PHOENIX);
+    expect(phoenix.movements.find((entry) => entry.id === `lightning-tx:${txid(7)}`)).toMatchObject(
+      { kind: 'spent-inside', sats: -1_000_000, lightningKind: 'channel-open' },
+    );
+    // Without a channel or swap entry the sign still decides.
+    let alone = scenario();
+    alone.chainData.transactions[txid(80)] = tx(
+      80,
+      [outside(80, 2_000_000)],
+      [output(0, 4, 1_990_000)],
+      10,
+    );
+    alone = withLedger(alone, PHOENIX, [
+      lightning('payout', '2026-07-11T12:00:00Z', -1_990_000_000, { txid: txid(80) }),
+    ]);
+    expect(lightningTransactionSuggestions(alone)).toMatchObject([
+      { txid: txid(80), direction: 'received', entryIds: ['payout'], kind: 'payment' },
+    ]);
+  });
+
+  it('adds only the mining fee for a channel opened from coins already in the account', () => {
+    // The 0.2 BTC deposit of day 2 went to the node; the node opens a channel from it.
+    let workspace = scenario();
+    workspace.chainData.transactions[txid(70)] = tx(
+      70,
+      [spend(3, 0)],
+      [output(0, CHANNEL, 15_000_000), output(1, NODE, 4_990_000)],
+      3,
+    );
+    // A second channel from the first one's change, with an amount pushed at opening.
+    workspace.chainData.transactions[txid(71)] = tx(
+      71,
+      [spend(70, 1)],
+      [output(0, CHANNEL, 4_980_000)],
+      3,
+    );
+    workspace = withLedger(workspace, PHOENIX, [
+      lightning('open-a', '2026-07-04T12:00:00Z', 15_000_000_000, {
+        kind: 'channel-open',
+        txid: txid(70),
+      }),
+      lightning('open-b', '2026-07-04T13:00:00Z', 4_980_000_000, {
+        kind: 'channel-open',
+        txid: txid(71),
+      }),
+      lightning('push-b', '2026-07-04T13:00:00Z', -80_000_000, { txid: txid(71) }),
+    ]);
+    const phoenix = boxOf(workspace, PHOENIX);
+    expect(phoenix.movements.map((entry) => [entry.id, entry.kind, entry.sats])).toEqual([
+      [`tx:${txid(3)}`, 'deposit', 20_000_000],
+      ['lightning:open-a', 'spent-inside', -10_000],
+      ['lightning:open-b', 'spent-inside', -10_000],
+      ['lightning:push-b', 'spent-inside', -80_000],
+      [`tx:${txid(4)}`, 'withdrawal', -5_000_000],
+    ]);
+    expect(phoenix.movements[1]).toMatchObject({ feeSats: 10_000, lightningKind: 'channel-open' });
+    expect(phoenix).toMatchObject({ balanceSats: 14_900_000, issues: [] });
+    // Neither funding transaction is a wallet's, so there is nothing to assign.
+    expect(lightningTransactionSuggestions(workspace)).toEqual([]);
+  });
+
   it('checks recorded balances against the ledger instead of inventing movements', () => {
     let workspace = withLedger(scenario(), PHOENIX, INSIDE);
     // The ledger gives 0.17999998 at the end of 5 July; the app was read as 0.17.

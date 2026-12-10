@@ -241,7 +241,11 @@ order. Pure; memoise on the workspace and the provenance result.
   `lightningEntryIds` and `lightningKind`. Amounts are the steps of the rounded
   millisatoshi balance, so they add up without drift. An entry naming a
   transaction that already moves the account is that movement; only what the
-  ledger shows beyond it (such as a fee) is added inside. Between the first and
+  ledger shows beyond it (such as a fee) is added inside. A Lightning account
+  holds only its channels; a node's on-chain wallet is a Bitcoin wallet. A
+  channel open whose funding transaction spends coins already deposited into
+  the account (or the change of such an open) moves coins within it and adds
+  only its mining fee. Between the first and
   last entry a recorded balance only checks: it is `ledgerCovered`, and a
   difference of more than one sat is `mismatchSats` and `inconsistent-balance`,
   never an invented movement. Provenance keeps the pool rule, and the box's
@@ -266,8 +270,10 @@ through `createCounterpartyFromTemplate`. `setBridgeVia`
 `importLightningEntries` and `removeLightningLedger` (`Lightning/ledger.ts`)
 attach and remove a ledger; removing the account removes its ledger.
 `lightningTransactionSuggestions` lists channel opens, closes and swaps a ledger
-names that a wallet took part in and the account does not have yet; accepting
-one is `assignOwnAccountTransaction`. `lightningOwnTransfers` pairs a payment
+names that a wallet took part in and the account does not have yet, one per
+transaction, in the direction of its channel or swap entry (the sign decides
+only without one); accepting one is `assignOwnAccountTransaction`. A re-import
+skips entries with a known ID or a known kind and payment hash. `lightningOwnTransfers` pairs a payment
 hash that leaves one own ledger and arrives in another. `lightningPaymentHints`
 counts payments to others for a hint beside Buys & sells; they never enter the
 cost basis. None of these is applied without the user.
