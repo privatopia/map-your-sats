@@ -122,8 +122,15 @@ export function LightningNotices({
   const { workspace } = editing;
   const disabled = !editing.active || editing.busy;
   const mismatches = box.checks.filter((check) => check.mismatchSats !== undefined);
+  // A transaction that already moves the account in or out is settled: once one suggestion
+  // for it is accepted, other directions suggested for the same transaction are not offered.
+  const moved = new Set(
+    box.movements.flatMap((entry) =>
+      entry.txid && (entry.kind === 'deposit' || entry.kind === 'withdrawal') ? [entry.txid] : [],
+    ),
+  );
   const transactions = suggestions.transactions.filter(
-    (entry) => entry.counterpartyId === box.counterpartyId,
+    (entry) => entry.counterpartyId === box.counterpartyId && !moved.has(entry.txid),
   );
   const transfers = suggestions.transfers.filter(
     (entry) =>

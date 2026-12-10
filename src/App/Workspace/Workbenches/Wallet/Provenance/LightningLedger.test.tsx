@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement, useState } from 'react';
+import { createElement, useState, type ComponentProps } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { address as bitcoinAddress } from 'bitcoinjs-lib';
@@ -9,6 +9,7 @@ import type { Transaction } from '../../../../../Core/ChainData';
 import { createWorkspace } from '../../../../../Core/Workspace/createWorkspace';
 import { saveCounterparty } from '../../../../../Core/Workspace/Counterparties/counterparties';
 import { assignOwnAccountTransaction } from '../../../../../Core/Workspace/Counterparties/ownAccounts';
+import { importLightningEntries } from '../../../../../Core/Workspace/Lightning/ledger';
 import type { ChainDataAcquisition } from '../../../../../Core/Workspace/Session/chainDataAcquisition';
 import type { Wallet } from '../../../../../Core/Workspace/Wallets/wallets';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
@@ -229,6 +230,45 @@ describe('Lightning history in a black box', () => {
   });
 });
 
+describe('Lightning suggestions for one transaction', () => {
+  it('drops the other direction once a suggestion for the transaction is accepted', () => {
+    // A channel funded from the wallet with change, and an amount pushed at opening: the history
+    // names the funding transaction as a channel open and as a payment.
+    let workspace = fixture();
+    workspace.counterparties!.links = [];
+    workspace = importLightningEntries(workspace, PHOENIX, [
+      {
+        id: 'open',
+        time: '2023-11-17T23:00:00Z',
+        msat: 50_000_000_000,
+        feeMsat: 0,
+        kind: 'channel-open',
+        txid: id(3),
+      },
+      {
+        id: 'push',
+        time: '2023-11-17T23:00:00Z',
+        msat: -1_000_000_000,
+        feeMsat: 0,
+        kind: 'payment',
+        txid: id(3),
+      },
+    ]).workspace;
+    render(createElement(UndoHarness, { initial: workspace }));
+    openAccounts();
+    const deposit = within(card()).getByRole('button', { name: /as a deposit into Phoenix$/ });
+    fireEvent.click(deposit);
+    expect(
+      within(card()).queryByRole('button', {
+        name: /as a (deposit into|withdrawal from) Phoenix$/,
+      }),
+    ).toBeNull();
+    expect(
+      within(card()).getByRole('button', { name: 'Deposits and withdrawals (1)' }),
+    ).toBeDefined();
+  });
+});
+
 describe('Lightning import of LND channels', () => {
   const FUNDING = 'c1'.repeat(32);
   const CLOSING = 'c2'.repeat(32);
@@ -259,15 +299,16 @@ describe('Lightning import of LND channels', () => {
     } as unknown as ChainDataAcquisition;
     const onConfirm = vi.fn();
     render(
-      createElement(TransactionFetchProvider, {
-        acquisition,
-        children: createElement(LightningImportDialog, {
+      createElement(
+        TransactionFetchProvider,
+        { acquisition } as ComponentProps<typeof TransactionFetchProvider>,
+        createElement(LightningImportDialog, {
           workspace: createWorkspace('LND', 'mainnet'),
           existing: [],
           onConfirm,
           onClose: () => {},
         }),
-      }),
+      ),
     );
     upload(CLOSED, 'closedchannels.json');
     expect((await screen.findByText(/^0 new entries/)).textContent).toMatch(/1 row not read/);
