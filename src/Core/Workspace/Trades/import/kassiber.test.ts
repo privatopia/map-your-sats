@@ -179,25 +179,23 @@ describe('Kassiber Strike exports', () => {
     expectLine(strikeImporter, 'strike', 'smoke.csv', 6);
   });
 
-  // Difference: Kassiber reads `Amount BTC` of a send as the whole balance change with the
-  // `Fee BTC` in it (0.00099 BTC sent, 0.00001 fee). The importer adds the fee on top, so the
-  // balance drops by 0.00101 BTC instead of 0.001.
-  it.fails('books the on-chain send of strike:smoke fee-inclusive like Kassiber', () => {
+  // `Amount BTC` of a send is the whole balance change with the `Fee BTC` in it (0.00099 BTC
+  // sent, 0.00001 fee).
+  it('books the on-chain send of strike:smoke fee-inclusive like Kassiber', () => {
     expectLine(strikeImporter, 'strike', 'smoke.csv', 7);
   });
 
   // The Activity export writes dates month first ("8/22/2026 9:39"). Line 5 is the executed
   // target sale: two rows under one Reference, the BTC on the initiation and the fiat on the
-  // execution.
-  for (const line of [5, 10, 11])
+  // execution. Line 9 is a send whose `Amount BTC` includes its `Fee BTC`.
+  for (const line of [5, 9, 10, 11])
     it(`books line ${line} of the Strike Activity export like Kassiber`, () => {
       expectLine(strikeImporter, 'strike', 'activity.csv', line);
     });
 
   // Difference: line 3 is a sale whose `Amount EUR` 99 and `Fee EUR` 1 add up to the bitcoin
-  // at its price, so 99 is the proceeds after the fee (see the fee reading below); line 9 is a
-  // send whose `Amount BTC` includes its `Fee BTC` (see the on-chain send of strike:smoke).
-  for (const line of [3, 9])
+  // at its price, so 99 is the proceeds after the fee (see the fee reading below).
+  for (const line of [3])
     it.fails(`books line ${line} of the Strike Activity export like Kassiber`, () => {
       expectLine(strikeImporter, 'strike', 'activity.csv', line);
     });
@@ -249,10 +247,9 @@ describe('Kassiber Bitvavo export', () => {
       expectLine(bitvavoImporter, 'bitvavo', 'export.csv', line);
     });
 
-  // Difference: Kassiber reads a withdrawal's `Amount` -0.0041 as including the 0.0001 fee
-  // (0.004 sent), as Bitvavo's API states the same withdrawal. The importer takes 0.0041 as
-  // sent and adds the fee, so the balance drops by 0.0042 instead of 0.0041.
-  it.fails('books the BTC withdrawal like Kassiber', () => {
+  // A withdrawal's `Amount` -0.0041 includes the 0.0001 fee (0.004 sent), as Bitvavo's API
+  // states the same withdrawal.
+  it('books the BTC withdrawal like Kassiber', () => {
     expectLine(bitvavoImporter, 'bitvavo', 'export.csv', 6);
   });
 

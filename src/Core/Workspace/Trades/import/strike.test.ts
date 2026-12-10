@@ -40,11 +40,12 @@ describe('Strike', () => {
     expect(result.skipped.map((s) => s.line)).toEqual([2, 6, 7]);
   });
 
-  it('reads sends with destination and network fee, and sells, from the newer statement', () => {
+  it('reads sends with destination and the network fee inside the debit, and sells, from the newer statement', () => {
     const result = strikeImporter.parse(FORMAT_B);
     expect(result.drafts[0]).toMatchObject({
       kind: 'withdrawal',
-      sats: 500_000,
+      // The fee is part of the 0.005 BTC debit.
+      sats: 499_000,
       txid: HASH,
       address: 'bc1qexampledestination',
       feeAmount: 1_000,

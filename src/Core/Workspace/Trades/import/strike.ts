@@ -211,8 +211,12 @@ export const strikeImporter: TradeImporter = {
         if (type === 'deposit' || type === 'withdrawal')
           if (!sats) return out.skip(row.line, `Fiat ${type}`);
         if ((type === 'send' || type === 'withdrawal') && sats < 0) {
+          // `Amount BTC` is the whole debit with `Fee BTC` in it: the bitcoin sent is the rest.
+          const fee = Math.abs(parseSats(row.get('fee btc')) ?? 0);
+          if (fee >= -sats) return out.skip(row.line, 'Check the bitcoin amount and fee');
           out.add(row.line, {
             ...base,
+            sats: -sats - fee,
             kind: 'withdrawal',
             txid: isTxid(hash) ? hash.toLowerCase() : undefined,
             address: row.get('destination') || undefined,

@@ -484,7 +484,7 @@ it.each([true, false])(
       transferPeerId: dep.id,
       sats: 9_000_000,
       feeSats: 1_000_000,
-      trade: { sats: 10_000_000 },
+      trade: { sats: 9_000_000 },
     });
     expect(accounts.map((s) => s.balanceSats)).toEqual([0, 0]);
     // The withdrawal's BTC fee is no disposal, but its sats leave the pool.

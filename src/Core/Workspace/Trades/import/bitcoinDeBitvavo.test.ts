@@ -198,7 +198,8 @@ describe('Bitcoin.de and Bitvavo CSV import', () => {
         occurredAt: '2024-07-15T10:00:00.000Z',
       },
       { kind: 'buy', sats: 10000000, fiatAmount: 5000, feeAmount: 100000, feeCurrency: 'BTC' },
-      { kind: 'withdrawal', sats: 5000000, feeAmount: 10000, feeCurrency: 'BTC' },
+      // The 0.0001 BTC fee is part of the 0.05 BTC debit.
+      { kind: 'withdrawal', sats: 4990000, feeAmount: 10000, feeCurrency: 'BTC' },
     ]);
     expect(skipped.map((row) => row.line)).toEqual([5, 6]);
   });
