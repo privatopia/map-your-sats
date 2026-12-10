@@ -163,6 +163,27 @@ describe('Lightning ledger edits', () => {
     expect(nothingNew.workspace).toBe(again.workspace);
   });
 
+  it('skips a payment another export names differently, by its kind and payment hash', () => {
+    const imported = importLightningEntries(accounts(), NODE, [
+      entry('lnd:payment:' + hash(5), '2026-07-01T10:00:00Z', -3_000, { paymentHash: hash(5) }),
+    ]).workspace;
+    const again = importLightningEntries(imported, NODE, [
+      // The same payment from another export of the node, under another ID.
+      entry('cln:payment:' + hash(5), '2026-07-01T10:00:01Z', -3_000, { paymentHash: hash(5) }),
+      // The same hash in the other direction is a different entry (a payment to oneself).
+      entry('lnd:invoice:' + hash(5), '2026-07-01T10:00:01Z', 3_000, { paymentHash: hash(5) }),
+      // Repeated within the import under two IDs.
+      entry('lnd:payment:' + hash(6), '2026-07-02T10:00:00Z', -1_000, { paymentHash: hash(6) }),
+      entry('cln:payment:' + hash(6), '2026-07-02T10:00:00Z', -1_000, { paymentHash: hash(6) }),
+    ]);
+    expect(again).toMatchObject({ added: 2, duplicates: 2 });
+    expect(lightningLedger(again.workspace, NODE)?.entries.map((item) => item.id)).toEqual([
+      'lnd:payment:' + hash(5),
+      'lnd:invoice:' + hash(5),
+      'lnd:payment:' + hash(6),
+    ]);
+  });
+
   it('refuses an unknown account, an invalid entry and an import beyond the budget', () => {
     const workspace = accounts();
     expect(() => importLightningEntries(workspace, uuid(99), first)).toThrow('no longer part');

@@ -94,10 +94,21 @@ export interface LightningTransactionSuggestion {
   time: number;
 }
 
+const CHAIN_KINDS: ReadonlySet<LightningEntryKind> = new Set([
+  'channel-open',
+  'channel-close',
+  'swap-in',
+  'swap-out',
+]);
+
 /**
  * On-chain transactions a ledger names (channel opens and closes, swaps in and out) that a
  * wallet of this workspace took part in and that are not yet assigned to the account in that
  * direction. Accepting one is `assignOwnAccountTransaction`; until then provenance is unchanged.
+ * All entries naming one transaction make one suggestion. Its direction comes from a channel or
+ * swap entry on that transaction; only when there is none does the sign of the entries decide.
+ * An amount pushed to the other side at a channel open is a payment on the funding transaction,
+ * but the funding transaction still moves coins into the account.
  */
 export function lightningTransactionSuggestions(
   workspace: Workspace,
@@ -106,30 +117,36 @@ export function lightningTransactionSuggestions(
   const suggestions: LightningTransactionSuggestion[] = [];
   for (const ledger of workspace.lightning?.ledgers ?? []) {
     if (!parties.has(ledger.counterpartyId)) continue;
-    const groups = new Map<string, LightningTransactionSuggestion>();
+    const groups = new Map<string, { entries: LightningEntry[]; time: number }>();
     for (const { entry, time } of lightningSteps(ledger.entries)) {
-      const direction = entry.txid ? lightningEntryDirection(entry) : undefined;
-      if (!entry.txid || !direction) continue;
-      const key = `${entry.txid}|${direction}`;
-      const group = groups.get(key);
-      if (group) group.entryIds.push(entry.id);
-      else
-        groups.set(key, {
-          counterpartyId: ledger.counterpartyId,
-          txid: entry.txid,
-          direction,
-          entryIds: [entry.id],
-          kind: entry.kind,
-          time,
-        });
+      if (!entry.txid) continue;
+      const group = groups.get(entry.txid);
+      if (group) group.entries.push(entry);
+      else groups.set(entry.txid, { entries: [entry], time });
     }
-    for (const suggestion of groups.values()) {
-      const { counterpartyId, txid, direction } = suggestion;
+    for (const [txid, { entries, time }] of groups) {
+      const chain = entries.find((entry) => CHAIN_KINDS.has(entry.kind));
+      const direction = lightningEntryDirection(
+        chain ?? {
+          kind: entries[0].kind,
+          msat: entries.reduce((sum, entry) => sum + entry.msat, 0),
+        },
+      );
+      if (!direction) continue;
+      const counterpartyId = ledger.counterpartyId;
       if (hasOwnAccountTransaction(workspace, counterpartyId, txid, direction)) continue;
       const involved = workspace.wallets.definitions.some(
         (wallet) => !!walletTransactionCounterpartySubject(workspace, wallet, txid, direction),
       );
-      if (involved) suggestions.push(suggestion);
+      if (involved)
+        suggestions.push({
+          counterpartyId,
+          txid,
+          direction,
+          entryIds: entries.map((entry) => entry.id),
+          kind: (chain ?? entries[0]).kind,
+          time,
+        });
     }
   }
   return suggestions.sort(
@@ -245,13 +262,19 @@ export interface LightningImportResult {
   workspace: Workspace;
   /** Entries added to the ledger. */
   added: number;
-  /** Entries already in the ledger (same ID), or repeated in the import, and skipped. */
+  /** Entries already in the ledger, or repeated in the import, and skipped. */
   duplicates: number;
 }
 
+/** A Lightning payment hash is paid once per direction: the same kind and hash is the same
+ * payment, even when another export of the node names the entry differently. */
+const paymentKey = (entry: Pick<LightningEntry, 'kind' | 'paymentHash'>) =>
+  entry.paymentHash ? `${entry.kind}|${entry.paymentHash}` : undefined;
+
 /**
  * Add imported entries to an account's ledger, creating the ledger on first import. An entry
- * whose ID the ledger already has is a re-import and is skipped. One undoable edit.
+ * the ledger already has is a re-import and is skipped: the same entry ID, or the same kind and
+ * payment hash. An earlier entry of the same import counts too. One undoable edit.
  */
 export function importLightningEntries(
   workspace: Workspace,
@@ -263,18 +286,26 @@ export function importLightningEntries(
     throw new Error('That account is no longer part of this workspace.');
   const ledgers = workspace.lightning?.ledgers ?? [];
   const existing = ledgers.find((ledger) => ledger.counterpartyId === id);
-  const ids = new Set(existing?.entries.map((entry) => entry.id));
+  const ids = new Set<string>();
+  const payments = new Set<string>();
+  const remember = (entry: LightningEntry) => {
+    ids.add(entry.id);
+    const key = paymentKey(entry);
+    if (key) payments.add(key);
+  };
+  existing?.entries.forEach(remember);
   const added: LightningEntry[] = [];
   let duplicates = 0;
   for (const entry of entries) {
     const parsed = lightningEntrySchema.safeParse(entry);
     if (!parsed.success)
       throw new Error('The import contains a Lightning entry that is not valid.');
-    if (ids.has(parsed.data.id)) {
+    const key = paymentKey(parsed.data);
+    if (ids.has(parsed.data.id) || (key && payments.has(key))) {
       duplicates++;
       continue;
     }
-    ids.add(parsed.data.id);
+    remember(parsed.data);
     added.push(parsed.data);
   }
   if (!added.length) return { workspace, added: 0, duplicates };
