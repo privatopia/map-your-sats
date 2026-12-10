@@ -126,6 +126,18 @@ and translate implementation facts into useful state, consequences and recovery.
 | [mempool historical price API](https://mempool.space/docs/api/rest#get-historical-price), [`PricesRepository.ts`](https://github.com/mempool/mempool/blob/master/backend/src/repositories/PricesRepository.ts) | Response shape (`prices` of `{time, USD, EUR, ...}`, newest first) and whole-series fetch without a timestamp, proxied from the user's own instance                                                                         |
 | [Kraken OHLCVT downloads](https://support.kraken.com/articles/360047124832-downloadable-historical-ohlcvt-open-high-low-close-volume-trades-data)                                                              | Headerless `timestamp,open,high,low,close,volume,trades` price import                                                                                                                                                       |
 
+## Liquid
+
+| Source | Applied |
+| --- | --- |
+| [Elements](https://github.com/ElementsProject/elements) (MIT) | Transaction serialization with issuance and peg-in flags, peg-in witness, confidential asset/value/nonce prefixes, blech32 and confidential address formats and network prefixes; the decoder and address code are original and checked against the vectors below |
+| [SLIP-0077](https://github.com/satoshilabs/slips/blob/master/slip-0077.md) | Per-script blinding key: HMAC-SHA256 of the output script under the master blinding key |
+| [BIP380](https://github.com/bitcoin/bips/blob/master/bip-0380.mediawiki), [ELIP-150](https://github.com/ElementsProject/ELIPs/blob/main/elip-0150.mediawiki) | Descriptor checksum, which `ct(...)` descriptors share; only the `slip77(...)` blinding-key form is accepted |
+| [@vulpemventures/secp256k1-zkp](https://github.com/vulpemventures/secp256k1-zkp) (MIT, bundles libsecp256k1-zkp) | Range-proof rewind, asset generators and ECDH for unblinding own outputs, loaded on demand as WebAssembly |
+| [Liquid Wallet Kit](https://github.com/Blockstream/lwk) @ `45d2029c` (MIT OR BSD-2-Clause) | Test vectors: the testnet `elwpkh` and mainnet `elsh(wpkh)` descriptors with their addresses, and the transactions `56f3dd52…` and `b93dbfb3…` with their unblinded values (`src/Core/Liquid/testVectors/`); Liquid testnet policy asset in `lwk_common/src/network.rs` |
+| [rust-elements](https://github.com/ElementsProject/rust-elements) @ `1f720fe9` (CC0-1.0), `src/transaction/mod.rs` test `pegin` | Peg-in test transaction `d1402017…` and its expected peg-in data |
+| [Blockstream Liquid testnet explorer API](https://blockstream.info/liquidtestnet/api/asset/58af36e1b529b42f3e4ccce812924380058cae18b2ad26c89805813a9db25980), [Jade testnet asset data](https://github.com/Blockstream/Jade/blob/master/components/assets/asset_data_testnet.json) | Liquid testnet IDs of PEGx's EURx and USDt test assets (issuer domain `pegx.io`), read on 10 Dec 2026 |
+
 ## Lightning imports
 
 | Source                                                                                                                                                | Applied                                                                                                              |

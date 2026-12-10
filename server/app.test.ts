@@ -1077,3 +1077,15 @@ describe('Electrum transport failure categories', () => {
     }
   });
 });
+
+describe('content security policy', () => {
+  it('allows WebAssembly compilation for Liquid support but no JavaScript eval', async () => {
+    const f = await fixture();
+    const policy = (await fetch(`${f.base}/api/networks`)).headers.get('content-security-policy');
+    const scripts = policy
+      ?.split(';')
+      .map((directive) => directive.trim().split(/\s+/))
+      .find(([name]) => name === 'script-src');
+    expect(scripts?.slice(1)).toEqual(["'self'", "'wasm-unsafe-eval'"]);
+  });
+});
