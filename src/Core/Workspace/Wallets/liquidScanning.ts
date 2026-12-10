@@ -182,19 +182,52 @@ export function mergeLiquidTransaction(
   return { ...next, vout, status: next.status ?? previous.status };
 }
 
+/**
+ * At most `limit` calls of `fn` at a time. A queued call rejects as soon as `signal` aborts, and
+ * every finished call hands its slot on, so an abort never leaves a caller waiting.
+ */
 function createLimiter(limit: number) {
   let active = 0;
   const queue: (() => void)[] = [];
-  return async function run<R>(fn: () => Promise<R>, signal: AbortSignal): Promise<R> {
-    while (active >= limit) await new Promise<void>((resolve) => queue.push(resolve));
-    signal.throwIfAborted();
-    active++;
-    try {
-      return await fn();
-    } finally {
-      active--;
-      queue.shift()?.();
+  const pump = () => {
+    while (active < limit) {
+      const next = queue.shift();
+      if (!next) return;
+      next();
     }
+  };
+  return function run<R>(fn: () => Promise<R>, signal: AbortSignal): Promise<R> {
+    signal.throwIfAborted();
+    return new Promise<R>((resolve, reject) => {
+      let queued = true;
+      const start = () => {
+        queued = false;
+        signal.removeEventListener('abort', abortQueued);
+        active++;
+        Promise.resolve()
+          .then(() => {
+            signal.throwIfAborted();
+            return fn();
+          })
+          .then(resolve, reject)
+          .finally(() => {
+            active--;
+            pump();
+          });
+      };
+      const abortQueued = () => {
+        if (!queued) return;
+        queued = false;
+        const index = queue.indexOf(start);
+        if (index >= 0) queue.splice(index, 1);
+        reject(signal.reason ?? new DOMException('Request cancelled.', 'AbortError'));
+      };
+      if (active < limit) start();
+      else {
+        queue.push(start);
+        signal.addEventListener('abort', abortQueued, { once: true });
+      }
+    });
   };
 }
 
