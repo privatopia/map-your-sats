@@ -126,6 +126,14 @@ and translate implementation facts into useful state, consequences and recovery.
 | [mempool historical price API](https://mempool.space/docs/api/rest#get-historical-price), [`PricesRepository.ts`](https://github.com/mempool/mempool/blob/master/backend/src/repositories/PricesRepository.ts) | Response shape (`prices` of `{time, USD, EUR, ...}`, newest first) and whole-series fetch without a timestamp, proxied from the user's own instance                                                                         |
 | [Kraken OHLCVT downloads](https://support.kraken.com/articles/360047124832-downloadable-historical-ohlcvt-open-high-low-close-volume-trades-data)                                                              | Headerless `timestamp,open,high,low,close,volume,trades` price import                                                                                                                                                       |
 
+## Lightning imports
+
+| Source                                                                                                                                                | Applied                                                                                                              |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| [Kassiber](https://github.com/bitcoinaustria/kassiber) @ `7a0a2dbf` (MIT, Copyright (c) 2026 Bitcoin Austria), `docs/reference/imports.md`, "Phoenix" | Phoenix CSV columns and fee semantics; the importer is original. See `src/Core/Workspace/Lightning/import/VENDOR.md` |
+| [LND](https://github.com/lightningnetwork/lnd) @ `19334be3` (MIT), `lnrpc/lightning.proto`                                                            | Fields of `lncli listpayments`, `listinvoices`, `listchannels` and `closedchannels`                                  |
+| [Core Lightning](https://github.com/ElementsProject/lightning) @ `3372d4cd` (BSD-MIT), `plugins/bkpr/incomestmt.c`                                    | Harmony and koinly layouts of `bkpr-dumpincomecsv` and its event tags                                                |
+
 ## Deployment
 
 | Source                                                                                                                                                                                                                                                                                                                                                   | Applied                                                                                                                        |
