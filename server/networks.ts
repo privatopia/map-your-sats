@@ -106,7 +106,11 @@ class NetworkPair {
     signal: AbortSignal,
   ): Promise<unknown> {
     if (target === 'core')
-      throw new SafeError('Elements RPC is not configured for this Liquid network', 503);
+      throw new SafeError(
+        'Elements RPC is not configured for this Liquid network',
+        503,
+        'elements_rpc_not_configured',
+      );
     return this.electrum.call(method, params, await this.genesis(signal), signal);
   }
   async spendingPrevouts(params: unknown[], signal: AbortSignal) {
@@ -164,12 +168,20 @@ export class NetworkRegistry {
       (network): network is BitcoinNetwork => !isLiquidNetwork(network),
     );
   }
-  /** Configured Liquid networks, each with the Bitcoin network it is paired with. */
-  liquidNetworks(): { network: LiquidNetwork; bitcoinNetwork: BitcoinNetwork }[] {
+  /**
+   * Configured Liquid networks, each with the Bitcoin network it is paired with and whether it is
+   * served by its indexer alone, without Elements RPC. Configuration only.
+   */
+  liquidNetworks(): {
+    network: LiquidNetwork;
+    bitcoinNetwork: BitcoinNetwork;
+    indexerOnly: boolean;
+  }[] {
     const configured = LIQUID_NETWORKS.filter((network) => this.pairs.has(network));
     return configured.map((network) => ({
       network,
       bitcoinNetwork: LIQUID_BITCOIN_NETWORK[network],
+      indexerOnly: this.pairs.get(network)!.indexerOnly,
     }));
   }
   /** Networks answering exact-output spender lookups: a Core spender index or an Electrum source. */

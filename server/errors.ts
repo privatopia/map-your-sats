@@ -6,6 +6,8 @@ export type SafeErrorCode =
   | 'spender_search_limit'
   | 'prices_not_configured'
   | 'price_history_missing'
+  /** A Liquid network served by its indexer alone was asked for an Elements RPC call. */
+  | 'elements_rpc_not_configured'
   /** The TLS handshake or certificate verification of an upstream service failed. */
   | 'upstream_tls_failed'
   /** An upstream service refused, reset or could not be resolved or routed to. */
