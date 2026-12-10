@@ -99,7 +99,7 @@ const CREDENTIAL: AssistantCredential = { providerId: 'fake', apiKey: assistantA
 
 function client(baseUrl: string, overrides: Partial<AssistantProviderClientOptions> = {}) {
   return createAssistantProviderClient({
-    config: { ...CONFIG, baseUrl, ...overrides.config },
+    config: { ...CONFIG, ...overrides.config, baseUrl },
     credential: CREDENTIAL,
     environment: { fetch: (input, init) => fetch(input, init), userAgent: 'test' },
     ...Object.fromEntries(Object.entries(overrides).filter(([key]) => key !== 'config')),
@@ -199,6 +199,9 @@ describe('assistant provider client: streaming', () => {
       'accept-encoding',
       'accept-language',
       'sec-fetch-mode',
+      // Added by the runtime for the no-store cache mode, as the Fetch standard requires.
+      'cache-control',
+      'pragma',
     ]);
     const added = Object.keys(headers).filter((name) => !transport.has(name));
     expect(added.sort()).toEqual(['accept', 'authorization', 'content-type']);

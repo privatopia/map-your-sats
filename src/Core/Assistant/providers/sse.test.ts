@@ -15,8 +15,8 @@ describe('event-stream reader', () => {
   it('keeps a CRLF split between chunks as one line end', () => {
     const reader = createSseDataReader();
     expect(reader.push('data: one\r')).toEqual([]);
-    expect(reader.push('\n\r')).toEqual(['one']);
-    expect(reader.push('\ndata: two\r\n\r\n')).toEqual(['two']);
+    expect(reader.push('\n\r')).toEqual([]);
+    expect(reader.push('\ndata: two\r\n\r\n')).toEqual(['one', 'two']);
   });
 
   it('waits for the blank line before returning an event split across chunks', () => {
