@@ -1,14 +1,22 @@
-/**
- * Identity of the two Liquid networks the proxy can serve. Each is paired with one Bitcoin
- * network: a workspace on that Bitcoin network may also hold Liquid wallets of its pair.
- */
-export const LIQUID_NETWORKS = ['liquid', 'liquidtestnet'] as const;
-export type LiquidNetwork = (typeof LIQUID_NETWORKS)[number];
+import type { Network } from '../src/Core/Bitcoin/network';
+import {
+  bitcoinNetworkForLiquid,
+  isLiquidNetwork,
+  LIQUID_NETWORKS,
+  type LiquidNetwork,
+} from '../src/Core/Liquid/network';
 
-export const LIQUID_BITCOIN_NETWORK = Object.freeze({
-  liquid: 'mainnet',
-  liquidtestnet: 'testnet4',
-} as const satisfies Record<LiquidNetwork, 'mainnet' | 'testnet4'>);
+/**
+ * Identity of the two Liquid networks the proxy can serve. Their names and their pairing with a
+ * Bitcoin network are the shared contract in `src/Core/Liquid/network.ts`: a workspace on that
+ * Bitcoin network may also hold Liquid wallets of its pair. Only server facts live here.
+ */
+export { isLiquidNetwork, LIQUID_NETWORKS, type LiquidNetwork };
+
+export const LIQUID_BITCOIN_NETWORK: Readonly<Record<LiquidNetwork, Network>> = Object.freeze({
+  liquid: bitcoinNetworkForLiquid('liquid'),
+  liquidtestnet: bitcoinNetworkForLiquid('liquidtestnet'),
+});
 
 /**
  * Genesis block hashes (RPC byte order), the fixed identity of each Liquid chain.
@@ -33,7 +41,3 @@ export const LIQUID_CHAIN_NAME = Object.freeze({
   liquid: 'liquidv1',
   liquidtestnet: 'liquidtestnet',
 } as const satisfies Record<LiquidNetwork, string>);
-
-export function isLiquidNetwork(network: unknown): network is LiquidNetwork {
-  return typeof network === 'string' && (LIQUID_NETWORKS as readonly string[]).includes(network);
-}
