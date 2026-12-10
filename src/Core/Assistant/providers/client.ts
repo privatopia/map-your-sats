@@ -271,10 +271,10 @@ function contentOf(container: unknown): string | undefined {
   return content;
 }
 
-async function decode(session: AssistantCodecSession, content: string): Promise<string> {
+async function openChunk(session: AssistantCodecSession, chunk: unknown): Promise<string> {
   let piece: unknown;
   try {
-    piece = await session.decodeContent(content);
+    piece = await session.openChunk(chunk);
   } catch {
     throw new AssistantProviderError('e2ee-failed');
   }
@@ -288,7 +288,12 @@ function sealedRequest(
   plain: AssistantChatBody,
 ): { body: AssistantChatBody; headers: Record<string, string> } {
   const fail = () => new AssistantProviderError('e2ee-failed');
-  if (!session || typeof session !== 'object' || typeof session.decodeContent !== 'function')
+  if (
+    !session ||
+    typeof session !== 'object' ||
+    typeof session.openChunk !== 'function' ||
+    typeof session.finish !== 'function'
+  )
     throw fail();
   if (!ASSISTANT_ATTESTATION_STEPS.includes(session.attestation)) throw fail();
   const messages = session.body?.messages;
@@ -370,7 +375,12 @@ export function createAssistantProviderClient(
     return new AssistantProviderError('invalid-response', { bytesSent });
   }
 
-  async function send(url: string, init: RequestInit, deadline: Deadline): Promise<Response> {
+  async function send(
+    url: string,
+    init: RequestInit,
+    deadline: Deadline,
+    keySent: boolean,
+  ): Promise<Response> {
     let response: Response;
     try {
       response = await environment.fetch(url, { ...requestInit, ...init, signal: deadline.signal });
@@ -379,7 +389,7 @@ export function createAssistantProviderClient(
       if (aborted) throw new AssistantProviderError(aborted);
       const code: AssistantProviderErrorCode = await classifyNetworkFailure(
         config.baseUrl,
-        { keySent: apiKey !== undefined, signal: deadline.signal },
+        { keySent, signal: deadline.signal },
         environment,
       );
       throw new AssistantProviderError(code);
@@ -392,17 +402,37 @@ export function createAssistantProviderClient(
     try {
       return await codec!.open(plain, {
         baseUrl: config.baseUrl,
-        fetch: environment.fetch,
+        fetchJson: (url) => fetchJson(url, deadline),
         signal: deadline.signal,
       });
     } catch (error) {
-      if (
-        error instanceof AssistantProviderError &&
-        (error.code === 'attestation-failed' || error.code === 'e2ee-failed')
-      )
-        throw new AssistantProviderError(error.code);
+      // Codec refusals and `fetchJson` failures keep their code; anything else is discarded.
+      if (error instanceof AssistantProviderError) throw error;
       throw new AssistantProviderError(deadline.abortCode ?? 'e2ee-failed');
     }
+  }
+
+  /** GET of a JSON document on the provider's host, without the key, for a codec. */
+  async function fetchJson(url: string, deadline: Deadline): Promise<unknown> {
+    let target: URL;
+    try {
+      target = new URL(url);
+    } catch {
+      throw new AssistantProviderError('e2ee-failed');
+    }
+    // A codec reads only from the configured provider, so no other host learns of the request.
+    if (target.origin !== base.origin) throw new AssistantProviderError('e2ee-failed');
+    // Bounded by the request's own deadline (response timeout and cancel), which `signal`
+    // from the codec context already follows.
+    const response = await send(
+      target.href,
+      { method: 'GET', headers: { accept: 'application/json' } },
+      deadline,
+      false,
+    );
+    const body = parseJson(await readCapped(response, MAX_ASSISTANT_MODEL_LIST_BYTES));
+    if (body === undefined) throw new AssistantProviderError('invalid-response');
+    return body;
   }
 
   async function readAnswer(
@@ -415,10 +445,8 @@ export function createAssistantProviderClient(
     let finishReason: string | undefined;
     let complete = false;
 
-    const add = async (content: string | undefined) => {
-      if (content === undefined || content === '') return;
-      const piece = session ? await decode(session, content) : content;
-      if (piece === '') return;
+    const add = async (piece: string | undefined) => {
+      if (piece === undefined || piece === '') return;
       text += piece;
       if (text.length > MAX_ASSISTANT_ANSWER_LENGTH)
         throw new AssistantProviderError('invalid-response');
@@ -443,7 +471,7 @@ export function createAssistantProviderClient(
       if (hasError(body)) throw new AssistantProviderError('provider-error');
       const choice = firstChoice(body);
       if (!choice) throw new AssistantProviderError('invalid-response');
-      await add(contentOf(choice.message));
+      await add(session ? await openChunk(session, body) : contentOf(choice.message));
       finish(choice);
       if (!complete) throw new AssistantProviderError('incomplete');
       return { text, finishReason };
@@ -465,9 +493,11 @@ export function createAssistantProviderClient(
       const chunk = parseJson(data);
       if (chunk === undefined) throw new AssistantProviderError('invalid-response');
       if (hasError(chunk)) throw new AssistantProviderError('provider-error');
+      // Under a codec every chunk goes to it, also one without choices, so it sees all text.
+      if (session) await add(await openChunk(session, chunk));
       const choice = firstChoice(chunk);
       if (!choice) return;
-      await add(contentOf(choice.delta));
+      if (!session) await add(contentOf(choice.delta));
       finish(choice);
     };
     try {
@@ -519,16 +549,18 @@ export function createAssistantProviderClient(
     const deadline = new Deadline(options.signal, timeouts.totalMs);
     deadline.arm(timeouts.responseMs);
     let bytesSent = 0;
+    let session: AssistantCodecSession | undefined;
+    let codecAttestation: AssistantCodecSession['attestation'] | undefined;
     try {
       let body = plain;
       let headers: Record<string, string> = {};
-      let session: AssistantCodecSession | undefined;
       if (codec) {
         session = await openCodec(plain, deadline);
         ({ body, headers } = sealedRequest(session, plain));
+        codecAttestation = session.attestation;
       }
-      const text = JSON.stringify(body);
-      const bytes = utf8Length(text);
+      const payload = JSON.stringify(body);
+      const bytes = utf8Length(payload);
       if (bytes > MAX_ASSISTANT_REQUEST_BYTES)
         throw new AssistantProviderError('request-too-large');
       bytesSent = bytes;
@@ -542,25 +574,45 @@ export function createAssistantProviderClient(
             'content-type': 'application/json',
             ...authorization,
           },
-          body: text,
+          body: payload,
         },
         deadline,
+        apiKey !== undefined,
       );
       const answer = await readAnswer(response, deadline, session, options.onText);
-      if (session?.finish) {
+      let text = answer.text;
+      if (session) {
+        let rest: unknown;
         try {
-          await session.finish();
+          rest = await session.finish();
         } catch {
           throw new AssistantProviderError('e2ee-failed');
         }
+        if (typeof rest !== 'string') throw new AssistantProviderError('e2ee-failed');
+        if (rest !== '') {
+          text += rest;
+          if (text.length > MAX_ASSISTANT_ANSWER_LENGTH)
+            throw new AssistantProviderError('invalid-response');
+          try {
+            options.onText?.(rest);
+          } catch (error) {
+            throw new CallbackFailure(error);
+          }
+        }
+        session = undefined;
       }
       return {
-        text: answer.text,
+        text,
         bytesSent,
-        attestation: session?.attestation ?? 'none',
+        attestation: codecAttestation ?? 'none',
         ...(answer.finishReason ? { finishReason: answer.finishReason } : {}),
       };
     } catch (error) {
+      try {
+        session?.dispose?.();
+      } catch {
+        // Disposal is best effort; the original failure is reported.
+      }
       throw failure(error, deadline, bytesSent);
     } finally {
       deadline.dispose();
@@ -575,6 +627,7 @@ export function createAssistantProviderClient(
         `${config.baseUrl}/models`,
         { method: 'GET', headers: { accept: 'application/json', ...authorization } },
         deadline,
+        apiKey !== undefined,
       );
       const body = parseJson(await readCapped(response, MAX_ASSISTANT_MODEL_LIST_BYTES));
       return readModelIds(body);

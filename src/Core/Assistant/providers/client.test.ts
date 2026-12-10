@@ -13,7 +13,7 @@ import {
   createAssistantProviderClient,
   type AssistantProviderClientOptions,
 } from './client';
-import type { AssistantRequestCodec } from './codec';
+import type { AssistantCodecSession, AssistantRequestCodec } from './codec';
 import { AssistantProviderError, type AssistantProviderErrorCode } from './errors';
 
 // Synthetic key; the fake server echoes it back in error bodies the way some providers do.
@@ -582,17 +582,25 @@ describe('assistant provider client: refusals before sending', () => {
 describe('assistant provider client: end-to-end encryption seam', () => {
   const E2EE: Partial<AssistantProviderConfig> = { tier: 'tee', e2ee: 'venice-e2ee' };
   const seal = (text: string) => `enc:${Buffer.from(text).toString('hex')}`;
-  const open = (text: string) => {
-    if (!text.startsWith('enc:')) throw new Error(`plaintext ${KEY}`);
-    return Buffer.from(text.slice(4), 'hex').toString();
-  };
+  const ATTESTATION = { verified: true, signing_key: '04ab' };
 
-  function codec(overrides: Partial<Awaited<ReturnType<AssistantRequestCodec['open']>>> = {}) {
-    const calls: Array<{ baseUrl: string; hasFetch: boolean }> = [];
+  /**
+   * A stand-in for an enclave codec: fetches an attestation through the client, seals every
+   * message, opens whole chunks, refuses any readable text and holds back the last character
+   * of each piece until `finish`, like a decoder holding back a split UTF-8 character.
+   */
+  function codec(overrides: Partial<AssistantCodecSession> = {}, attestationUrl?: string) {
+    const calls = { attestation: [] as unknown[], chunks: 0, dispose: 0 };
     const value: AssistantRequestCodec = {
       scheme: 'venice-e2ee',
       async open(body, context) {
-        calls.push({ baseUrl: context.baseUrl, hasFetch: typeof context.fetch === 'function' });
+        calls.attestation.push(
+          await context.fetchJson(
+            attestationUrl ?? `${context.baseUrl}/tee/attestation?model=${body.model}`,
+            context.signal,
+          ),
+        );
+        let held = '';
         return {
           // A codec cannot change the model or the fixed options.
           body: {
@@ -607,13 +615,43 @@ describe('assistant provider client: end-to-end encryption seam', () => {
           },
           headers: { 'X-Test-Client-Key': 'abc123' },
           attestation: 'report-bound',
-          decodeContent: open,
+          openChunk(chunk) {
+            calls.chunks += 1;
+            const choice = (chunk as { choices?: Array<{ delta?: Record<string, unknown> }> })
+              .choices?.[0];
+            let text = '';
+            for (const [field, content] of Object.entries(choice?.delta ?? {})) {
+              if (typeof content !== 'string' || content === '' || field === 'role') continue;
+              if (field !== 'content' || !content.startsWith('enc:'))
+                throw new Error(`plaintext ${KEY}`);
+              text += Buffer.from(content.slice(4), 'hex').toString();
+            }
+            const out = held + text.slice(0, -1);
+            held = text === '' ? held : text.slice(-1);
+            return out;
+          },
+          finish: () => held,
+          dispose: () => {
+            calls.dispose += 1;
+          },
           ...overrides,
         };
       },
     };
     return { value, calls };
   }
+
+  async function enclaveProvider(chat: Handler, attestation: Handler | undefined = undefined) {
+    return fakeProvider((req, res, seen) => {
+      if (seen.url.startsWith('/v1/tee/attestation')) {
+        if (attestation) return attestation(req, res, seen);
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify(ATTESTATION));
+      }
+      chat(req, res, seen);
+    });
+  }
+  const chats = (seen: Seen[]) => seen.filter((entry) => entry.url === '/v1/chat/completions');
 
   const e2eeClient = (baseUrl: string, value: AssistantRequestCodec) =>
     client(baseUrl, { config: { ...CONFIG, ...E2EE, baseUrl }, codec: value });
@@ -629,18 +667,26 @@ describe('assistant provider client: end-to-end encryption seam', () => {
     expect(provider.seen).toHaveLength(0);
   });
 
-  it('sends the sealed body and decodes the streamed answer', async () => {
-    const provider = await fakeProvider((_req, res) =>
-      stream(res, [delta(seal('{"sugg')), delta(seal('estions":[]}')), stop()]),
+  it('fetches the attestation without the key, sends the sealed body and opens the answer', async () => {
+    const provider = await enclaveProvider((_req, res) =>
+      stream(res, [
+        { choices: [{ index: 0, delta: { role: 'assistant', content: '' } }] },
+        delta(seal('{"sugg')),
+        delta(seal('estions":[]}')),
+        stop(),
+      ]),
     );
     const { value, calls } = codec();
     const pieces: string[] = [];
     const answer = await e2eeClient(provider.baseUrl, value).complete(request({ tier: 'tee' }), {
       onText: (piece) => pieces.push(piece),
     });
-    expect(calls).toEqual([{ baseUrl: provider.baseUrl, hasFetch: true }]);
-    const [seen] = provider.seen;
-    const body = JSON.parse(seen!.body);
+    expect(calls.attestation).toEqual([ATTESTATION]);
+    const [attestation, chat] = provider.seen;
+    expect(attestation!.method).toBe('GET');
+    expect(attestation!.url).toBe('/v1/tee/attestation?model=test-model');
+    expect(attestation!.headers).not.toHaveProperty('authorization');
+    const body = JSON.parse(chat!.body);
     expect(body).toEqual({
       model: 'test-model',
       messages: request().messages.map((message) => ({
@@ -650,29 +696,123 @@ describe('assistant provider client: end-to-end encryption seam', () => {
       stream: true,
       store: false,
     });
-    expect(seen!.headers['x-test-client-key']).toBe('abc123');
-    expect(seen!.headers.authorization).toBe(`Bearer ${KEY}`);
-    expect(pieces).toEqual(['{"sugg', 'estions":[]}']);
+    expect(chat!.headers['x-test-client-key']).toBe('abc123');
+    expect(chat!.headers.authorization).toBe(`Bearer ${KEY}`);
+    expect(pieces.join('')).toBe('{"suggestions":[]}');
+    expect(pieces.at(-1)).toBe('}');
     expect(answer).toMatchObject({
       text: '{"suggestions":[]}',
       attestation: 'report-bound',
-      bytesSent: utf8(seen!.body),
+      bytesSent: utf8(chat!.body),
     });
+    expect(calls.chunks).toBe(4);
+    expect(calls.dispose).toBe(0);
   });
 
-  it('discards the answer when plaintext arrives under encryption', async () => {
-    const provider = await fakeProvider((_req, res) =>
-      stream(res, [delta(seal('fine')), delta('injected'), stop()]),
+  it('passes a whole non-streamed answer to the codec', async () => {
+    const provider = await enclaveProvider((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          choices: [{ index: 0, message: { content: seal('whole') }, finish_reason: 'stop' }],
+        }),
+      );
+    });
+    const opened: unknown[] = [];
+    const answer = await e2eeClient(
+      provider.baseUrl,
+      codec({
+        openChunk: (chunk) => {
+          opened.push(chunk);
+          return 'whole';
+        },
+        finish: () => '',
+      }).value,
+    ).complete(request({ tier: 'tee' }));
+    expect(answer.text).toBe('whole');
+    expect(opened).toHaveLength(1);
+  });
+
+  it('discards the answer and wipes the session when readable text arrives', async () => {
+    for (const injected of [
+      delta('injected'),
+      { choices: [{ index: 0, delta: { reasoning_content: 'readable' } }] },
+    ]) {
+      const provider = await enclaveProvider((_req, res) =>
+        stream(res, [delta(seal('fine')), injected, stop()]),
+      );
+      const { value, calls } = codec();
+      const error = await rejection(
+        e2eeClient(provider.baseUrl, value).complete(request({ tier: 'tee' })),
+      );
+      expect(error.code).toBe('e2ee-failed');
+      expect(error.bytesSent).toBeGreaterThan(0);
+      expect(calls.dispose).toBe(1);
+    }
+  });
+
+  it('reports a stream error object itself and wipes the session', async () => {
+    const provider = await enclaveProvider((_req, res) =>
+      stream(res, [delta(seal('par')), { error: { message: 'overloaded' } }]),
+    );
+    const { value, calls } = codec();
+    const error = await rejection(
+      e2eeClient(provider.baseUrl, value).complete(request({ tier: 'tee' })),
+    );
+    expect(error.code).toBe('provider-error');
+    expect(calls.chunks).toBe(1);
+    expect(calls.dispose).toBe(1);
+  });
+
+  it('wipes the session when cancelled mid-stream', async () => {
+    const provider = await enclaveProvider((_req, res) => {
+      streamHead(res);
+      res.write(`data: ${JSON.stringify(delta(seal('ab')))}\n\n`);
+    });
+    const { value, calls } = codec();
+    const controller = new AbortController();
+    const error = await rejection(
+      e2eeClient(provider.baseUrl, value).complete(request({ tier: 'tee' }), {
+        signal: controller.signal,
+        onText: () => controller.abort(),
+      }),
+    );
+    expect(error.code).toBe('cancelled');
+    expect(calls.dispose).toBe(1);
+  });
+
+  it('keeps the code of a failed attestation request and sends no chat', async () => {
+    const provider = await enclaveProvider(
+      (_req, res) => stream(res, [stop()]),
+      (_req, res) => {
+        res.writeHead(502, { 'content-type': 'application/json' });
+        res.end('{"error":"bad gateway"}');
+      },
     );
     const error = await rejection(
       e2eeClient(provider.baseUrl, codec().value).complete(request({ tier: 'tee' })),
     );
+    expect(error.code).toBe('provider-error');
+    expect(error.status).toBe(502);
+    expect(error.bytesSent).toBe(0);
+    expect(chats(provider.seen)).toHaveLength(0);
+  });
+
+  it('lets a codec fetch only from the provider itself', async () => {
+    const other = await fakeProvider((_req, res) => res.end('{}'));
+    const provider = await enclaveProvider((_req, res) => stream(res, [stop()]));
+    const error = await rejection(
+      e2eeClient(provider.baseUrl, codec({}, `${other.baseUrl}/tee/attestation`).value).complete(
+        request({ tier: 'tee' }),
+      ),
+    );
     expect(error.code).toBe('e2ee-failed');
-    expect(error.bytesSent).toBeGreaterThan(0);
+    expect(other.seen).toHaveLength(0);
+    expect(provider.seen).toHaveLength(0);
   });
 
   it('sends nothing when the codec refuses or returns something unusable', async () => {
-    const provider = await fakeProvider((_req, res) => stream(res, [stop()]));
+    const provider = await enclaveProvider((_req, res) => stream(res, [stop()]));
     const refusing = (error: unknown): AssistantRequestCodec => ({
       scheme: 'venice-e2ee',
       open: async () => {
@@ -682,7 +822,6 @@ describe('assistant provider client: end-to-end encryption seam', () => {
     const cases: Array<[AssistantRequestCodec, AssistantProviderErrorCode]> = [
       [refusing(new AssistantProviderError('attestation-failed')), 'attestation-failed'],
       [refusing(new Error(`boom ${KEY}`)), 'e2ee-failed'],
-      [refusing(new AssistantProviderError('unauthorized')), 'e2ee-failed'],
       [codec({ headers: { authorization: 'Bearer other' } }).value, 'e2ee-failed'],
       [codec({ headers: { 'content-type': 'text/plain' } }).value, 'e2ee-failed'],
       [codec({ headers: { 'x-bad': 'line\nbreak' } }).value, 'e2ee-failed'],
@@ -706,20 +845,21 @@ describe('assistant provider client: end-to-end encryption seam', () => {
       expect(error.code).toBe(code);
       expect(error.bytesSent).toBe(0);
     }
-    expect(provider.seen).toHaveLength(0);
+    expect(chats(provider.seen)).toHaveLength(0);
   });
 
   it('discards the answer when the codec rejects the end of the stream', async () => {
-    const provider = await fakeProvider((_req, res) => stream(res, [delta(seal('x')), stop()]));
-    const value = codec({
+    const provider = await enclaveProvider((_req, res) => stream(res, [delta(seal('x')), stop()]));
+    const { value, calls } = codec({
       finish: () => {
         throw new Error('unauthenticated end');
       },
-    }).value;
+    });
     const error = await rejection(
       e2eeClient(provider.baseUrl, value).complete(request({ tier: 'tee' })),
     );
     expect(error.code).toBe('e2ee-failed');
+    expect(calls.dispose).toBe(1);
   });
 });
 
