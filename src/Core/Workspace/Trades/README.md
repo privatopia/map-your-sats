@@ -153,7 +153,10 @@ recorded on a transaction is a trade linked to it.
   price as the default; the stablecoin amount stays on the suggestion for
   comparison. A swap the rule cannot decide (an own amount still blinded, a
   previous transaction not loaded) and a swap between stablecoins are not
-  suggested. When a Liquid transaction leaves the workspace,
+  suggested. Nor is a swap that touches a Liquid wallet whose scan is not
+  complete, or spends a parent not loaded while such a wallet exists
+  (`liquidSwaps.incompleteWalletIds`): only a full scan proves such an input
+  foreign. When a Liquid transaction leaves the workspace,
   `unlinkRemovedLiquidTrades` drops the link and, for a confirmed swap trade,
   its swap source, so the trade stays in the ledger as entered by hand and
   leaves the tax pool. It keeps the Liquid txid as `reportedTxid` and is

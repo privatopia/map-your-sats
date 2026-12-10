@@ -62,6 +62,7 @@ function swapWorkspace(): Workspace {
       color: '#17becf',
       descriptor: descriptor.text,
       scriptType: descriptor.scriptType,
+      scanComplete: true,
       addresses: scripts.map(({ branch, index, scriptPubKey, scripthash, address }) => ({
         branch,
         index,
@@ -415,6 +416,66 @@ describe('Liquid swap sales', () => {
     const swap = workspace.chainData.liquid!.transactions[SWAP];
     swap.vin[1] = { txid: hash('9'), vout: 3 };
     expect(liquidSwapSuggestions(workspace).sales.map((record) => record.txid)).toEqual([SWAP]);
+  });
+
+  it('lists no swap of a wallet whose scan is not complete', () => {
+    for (const unfinished of [
+      { scanComplete: false },
+      { scanComplete: undefined },
+      { historyLimitScripts: ['ab'.repeat(32)] },
+    ]) {
+      const workspace = swapWorkspace();
+      Object.assign(workspace.wallets.liquid![0], unfinished);
+      const suggestions = liquidSwapSuggestions(workspace);
+      expect(suggestions.sales).toEqual([]);
+      expect(suggestions.purchases).toEqual([]);
+      expect(suggestions.incompleteWalletIds).toEqual([WALLET]);
+      expect(() => confirmLiquidSwapSale(workspace, SWAP, SALE)).toThrow();
+      expect(() => confirmLiquidSwapPurchase(workspace, REVERSE, PURCHASE)).toThrow();
+    }
+  });
+
+  it('lists no swap spending a parent not loaded while another wallet is still scanning', () => {
+    const workspace = swapWorkspace();
+    const primitives = createFakeLiquidPrimitives();
+    const descriptor = primitives.parseCtDescriptor(
+      fakeCtDescriptorText(LIQUID_TEST_XPUB, LIQUID_TEST_BLINDING_KEY),
+      'liquid',
+    );
+    const other = primitives.deriveScript(descriptor, 1, 0);
+    workspace.wallets.liquid!.push({
+      ...workspace.wallets.liquid![0],
+      id: id(5),
+      name: 'Liquid wallet still scanning',
+      scanComplete: false,
+      addresses: [
+        {
+          branch: other.branch,
+          index: other.index,
+          scriptPubKey: other.scriptPubKey,
+          scripthash: other.scripthash,
+          address: other.address,
+        },
+      ],
+    });
+    // Every parent loaded and no coin of the unfinished wallet: still suggested.
+    const suggestions = liquidSwapSuggestions(workspace);
+    expect(suggestions.sales.map((record) => record.txid)).toEqual([SWAP]);
+    expect(suggestions.purchases.map((record) => record.txid)).toEqual([REVERSE]);
+    expect(suggestions.incompleteWalletIds).toEqual([id(5)]);
+    // An input whose parent is not loaded may be the unfinished wallet's coin.
+    workspace.chainData.liquid!.transactions[SWAP].vin[1] = { txid: hash('9'), vout: 3 };
+    expect(liquidSwapSuggestions(workspace).sales).toEqual([]);
+    // A swap paying the unfinished wallet is not listed either.
+    const reverse = workspace.chainData.liquid!.transactions[REVERSE];
+    reverse.vout[1] = {
+      n: 1,
+      kind: 'unblinded',
+      scriptPubKey: other.scriptPubKey,
+      asset: lbtc,
+      amount: 1_000,
+    };
+    expect(liquidSwapSuggestions(workspace).purchases).toEqual([]);
   });
 
   it('leaves the ledger of a workspace without Liquid data unchanged', () => {

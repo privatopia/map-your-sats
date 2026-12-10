@@ -44,6 +44,8 @@ export interface LiquidSwapSuggestions {
   purchases: LiquidSwapRecord[];
   /** Swaps whose earlier trade lost its link: confirming one links that trade again. */
   relinks: LiquidSwapRecord[];
+  /** Liquid wallets whose scan is not complete. Their swaps are not listed until it is. */
+  incompleteWalletIds: string[];
 }
 
 /** The trade kind a swap direction records; a swap between stablecoins records none. */
@@ -61,6 +63,19 @@ export function unlinkedLiquidSwapTxid(trade: Trade): string | undefined {
     (trade.kind === 'buy' || trade.kind === 'sell')
     ? trade.reportedTxid
     : undefined;
+}
+
+/** A Liquid wallet whose history was read in full: scanned to its gap and no script's history
+ * over the server's limit. Only then does a parent transaction missing from the loaded ones
+ * prove an input foreign, which the swap rule relies on. */
+const scanComplete = (wallet: NonNullable<Workspace['wallets']['liquid']>[number]) =>
+  wallet.scanComplete === true && !wallet.historyLimitScripts?.length;
+
+/** The Liquid wallets whose scan is not complete, whose swaps are not listed yet. */
+export function incompleteLiquidWalletIds(workspace: Pick<Workspace, 'wallets'>): string[] {
+  return (workspace.wallets.liquid ?? [])
+    .filter((wallet) => !scanComplete(wallet))
+    .map((wallet) => wallet.id);
 }
 
 function liquidScripts(workspace: Pick<Workspace, 'wallets'>): Map<string, string> {
@@ -120,8 +135,11 @@ export function liquidTransactionTime(
 /**
  * Every swap in the loaded Liquid transactions, over all own Liquid wallets together, in time
  * order (unconfirmed last). A transaction that left the chain (`inactive`) is no swap. A swap
- * the rule cannot decide (an own amount still blinded, a previous transaction not loaded) is
- * not listed: unknown is never guessed into a sale.
+ * the rule cannot decide (an own amount still blinded) is not listed: unknown is never guessed
+ * into a trade. The rule takes an input whose parent is not loaded as foreign, which holds only
+ * for wallets scanned in full: a transaction that touches a wallet whose scan is not complete
+ * (`incompleteLiquidWalletIds`), or spends a parent not loaded while such a wallet exists, is
+ * not listed until that scan completes.
  */
 export function liquidSwaps(workspace: SwapWorkspace): LiquidSwapRecord[] {
   const liquid = workspace.chainData.liquid;
@@ -129,6 +147,18 @@ export function liquidSwaps(workspace: SwapWorkspace): LiquidSwapRecord[] {
   const owners = liquidScripts(workspace);
   const isOwn = (script: string) => owners.has(script);
   const previous = previousOutputOf(liquid.transactions);
+  const incomplete = new Set(incompleteLiquidWalletIds(workspace));
+  const ownedBy = (script: string | undefined) =>
+    script === undefined ? undefined : owners.get(script);
+  const touchesIncomplete = (transaction: LiquidTransaction) =>
+    incomplete.size > 0 &&
+    (transaction.vout.some((output) => incomplete.has(ownedBy(output.scriptPubKey) ?? '')) ||
+      transaction.vin.some((input) => {
+        if (input.pegin) return false;
+        const parent = previous(input.txid, input.vout);
+        // A missing parent may be an own coin the unfinished scan has not loaded yet.
+        return parent === undefined || incomplete.has(ownedBy(parent.scriptPubKey) ?? '');
+      }));
   const entries = workspace.trades?.entries ?? [];
   const trades = new Map(
     entries.flatMap((trade) => (trade.liquidTxid ? [[trade.liquidTxid, trade.id] as const] : [])),
@@ -140,7 +170,7 @@ export function liquidSwaps(workspace: SwapWorkspace): LiquidSwapRecord[] {
   }
   const records: LiquidSwapRecord[] = [];
   for (const transaction of Object.values(liquid.transactions)) {
-    if (transaction.status?.kind === 'inactive') continue;
+    if (transaction.status?.kind === 'inactive' || touchesIncomplete(transaction)) continue;
     const swap = detectLiquidSwap(liquid.network, transaction, isOwn, previous);
     if (!swap) continue;
     const occurredAt = blockTimeOf(transaction);
@@ -171,6 +201,7 @@ export function liquidSwapSuggestions(workspace: SwapWorkspace): LiquidSwapSugge
     sales: fresh.filter((record) => record.swap.direction === 'from-bitcoin'),
     purchases: fresh.filter((record) => record.swap.direction === 'to-bitcoin'),
     relinks: open.filter((record) => record.unlinkedTradeId),
+    incompleteWalletIds: incompleteLiquidWalletIds(workspace),
   };
 }
 
