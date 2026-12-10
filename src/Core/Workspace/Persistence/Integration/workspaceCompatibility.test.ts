@@ -1,0 +1,94 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { exportTestWorkspace } from '../../../../../scripts/generate-test-workspace';
+import { liquidLightningWorkspace } from '../../../../../tests/fixtures/liquidLightningWorkspace';
+import {
+  buildTestWorkspace,
+  TEST_WORKSPACE_PASSWORD,
+} from '../../../../../tests/fixtures/test-workspace';
+import { CURRENT_WORKSPACE_VERSION, type Workspace } from '../../workspace';
+import { decryptWorkspace } from '../Codec/encryptedEnvelope';
+import { createWorkspacePersistence } from '../workspacePersistence';
+
+// A workspace saved by the version 9 release line: encrypted envelope plus the decrypted
+// document it holds. Synthetic data from public key test vectors; frozen, never regenerated.
+const fixture = (name: string) =>
+  readFileSync(new URL(`../../../../../tests/fixtures/${name}`, import.meta.url), 'utf8');
+const V9_PASSWORD = 'workspace-v9-fixture';
+const V9_FILE = fixture('workspace-v9.chaingraph');
+const V9_DOCUMENT = JSON.parse(fixture('workspace-v9.json')) as Record<string, unknown>;
+
+const persistence = createWorkspacePersistence();
+const open = (contents: string, password: string) =>
+  persistence.readFile(new Blob([contents]), password);
+const saveAndOpen = async (workspace: Workspace, password: string) =>
+  open((await persistence.exportFile(workspace, password)).contents, password);
+
+/** Every top-level field equal, reported by name, apart from the schema version. */
+function expectSameContent(actual: object, expected: object) {
+  const { version: _actual, ...actualFields } = actual as Record<string, unknown>;
+  const { version: _expected, ...expectedFields } = expected as Record<string, unknown>;
+  expect(Object.keys(actualFields).sort()).toEqual(Object.keys(expectedFields).sort());
+  for (const [key, value] of Object.entries(expectedFields))
+    expect(actualFields[key], key).toEqual(value);
+}
+
+describe('workspaces saved before version 10', () => {
+  it('the committed file is a version 9 document', async () => {
+    expect(V9_DOCUMENT.version).toBe(9);
+    expect(await decryptWorkspace(JSON.parse(V9_FILE), V9_PASSWORD)).toEqual(V9_DOCUMENT);
+  });
+
+  it('opens a version 9 file with every wallet, label, link, trade and view intact', async () => {
+    const opened = await open(V9_FILE, V9_PASSWORD);
+    expect(opened.version).toBe(CURRENT_WORKSPACE_VERSION);
+    expectSameContent(opened, V9_DOCUMENT);
+    // The fixture covers what users have saved: these checks keep it doing so.
+    expect(opened.wallets.definitions).toHaveLength(2);
+    expect(Object.keys(opened.wallets.reviews ?? {})).toHaveLength(2);
+    expect(opened.annotations.tags).toHaveLength(1);
+    expect(opened.annotations.bridges).toHaveLength(1);
+    expect(opened.counterparties?.definitions.map((party) => party.boxKind)).toContain('lightning');
+    expect(opened.trades?.entries).toHaveLength(4);
+    expect(opened.view.prices?.series).toHaveLength(1);
+    expect(opened.wallets.liquid).toBeUndefined();
+    expect(opened.chainData.liquid).toBeUndefined();
+    expect(opened.lightning).toBeUndefined();
+  });
+
+  it('saves a version 9 workspace as version 10 and opens it again unchanged', async () => {
+    const opened = await open(V9_FILE, V9_PASSWORD);
+    const saved = await persistence.exportFile(opened, V9_PASSWORD);
+    expect(await decryptWorkspace(JSON.parse(saved.contents), V9_PASSWORD)).toMatchObject({
+      version: CURRENT_WORKSPACE_VERSION,
+    });
+    const reopened = await open(saved.contents, V9_PASSWORD);
+    expect(reopened).toEqual(opened);
+    expectSameContent(reopened, V9_DOCUMENT);
+  });
+
+  it('opens the generated test workspace and keeps it through save and load', async () => {
+    const { workspace } = buildTestWorkspace();
+    const opened = await open(await exportTestWorkspace(), TEST_WORKSPACE_PASSWORD);
+    expect(opened.version).toBe(CURRENT_WORKSPACE_VERSION);
+    expect(opened).toEqual(workspace);
+    expect(await saveAndOpen(opened, TEST_WORKSPACE_PASSWORD)).toEqual(workspace);
+  });
+});
+
+describe('version 10 workspaces', () => {
+  it('keep Liquid wallets, Liquid chain data, Lightning ledgers, Liquid links and swap trades', async () => {
+    const workspace = liquidLightningWorkspace();
+    const reopened = await saveAndOpen(workspace, 'liquid-lightning-fixture');
+    expect(reopened).toEqual(workspace);
+    expect(reopened.wallets.liquid?.[0].descriptor).toContain('slip77(');
+    expect(reopened.chainData.liquid?.transactions['2'.repeat(64)].vout[1]).toEqual({
+      n: 1,
+      kind: 'blinded',
+      scriptPubKey: '0014' + 'ee'.repeat(20),
+    });
+    expect(reopened.lightning?.ledgers[0].entries).toHaveLength(2);
+    expect(reopened.annotations.bridges?.[0].outflowChain).toBe('liquid');
+    expect(reopened.trades?.entries[0].liquidTxid).toBe('2'.repeat(64));
+  });
+});

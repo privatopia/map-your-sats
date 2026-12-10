@@ -1,0 +1,592 @@
+{
+  "version": 9,
+  "id": "90000000-0000-4000-8000-000000000000",
+  "name": "Version 9 compatibility fixture",
+  "description": "Synthetic mainnet-format data. These transactions never existed.",
+  "network": "mainnet",
+  "createdAt": "2026-11-01T09:00:00.000Z",
+  "demo": false,
+  "chainData": {
+    "transactions": {
+      "865eecec3fe34c3012519aaf6f36717638d080dd6046c2b28ef2ec6249d61dca": {
+        "txid": "865eecec3fe34c3012519aaf6f36717638d080dd6046c2b28ef2ec6249d61dca",
+        "vin": [
+          {
+            "txid": "28a7f358d9448731daab2d035368cce9688da5fb50532e3bb61276536b90760a",
+            "vout": 0,
+            "sequence": 4294967293
+          }
+        ],
+        "vout": [
+          {
+            "n": 0,
+            "value": 0.015,
+            "scriptPubKey": {
+              "hex": "0014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e2",
+              "address": "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
+              "type": "witness_v0_keyhash"
+            }
+          },
+          {
+            "n": 1,
+            "value": 0.2,
+            "scriptPubKey": {
+              "hex": "0014d986ed01b7a22225a70edbf2ba7cfb63a15cb3aa",
+              "address": "bc1qmxrw6qdh5g3ztfcwm0et5l8mvws4eva24kmp8m",
+              "type": "witness_v0_keyhash"
+            }
+          }
+        ],
+        "status": {
+          "kind": "confirmed",
+          "blockHeight": 850000,
+          "blocktime": 1719000000,
+          "confirmations": 100
+        },
+        "size": 222,
+        "vsize": 141
+      },
+      "63f8197688e46220b7b52524c703cc56906bb714627c2b2caa0e442f61646c49": {
+        "txid": "63f8197688e46220b7b52524c703cc56906bb714627c2b2caa0e442f61646c49",
+        "vin": [
+          {
+            "txid": "28a7f358d9448731daab2d035368cce9688da5fb50532e3bb61276536b90760a",
+            "vout": 1
+          }
+        ],
+        "vout": [
+          {
+            "n": 0,
+            "value": 0.01,
+            "scriptPubKey": {
+              "hex": "00149c90f934ea51fa0f6504177043e0908da6929983",
+              "address": "bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g",
+              "type": "witness_v0_keyhash"
+            }
+          },
+          {
+            "n": 1,
+            "value": 0.5,
+            "scriptPubKey": {
+              "hex": "00146ae1301cf44ca525751d1763ac4fef12d1153986",
+              "address": "bc1qdtsnq885fjjj2agaza36cnl0ztg32wvxqg5x0c",
+              "type": "witness_v0_keyhash"
+            }
+          }
+        ],
+        "status": {
+          "kind": "confirmed",
+          "blockHeight": 850100,
+          "blocktime": 1719060000
+        }
+      },
+      "7019905c28af6445cb706b3aa72f95bbaf2300a8dd1daa26dbabfee3c488fcb7": {
+        "txid": "7019905c28af6445cb706b3aa72f95bbaf2300a8dd1daa26dbabfee3c488fcb7",
+        "vin": [
+          {
+            "txid": "865eecec3fe34c3012519aaf6f36717638d080dd6046c2b28ef2ec6249d61dca",
+            "vout": 0,
+            "prevout": {
+              "value": 0.015,
+              "scriptPubKey": {
+                "hex": "0014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e2",
+                "address": "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+              }
+            }
+          }
+        ],
+        "vout": [
+          {
+            "n": 0,
+            "value": 0.005,
+            "scriptPubKey": {
+              "hex": "0014df67004955e2e64a579d4283969f199c12e9c041",
+              "address": "bc1qmansqj24utny54uag2ped8censfwnszplhg27m",
+              "type": "witness_v0_keyhash"
+            }
+          },
+          {
+            "n": 1,
+            "value": 0.00999,
+            "scriptPubKey": {
+              "hex": "00143e34985dca6fddc9fb369940e4c7d8e2873f529c",
+              "address": "bc1q8c6fshw2dlwun7ekn9qwf37cu2rn755upcp6el",
+              "type": "witness_v0_keyhash"
+            }
+          }
+        ],
+        "status": {
+          "kind": "confirmed",
+          "blockHeight": 851000,
+          "blocktime": 1719600000
+        }
+      },
+      "60c1b276796b06c270346e2101216e71d5f912331f8f6d8a129740de1040eab0": {
+        "txid": "60c1b276796b06c270346e2101216e71d5f912331f8f6d8a129740de1040eab0",
+        "vin": [
+          {
+            "txid": "7f65697d654fd543a573c17ea4c2504478fb2eb1ffd3c0ca4abd7b72aac8c7d2",
+            "vout": 3
+          }
+        ],
+        "vout": [
+          {
+            "n": 0,
+            "value": 0.0049,
+            "scriptPubKey": {
+              "hex": "5120a60869f0dbcf1dc659c9cecbaf8050135ea9e8cdc487053f1dc6880949dc684c",
+              "address": "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr",
+              "type": "witness_v0_keyhash"
+            }
+          }
+        ],
+        "status": {
+          "kind": "confirmed",
+          "blockHeight": 851010,
+          "blocktime": 1719606000
+        }
+      },
+      "6bfd11d8f49a0fd83141869ef1783cc6b40872c57c60e78afa7e2a705ca3338a": {
+        "txid": "6bfd11d8f49a0fd83141869ef1783cc6b40872c57c60e78afa7e2a705ca3338a",
+        "vin": [
+          {
+            "txid": "63f8197688e46220b7b52524c703cc56906bb714627c2b2caa0e442f61646c49",
+            "vout": 0,
+            "prevout": {
+              "value": 0.01,
+              "scriptPubKey": {
+                "hex": "00149c90f934ea51fa0f6504177043e0908da6929983",
+                "address": "bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g"
+              }
+            }
+          }
+        ],
+        "vout": [
+          {
+            "n": 0,
+            "value": 0.004,
+            "scriptPubKey": {
+              "hex": "0014e0bb28afec292affc85b0b55dfcc3b15da91f423",
+              "address": "bc1quzaj3tlv9y40ljzmpd2alnpmzhdfraprhla2wg",
+              "type": "witness_v0_keyhash"
+            }
+          },
+          {
+            "n": 1,
+            "value": 0.00599,
+            "scriptPubKey": {
+              "hex": "00144227d834f1aae95273f0c87495f4ff0cb3665452",
+              "address": "bc1qggnasd834t54yulsep6fta8lpjekv4zj6gv5rf",
+              "type": "witness_v0_keyhash"
+            }
+          }
+        ],
+        "status": {
+          "kind": "mempool",
+          "confirmations": 0
+        }
+      }
+    },
+    "contextTransactionIds": ["63f8197688e46220b7b52524c703cc56906bb714627c2b2caa0e442f61646c49"],
+    "watchedAddresses": ["bc1qmxrw6qdh5g3ztfcwm0et5l8mvws4eva24kmp8m"],
+    "addressHistories": {
+      "bc1qmxrw6qdh5g3ztfcwm0et5l8mvws4eva24kmp8m": {
+        "history": [
+          {
+            "tx_hash": "865eecec3fe34c3012519aaf6f36717638d080dd6046c2b28ef2ec6249d61dca",
+            "height": 850000
+          }
+        ],
+        "truncated": false,
+        "scannedAt": "2026-11-02T10:00:00.000Z"
+      }
+    },
+    "addressBalances": {
+      "bc1qmxrw6qdh5g3ztfcwm0et5l8mvws4eva24kmp8m": {
+        "network": "mainnet",
+        "confirmedSats": 20000000,
+        "unconfirmedSats": 0,
+        "checkedAt": "2026-11-02T10:00:00.000Z"
+      }
+    }
+  },
+  "wallets": {
+    "definitions": [
+      {
+        "id": "90000000-0000-4000-8000-000000000001",
+        "name": "Hot wallet",
+        "key": "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs",
+        "scriptType": "p2wpkh",
+        "color": "#1f77b4",
+        "addresses": [
+          {
+            "address": "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
+            "scripthash": "6e4f16236139f15046b38f399a683fb2aa8edf5fd128b3e5db017fb0ac74078a",
+            "path": "account/0/0",
+            "index": 0,
+            "branch": 0,
+            "history": [
+              {
+                "tx_hash": "865eecec3fe34c3012519aaf6f36717638d080dd6046c2b28ef2ec6249d61dca",
+                "height": 850000
+              },
+              {
+                "tx_hash": "7019905c28af6445cb706b3aa72f95bbaf2300a8dd1daa26dbabfee3c488fcb7",
+                "height": 851000
+              }
+            ]
+          },
+          {
+            "address": "bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g",
+            "scripthash": "acb101e9312975c11bd7adc75aa91fed37147214218b7dc0343e54b2e863a482",
+            "path": "account/0/1",
+            "index": 1,
+            "branch": 0,
+            "history": [
+              {
+                "tx_hash": "63f8197688e46220b7b52524c703cc56906bb714627c2b2caa0e442f61646c49",
+                "height": 850100
+              },
+              {
+                "tx_hash": "6bfd11d8f49a0fd83141869ef1783cc6b40872c57c60e78afa7e2a705ca3338a",
+                "height": 0
+              }
+            ]
+          },
+          {
+            "address": "bc1qp59yckz4ae5c4efgw2s5wfyvrz0ala7rgvuz8z",
+            "scripthash": "3607099c964f0aa581316f4d77f9de6101dce7afd3b18e2db287a84225f2fd5d",
+            "path": "account/0/2",
+            "index": 2,
+            "branch": 0
+          },
+          {
+            "address": "bc1q8c6fshw2dlwun7ekn9qwf37cu2rn755upcp6el",
+            "scripthash": "48d4bc4257d5177c6a44dfa0e3fd17916fc15b39b8a1cbb0aa297b059f826425",
+            "path": "account/1/0",
+            "index": 0,
+            "branch": 1,
+            "history": [
+              {
+                "tx_hash": "7019905c28af6445cb706b3aa72f95bbaf2300a8dd1daa26dbabfee3c488fcb7",
+                "height": 851000
+              }
+            ]
+          },
+          {
+            "address": "bc1qggnasd834t54yulsep6fta8lpjekv4zj6gv5rf",
+            "scripthash": "acf08848f792cbeff96d7ce666088c4143ac157324734127bda55c7e6f75df45",
+            "path": "account/1/1",
+            "index": 1,
+            "branch": 1,
+            "history": [
+              {
+                "tx_hash": "6bfd11d8f49a0fd83141869ef1783cc6b40872c57c60e78afa7e2a705ca3338a",
+                "height": 0
+              }
+            ]
+          }
+        ],
+        "scannedAt": "2026-11-02T10:00:00.000Z",
+        "refreshedAt": "2026-11-02T10:00:05.000Z",
+        "scanComplete": true,
+        "scanGap": 20,
+        "lastActivity": {
+          "addedTransactionCount": 2,
+          "refreshedTransactionCount": 1,
+          "missingTransactionCount": 0
+        }
+      },
+      {
+        "id": "90000000-0000-4000-8000-000000000002",
+        "name": "Cold storage",
+        "key": "xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ",
+        "scriptType": "p2tr",
+        "color": "#2ca02c",
+        "addresses": [
+          {
+            "address": "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr",
+            "scripthash": "a4215acda4621d8290b4903f3e497d32a2559a85360eba3daf8a29f6e0a824d5",
+            "path": "account/0/0",
+            "index": 0,
+            "branch": 0,
+            "history": [
+              {
+                "tx_hash": "60c1b276796b06c270346e2101216e71d5f912331f8f6d8a129740de1040eab0",
+                "height": 851010
+              }
+            ]
+          },
+          {
+            "address": "bc1p4qhjn9zdvkux4e44uhx8tc55attvtyu358kutcqkudyccelu0was9fqzwh",
+            "scripthash": "5b81491440d55aabd23272bd450d3074bd1f034d6dc6d9f98d721b6041870288",
+            "path": "account/0/1",
+            "index": 1,
+            "branch": 0
+          },
+          {
+            "address": "bc1p3qkhfews2uk44qtvauqyr2ttdsw7svhkl9nkm9s9c3x4ax5h60wqwruhk7",
+            "scripthash": "34bf85ef0d112a3f0b699df256ed691d377cfcb47eb9fbdf0876766862bedbc9",
+            "path": "account/1/0",
+            "index": 0,
+            "branch": 1
+          }
+        ],
+        "scanComplete": false
+      }
+    ],
+    "reviews": {
+      "90000000-0000-4000-8000-000000000001|link|round-amount:fixture": {
+        "kind": "finding",
+        "status": "reviewed",
+        "at": "2026-11-03T10:00:00.000Z",
+        "evidence": "fixture-evidence"
+      },
+      "90000000-0000-4000-8000-000000000002|goal-v1:source|tx:60c1b276796b06c270346e2101216e71d5f912331f8f6d8a129740de1040eab0": {
+        "kind": "annotation-goal",
+        "status": "later",
+        "at": "2026-11-03T10:05:00.000Z",
+        "evidence": "fixture-goal"
+      }
+    }
+  },
+  "annotations": {
+    "entities": {
+      "tx:865eecec3fe34c3012519aaf6f36717638d080dd6046c2b28ef2ec6249d61dca": {
+        "label": "Bought at the exchange",
+        "note": "Synthetic note",
+        "icon": "",
+        "bookmarked": true
+      },
+      "addr:bc1qmansqj24utny54uag2ped8censfwnszplhg27m": {
+        "label": "Swap service",
+        "note": "",
+        "icon": "",
+        "bookmarked": false
+      },
+      "party:90000000-0000-4000-8000-000000000011": {
+        "label": "Kraken",
+        "note": "",
+        "icon": "",
+        "bookmarked": false
+      },
+      "party:90000000-0000-4000-8000-000000000012": {
+        "label": "Phoenix",
+        "note": "Lightning wallet",
+        "icon": "",
+        "bookmarked": false
+      },
+      "party:90000000-0000-4000-8000-000000000013": {
+        "label": "Anna",
+        "note": "",
+        "icon": "",
+        "bookmarked": false
+      },
+      "party:90000000-0000-4000-8000-000000000014": {
+        "label": "Boltz",
+        "note": "",
+        "icon": "",
+        "bookmarked": false
+      }
+    },
+    "tags": [
+      {
+        "id": "90000000-0000-4000-8000-000000000031",
+        "name": "KYC",
+        "color": "#d62728",
+        "description": "Bought with identification",
+        "nodeIds": [
+          "tx:865eecec3fe34c3012519aaf6f36717638d080dd6046c2b28ef2ec6249d61dca",
+          "out:865eecec3fe34c3012519aaf6f36717638d080dd6046c2b28ef2ec6249d61dca:0"
+        ]
+      }
+    ],
+    "bridges": [
+      {
+        "id": "90000000-0000-4000-8000-000000000041",
+        "kind": "link",
+        "outflowOutputIds": [
+          "out:7019905c28af6445cb706b3aa72f95bbaf2300a8dd1daa26dbabfee3c488fcb7:0"
+        ],
+        "inflowTransactionIds": [
+          "60c1b276796b06c270346e2101216e71d5f912331f8f6d8a129740de1040eab0"
+        ],
+        "provider": "boltz",
+        "note": "Submarine swap",
+        "viaCounterpartyId": "90000000-0000-4000-8000-000000000012"
+      }
+    ]
+  },
+  "analysis": {
+    "findings": [
+      {
+        "id": "round-amount:fixture",
+        "algorithm": "round-amount-v1",
+        "title": "Round amount",
+        "description": "Synthetic fixture finding",
+        "nodeIds": ["out:7019905c28af6445cb706b3aa72f95bbaf2300a8dd1daa26dbabfee3c488fcb7:0"],
+        "txids": ["7019905c28af6445cb706b3aa72f95bbaf2300a8dd1daa26dbabfee3c488fcb7"],
+        "subjects": ["tx:7019905c28af6445cb706b3aa72f95bbaf2300a8dd1daa26dbabfee3c488fcb7"],
+        "createdAt": "2026-11-01T10:00:00.000Z"
+      }
+    ]
+  },
+  "counterparties": {
+    "definitions": [
+      {
+        "id": "90000000-0000-4000-8000-000000000011",
+        "rampKind": "own-account",
+        "boxKind": "exchange",
+        "balanceChecks": [
+          {
+            "date": "2026-06-30",
+            "sats": 49000000,
+            "note": "Statement"
+          }
+        ]
+      },
+      {
+        "id": "90000000-0000-4000-8000-000000000012",
+        "rampKind": "own-account",
+        "boxKind": "lightning",
+        "balanceChecks": [
+          {
+            "date": "2026-07-01",
+            "sats": 400000
+          }
+        ]
+      },
+      {
+        "id": "90000000-0000-4000-8000-000000000013",
+        "rampKind": "p2p-cash",
+        "category": "Seller"
+      },
+      {
+        "id": "90000000-0000-4000-8000-000000000014",
+        "rampKind": "swap-service",
+        "platform": "Boltz"
+      }
+    ],
+    "links": [
+      {
+        "counterpartyId": "90000000-0000-4000-8000-000000000011",
+        "kind": "wallet-transaction",
+        "walletId": "90000000-0000-4000-8000-000000000001",
+        "transactionId": "63f8197688e46220b7b52524c703cc56906bb714627c2b2caa0e442f61646c49",
+        "direction": "received",
+        "walletOutputIds": [
+          "out:63f8197688e46220b7b52524c703cc56906bb714627c2b2caa0e442f61646c49:0"
+        ]
+      },
+      {
+        "counterpartyId": "90000000-0000-4000-8000-000000000012",
+        "kind": "wallet-transaction",
+        "walletId": "90000000-0000-4000-8000-000000000001",
+        "transactionId": "6bfd11d8f49a0fd83141869ef1783cc6b40872c57c60e78afa7e2a705ca3338a",
+        "direction": "sent",
+        "walletOutputIds": [
+          "out:63f8197688e46220b7b52524c703cc56906bb714627c2b2caa0e442f61646c49:0"
+        ],
+        "outputIds": ["out:6bfd11d8f49a0fd83141869ef1783cc6b40872c57c60e78afa7e2a705ca3338a:0"]
+      },
+      {
+        "counterpartyId": "90000000-0000-4000-8000-000000000013",
+        "kind": "entity",
+        "subjectId": "addr:bc1qmxrw6qdh5g3ztfcwm0et5l8mvws4eva24kmp8m"
+      }
+    ]
+  },
+  "trades": {
+    "entries": [
+      {
+        "id": "90000000-0000-4000-8000-000000000051",
+        "txid": "865eecec3fe34c3012519aaf6f36717638d080dd6046c2b28ef2ec6249d61dca",
+        "fiatAmount": 900,
+        "fiatCurrency": "EUR",
+        "premiumPercent": 2,
+        "method": "cash",
+        "counterpartyId": "90000000-0000-4000-8000-000000000013",
+        "paymentAccountId": "90000000-0000-4000-8000-000000000022",
+        "note": "Cash meetup"
+      },
+      {
+        "id": "90000000-0000-4000-8000-000000000052",
+        "kind": "buy",
+        "occurredAt": "2026-06-20",
+        "sats": 1000000,
+        "fiatAmount": 600,
+        "fiatCurrency": "EUR",
+        "feeAmount": 1.5,
+        "feeCurrency": "EUR",
+        "accountId": "90000000-0000-4000-8000-000000000021",
+        "source": "kraken-ledger"
+      },
+      {
+        "id": "90000000-0000-4000-8000-000000000053",
+        "kind": "withdrawal",
+        "occurredAt": "2026-06-22T10:00:00Z",
+        "sats": 1000000,
+        "accountId": "90000000-0000-4000-8000-000000000021",
+        "txid": "63f8197688e46220b7b52524c703cc56906bb714627c2b2caa0e442f61646c49",
+        "source": "kraken-ledger"
+      },
+      {
+        "id": "90000000-0000-4000-8000-000000000054",
+        "kind": "sell",
+        "occurredAt": "2026-07-01",
+        "sats": 100000,
+        "fiatAmount": 55.5,
+        "fiatCurrency": "EUR",
+        "fiatAmountSource": "entered",
+        "walletId": "90000000-0000-4000-8000-000000000002"
+      }
+    ],
+    "venueAccounts": [
+      {
+        "id": "90000000-0000-4000-8000-000000000021",
+        "counterpartyId": "90000000-0000-4000-8000-000000000011"
+      }
+    ],
+    "paymentAccounts": [
+      {
+        "id": "90000000-0000-4000-8000-000000000022",
+        "name": "Bank",
+        "type": "bank",
+        "ibanLast4": "1234"
+      }
+    ],
+    "settings": {
+      "costBasis": "fifo"
+    }
+  },
+  "view": {
+    "showAddresses": true,
+    "graphNodeIds": [
+      "tx:865eecec3fe34c3012519aaf6f36717638d080dd6046c2b28ef2ec6249d61dca",
+      "tx:7019905c28af6445cb706b3aa72f95bbaf2300a8dd1daa26dbabfee3c488fcb7",
+      "tx:60c1b276796b06c270346e2101216e71d5f912331f8f6d8a129740de1040eab0"
+    ],
+    "hiddenNodeIds": ["tx:6bfd11d8f49a0fd83141869ef1783cc6b40872c57c60e78afa7e2a705ca3338a"],
+    "inputContext": {
+      "63f8197688e46220b7b52524c703cc56906bb714627c2b2caa0e442f61646c49": [0]
+    },
+    "entityVisibility": "all",
+    "workbench": "wallet",
+    "selectedWallet": "90000000-0000-4000-8000-000000000001",
+    "automaticWalletRefresh": false,
+    "prices": {
+      "version": 1,
+      "series": [
+        {
+          "currency": "EUR",
+          "source": "mempool",
+          "fetchedAt": "2026-11-02T10:00:00.000Z",
+          "points": [
+            [1719000000, 6000000],
+            [1719600000, 5550000]
+          ]
+        }
+      ]
+    }
+  }
+}
