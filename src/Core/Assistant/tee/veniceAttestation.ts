@@ -51,7 +51,12 @@ const veniceAttestationAnswerSchema = z.object({
     .optional(),
 });
 
-/** A model key whose binding to a non-debug TDX report with a fresh nonce was checked here. */
+/**
+ * A model key whose binding to a non-debug TDX report with a fresh nonce was checked here.
+ * It covers the request only: a request sealed to this key can be read only inside the enclave
+ * the report describes. It says nothing about the answer, whose confidentiality and origin hold
+ * only against a passive provider (see `VENICE_E2EE_PROTECTION`).
+ */
 export interface AssistantTeeAttestation {
   readonly scheme: 'venice-e2ee';
   /** Plan step 1. The UI must never call this step "verified". */

@@ -10,8 +10,8 @@ import { AssistantTeeError } from './teeError';
 // shared x coordinate (no salt, info "ecdsa_encryption", 32 bytes) and AES-256-GCM with a
 // 12-byte random IV. One sealed field is lowercase hex of
 // `ephemeral public key (65, uncompressed) || IV (12) || ciphertext || tag (16)`.
-// Requests are sealed to the model's key from the attestation; the enclave seals each answer
-// chunk the same way to the client key sent in the request headers.
+// Requests are sealed to the model's key from the attestation; each answer chunk is sealed the
+// same way to the client key sent in a plain request header, which nothing binds to the enclave.
 
 export const VENICE_HKDF_INFO = 'ecdsa_encryption';
 const PUBLIC_KEY_BYTES = 65;

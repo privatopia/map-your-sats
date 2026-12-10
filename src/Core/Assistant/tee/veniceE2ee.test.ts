@@ -5,11 +5,12 @@ import type { AssistantMessage } from '../request';
 import qwenAnswer from './fixtures/e2ee-qwen3-6-35b-a3b.json';
 import { syntheticVeniceAnswer } from './fixtures/syntheticAttestation';
 import { assistantE2eeAdapter } from './index';
-import { AssistantTeeError } from './teeError';
+import { ASSISTANT_TEE_ERROR_CODES, AssistantTeeError } from './teeError';
 import { checkVeniceAttestation, type AssistantTeeAttestation } from './veniceAttestation';
 import { veniceOpen, veniceSeal } from './veniceCrypto';
 import {
   VENICE_E2EE_HEADERS,
+  VENICE_E2EE_PROTECTION,
   sealVeniceRequest,
   type AssistantTeeSealedRequest,
 } from './veniceE2ee';
@@ -33,7 +34,10 @@ async function enclaveOpens(sealed: string): Promise<string> {
   return new TextDecoder().decode(await veniceOpen(sealed, MODEL_SECRET));
 }
 
-/** What the enclave streams back: text sealed to the client key from the request headers. */
+/**
+ * What the enclave streams back: text sealed to the client key from the request headers. Anyone
+ * who sees those headers can do the same; see the protocol limit tests below.
+ */
 async function enclaveSeals(request: AssistantTeeSealedRequest, text: string | Uint8Array) {
   const clientKey = hexToBytes(request.headers[VENICE_E2EE_HEADERS.clientPublicKey]);
   return veniceSeal(text, clientKey);
@@ -222,5 +226,39 @@ describe('opening the answer', () => {
     cancelled.answer.dispose();
     cancelled.answer.dispose();
     expect(await code(cancelled.answer.open(pending))).toBe('session-closed');
+  });
+});
+
+describe('the limit of Venice’s protocol: only the request is protected', () => {
+  it('states that the answer is neither confidential nor authenticated', async () => {
+    expect(VENICE_E2EE_PROTECTION).toEqual({ requestProtected: true, answerProtected: false });
+    expect(Object.isFrozen(VENICE_E2EE_PROTECTION)).toBe(true);
+    const request = await sealVeniceRequest(attestation(), MESSAGES);
+    expect(request.protection).toEqual({ requestProtected: true, answerProtected: false });
+    expect(assistantE2eeAdapter('venice-e2ee').protection).toEqual(request.protection);
+  });
+
+  it('opens an answer sealed by a party that knows only the request headers', async () => {
+    // No model key involved: the client key header alone is enough to forge an answer.
+    const request = await sealVeniceRequest(attestation(), MESSAGES);
+    const forged = await enclaveSeals(request, 'Inserted by the front end');
+    expect(await request.answer.open(delta({ content: forged }))).toBe('Inserted by the front end');
+  });
+
+  it('opens an answer a front end read by swapping the client key header', async () => {
+    const request = await sealVeniceRequest(attestation(), MESSAGES);
+    const frontEndSecret = new Uint8Array(32).fill(7);
+    const frontEndKey = secp256k1.getPublicKey(frontEndSecret, false);
+    // The enclave seals to whatever client key reaches it; the front end reads and re-seals.
+    const toFrontEnd = await veniceSeal('Counterparty: Alice', frontEndKey);
+    const read = new TextDecoder().decode(await veniceOpen(toFrontEnd, frontEndSecret));
+    expect(read).toBe('Counterparty: Alice');
+    const resealed = await enclaveSeals(request, read);
+    expect(await request.answer.open(delta({ content: resealed }))).toBe('Counterparty: Alice');
+  });
+
+  it('never claims in an error that an encrypted answer comes from the enclave', () => {
+    for (const code of ASSISTANT_TEE_ERROR_CODES)
+      expect(new AssistantTeeError(code).message).not.toMatch(/from the enclave/i);
   });
 });

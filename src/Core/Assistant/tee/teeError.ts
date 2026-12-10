@@ -1,6 +1,7 @@
 /**
  * Why an end-to-end encrypted request was refused. Every refusal stops the request before
- * anything is sent, or discards the answer when it arrives in a form this device cannot trust.
+ * anything is sent, or discards the answer when it is not wholly encrypted to this request's key.
+ * An answer that passes is still not proof of where it came from (see `VENICE_E2EE_PROTECTION`).
  */
 export const ASSISTANT_TEE_ERROR_CODES = [
   /** The attestation answer is missing a required field or has the wrong shape. */
@@ -51,7 +52,7 @@ const MESSAGES: Record<AssistantTeeErrorCode, string> = {
     'Nothing was sent: an encrypted request can carry one question without earlier answers.',
   'attestation-missing': 'Nothing was sent: the enclave report has not been checked.',
   'plaintext-response':
-    'The answer was discarded: it contained unencrypted text, which may not come from the enclave.',
+    'The answer was discarded: it contained unencrypted text although encryption was on.',
   'undecryptable-response':
     'The answer was discarded: part of it could not be decrypted on this device.',
   'unexpected-tool-call': 'The answer was discarded: it asked to run a tool that was not offered.',

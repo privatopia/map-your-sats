@@ -19,7 +19,15 @@ import {
 //
 // Venice's sample client prints any answer text that is not hex as it is. Here every text in
 // the answer must be ciphertext that opens with this request's key; anything readable is
-// refused, because Venice or anything between could have inserted it.
+// refused, so an answer is either wholly encrypted or discarded.
+//
+// Limit of Venice's current protocol: only the request is protected. The attestation binds the
+// model key, so only the enclave can read the request. The client key travels as a plain
+// header that nothing binds to the enclave, and an answer carries no signature. Whoever handles
+// the request in plaintext transport (Venice's API front end, for one) can swap that header and
+// read the answer, or seal an answer of its own to the client key. Ciphertext that opens here
+// therefore shows neither that the answer came from the enclave nor that only this device
+// could read it. `VENICE_E2EE_PROTECTION` states this for the receipt.
 
 export const VENICE_E2EE_HEADERS = {
   clientPublicKey: 'X-Venice-TEE-Client-Pub-Key',
@@ -27,7 +35,31 @@ export const VENICE_E2EE_HEADERS = {
   signingAlgorithm: 'X-Venice-TEE-Signing-Algo',
 } as const;
 
-/** Opens the answer to one sealed request. Holds the request's secret key until closed. */
+/**
+ * What end-to-end encryption protects, so a receipt can claim only what holds.
+ * `requestProtected`: only the attested enclave can read the request.
+ * `answerProtected`: the answer is confidential to this device and comes from the enclave.
+ */
+export interface AssistantTeeProtection {
+  readonly requestProtected: boolean;
+  readonly answerProtected: boolean;
+}
+
+/**
+ * Venice: the request is sealed to the attested model key; the answer is sealed to a client
+ * key that nothing binds, so its confidentiality and origin hold only against a passive
+ * provider. Binding the client key or a signed answer would be attestation step 2 work.
+ */
+export const VENICE_E2EE_PROTECTION: AssistantTeeProtection = Object.freeze({
+  requestProtected: true,
+  answerProtected: false,
+});
+
+/**
+ * Opens the answer to one sealed request. Holds the request's secret key until closed.
+ * An answer that opens is not proof that it came from the enclave or that nobody else read it;
+ * see `VENICE_E2EE_PROTECTION`.
+ */
 export interface AssistantTeeAnswer {
   /**
    * Takes one parsed answer object: a streamed chunk (`choices[0].delta`) or a whole answer
@@ -50,6 +82,8 @@ export interface AssistantTeeSealedRequest {
   /** Added to the chat request beside the client's own headers. */
   readonly headers: Readonly<Record<string, string>>;
   readonly answer: AssistantTeeAnswer;
+  /** What this request's encryption protects; the receipt must not claim more. */
+  readonly protection: AssistantTeeProtection;
 }
 
 function assertSingleTurn(messages: readonly AssistantMessage[]): void {
@@ -180,5 +214,6 @@ export async function sealVeniceRequest(
       [VENICE_E2EE_HEADERS.signingAlgorithm]: 'ecdsa',
     }),
     answer: openAnswer(client.secretKey),
+    protection: VENICE_E2EE_PROTECTION,
   });
 }
