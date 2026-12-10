@@ -23,8 +23,14 @@ describe('Bitcoin.de and Bitvavo CSV import', () => {
       '2020-01-01 10:00:00;Registrierung;;;;;;;;;;;;;',
       '2020-01-01 10:00:00;Registrierung;BTC;;;;;;;;;;;0;0',
       '2024-03-22;Kickback;BTC;k1;;;;;;;;;;0,0001;0,0001',
+      '2024-03-23;Unbekannt;BTC;u1;;;;;;;;;;0,0001;0,0002',
     ].join('\n');
-    expect(detectImporter(de)!.parse(de).skipped).toEqual([
+    const deResult = detectImporter(de)!.parse(de);
+    // A bitcoin credit such as a Kickback is booked as a credit.
+    expect(deResult.drafts).toMatchObject([
+      { kind: 'rebate-credit', sats: 10_000, note: 'Kickback', externalRef: 'rebate-credit:k1' },
+    ]);
+    expect(deResult.skipped).toEqual([
       { line: 2, reason: 'Not Bitcoin: ETH', leftOut: { asset: 'ETH' } },
       { line: 3, reason: 'Not Bitcoin: BCH', leftOut: { asset: 'BCH' } },
       {
@@ -38,7 +44,7 @@ describe('Bitcoin.de and Bitvavo CSV import', () => {
         leftOut: { accountEntry: 'Registrierung' },
       },
       // An unknown entry that moves bitcoin still needs a decision.
-      { line: 6, reason: 'Review Bitcoin.de entry type: kickback' },
+      { line: 7, reason: 'Review Bitcoin.de entry type: unbekannt' },
     ]);
     const bv = [
       bitvavoHeader,

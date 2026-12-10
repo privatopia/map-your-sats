@@ -36,8 +36,8 @@ history importer.
 - **Currencies.** Only EUR, USD, CHF and GBP become fiat fields. Other currencies (PLN, USDT)
   keep their amount in the note instead of being relabelled; BTC-Tracker mapped USDT to USD.
 - **Kinds.** `TRANSFER` rows become `deposit` or `withdrawal`; Lightning movements carry the note
-  "Lightning". Interest, rewards and boosts are skipped with a reason, since the contract has no
-  income kind.
+  "Lightning". River interest paid in bitcoin is a BTC credit (`affiliate-credit`); other
+  rewards and boosts are skipped with a reason.
 - **Additions.** Strike sells, River sells and withdrawals, and 21bitcoin bitcoin deposits and
   withdrawals are read; BTC-Tracker skipped them. Coinbase fills use size times price because
   the export's total includes the fee. Binance fees paid in BTC are kept in sats; BTC-Tracker

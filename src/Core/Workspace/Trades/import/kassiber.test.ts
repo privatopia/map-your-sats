@@ -137,8 +137,8 @@ describe('Kassiber River exports', () => {
     expectLine(riverImporter, 'river', 'smoke.csv', 3);
   });
 
-  // Difference: interest is skipped as "not a trade"; Kassiber books 0.0001 BTC of income.
-  it.fails('books the interest of river:smoke like Kassiber', () => {
+  // Interest of 0.0001 BTC is a BTC credit.
+  it('books the interest of river:smoke like Kassiber', () => {
     expectLine(riverImporter, 'river', 'smoke.csv', 4);
   });
 });
@@ -245,9 +245,8 @@ describe('Kassiber Bitvavo export', () => {
     expectLine(bitvavoImporter, 'bitvavo', 'export.csv', 6);
   });
 
-  // Difference: `staking` rows are skipped ("Review Bitvavo entry type"); Kassiber books the
-  // 0.00001 BTC reward as income.
-  it.fails('books the staking reward like Kassiber', () => {
+  // The 0.00001 BTC staking reward is a BTC credit.
+  it('books the staking reward like Kassiber', () => {
     expectLine(bitvavoImporter, 'bitvavo', 'export.csv', 8);
   });
 
@@ -280,10 +279,9 @@ describe('Kassiber Bitcoin.de statements', () => {
     ]);
   });
 
-  // Difference: Partnerprogramm, Kickback and Welcome Btc credits are skipped ("Review
-  // Bitcoin.de entry type"); Kassiber books each as income.
+  // Partnerprogramm, Kickback and Welcome Btc are BTC credits.
   for (const line of [2, 6, 9])
-    it.fails(`books the bitcoin credit on line ${line} like Kassiber`, () => {
+    it(`books the bitcoin credit on line ${line} like Kassiber`, () => {
       expectLine(bitcoinDeImporter, 'bitcoinde', 'statement.csv', line);
     });
 

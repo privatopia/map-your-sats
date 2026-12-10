@@ -43,6 +43,8 @@ const settled = new Set([
   'credited',
   'confirmed',
   'finished',
+  // Staking rewards are paid out as "Distributed".
+  'distributed',
 ]);
 const movementKinds = new Map<string, [TradeDraftKind, TradeDraftKind]>([
   ['withdrawal', ['withdrawal', 'fiat-withdrawal']],
@@ -61,6 +63,7 @@ function bookMovement(
   kind: TradeDraftKind,
   currency: string,
   confirmSettlement: boolean,
+  note?: string,
 ) {
   const cash = fiatCurrency(currency);
   const amount = row.get('Amount');
@@ -118,6 +121,7 @@ function bookMovement(
     externalRef: row.get('Transaction ID'),
     // Only rows that move bitcoin wait for a settlement check.
     confirmSettlement: confirmSettlement && !cash,
+    note,
   });
 }
 const touchesBtc = (row: CsvRow) =>
@@ -171,6 +175,16 @@ export const bitvavoImporter: TradeImporter = {
             movement[currencyCode === 'BTC' ? 0 : 1],
             currencyCode,
             !status,
+          );
+        // Bitcoin paid as a staking reward: acquired at its value on receipt, like other credits.
+        if (kind === 'staking' && currencyCode === 'BTC')
+          return bookMovement(
+            out,
+            row,
+            'affiliate-credit',
+            currencyCode,
+            !status,
+            'Staking reward',
           );
         if (currencyCode !== 'BTC')
           return out.skip(

@@ -735,6 +735,12 @@ rebate applicable to an earlier purchase or sale when reconciling that trade's
 cost or proceeds. The statement alone cannot identify which bank deposit funded
 a particular purchase. A bitcoin address alone does not establish wallet ownership.
 
+Bitcoin credited as River interest, a Bitvavo staking reward or a Bitcoin.de
+Partnerprogramm, Welcome Btc or Kickback credit is imported as a BTC affiliate
+credit (Kickback as a BTC rebate), with the statement's entry type as its note.
+Like other credits it counts as acquired at its EUR value on the day received;
+confirm the proposed market value or enter the documented one.
+
 Bitcoin.de's **Rücküberweisung der Einzahlung** keeps its original description.
 The signed account movement and currency determine whether bitcoin or fiat
 came in or went out. The reference distinguishes the return from the original
