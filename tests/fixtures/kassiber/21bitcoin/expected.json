@@ -1,0 +1,32 @@
+{
+  "files": [
+    {
+      "file": "smoke.csv",
+      "kassiberCase": "twentyone:smoke",
+      "records": [
+        {
+          "line": 3,
+          "external_id": "21bitcoin:2",
+          "occurred_at": "2022-06-01T03:00:42Z",
+          "direction": "inbound",
+          "kind": "buy",
+          "amount": 49106000,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "37.49"
+        },
+        {
+          "line": 4,
+          "external_id": "21bitcoin:16",
+          "occurred_at": "2022-10-07T16:31:20Z",
+          "direction": "outbound",
+          "kind": "withdrawal",
+          "amount": 40000000,
+          "fee": 1000000,
+          "amount_includes_fee": 0
+        }
+      ]
+    }
+  ]
+}

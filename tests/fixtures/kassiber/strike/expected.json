@@ -1,0 +1,174 @@
+{
+  "files": [
+    {
+      "file": "smoke.csv",
+      "kassiberCase": "strike:smoke",
+      "records": [
+        {
+          "line": 3,
+          "external_id": "strike:strike-buy-1",
+          "occurred_at": "2026-03-08T09:15:00Z",
+          "direction": "inbound",
+          "kind": "buy",
+          "amount": 100000000,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "101.00"
+        },
+        {
+          "line": 4,
+          "external_id": "strike:strike-sell-1",
+          "occurred_at": "2026-03-08T09:45:00Z",
+          "direction": "outbound",
+          "kind": "sell",
+          "amount": 50000000,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "49.00"
+        },
+        {
+          "line": 5,
+          "external_id": "strike:strike-ln-1",
+          "occurred_at": "2026-03-08T10:37:13Z",
+          "direction": "inbound",
+          "kind": "receive",
+          "amount": 272794000,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "fiat_currency": "EUR",
+          "payment_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "line": 6,
+          "external_id": "strike:strike-price-only",
+          "occurred_at": "2026-03-08T11:00:00Z",
+          "direction": "inbound",
+          "kind": "transaction",
+          "amount": 50000000,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "40.0000000000"
+        },
+        {
+          "line": 7,
+          "external_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "occurred_at": "2026-03-09T10:37:13Z",
+          "direction": "outbound",
+          "kind": "send",
+          "amount": 100000000,
+          "fee": 1000000,
+          "amount_includes_fee": 1,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "59.4000000000",
+          "external_id_kind": "txid"
+        }
+      ]
+    },
+    {
+      "file": "activity.csv",
+      "kassiberTest": "strike_activity_export_books_sales_once_and_sends_fee_inclusive",
+      "netBalanceChange": 872582000,
+      "records": [
+        {
+          "line": 3,
+          "external_id": "strike:s-sale",
+          "occurred_at": "2026-08-22T09:39:00Z",
+          "direction": "outbound",
+          "kind": "sell",
+          "amount": 100000000,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "99"
+        },
+        {
+          "line": 5,
+          "external_id": "strike:s-done",
+          "occurred_at": "2026-08-21T21:45:00Z",
+          "direction": "outbound",
+          "kind": "sell",
+          "amount": 202000000,
+          "fee": 2000000,
+          "amount_includes_fee": 1,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "198"
+        },
+        {
+          "line": 9,
+          "external_id": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+          "occurred_at": "2026-04-10T11:59:00Z",
+          "direction": "outbound",
+          "kind": null,
+          "amount": 25418000,
+          "fee": 418000,
+          "amount_includes_fee": 1
+        },
+        {
+          "line": 10,
+          "external_id": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+          "occurred_at": "2026-04-06T11:09:00Z",
+          "direction": "inbound",
+          "kind": null,
+          "amount": 1000000000,
+          "fee": 0,
+          "amount_includes_fee": 0
+        },
+        {
+          "line": 11,
+          "external_id": "strike:s-ln",
+          "occurred_at": "2026-03-08T11:38:00Z",
+          "direction": "inbound",
+          "kind": null,
+          "amount": 200000000,
+          "fee": 0,
+          "amount_includes_fee": 0
+        }
+      ]
+    },
+    {
+      "file": "fee-reading.csv",
+      "kassiberTest": "strike_sale_and_buy_fiat_read_the_fee_their_price_shows",
+      "records": [
+        {
+          "line": 2,
+          "external_id": "strike:gross",
+          "occurred_at": "2026-08-22T09:39:00Z",
+          "direction": "outbound",
+          "kind": "sell",
+          "amount": null,
+          "fee": null,
+          "amount_includes_fee": null,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "99"
+        },
+        {
+          "line": 3,
+          "external_id": "strike:paid",
+          "occurred_at": "2026-08-22T09:40:00Z",
+          "direction": "inbound",
+          "kind": "buy",
+          "amount": null,
+          "fee": null,
+          "amount_includes_fee": null,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "101"
+        },
+        {
+          "line": 4,
+          "external_id": "strike:ontop",
+          "occurred_at": "2026-08-22T09:41:00Z",
+          "direction": "inbound",
+          "kind": "buy",
+          "amount": null,
+          "fee": null,
+          "amount_includes_fee": null,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "101"
+        }
+      ]
+    }
+  ]
+}

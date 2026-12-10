@@ -1,0 +1,65 @@
+{
+  "files": [
+    {
+      "file": "smoke.csv",
+      "kassiberCase": "river:smoke",
+      "records": [
+        {
+          "line": 2,
+          "external_id": "RIV-BUY-1",
+          "occurred_at": "2026-01-01T12:00:00Z",
+          "direction": "inbound",
+          "kind": "buy",
+          "amount": 1000000000,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "fiat_currency": "USD",
+          "fiat_value_exact": "1005.00"
+        },
+        {
+          "line": 3,
+          "external_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "occurred_at": "2026-01-02T12:00:00Z",
+          "direction": "outbound",
+          "kind": "withdrawal",
+          "amount": 200000000,
+          "fee": 1000000,
+          "amount_includes_fee": 0,
+          "fiat_currency": "USD",
+          "fiat_value_exact": "120.0000000000",
+          "external_id_kind": "txid"
+        },
+        {
+          "line": 4,
+          "external_id": "RIV-INT-1",
+          "occurred_at": "2026-01-03T12:00:00Z",
+          "direction": "inbound",
+          "kind": "interest",
+          "amount": 10000000,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "fiat_currency": "USD",
+          "fiat_value_exact": "6.2000000000"
+        }
+      ]
+    },
+    {
+      "file": "base.csv",
+      "kassiberCase": "river:base",
+      "records": [
+        {
+          "line": 2,
+          "external_id": "river-buy",
+          "occurred_at": "2025-01-02T00:02:03Z",
+          "direction": "inbound",
+          "kind": "buy",
+          "amount": 200000000,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "101.00"
+        }
+      ]
+    }
+  ]
+}

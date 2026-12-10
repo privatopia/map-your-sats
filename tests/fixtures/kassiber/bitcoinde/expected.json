@@ -1,0 +1,127 @@
+{
+  "files": [
+    {
+      "file": "statement.csv",
+      "kassiberTest": "bitcoinde_reads_only_and_maps_every_btc_booking (expected_rows), bitcoinde_csv_imports_the_statement_in_full_mode_once",
+      "records": [
+        {
+          "line": 9,
+          "external_id": "bitcoinde:20231201T080000Z:0:5000000",
+          "occurred_at": "2023-12-01T08:00:00Z",
+          "direction": "inbound",
+          "kind": "income",
+          "amount": 5000000,
+          "fee": 0,
+          "amount_includes_fee": 0
+        },
+        {
+          "line": 8,
+          "external_id": "bitcoinde:TRADE1",
+          "occurred_at": "2024-01-02T09:00:00Z",
+          "direction": "inbound",
+          "kind": "buy",
+          "amount": 990000000,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "398.00"
+        },
+        {
+          "line": 7,
+          "external_id": "bitcoinde:20240102T230000Z:995000000:1495000000",
+          "occurred_at": "2024-01-02T23:00:00Z",
+          "direction": "inbound",
+          "kind": "deposit",
+          "amount": 500000000,
+          "fee": 0,
+          "amount_includes_fee": 0
+        },
+        {
+          "line": 6,
+          "external_id": "bitcoinde:20240103T230000Z:1495000000:1496000000",
+          "occurred_at": "2024-01-03T23:00:00Z",
+          "direction": "inbound",
+          "kind": "income",
+          "amount": 1000000,
+          "fee": 0,
+          "amount_includes_fee": 0
+        },
+        {
+          "line": 5,
+          "external_id": "bitcoinde:20240105T113045Z:1496000000:1096000000",
+          "occurred_at": "2024-01-05T11:30:45Z",
+          "direction": "outbound",
+          "kind": "withdrawal",
+          "amount": 400000000,
+          "fee": 10000000,
+          "amount_includes_fee": 0,
+          "feeLine": 4
+        },
+        {
+          "line": 3,
+          "external_id": "bitcoinde:TRADE2",
+          "occurred_at": "2024-01-05T23:00:00Z",
+          "direction": "outbound",
+          "kind": "sell",
+          "amount": 200000000,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "83.58"
+        },
+        {
+          "line": 2,
+          "external_id": "bitcoinde:20240106T230000Z:886000000:888000000",
+          "occurred_at": "2024-01-06T23:00:00Z",
+          "direction": "inbound",
+          "kind": "income",
+          "amount": 2000000,
+          "fee": 0,
+          "amount_includes_fee": 0
+        }
+      ]
+    },
+    {
+      "file": "english.csv",
+      "kassiberTest": "bitcoinde_csv_reads_both_layouts_and_the_proven_order",
+      "records": [
+        {
+          "line": 4,
+          "external_id": "bitcoinde:EXPR1",
+          "occurred_at": "2024-06-30T10:00:00Z",
+          "direction": "inbound",
+          "kind": "buy",
+          "amount": 9900000000,
+          "fee": null,
+          "amount_includes_fee": null,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "895.95"
+        },
+        {
+          "line": 3,
+          "external_id": "bitcoinde:TRADE8",
+          "occurred_at": "2024-06-30T10:00:00Z",
+          "direction": "inbound",
+          "kind": "buy",
+          "amount": 20000000000,
+          "fee": null,
+          "amount_includes_fee": null,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "9950.00"
+        },
+        {
+          "line": 2,
+          "external_id": "bitcoinde:TRADE9",
+          "occurred_at": "2024-07-01T10:00:00Z",
+          "direction": "outbound",
+          "kind": "sell",
+          "amount": 10000000000,
+          "fee": null,
+          "amount_includes_fee": null,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "4975.00"
+        }
+      ]
+    }
+  ]
+}

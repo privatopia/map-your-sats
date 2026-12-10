@@ -1,0 +1,4 @@
+Date,Reference Code,Transaction Type,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Total Amount,Total Currency,Method,Source,Destination,Cost Basis Amount,Cost Basis Currency,Bitcoin Price Amount,Bitcoin Price Currency,Transaction ID,Recurring,Tag
+2026-01-01T12:00:00Z,RIV-BUY-1,Buy,1000.00,USD,0.01000000,BTC,5.00,USD,-1005.00,USD,ACH,Linked bank,Bitcoin balance,,,100000.00,USD,,False,Buy
+2026-01-02T12:00:00Z,RIV-WD-1,Automatic Withdrawal,0.00200000,BTC,,,0.00001000,BTC,-0.00201000,BTC,on-chain,Bitcoin balance,bc1qriverwithdrawal,,,60000.00,USD,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,False,Withdrawal
+2026-01-03T12:00:00Z,RIV-INT-1,Interest,,BTC,0.00010000,BTC,0,BTC,0.00010000,BTC,internal,River interest,Bitcoin balance,,,62000.00,USD,,False,Interest

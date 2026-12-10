@@ -1,0 +1,69 @@
+{
+  "source": "crates/wallets/tests/vectors/python_descriptors.json, sections plans and normalizations",
+  "dataPolicy": "Synthetic deterministic test keys only; generated without books or network.",
+  "plans": [
+    {
+      "name": "liquid-hex-view",
+      "descriptor": "ct(slip77(0303030303030303030303030303030303030303030303030303030303030303),elwpkh([4ba43603/84h/0h/0h]xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A/0/*))",
+      "accepted": true,
+      "branches": [
+        "blinded(slip77(KwKZk7r1qMx7r3T1CxazQUq2mKxHLRohBStymiQmShiwyTzfBf5N),wpkh([4ba43603/84h/0h/0h]xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A/<0;1>/*))",
+        "blinded(slip77(KwKZk7r1qMx7r3T1CxazQUq2mKxHLRohBStymiQmShiwyTzfBf5N),wpkh([4ba43603/84h/0h/0h]xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A/<0;1>/*))"
+      ]
+    },
+    {
+      "name": "liquidv1-elwpkh",
+      "descriptor": "ct(slip77(KwKZk7r1qMx7r3T1CxazQUq2mKxHLRohBStymiQmShiwyTzfBf5N),elwpkh([4ba43603/84h/0h/0h]xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A/0/*))",
+      "accepted": true,
+      "branches": [
+        "blinded(slip77(KwKZk7r1qMx7r3T1CxazQUq2mKxHLRohBStymiQmShiwyTzfBf5N),wpkh([4ba43603/84h/0h/0h]xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A/<0;1>/*))",
+        "blinded(slip77(KwKZk7r1qMx7r3T1CxazQUq2mKxHLRohBStymiQmShiwyTzfBf5N),wpkh([4ba43603/84h/0h/0h]xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A/<0;1>/*))"
+      ]
+    },
+    {
+      "name": "liquidv1-elsh",
+      "descriptor": "ct(slip77(KwKZk7r1qMx7r3T1CxazQUq2mKxHLRohBStymiQmShiwyTzfBf5N),elsh(elwpkh([4ba43603/84h/0h/0h]xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A/0/*)))",
+      "accepted": true,
+      "branches": [
+        "blinded(slip77(KwKZk7r1qMx7r3T1CxazQUq2mKxHLRohBStymiQmShiwyTzfBf5N),sh(wpkh([4ba43603/84h/0h/0h]xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A/<0;1>/*)))",
+        "blinded(slip77(KwKZk7r1qMx7r3T1CxazQUq2mKxHLRohBStymiQmShiwyTzfBf5N),sh(wpkh([4ba43603/84h/0h/0h]xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A/<0;1>/*)))"
+      ]
+    },
+    {
+      "name": "liquid-view-multipath",
+      "descriptor": "ct(xprv9s21ZrQH143K2tRzfs4wvSc9BbngBXwL2r6LxhcK67TXBBhDaKhDZYqAy7TpUiCRQwrAozDntVpmhZWccGUfjjFPH24qenSGis7ah2KUSqy/<0;1>/*,elwpkh([4ba43603/84h/0h/0h]xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A/<0;1>/*))",
+      "accepted": true,
+      "branches": [
+        "blinded(xprv9s21ZrQH143K2tRzfs4wvSc9BbngBXwL2r6LxhcK67TXBBhDaKhDZYqAy7TpUiCRQwrAozDntVpmhZWccGUfjjFPH24qenSGis7ah2KUSqy/<0;1>/*,wpkh([4ba43603/84h/0h/0h]xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A/<0;1>/*))",
+        "blinded(xprv9s21ZrQH143K2tRzfs4wvSc9BbngBXwL2r6LxhcK67TXBBhDaKhDZYqAy7TpUiCRQwrAozDntVpmhZWccGUfjjFPH24qenSGis7ah2KUSqy/<0;1>/*,wpkh([4ba43603/84h/0h/0h]xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A/<0;1>/*))"
+      ]
+    },
+    {
+      "name": "liquid-view-wif-static",
+      "descriptor": "ct(KwKZk7r1qMx7r3T1CxazQUq2mKxHLRohBStymiQmShiwyTzfBf5N,elwpkh(0234fd6537980b9e93f5d09e54c7116d54fd09468f2f178f462f827ad3750f8503))",
+      "accepted": true,
+      "branches": [
+        "blinded(KwKZk7r1qMx7r3T1CxazQUq2mKxHLRohBStymiQmShiwyTzfBf5N,wpkh(0234fd6537980b9e93f5d09e54c7116d54fd09468f2f178f462f827ad3750f8503))"
+      ]
+    },
+    {
+      "name": "liquid-view-hex-private",
+      "descriptor": "ct(0303030303030303030303030303030303030303030303030303030303030303,elwpkh([4ba43603/84h/0h/0h]xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A/<0;1>/*))",
+      "accepted": false,
+      "error": "Character '0' is not a valid base58 character"
+    },
+    {
+      "name": "private-liquid",
+      "descriptor": "ct(slip77(KwKZk7r1qMx7r3T1CxazQUq2mKxHLRohBStymiQmShiwyTzfBf5N),elwpkh(xprv9yGYGTXWhVgBHb8RaCamCW4cNqAb9UPmXWiNmq2MZomeq6eCUPwQb7DYLQ2prX4aFBTpF8CpqabzQVCeuhBNJo9YvKHjfnJBCeM9Vk8mN5H/0/*))",
+      "accepted": false,
+      "error": "Spending-private wallet material is not accepted"
+    }
+  ],
+  "normalizations": [
+    {
+      "text": "ct(slip77(0303030303030303030303030303030303030303030303030303030303030303),elwpkh([4ba43603/84h/0h/0h]xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A/0/*))#wrong",
+      "accepted": true,
+      "normalized": "blinded(slip77(KwKZk7r1qMx7r3T1CxazQUq2mKxHLRohBStymiQmShiwyTzfBf5N),wpkh([4ba43603/84h/0h/0h]xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A/0/*))"
+    }
+  ]
+}

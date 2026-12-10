@@ -1,0 +1,13 @@
+﻿Timezone,Date,Time,Type,Currency,Amount,Quote Currency,Quote Price,Received / Paid Currency,Received / Paid Amount,Fee currency,Fee amount,Status,Transaction ID,Address
+Europe/Amsterdam,2024-01-01,09:00:00,deposit,EUR,1000,,,,,EUR,0,Completed,dep-eur,NL00BANK*****
+Europe/Amsterdam,2024-01-02,10:00:00.250,buy,BTC,0.01,EUR,40000,EUR,-401.00,EUR,1.00,Completed,buy-gross,
+Europe/Amsterdam,2024-01-02,11:00:00,buy,BTC,0.0009999,EUR,24940,EUR,-25.00,EUR,0.062494,Completed,buy-net,
+Europe/Amsterdam,2024-01-03,01:00:00,deposit,BTC,0.005,,,,,BTC,0,Completed,dep-btc,bc1qdepositsynthetic
+Europe/Amsterdam,2024-07-05,14:30:45.999,withdrawal,BTC,-0.0041,,,,,BTC,0.0001,Completed,wd-btc,bc1qwithdrawalsynthetic
+Europe/Amsterdam,2024-07-06,02:00:00,sell,BTC,-0.002,EUR,42000,EUR,83.79,EUR,0.21,Completed,sell,
+Europe/Amsterdam,2024-07-07,02:00:00,staking,BTC,0.00001,,,,,,,Distributed,stake,
+Europe/Amsterdam,2024-07-08,02:00:00,affiliate,EUR,1.5,,,,,,,Completed,aff-eur,
+Europe/Amsterdam,2024-07-09,02:00:00,buy,ETH,0.04,EUR,2500,EUR,-100.25,EUR,0.25,Completed,buy-eth,
+Europe/Amsterdam,2024-07-09,03:00:00,withdrawal,ETH,-0.010713949999999999,,,,,ETH,0.000000000000000001,Completed,wd-eth,0xsynthetic
+Europe/Amsterdam,2024-07-10,02:00:00,buy,BTC,0.001,EUR,60000,EUR,-60.15,EUR,0.15,Pending,buy-pending,
+Europe/Amsterdam,2024-07-11,02:00:00,withdrawal,BTC,-0.001,,,,,BTC,0.0001,Canceled,wd-canceled,bc1qcanceledsynthetic

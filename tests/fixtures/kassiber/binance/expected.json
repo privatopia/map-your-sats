@@ -1,0 +1,82 @@
+{
+  "files": [
+    {
+      "file": "transaction-history.csv",
+      "kassiberTest": "binance_history_books_btc_the_same_in_either_scope_and_counts_the_rest (BTC_STORED)",
+      "records": [
+        {
+          "line": null,
+          "external_id": "binance:csv:2025-01-04 10:00:00:Spot:Deposit:BTC:0.002",
+          "occurred_at": "2025-01-04T10:00:00Z",
+          "direction": "inbound",
+          "kind": "deposit",
+          "amount": 200000000,
+          "fee": 0,
+          "amount_includes_fee": 0
+        },
+        {
+          "line": null,
+          "external_id": "binance:csv:2025-01-05 10:00:00:Spot:EUR-BTC",
+          "occurred_at": "2025-01-05T10:00:00Z",
+          "direction": "inbound",
+          "kind": "buy",
+          "amount": 249750000,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "100"
+        },
+        {
+          "line": null,
+          "external_id": "binance:csv:2025-01-06 10:00:00:Spot:BTC-EUR",
+          "occurred_at": "2025-01-06T10:00:00Z",
+          "direction": "outbound",
+          "kind": "sell",
+          "amount": 100000000,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "39.96"
+        },
+        {
+          "line": null,
+          "external_id": "binance:csv:2025-01-07 10:00:00:Earn:Simple Earn Flexible Interest:BTC:0.00000123",
+          "occurred_at": "2025-01-07T10:00:00Z",
+          "direction": "inbound",
+          "kind": "income",
+          "amount": 123000,
+          "fee": 0,
+          "amount_includes_fee": 0
+        },
+        {
+          "line": null,
+          "external_id": "binance:csv:2025-01-09 10:00:00:Spot:Withdraw:BTC:-0.0015",
+          "occurred_at": "2025-01-09T10:00:00Z",
+          "direction": "outbound",
+          "kind": "withdrawal",
+          "amount": 150000000,
+          "fee": 0,
+          "amount_includes_fee": 0
+        }
+      ]
+    },
+    {
+      "file": "autoinvest.csv",
+      "kassiberCase": "binance:autoinvest",
+      "records": [
+        {
+          "line": 2,
+          "external_id": "binance-supplemental:autoinvest:economic:21289c95049c68b07fe8e59a91647df8732abcd79ff602f39291ebe6b0f23f41:1",
+          "occurred_at": "2025-01-02T03:04:05Z",
+          "direction": "inbound",
+          "kind": "buy",
+          "amount": 200000000,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "101.00"
+        }
+      ]
+    }
+  ]
+}

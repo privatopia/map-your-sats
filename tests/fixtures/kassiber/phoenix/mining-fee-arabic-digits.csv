@@ -1,0 +1,2 @@
+date,id,type,amount_msat,mining_fee_sat,service_fee_msat,amount_fiat,description,destination,payment_hash
+2025-01-01,id,lightning_received,3,١_٢,,,,,

@@ -1,0 +1,4 @@
+Reference,Date & Time (UTC),Transaction Type,Amount EUR,Fee EUR,Amount BTC,Fee BTC,BTC Price,Destination,Description,Transaction Hash,Note
+gross,8/22/2026 9:39,Sale,100,1,-0.001,,100000,,,,
+paid,8/22/2026 9:40,Purchase,-101,1,0.001,,100000,,,,
+ontop,8/22/2026 9:41,Purchase,-100,1,0.001,,100000,,,,
