@@ -65,6 +65,12 @@ describe('Lightning ledger steps', () => {
     expect(lightningEntryDirection({ kind: 'payment', msat: -5 })).toBe('received');
     expect(lightningEntryDirection({ kind: 'fee', msat: 0 })).toBeUndefined();
   });
+
+  it('moves a deposit into the account and a withdrawal out of it, whatever their amounts', () => {
+    expect(lightningEntryDirection({ kind: 'deposit', msat: 0 })).toBe('sent');
+    expect(lightningEntryDirection({ kind: 'withdrawal', msat: 0 })).toBe('received');
+    expect(lightningEntryDirection({ kind: 'withdrawal', msat: 5 })).toBe('received');
+  });
 });
 
 describe('Lightning own transfers and payment hints', () => {

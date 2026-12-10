@@ -9,4 +9,6 @@ export const LIGHTNING_KIND_NAMES: Record<LightningEntryKind, string> = {
   'swap-in': 'Swap in',
   'swap-out': 'Swap out',
   fee: 'Fee',
+  deposit: 'Deposit',
+  withdrawal: 'Withdrawal',
 };

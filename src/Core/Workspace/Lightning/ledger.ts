@@ -78,8 +78,10 @@ export function lightningSteps(entries: readonly LightningEntry[]): LightningSte
 export function lightningEntryDirection(
   entry: Pick<LightningEntry, 'kind' | 'msat'>,
 ): WalletTransactionSubject['direction'] | undefined {
-  if (entry.kind === 'channel-open' || entry.kind === 'swap-in') return 'sent';
-  if (entry.kind === 'channel-close' || entry.kind === 'swap-out') return 'received';
+  if (entry.kind === 'channel-open' || entry.kind === 'swap-in' || entry.kind === 'deposit')
+    return 'sent';
+  if (entry.kind === 'channel-close' || entry.kind === 'swap-out' || entry.kind === 'withdrawal')
+    return 'received';
   return entry.msat > 0 ? 'sent' : entry.msat < 0 ? 'received' : undefined;
 }
 
@@ -100,14 +102,16 @@ const CHAIN_KINDS: ReadonlySet<LightningEntryKind> = new Set([
   'channel-close',
   'swap-in',
   'swap-out',
+  'deposit',
+  'withdrawal',
 ]);
 
 /**
- * On-chain transactions a ledger names (channel opens and closes, swaps in and out) that a
- * wallet of this workspace took part in and that are not yet assigned to the account in that
- * direction. Accepting one is `assignOwnAccountTransaction`; until then provenance is unchanged.
- * All entries naming one transaction make one suggestion. Its direction comes from a channel or
- * swap entry on that transaction; only when there is none does the sign of the entries decide.
+ * On-chain transactions a ledger names (channel opens and closes, swaps in and out, deposits
+ * and withdrawals of the node's wallet) that a wallet of this workspace took part in and that
+ * are not yet assigned to the account in that direction. Accepting one is `assignOwnAccountTransaction`; until then provenance is unchanged.
+ * All entries naming one transaction make one suggestion. Its direction comes from a channel,
+ * swap, deposit or withdrawal entry on that transaction; only when there is none does the sign of the entries decide.
  * An amount pushed to the other side at a channel open is a payment on the funding transaction,
  * but the funding transaction still moves coins into the account.
  */
