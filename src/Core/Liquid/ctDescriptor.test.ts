@@ -1,7 +1,11 @@
 import { secp256k1 } from '@noble/curves/secp256k1.js';
-import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
+import { ripemd160 } from '@noble/hashes/legacy.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils.js';
+import { HDKey } from '@scure/bip32';
 import { describe, expect, it } from 'vitest';
 import { blindingKeyFor, deriveScript, parseCtDescriptor } from './ctDescriptor';
+import { witnessKeyHashAddresses } from './liquidAddress';
 import { LiquidDescriptorError, type CtDescriptor } from './descriptor';
 import { descriptorChecksum } from './descriptorChecksum';
 import { LiquidPrimitiveError } from './primitives';
@@ -181,5 +185,77 @@ describe('script derivation', () => {
     expect(descriptorRejection(() => blindingKeyFor(descriptor, 'not hex'))).toBe(
       'invalid-derivation',
     );
+  });
+});
+
+/*
+ * ELIP-150 (github.com/ElementsProject/ELIPs, elip-0150.mediawiki), test vector "View
+ * Descriptor": ct(<xprv>,elwpkh(<xpub>)) and the address it generates.
+ */
+const ELIP150_VIEW_KEY =
+  'xprv9s21ZrQH143K28NgQ7bHCF61hy9VzwquBZvpzTwXLsbmQLRJ6iV9k2hUBRt5qzmBaSpeMj5LdcsHaXJvM7iFEivPryRcL8irN7Na9p65UUb';
+const ELIP150_XPUB =
+  'xpub69H7F5d8KSRgmmdJg2KhpAK8SR3DjMwAdkxj3ZuxV27CprR9LgpeyGmXUbC6wb7ERfvrnKZjXoUmmDznezpbZb7ap6r1D3tgFxHmwMkQTPH';
+
+describe('ELIP-150 view keys', () => {
+  const publicOf = (key: string) => secp256k1.getPublicKey(hexToBytes(key), true);
+
+  it('derives the blinding key of the ELIP-150 view descriptor vector', () => {
+    // The vector's script key has no path; here it is the account key and the vector's script
+    // is that key's own witness program, which the unranged view key blinds the same way.
+    const descriptor = parseCtDescriptor(
+      `ct(${ELIP150_VIEW_KEY},elwpkh(${ELIP150_XPUB}/<0;1>/*))`,
+      'liquid',
+    );
+    expect(descriptor.viewKey).toEqual({ key: ELIP150_VIEW_KEY, ranged: false });
+    expect(descriptor.masterBlindingKey).toBeUndefined();
+    const program = ripemd160(sha256(HDKey.fromExtendedKey(ELIP150_XPUB).publicKey!));
+    const script = bytesToHex(concatBytes(Uint8Array.of(0x00, 0x14), program));
+    expect(
+      witnessKeyHashAddresses('liquid', program, publicOf(blindingKeyFor(descriptor, script))),
+    ).toEqual({
+      address:
+        'lq1qq2r0pdvcknjpwev96qu9975alzqs78cvsut5ju82t7tv8d645dgmwknpl78t02k2xqgdh9ltmfmpy9ssk7qfvtk83xqzx62q4',
+      unconfidentialAddress: 'ex1qtfsllr4h4t9rqyxmjl4a5asjzcgt0qyktcafre',
+    });
+  });
+
+  it('blinds each script with the view key of its branch and index when written /<0;1>/*', () => {
+    const ranged = parseCtDescriptor(
+      `ct(${ELIP150_VIEW_KEY}/<0;1>/*,elwpkh(${ELIP150_XPUB}/<0;1>/*))`,
+      'liquid',
+    );
+    const unranged = parseCtDescriptor(
+      `ct(${ELIP150_VIEW_KEY},elwpkh(${ELIP150_XPUB}/<0;1>/*))`,
+      'liquid',
+    );
+    const view = HDKey.fromExtendedKey(ELIP150_VIEW_KEY);
+    const keys = new Set<string>();
+    for (const [branch, index] of [
+      [0, 0],
+      [0, 1],
+      [1, 0],
+    ] as const) {
+      const derived = deriveScript(ranged, branch, index);
+      const key = blindingKeyFor(ranged, derived.scriptPubKey, { branch, index });
+      keys.add(key);
+      // The address carries the public key of the blinding key for its slot.
+      const program = hexToBytes(derived.scriptPubKey.slice(4));
+      expect(witnessKeyHashAddresses('liquid', program, publicOf(key)).address).toBe(
+        derived.address,
+      );
+      // The same script under the unranged key, tweaked from the key itself, differs.
+      expect(blindingKeyFor(unranged, derived.scriptPubKey)).not.toBe(key);
+      // The ranged key is the unranged reading of the slot's child key.
+      const child = parseCtDescriptor(
+        `ct(${view.deriveChild(branch).deriveChild(index).privateExtendedKey},elwpkh(${ELIP150_XPUB}/<0;1>/*))`,
+        'liquid',
+      );
+      expect(blindingKeyFor(child, derived.scriptPubKey)).toBe(key);
+    }
+    expect(keys.size).toBe(3);
+    expect(
+      descriptorRejection(() => blindingKeyFor(ranged, deriveScript(ranged, 0, 0).scriptPubKey)),
+    ).toBe('invalid-derivation');
   });
 });

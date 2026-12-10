@@ -142,6 +142,14 @@ describe('Liquid import accepts only the SLIP-77 master blinding key', () => {
     ).toBe(undefined);
   });
 
+  it('lets an extended private view key through in the blinding key position only', () => {
+    const view = `ct(${xprv}/<0;1>/*,elwpkh(${xpub}/<0;1>/*))`;
+    expect(reject(view)).toBeUndefined();
+    expect(reject(`ct(${xprv},elwpkh(${xpub}/<0;1>/*))`)).toBeUndefined();
+    expect(reject(`${view} ${xprv}`)).toBe('extended-private-key');
+    expect(reject(`ct(${xprv}/0/*,elwpkh(${xpub}/<0;1>/*))`)).toBe('extended-private-key');
+  });
+
   it('rejects every other secret, alone or inside the descriptor text', () => {
     expect(reject(vectors[0])).toBe('seed');
     expect(reject(`${descriptor}\n${vectors[4]}`)).toBe('seed');

@@ -23,6 +23,7 @@ import {
   type LiquidBlindingKey,
   type LiquidDecodedTransaction,
   type LiquidPrimitives,
+  type LiquidScriptSlot,
 } from '../../Liquid/primitives';
 import { MAX_LIQUID_TRANSACTIONS, type LiquidChainData } from '../chainData';
 import {
@@ -357,18 +358,28 @@ async function scan(
   const addresses = [...scanned, ...retained];
 
   // Scripts whose outputs this scan may open: this wallet's and the workspace's other wallets'.
-  const descriptorByScript = new Map<string, CtDescriptor>();
+  // A view key written `/<0;1>/*` blinds each script with the key of its own slot.
+  const descriptorByScript = new Map<
+    string,
+    { descriptor: CtDescriptor; slot: LiquidScriptSlot }
+  >();
   for (const other of options.otherWallets ?? []) {
     if (other.id === wallet.id) continue;
     const otherDescriptor = liquidWalletDescriptor(other, network, primitives);
     if (sameLiquidScripts(otherDescriptor, descriptor)) continue;
-    for (const address of other.addresses)
-      descriptorByScript.set(address.scriptPubKey, otherDescriptor);
+    for (const { scriptPubKey, branch, index } of other.addresses)
+      descriptorByScript.set(scriptPubKey, {
+        descriptor: otherDescriptor,
+        slot: { branch, index },
+      });
   }
-  for (const address of addresses) descriptorByScript.set(address.scriptPubKey, descriptor);
+  for (const { scriptPubKey, branch, index } of addresses)
+    descriptorByScript.set(scriptPubKey, { descriptor, slot: { branch, index } });
   const keyFor = (scriptPubKey: string) => {
     const owner = descriptorByScript.get(scriptPubKey);
-    return owner ? primitives.blindingKeyFor(owner, scriptPubKey) : undefined;
+    return owner
+      ? primitives.blindingKeyFor(owner.descriptor, scriptPubKey, owner.slot)
+      : undefined;
   };
 
   const heights = new Map<string, number>();

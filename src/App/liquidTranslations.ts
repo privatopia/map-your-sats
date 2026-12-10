@@ -11,8 +11,8 @@ export const liquidTranslations: Record<string, string> = {
   'Liquid support is not installed yet.': 'Liquid-Unterstützung ist noch nicht installiert.',
   'Liquid support could not be loaded. Reload the page to try again.':
     'Die Liquid-Unterstützung konnte nicht geladen werden. Lade die Seite neu, um es noch einmal zu versuchen.',
-  'The descriptor holds the wallet’s blinding key, which reveals amounts but cannot spend. It stays in this browser and in the encrypted workspace, and is never sent to the server or written to an export. Seeds and private keys are refused.':
-    'Der Deskriptor enthält den Blinding Key der Wallet. Er macht Beträge sichtbar, kann aber nichts ausgeben. Er bleibt in diesem Browser und im verschlüsselten Workspace und wird nie an den Server geschickt oder in einen Export geschrieben. Seeds und private Schlüssel werden abgelehnt.',
+  'The descriptor holds the wallet’s blinding key, which reveals amounts but cannot spend. It stays in this browser and in the encrypted workspace, and is never sent to the server or written to an export. Seeds and spending keys are refused.':
+    'Der Deskriptor enthält den Blinding Key der Wallet. Er macht Beträge sichtbar, kann aber nichts ausgeben. Er bleibt in diesem Browser und im verschlüsselten Workspace und wird nie an den Server geschickt oder in einen Export geschrieben. Seeds und Ausgabeschlüssel werden abgelehnt.',
   'This server has no Liquid network for this workspace. The wallet is scanned once one is set up.':
     'Dieser Server bietet kein Liquid-Netzwerk für diesen Workspace. Die Wallet wird gescannt, sobald eines eingerichtet ist.',
   'The server’s Liquid network could not be checked. The wallet is scanned later.':
@@ -20,8 +20,8 @@ export const liquidTranslations: Record<string, string> = {
   'The Liquid wallet could not be added.': 'Die Liquid-Wallet konnte nicht hinzugefügt werden.',
   // Messages of the descriptor check
   'Expected a Liquid CT descriptor.': 'Erwartet wird ein Liquid-CT-Deskriptor.',
-  'Only descriptors with a SLIP-77 master blinding key are supported.':
-    'Unterstützt werden nur Deskriptoren mit einem SLIP-77 Master Blinding Key.',
+  'Only a SLIP-77 master blinding key or an extended private view key is supported as the blinding key.':
+    'Als Blinding Key werden nur ein SLIP-77 Master Blinding Key oder ein erweiterter privater View Key unterstützt.',
   'Only single-signature elwpkh and elsh(wpkh) descriptors are supported.':
     'Unterstützt werden nur Single-Sig-Deskriptoren vom Typ elwpkh und elsh(wpkh).',
   'The descriptor must cover receive and change addresses (<0;1>/*).':
@@ -38,8 +38,8 @@ export const liquidTranslations: Record<string, string> = {
     'Die Liquid-Wallet wurde nicht hinzugefügt: Der Text enthält einen privaten Schlüssel. Importiere stattdessen den Watch-only-CT-Deskriptor.',
   'The Liquid wallet was not added: the text contains a recovery phrase. Import the watch-only CT descriptor instead.':
     'Die Liquid-Wallet wurde nicht hinzugefügt: Der Text enthält eine Wiederherstellungsphrase. Importiere stattdessen den Watch-only-CT-Deskriptor.',
-  'The Liquid wallet was not added: the text contains a bare key. Only a SLIP-77 master blinding key inside a CT descriptor is accepted.':
-    'Die Liquid-Wallet wurde nicht hinzugefügt: Der Text enthält einen einzelnen Schlüssel. Akzeptiert wird nur ein SLIP-77 Master Blinding Key innerhalb eines CT-Deskriptors.',
+  'The Liquid wallet was not added: the text contains a bare key. Only the blinding key of a CT descriptor, as slip77(...) or an extended private view key, is accepted.':
+    'Die Liquid-Wallet wurde nicht hinzugefügt: Der Text enthält einen einzelnen Schlüssel. Akzeptiert wird nur der Blinding Key eines CT-Deskriptors, als slip77(...) oder als erweiterter privater View Key.',
   'The Liquid wallet was not added: the text is too long for a CT descriptor.':
     'Die Liquid-Wallet wurde nicht hinzugefügt: Der Text ist zu lang für einen CT-Deskriptor.',
   'This Liquid wallet is already in the workspace.':

@@ -5,8 +5,8 @@
 // Only acceptance is compared. Address derivation and unblinding run in the Liquid library,
 // which is not chosen yet; Kassiber's chain vectors for them are left out.
 //
-// The parser accepts one form on purpose: ct(slip77(<64 hex>), elwpkh(...) or elsh(wpkh(...)))
-// with an account xpub and /<0;1>/*. Each case Kassiber accepts is marked with the format rule
+// The parser accepts one form on purpose: ct(slip77(<64 hex>) or an ELIP-150 xprv view key,
+// elwpkh(...) or elsh(wpkh(...))) with an account xpub and /<0;1>/*. Each case Kassiber accepts is marked with the format rule
 // that decides between the two. ELIP-150: github.com/ElementsProject/ELIPs, elip-0150.mediawiki.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -73,9 +73,8 @@ describe('Kassiber Liquid descriptor cases', () => {
   });
 
   // An xprv as the blinding key of a view descriptor. ELIP-150 allows it ("It is permissible ...
-  // for a <KEY> key to be a private key (e.g. an xprv)"), and it cannot spend. Kassiber follows
-  // ELIP-150; this parser supports slip77 only and reports the xprv as a private spending key.
-  it.fails('accepts an xprv view key (liquid-view-multipath)', () => {
+  // for a <KEY> key to be a private key (e.g. an xprv)"), and it cannot spend.
+  it('accepts an xprv view key (liquid-view-multipath)', () => {
     expect(plan('liquid-view-multipath').accepted).toBe(true);
     expect(refusal(plan('liquid-view-multipath').descriptor)).toBeUndefined();
   });

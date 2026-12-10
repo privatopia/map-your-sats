@@ -83,7 +83,7 @@ const LIQUID_IMPORT_MESSAGES: Record<PrivateMaterialKind | 'too-long', string> =
   wif: 'The Liquid wallet was not added: the text contains a private key. Import the watch-only CT descriptor instead.',
   seed: 'The Liquid wallet was not added: the text contains a recovery phrase. Import the watch-only CT descriptor instead.',
   'raw-hex-key':
-    'The Liquid wallet was not added: the text contains a bare key. Only a SLIP-77 master blinding key inside a CT descriptor is accepted.',
+    'The Liquid wallet was not added: the text contains a bare key. Only the blinding key of a CT descriptor, as slip77(...) or an extended private view key, is accepted.',
   'too-long': 'The Liquid wallet was not added: the text is too long for a CT descriptor.',
 };
 
@@ -98,16 +98,22 @@ export class LiquidImportSecretError extends Error {
 
 /** The one secret a Liquid import may hold, in its one accepted place. */
 const SLIP77_BLINDING_KEY = /slip77\([0-9a-fA-F]{64}\)/g;
+/** An ELIP-150 view key: an extended private key as the blinding key of a CT descriptor. */
+const VIEW_KEY = /^(\s*ct\()[xt]prv[1-9A-HJ-NP-Za-km-z]{100,112}((?:\/<0;1>\/\*)?,)/;
 
 /**
- * Liquid wallet import accepts exactly one secret: the SLIP-77 master blinding key inside
- * `slip77(...)` of a CT descriptor. Any other secret anywhere in the text rejects the whole
- * text: seed phrases, extended private keys, WIF keys and bare 64-character hex keys (including
- * a blinding key outside `slip77(...)`). Runs before the text is parsed as a descriptor.
+ * Liquid wallet import accepts exactly one secret: the blinding key of a CT descriptor, a SLIP-77
+ * master blinding key inside `slip77(...)` or an extended private view key in the blinding key
+ * position (ELIP-150). Any other secret anywhere in the text rejects the whole text: seed
+ * phrases, extended private keys elsewhere, WIF keys and bare 64-character hex keys (including a
+ * blinding key outside `slip77(...)`). Runs before the text is parsed as a descriptor, which
+ * refuses a view key that could spend the wallet.
  */
 export function assertLiquidImportHasOnlyBlindingKey(text: string): void {
   if (typeof text !== 'string' || text.length > MAX_LIQUID_IMPORT_TEXT)
     throw new LiquidImportSecretError('too-long');
-  const kind = findPrivateMaterial(text.replace(SLIP77_BLINDING_KEY, 'slip77()'));
+  const kind = findPrivateMaterial(
+    text.replace(SLIP77_BLINDING_KEY, 'slip77()').replace(VIEW_KEY, '$1view$2'),
+  );
   if (kind) throw new LiquidImportSecretError(kind);
 }

@@ -1,3 +1,4 @@
+import { HDKey } from '@scure/bip32';
 import { describe, expect, it } from 'vitest';
 import { LiquidDescriptorError, parseCtDescriptorText } from './descriptor';
 import { bitcoinNetworkForLiquid, liquidNetworkFor } from './network';
@@ -89,5 +90,60 @@ describe('CT descriptor text', () => {
     expect(rejection(`ct(slip77(${BLINDING}),elwpkh(${XPUB}/<0;1>/*))`, 'liquidtestnet')).toBe(
       'network-mismatch',
     );
+  });
+});
+
+describe('CT descriptor text with an ELIP-150 view key', () => {
+  // The ELIP-150 view key vector: unrelated to BIP32 test vector 1, whose keys are the wallet.
+  const VIEW =
+    'xprv9s21ZrQH143K28NgQ7bHCF61hy9VzwquBZvpzTwXLsbmQLRJ6iV9k2hUBRt5qzmBaSpeMj5LdcsHaXJvM7iFEivPryRcL8irN7Na9p65UUb';
+  const master = HDKey.fromExtendedKey(XPRV);
+  const account = master.derive("m/84'/1776'/0'");
+  const ACCOUNT = account.publicExtendedKey;
+  const ORIGIN = `[${master.fingerprint.toString(16).padStart(8, '0')}/84h/1776h/0h]`;
+  const wallet = (blinding: string, origin = ORIGIN) =>
+    `ct(${blinding},elwpkh(${origin}${ACCOUNT}/<0;1>/*))`;
+
+  it('accepts an extended private view key alone or per branch and index', () => {
+    const ranged = parseCtDescriptorText(wallet(`${VIEW}/<0;1>/*`), 'liquid');
+    expect(ranged).toMatchObject({
+      network: 'liquid',
+      viewKey: { key: VIEW, ranged: true },
+      scriptType: 'elwpkh',
+      key: ACCOUNT,
+      text: wallet(`${VIEW}/<0;1>/*`),
+    });
+    expect(ranged.masterBlindingKey).toBeUndefined();
+    expect(parseCtDescriptorText(ranged.text, 'liquid')).toEqual(ranged);
+    expect(parseCtDescriptorText(wallet(VIEW), 'liquid').viewKey).toEqual({
+      key: VIEW,
+      ranged: false,
+    });
+  });
+
+  it('refuses a view key that could spend the wallet', () => {
+    const spending = [
+      // The account key itself.
+      account.privateExtendedKey,
+      // The seed's master key, named by the origin, and found without one on a standard path.
+      master.privateExtendedKey,
+      `${master.privateExtendedKey}/<0;1>/*`,
+      // The account's parent and a child of the account.
+      master.derive("m/84'/1776'").privateExtendedKey,
+      account.deriveChild(5).privateExtendedKey,
+    ];
+    for (const key of spending) expect(rejection(wallet(key))).toBe('private-key');
+    expect(rejection(wallet(master.privateExtendedKey!, ''))).toBe('private-key');
+  });
+
+  it('refuses a view key of another form or network', () => {
+    expect(rejection(wallet(`${VIEW}/0/*`))).toBe('unsupported-blinding-key');
+    expect(rejection(wallet(`[2cbe2a6d]${VIEW}`))).toBe('unsupported-blinding-key');
+    expect(rejection(wallet(`${VIEW.slice(0, -1)}1`))).toBe('invalid-key');
+    const testnetView = HDKey.fromMasterSeed(new Uint8Array(32).fill(7), {
+      private: 0x04358394,
+      public: 0x043587cf,
+    }).privateExtendedKey;
+    expect(rejection(wallet(testnetView))).toBe('network-mismatch');
   });
 });

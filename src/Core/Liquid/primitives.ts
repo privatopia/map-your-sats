@@ -4,6 +4,12 @@ import type { LiquidNetwork } from './network';
 /** Receive (0) or change (1) branch of a descriptor. */
 export type LiquidBranch = 0 | 1;
 
+/** Where a script sits in its descriptor: branch and derivation index. */
+export interface LiquidScriptSlot {
+  branch: LiquidBranch;
+  index: number;
+}
+
 export interface LiquidDerivedScript {
   branch: LiquidBranch;
   index: number;
@@ -17,8 +23,8 @@ export interface LiquidDerivedScript {
   unconfidentialAddress: string;
 }
 
-/** A per-script blinding private key derived from the master blinding key. Secret: it is never
- * stored, sent, logged or exported; derive it again when needed. */
+/** A per-script blinding private key derived from the descriptor's blinding key. Secret: it is
+ * never stored, sent, logged or exported; derive it again when needed. */
 export type LiquidBlindingKey = string & { readonly __liquidBlindingKey: unique symbol };
 
 export interface LiquidDecodedInput {
@@ -97,8 +103,14 @@ export interface LiquidPrimitives {
    * present and the key material. */
   parseCtDescriptor(text: string, network: LiquidNetwork): CtDescriptor;
   deriveScript(descriptor: CtDescriptor, branch: LiquidBranch, index: number): LiquidDerivedScript;
-  /** SLIP-77 blinding private key of one output script of this wallet. */
-  blindingKeyFor(descriptor: CtDescriptor, scriptPubKey: string): LiquidBlindingKey;
+  /** Blinding private key of one output script of this wallet: SLIP-77, or ELIP-150 from the
+   * view key. A view key written `/<0;1>/*` needs the script's `slot`; without it the call
+   * throws `invalid-derivation`. */
+  blindingKeyFor(
+    descriptor: CtDescriptor,
+    scriptPubKey: string,
+    slot?: LiquidScriptSlot,
+  ): LiquidBlindingKey;
   decodeTransaction(hex: string, network: LiquidNetwork): LiquidDecodedTransaction;
   /** Throws `unblind-failed` when the key does not open the output; never returns a zero for
    * an output it cannot open. An explicit output returns its explicit values. */
