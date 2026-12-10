@@ -64,7 +64,7 @@ const PAYMENTS = JSON.stringify({
     },
     { payment_hash: 'not-a-hash', value_msat: '1', status: 'SUCCEEDED' },
   ],
-  first_index_offset: '7',
+  first_index_offset: '1',
   last_index_offset: '9',
   total_num_payments: '3',
 });
@@ -265,6 +265,60 @@ describe('LND lncli JSON', () => {
       { row: 4, reason: expect.any(String) },
     ]);
     expect(findDuplicateEntries(closed.entries, open.entries)).toEqual([true, false]);
+  });
+
+  it('books the time-locked balance alone after a local force close', () => {
+    // LND writes the local balance into both fields and adds outgoing HTLCs to the time-locked one.
+    const forceClosed = JSON.stringify({
+      channels: [
+        {
+          channel_point: `${FUND_OWN}:0`,
+          closing_tx_hash: CLOSE_OWN,
+          capacity: '1000000',
+          settled_balance: '600000',
+          time_locked_balance: '625000',
+          close_type: 'LOCAL_FORCE_CLOSE',
+          open_initiator: 'INITIATOR_LOCAL',
+        },
+      ],
+    });
+    const result = lndJsonImporter.parse(forceClosed, options);
+    expect(result.problems).toEqual([]);
+    expect(result.entries.map((e) => [e.id, e.kind, e.msat])).toEqual([
+      [`lnd:channel-open:${FUND_OWN}:0`, 'channel-open', 1_000_000_000],
+      [`lnd:channel-close:${FUND_OWN}:0`, 'channel-close', -625_000_000],
+    ]);
+  });
+
+  it('reports payment and invoice lists that leave earlier items out', () => {
+    const later = (file: string) =>
+      JSON.stringify({ ...JSON.parse(file), first_index_offset: '7' });
+    for (const [file, flag] of [
+      [PAYMENTS, '--max_payments'],
+      [INVOICES, '--max_invoices'],
+    ]) {
+      expect(lndJsonImporter.parse(file).problems.filter((p) => p.row === 0)).toEqual([]);
+      const result = lndJsonImporter.parse(later(file));
+      expect(result.problems[0]).toEqual({ row: 0, reason: expect.stringContaining(flag) });
+      // The items in the file are still read.
+      expect(result.entries).toEqual(lndJsonImporter.parse(file).entries);
+    }
+    // A forward page of exactly the default 100 invoices may be cut at its end.
+    const page = JSON.stringify({
+      invoices: Array.from({ length: 100 }, (_, i) => ({
+        r_hash: (i + 1).toString(16).padStart(64, '0'),
+        amt_paid_msat: '1000',
+        settle_date: '1772438400',
+        state: 'SETTLED',
+      })),
+      first_index_offset: '1',
+      last_index_offset: '100',
+    });
+    const result = lndJsonImporter.parse(page);
+    expect(result.entries).toHaveLength(100);
+    expect(result.problems).toEqual([
+      { row: 0, reason: expect.stringContaining('--max_invoices') },
+    ]);
   });
 
   it('round-trips the balance change of all four outputs to the exact millisatoshi', () => {
