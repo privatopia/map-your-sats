@@ -344,7 +344,36 @@ describe('assistant context builders over the synthetic test workspace', () => {
       expect(amount).toBe(roundAssistantAmount(exact[index]!));
       expect(Math.abs(amount! - exact[index]!)).toBeLessThanOrEqual(exact[index]! * 0.05);
     });
-    expect(rounded).not.toEqual(exact);
+    // Somewhere in the workspace an exact amount is not already round; the cloud never sees it.
+    let changed = 0;
+    for (const id of provenance.transactions.keys()) {
+      const exactBuild = buildUnknownSourceContext({
+        workspace,
+        provenance,
+        txid: id,
+        provider: { tier: 'tee', e2ee: 'venice-e2ee' },
+      });
+      const cloudBuild = buildUnknownSourceContext({
+        workspace,
+        provenance,
+        txid: id,
+        provider: { tier: 'cloud' },
+      });
+      const exactIos = [
+        ...exactBuild.packet.context.transaction.inputs,
+        ...exactBuild.packet.context.transaction.outputs,
+      ];
+      const cloudIos = [
+        ...cloudBuild.packet.context.transaction.inputs,
+        ...cloudBuild.packet.context.transaction.outputs,
+      ];
+      exactIos.forEach((io, index) => {
+        if (io.amount === undefined) return;
+        expect(cloudIos[index].amount).toBe(roundAssistantAmount(io.amount));
+        if (cloudIos[index].amount !== io.amount) changed += 1;
+      });
+    }
+    expect(changed).toBeGreaterThan(0);
     for (const transaction of [cloud.packet.context.transaction, ...cloud.packet.context.related])
       for (const io of [...transaction.inputs, ...transaction.outputs])
         if (io.amount !== undefined) expect(io.amount).toBe(roundAssistantAmount(io.amount));
