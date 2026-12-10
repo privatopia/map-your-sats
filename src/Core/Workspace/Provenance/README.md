@@ -10,9 +10,10 @@ workspace document: decisions about possible own wallets in
 (`own-account` pools value) and the confirmed links in `annotations.bridges`.
 `computeProvenance` is a pure function of the workspace snapshot: memoize it on
 the immutable workspace
-reference (or on `chainData.transactions`, `wallets.definitions`,
-`annotations.entities`, `annotations.tags`, `annotations.ownWallets`,
-`annotations.bridges` and `counterparties`). Derived provenance is inherited context from
+reference (or on `chainData.transactions`, `chainData.liquid`,
+`wallets.definitions`, `wallets.liquid`, `annotations.entities`,
+`annotations.tags`, `annotations.ownWallets`, `annotations.bridges` and
+`counterparties`). Derived provenance is inherited context from
 the user's own labels plus verified wallet membership. Present it as derived,
 never as proof of ownership. Missing evidence is reported as unknown or
 incomplete, never as an empty set or zero.
@@ -97,6 +98,71 @@ depends on the order transactions or wallets are stored in.
   missing data. Bridges add ordering edges (below), so a bridged inflow is
   always derived after the outflows it inherits from, even in the same block.
 
+## Liquid
+
+Liquid wallets (`wallets.liquid`) and their observed transactions
+(`chainData.liquid`) join the same single pass. Without Liquid wallets, or
+with no Liquid transaction touching their L-BTC, the result is exactly what it
+is without Liquid data: `provenanceRegression.test.ts` pins the complete
+result of the existing fixtures. Liquid entries carry `chain: 'liquid'`;
+Bitcoin entries have no `chain` field.
+
+- **Only L-BTC carries provenance.** A Liquid wallet output is a provenance
+  output when its script is a Liquid wallet script and its asset is L-BTC with
+  a known amount (`valueSats` is the amount in base units). EURx, USDt and
+  other assets take no part: they are no outputs, inputs or payments of the
+  result. A Liquid transaction takes part when it spends or receives wallet
+  L-BTC; the same kinds and rules as on Bitcoin apply (sources, tags, union,
+  status, contamination, disclosure, recipients, own-account pools, links).
+  Tags, labels and counterparty links on `tx:` and `out:` IDs count; Liquid
+  addresses are shown but are no annotation subjects.
+- **Unknown stays unknown.** A wallet output the blinding key could not open
+  (`blinded`, or an asset or amount missing) is no coin, and spending it adds
+  `missing` and marks the spend incomplete. An input whose previous transaction
+  is not loaded is someone else's coin when every Liquid wallet's scan is
+  complete (`scanComplete` and no `historyLimitScripts`), since a complete
+  history loads every transaction paying or spending a wallet script;
+  otherwise it is unknown, as on Bitcoin.
+- **Liquid payments.** Outside outputs of a transaction with wallet L-BTC
+  inputs are payments when they are L-BTC: an explicit or opened amount, or a
+  confidential output. When every wallet amount is known and nobody else put
+  coins in, the L-BTC sent outside is inputs minus wallet outputs minus the
+  fee; a single confidential output gets that amount, and confidential outputs
+  get none of it when nothing is left (a stablecoin payment with an L-BTC fee
+  is internal). Otherwise a confidential payment has `valueUnknown` and
+  `valueSats` 0 and still asks for a recipient. The fee output is never a
+  payment. An OP_RETURN output with value (a peg-out or burn) is payable.
+- **Swaps** (`Liquid/swaps.ts`, own inputs and outputs of one transaction across
+  all Liquid wallets). L-BTC into EURx or USDt (`from-bitcoin`) is an outflow:
+  its outside outputs are `swappedTo` the stablecoin, need no recipient, and
+  the sources they carry list the stablecoin in `swappedToAssets` (shown as
+  "swapped to EURx"); L-BTC change keeps the inputs' union and the swap
+  partner's inputs add no outside source. EURx or USDt into L-BTC
+  (`to-bitcoin`) is a fresh inflow: the L-BTC inherits nothing and asks for a
+  sender and class like any inflow (if wallet L-BTC was spent with it, the
+  partner's inputs are outside inputs). A swap between stablecoins moves no
+  wallet L-BTC. The transaction carries `swap` (direction, both legs). When the
+  rule cannot decide (an unopened output, a previous transaction missing), the
+  transaction is an ordinary payment.
+- **Pegs.** A peg-in input claims a Bitcoin output; the transaction lists the
+  claimed outputs in `peginOutputIds` and is an inflow until the user links it.
+  A confirmed link (`inflowChain: 'liquid'`) carries the Bitcoin outflow's
+  provenance onto Liquid, a peg-out link (`outflowChain: 'liquid'`) carries it
+  back. A link applies only to transactions and outputs on the chains it names.
+- **Order.** Each chain is ordered by its own block height; the two are
+  interleaved by block time for the processing order. Across chains only
+  bridges order a transaction after another (links, and pools below). Spend
+  and link cycles across the chains resolve as missing data. A Liquid
+  transaction whose ID is also a loaded Bitcoin transaction is left out, so
+  IDs and `out:` references stay unique.
+- **Pools across chains.** An own account's deposits on the same chain count up
+  to the withdrawal's height, as before. A deposit on the other chain counts
+  when its block time is not later than the withdrawal's, or when either time
+  is unknown; an unconfirmed withdrawal takes every deposit, an unconfirmed
+  deposit counts only for unconfirmed withdrawals.
+- **Coins.** Liquid coins are wallet L-BTC outputs without a loaded spender,
+  with `spendState: 'unknown'` (Liquid has no saved coin checks).
+
 ## Bridges
 
 Value that leaves the wallets and comes back off-chain keeps its provenance
@@ -154,8 +220,16 @@ through a bridge (`bridgeProvenance.ts`, a pure step called from
   Both are marked `bridged` on their external output.
 - **Suggestions.** `rankLinkCandidates` (`bridgeCandidates.ts`) lists payable
   outflow outputs paid at most 48 hours before an inflow, inside the 0.1 to 1
-  percent fee band first, then near it, then by time. It only suggests; the
-  user confirms every link.
+  percent fee band first, then near it, then by time. For a Liquid peg-in the
+  Bitcoin output its peg-in input claims comes first as `exact`, whatever its
+  amount or time. Within a chain the window falls back to heights (288 Bitcoin
+  or 2,880 Liquid blocks); across chains only block times compare. Pass the
+  Liquid transactions as the fifth argument; a Liquid candidate has
+  `chain: 'liquid'`, to be linked with `outflowChain: 'liquid'`.
+  `suggestPegInLinks` lists every unlinked peg-in with the wallet payments it
+  claims, for one-click or bulk confirmation (one `linkInflowToOutflows` per
+  peg-in with `inflowChain: 'liquid'` and provider `peg`). They only suggest;
+  the user confirms every link, even with on-chain proof.
 - **Confirmed own wallets first.** Confirmed unknown wallets join the own-script
   set before any transaction is classified, so bridges are planned over the
   same internal/external split as everything else. A payment into a confirmed
@@ -165,6 +239,11 @@ through a bridge (`bridgeProvenance.ts`, a pure step called from
   inherits that own output's provenance.
 
 ## Known limitations
+
+- **Swaps through a service in two transactions** look like a payment and a
+  later inflow; the user links or labels them by hand.
+- **A Liquid output the blinding key cannot open** may hold L-BTC that provenance
+  does not see; its spend is marked incomplete.
 
 - **Spend of an unloaded coin.** A wallet spend whose funding transaction is not
   loaded and whose inputs carry no previous output cannot be told from an
@@ -269,15 +348,16 @@ const result = computeProvenance(workspace); // ProvenanceResult
 
 - `sources: Map<sourceId, ProvenanceSource>`: `kind`, display `name`,
   `counterpartyId`, `tags`, `reachedRecipientIds`, `depositedOwnAccountIds`,
-  `unassignedOutflowCount`.
+  `unassignedOutflowCount`, and `swappedToAssets` when its L-BTC was swapped.
 - `outputs: Map<'out:txid:vout', OutputProvenance>`: `walletIds`, `valueSats`,
   `sourceIds`, `tags`, `status`, `kyc`, `noKyc`, `unclassified`, `incomplete`,
-  `spentBy`.
+  `spentBy`, and `chain: 'liquid'` for L-BTC.
 - `transactions: Map<txid, TransactionProvenance>` in processing order: `kind`,
   own input/output IDs, `inputWalletIds` / `outputWalletIds` (the wallet side of
   senders/receivers), `senderSourceIds` (derived senders), `assignedSenderIds`,
-  `externalOutputs` with `recipientIds`, `recipientIds`, `likelyCoinJoin`,
-  `coinJoinKind`, `incomplete`.
+  `externalOutputs` with `recipientIds` (Liquid: `swappedTo`, `valueUnknown`),
+  `recipientIds`, `likelyCoinJoin`, `coinJoinKind`, `incomplete`; on Liquid
+  also `chain`, `peginOutputIds` and `swap`.
 - `recipients: Map<counterpartyId, { name, sourceIds }>`: the reverse closure,
   without own accounts. `deposits` has the same shape for own accounts paid
   by outflows.
