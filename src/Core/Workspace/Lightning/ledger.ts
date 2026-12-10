@@ -3,6 +3,7 @@ import type { WalletTransactionSubject } from '../Counterparties/counterpartyRec
 import { hasOwnAccountTransaction } from '../Counterparties/ownAccounts';
 import { walletTransactionCounterpartySubject } from '../Counterparties/walletCounterpartySubjects';
 import type { Workspace } from '../workspace';
+import { findDuplicateEntries } from './duplicateEntries';
 import {
   MAX_LIGHTNING_ENTRIES,
   MAX_LIGHTNING_LEDGERS,
@@ -266,11 +267,6 @@ export interface LightningImportResult {
   duplicates: number;
 }
 
-/** A Lightning payment hash is paid once per direction: the same kind and hash is the same
- * payment, even when another export of the node names the entry differently. */
-const paymentKey = (entry: Pick<LightningEntry, 'kind' | 'paymentHash'>) =>
-  entry.paymentHash ? `${entry.kind}|${entry.paymentHash}` : undefined;
-
 /**
  * Add imported entries to an account's ledger, creating the ledger on first import. An entry
  * the ledger already has is a re-import and is skipped: the same entry ID, or the same kind and
@@ -286,28 +282,15 @@ export function importLightningEntries(
     throw new Error('That account is no longer part of this workspace.');
   const ledgers = workspace.lightning?.ledgers ?? [];
   const existing = ledgers.find((ledger) => ledger.counterpartyId === id);
-  const ids = new Set<string>();
-  const payments = new Set<string>();
-  const remember = (entry: LightningEntry) => {
-    ids.add(entry.id);
-    const key = paymentKey(entry);
-    if (key) payments.add(key);
-  };
-  existing?.entries.forEach(remember);
-  const added: LightningEntry[] = [];
-  let duplicates = 0;
-  for (const entry of entries) {
-    const parsed = lightningEntrySchema.safeParse(entry);
-    if (!parsed.success)
+  const parsed = entries.map((entry) => {
+    const result = lightningEntrySchema.safeParse(entry);
+    if (!result.success)
       throw new Error('The import contains a Lightning entry that is not valid.');
-    const key = paymentKey(parsed.data);
-    if (ids.has(parsed.data.id) || (key && payments.has(key))) {
-      duplicates++;
-      continue;
-    }
-    remember(parsed.data);
-    added.push(parsed.data);
-  }
+    return result.data;
+  });
+  const duplicate = findDuplicateEntries(parsed, existing?.entries ?? []);
+  const added = parsed.filter((_, index) => !duplicate[index]);
+  const duplicates = parsed.length - added.length;
   if (!added.length) return { workspace, added: 0, duplicates };
   if (!existing && ledgers.length >= MAX_LIGHTNING_LEDGERS)
     throw new Error(`A workspace keeps at most ${MAX_LIGHTNING_LEDGERS} Lightning ledgers.`);
