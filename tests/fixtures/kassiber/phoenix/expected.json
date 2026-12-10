@@ -1,0 +1,259 @@
+{
+  "phoenixCasesInSource": 67,
+  "cases": [
+    {
+      "kassiberCase": "phoenix:smoke",
+      "file": "smoke.csv",
+      "group": "match",
+      "kassiberRecords": [
+        {
+          "external_id": "11111111-aaaa-bbbb-cccc-000000000001",
+          "occurred_at": "2024-05-01T10:15:00Z",
+          "direction": "inbound",
+          "amount": 5000000000,
+          "fee": 250000,
+          "amount_includes_fee": 0,
+          "kind": "swap_in",
+          "payment_hash": null
+        },
+        {
+          "external_id": "22222222-aaaa-bbbb-cccc-000000000002",
+          "occurred_at": "2024-05-02T12:00:00Z",
+          "direction": "inbound",
+          "amount": 3000000,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "kind": "lightning_received",
+          "payment_hash": "1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "external_id": "33333333-aaaa-bbbb-cccc-000000000003",
+          "occurred_at": "2024-05-03T14:30:00Z",
+          "direction": "outbound",
+          "amount": 5000000,
+          "fee": 50000,
+          "amount_includes_fee": 1,
+          "kind": "lightning_sent",
+          "payment_hash": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        {
+          "external_id": "44444444-aaaa-bbbb-cccc-000000000004",
+          "occurred_at": "2024-05-04T09:00:00Z",
+          "direction": "outbound",
+          "amount": 500000000,
+          "fee": 1500000,
+          "amount_includes_fee": 1,
+          "kind": "channel_close",
+          "payment_hash": null
+        }
+      ]
+    },
+    {
+      "kassiberCase": "phoenix:empty",
+      "file": "refused-not-phoenix.csv",
+      "group": "no-rows",
+      "kassiberRecords": []
+    },
+    {
+      "kassiberCase": "phoenix:missing-columns",
+      "file": "refused-missing-columns.csv",
+      "group": "refused",
+      "kassiberError": "Phoenix CSV is missing required columns: date, id, type"
+    },
+    {
+      "kassiberCase": "phoenix:extra-cells",
+      "file": "extra-cells.csv",
+      "group": "date-only",
+      "kassiberRecords": [
+        {
+          "external_id": "id",
+          "occurred_at": "2025-01-01T00:00:00Z",
+          "direction": "inbound",
+          "amount": 1,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "kind": "swap_in",
+          "payment_hash": null
+        }
+      ]
+    },
+    {
+      "kassiberCase": "phoenix:direction-lightning_sent-0",
+      "file": "refused-sent-negative-fee.csv",
+      "group": "refused",
+      "kassiberError": "Phoenix payment id (lightning_sent) has a negative mining_fee_sat"
+    },
+    {
+      "kassiberCase": "phoenix:direction-liquidity_purchase-1",
+      "file": "refused-liquidity-negative-fee.csv",
+      "group": "refused",
+      "kassiberError": "Phoenix payment id (liquidity_purchase) has a negative mining_fee_sat"
+    },
+    {
+      "kassiberCase": "phoenix:direction-unknown-1",
+      "file": "refused-unknown-type.csv",
+      "group": "refused",
+      "kassiberError": "Phoenix payment id (unknown) has a negative mining_fee_sat"
+    },
+    {
+      "kassiberCase": "phoenix:integer-amount_msat-",
+      "file": "amount-blank.csv",
+      "group": "date-only",
+      "kassiberRecords": [
+        {
+          "external_id": "id",
+          "occurred_at": "2025-01-01T00:00:00Z",
+          "direction": "inbound",
+          "amount": 0,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "kind": "lightning_received",
+          "payment_hash": null
+        }
+      ]
+    },
+    {
+      "kassiberCase": "phoenix:integer-amount_msat-١_٢",
+      "file": "amount-arabic-digits.csv",
+      "group": "date-only",
+      "kassiberRecords": [
+        {
+          "external_id": "id",
+          "occurred_at": "2025-01-01T00:00:00Z",
+          "direction": "inbound",
+          "amount": 12,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "kind": "lightning_received",
+          "payment_hash": null
+        }
+      ]
+    },
+    {
+      "kassiberCase": "phoenix:integer-amount_msat-1.0",
+      "file": "refused-amount-decimal.csv",
+      "group": "refused",
+      "kassiberError": "Invalid Phoenix amount_msat '1.0'"
+    },
+    {
+      "kassiberCase": "phoenix:integer-amount_msat-no",
+      "file": "refused-amount-text.csv",
+      "group": "refused",
+      "kassiberError": "Invalid Phoenix amount_msat 'no'"
+    },
+    {
+      "kassiberCase": "phoenix:integer-amount_msat--2",
+      "file": "received-negative.csv",
+      "group": "date-only",
+      "kassiberRecords": [
+        {
+          "external_id": "id",
+          "occurred_at": "2025-01-01T00:00:00Z",
+          "direction": "outbound",
+          "amount": 2,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "kind": "lightning_received",
+          "payment_hash": null
+        }
+      ]
+    },
+    {
+      "kassiberCase": "phoenix:integer-mining_fee_sat-١_٢",
+      "file": "mining-fee-arabic-digits.csv",
+      "group": "date-only",
+      "kassiberRecords": [
+        {
+          "external_id": "id",
+          "occurred_at": "2025-01-01T00:00:00Z",
+          "direction": "inbound",
+          "amount": 3,
+          "fee": 12000,
+          "amount_includes_fee": 0,
+          "kind": "lightning_received",
+          "payment_hash": null
+        }
+      ]
+    },
+    {
+      "kassiberCase": "phoenix:integer-mining_fee_sat--2",
+      "file": "refused-mining-fee-negative.csv",
+      "group": "refused",
+      "kassiberError": "Phoenix payment id (lightning_received) has a negative mining_fee_sat"
+    },
+    {
+      "kassiberCase": "phoenix:integer-service_fee_msat--2",
+      "file": "refused-service-fee-negative.csv",
+      "group": "refused",
+      "kassiberError": "Phoenix payment id (lightning_received) has a negative service_fee_msat"
+    },
+    {
+      "kassiberCase": "phoenix:fiat-",
+      "file": "fiat-blank.csv",
+      "group": "date-only",
+      "kassiberRecords": [
+        {
+          "external_id": "id",
+          "occurred_at": "2025-01-01T00:00:00Z",
+          "direction": "inbound",
+          "amount": 3000000000,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "kind": "swap_in",
+          "payment_hash": null
+        }
+      ]
+    },
+    {
+      "kassiberCase": "phoenix:hash-",
+      "file": "hash-blank.csv",
+      "group": "date-only",
+      "kassiberRecords": [
+        {
+          "external_id": "id",
+          "occurred_at": "2025-01-01T00:00:00Z",
+          "direction": "inbound",
+          "amount": 1,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "kind": "swap_in",
+          "payment_hash": null
+        }
+      ]
+    },
+    {
+      "kassiberCase": "phoenix:hash-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "file": "hash-not-hex.csv",
+      "group": "date-only",
+      "kassiberRecords": [
+        {
+          "external_id": "id",
+          "occurred_at": "2025-01-01T00:00:00Z",
+          "direction": "inbound",
+          "amount": 1,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "kind": "swap_in",
+          "payment_hash": null
+        }
+      ]
+    },
+    {
+      "kassiberCase": "phoenix:hash-ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB",
+      "file": "hash-uppercase.csv",
+      "group": "date-only",
+      "kassiberRecords": [
+        {
+          "external_id": "id",
+          "occurred_at": "2025-01-01T00:00:00Z",
+          "direction": "inbound",
+          "amount": 1,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "kind": "swap_in",
+          "payment_hash": "abababababababababababababababababababababababababababababababab"
+        }
+      ]
+    }
+  ]
+}
