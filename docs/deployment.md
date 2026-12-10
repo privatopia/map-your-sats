@@ -439,6 +439,10 @@ The policy lives in `scripts/hostedSite.ts`:
 | `Cross-Origin-Opener-Policy` / `Cross-Origin-Resource-Policy` | `same-origin`                                                                                                                                                                                                                                      |
 
 `connect-src 'self'` is needed only to load the demo file from the same site.
+Liquid support needs the user's own Liquid backend, so the hosted build leaves
+out its WebAssembly library and its policy keeps WebAssembly compilation
+blocked. The self-hosted server adds `'wasm-unsafe-eval'` to `script-src` so
+that library can load; JavaScript `eval` stays blocked in both.
 `frame-ancestors` works only as a header, so the meta tag omits it.
 Content-hashed files under `/assets/` are cached for a year; everything else
 revalidates.

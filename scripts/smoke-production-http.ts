@@ -23,8 +23,10 @@ try {
         return [name, values];
       }),
   );
-  for (const name of ['default-src', 'script-src', 'connect-src'])
+  for (const name of ['default-src', 'connect-src'])
     assert.deepEqual(directives.get(name), ["'self'"]);
+  // WebAssembly compilation for Liquid support; JavaScript eval stays blocked.
+  assert.deepEqual(directives.get('script-src'), ["'self'", "'wasm-unsafe-eval'"]);
   for (const name of ['object-src', 'base-uri', 'frame-ancestors'])
     assert.deepEqual(directives.get(name), ["'none'"]);
   const workers = directives.get('worker-src') ?? [];
