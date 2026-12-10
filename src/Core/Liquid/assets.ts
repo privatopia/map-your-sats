@@ -7,8 +7,11 @@ import type { LiquidNetwork } from './network';
  * the asset registry display. Every other asset is `other` and takes part in nothing.
  *
  * Mainnet IDs: Blockstream asset registry and Liquid explorer, read on 10 Dec 2026.
- * Testnet: the policy asset (L-BTC) of Liquid testnet only; the testnet IDs of EURx and USDt
- * are not recorded yet, so those assets are `other` on testnet.
+ * Testnet IDs, read on 10 Dec 2026: the policy asset of Liquid testnet (LWK's network
+ * parameters, Blockstream's Liquid testnet explorer) and PEGx's two test stablecoins, issued
+ * under the domain `pegx.io` (Blockstream's Liquid testnet registry and Jade's testnet asset
+ * list). Testnet has no Tether issuance; another testnet asset named "Tether USD" with ticker
+ * USDt exists and stays `other`.
  */
 export const LIQUID_ASSET_ROLES = ['bitcoin', 'fiat-stable'] as const;
 export type LiquidAssetRole = (typeof LIQUID_ASSET_ROLES)[number];
@@ -36,6 +39,10 @@ export const LBTC_ASSET_ID: Readonly<Record<LiquidNetwork, string>> = {
 
 export const EURX_ASSET_ID = '18729918ab4bca843656f08d4dd877bed6641fbd596a0a963abbf199cfeb3cec';
 export const USDT_ASSET_ID = 'ce091c998b83c78bb71a632313ba3760f1763d9cfcffae02258ffa9865a37bd2';
+export const TESTNET_EURX_ASSET_ID =
+  '58af36e1b529b42f3e4ccce812924380058cae18b2ad26c89805813a9db25980';
+export const TESTNET_USDT_ASSET_ID =
+  'b612eb46313a2cd6ebabd8b7a8eed5696e29898b87a43bff41c94f51acef9d73';
 
 export const LIQUID_ASSETS: Readonly<Record<LiquidNetwork, readonly LiquidKnownAsset[]>> = {
   liquid: [
@@ -70,6 +77,22 @@ export const LIQUID_ASSETS: Readonly<Record<LiquidNetwork, readonly LiquidKnownA
       name: 'Liquid Bitcoin',
       precision: 8,
       role: 'bitcoin',
+    },
+    {
+      id: TESTNET_EURX_ASSET_ID,
+      ticker: 'EURx',
+      name: 'PEGx EUR Testnet',
+      precision: 8,
+      role: 'fiat-stable',
+      currency: 'EUR',
+    },
+    {
+      id: TESTNET_USDT_ASSET_ID,
+      ticker: 'USDt',
+      name: 'PEGx USDt Testnet',
+      precision: 8,
+      role: 'fiat-stable',
+      currency: 'USD',
     },
   ],
 };
