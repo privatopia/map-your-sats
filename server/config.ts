@@ -2,11 +2,24 @@ import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'dotenv';
 import { productEnv, productEnvName } from './environmentNames';
+import {
+  isLiquidNetwork,
+  LIQUID_BITCOIN_NETWORK,
+  LIQUID_NETWORKS,
+  type LiquidNetwork,
+} from './liquid';
 
-export const NETWORKS = ['mainnet', 'testnet4'] as const;
-export type Network = (typeof NETWORKS)[number];
+export const BITCOIN_NETWORKS = ['mainnet', 'testnet4'] as const;
+export type BitcoinNetwork = (typeof BITCOIN_NETWORKS)[number];
+/** Bitcoin networks first; each Liquid network is served only beside its paired Bitcoin network. */
+export const NETWORKS = [...BITCOIN_NETWORKS, ...LIQUID_NETWORKS] as const;
+export type Network = BitcoinNetwork | LiquidNetwork;
 export interface NetworkConfig {
   readonly network: Network;
+  /**
+   * Bitcoin: Electrum plus an HTTPS mempool instead of Core. Liquid: the indexer alone,
+   * without Elements RPC.
+   */
   readonly chainSource?: 'electrum';
   readonly coreUrl?: string;
   readonly coreUser?: string;
@@ -59,12 +72,12 @@ function required(env: NodeJS.ProcessEnv, name: string) {
   if (!value?.length) throw new Error(`Missing configuration: ${name}`);
   return value;
 }
-function coreSettings(env: NodeJS.ProcessEnv) {
+function coreSettings(env: NodeJS.ProcessEnv, prefix: 'BITCOIN' | 'ELEMENTS' = 'BITCOIN') {
   let coreUrl: URL;
   try {
-    coreUrl = new URL(required(env, 'BITCOIN_RPC_URL'));
+    coreUrl = new URL(required(env, `${prefix}_RPC_URL`));
   } catch {
-    throw new Error('Invalid configuration: BITCOIN_RPC_URL');
+    throw new Error(`Invalid configuration: ${prefix}_RPC_URL`);
   }
   if (
     !['http:', 'https:'].includes(coreUrl.protocol) ||
@@ -73,17 +86,20 @@ function coreSettings(env: NodeJS.ProcessEnv) {
     coreUrl.search ||
     coreUrl.hash
   )
-    throw new Error('Invalid configuration: BITCOIN_RPC_URL');
-  const coreUser = env.BITCOIN_RPC_USER;
-  const corePassword = env.BITCOIN_RPC_PASSWORD;
-  const coreCookieFile = env.BITCOIN_RPC_COOKIE_FILE;
+    throw new Error(`Invalid configuration: ${prefix}_RPC_URL`);
+  const coreUser = env[`${prefix}_RPC_USER`];
+  const corePassword = env[`${prefix}_RPC_PASSWORD`];
+  const coreCookieFile = env[`${prefix}_RPC_COOKIE_FILE`];
   const passwordAuth = coreUser !== undefined || corePassword !== undefined;
   if (coreCookieFile ? passwordAuth : !coreUser || !corePassword)
-    throw new Error('Configure exactly one Bitcoin RPC authentication mode');
+    throw new Error(
+      `Configure exactly one ${prefix === 'BITCOIN' ? 'Bitcoin' : 'Elements'} RPC authentication mode`,
+    );
   return { coreUrl: coreUrl.href, coreUser, corePassword, coreCookieFile };
 }
 /** Parses one isolated file's values. Never consults or mutates process.env. */
 export function loadNetworkConfig(network: Network, env: NodeJS.ProcessEnv): NetworkConfig {
+  if (isLiquidNetwork(network)) return loadLiquidNetworkConfig(network, env);
   if (
     !NETWORKS.includes(network) ||
     (env.BITCOIN_NETWORK !== undefined && env.BITCOIN_NETWORK !== network)
@@ -137,6 +153,60 @@ export function loadNetworkConfig(network: Network, env: NodeJS.ProcessEnv): Net
     ...(priceProvider === 'mempool.space' && { priceProvider }),
   });
 }
+/** Settings of a Bitcoin file. A Liquid file naming one was probably copied and is refused. */
+const BITCOIN_SETTING = /^(?:BITCOIN_|FULCRUM_|CORE_RPC_)/;
+const BITCOIN_PRODUCT_SETTINGS = ['MEMPOOL_URL', 'PRICE_PROVIDER', 'USE_TXOSPENDERINDEX'];
+
+/**
+ * A Liquid pair: the user's own elementsd and Liquid indexer (electrs in Liquid mode, spoken to
+ * over the Electrum protocol), or the indexer alone. There is no default endpoint: every address
+ * comes from the file. No mempool, price or spender-index setting applies.
+ */
+function loadLiquidNetworkConfig(network: LiquidNetwork, env: NodeJS.ProcessEnv): NetworkConfig {
+  for (const name of Object.keys(env))
+    if (BITCOIN_SETTING.test(name) && env[name] !== undefined)
+      throw new Error(`Invalid configuration: ${name} does not apply to ${network}`);
+  for (const name of BITCOIN_PRODUCT_SETTINGS)
+    if (productEnv(env, name) !== undefined)
+      throw new Error(
+        `Invalid configuration: ${productEnvName(name)} does not apply to ${network}`,
+      );
+  const source = productEnv(env, 'CHAIN_SOURCE') ?? 'core';
+  if (source !== 'core' && source !== 'electrum')
+    throw new Error(`Invalid configuration: ${productEnvName('CHAIN_SOURCE')}`);
+  if (source === 'electrum') {
+    const unused = Object.keys(env).find(
+      (name) => name.startsWith('ELEMENTS_RPC_') && env[name] !== undefined,
+    );
+    // An Elements setting would suggest a node check that indexer-only mode does not make.
+    if (unused) throw new Error(`Invalid configuration: ${unused} is unused without Elements RPC`);
+  }
+  const core = source === 'core' ? coreSettings(env, 'ELEMENTS') : {};
+  if (!['true', 'false'].includes(env.ELECTRUM_TLS ?? 'false'))
+    throw new Error('Invalid configuration: ELECTRUM_TLS');
+  const electrumHost = required(env, 'ELECTRUM_HOST');
+  if (electrumHost.length > 253 || /[\s/@?#]/.test(electrumHost))
+    throw new Error('Invalid configuration: ELECTRUM_HOST');
+  required(env, 'ELECTRUM_PORT');
+  return Object.freeze({
+    network,
+    ...(source === 'electrum' && { chainSource: source }),
+    ...core,
+    electrumHost,
+    electrumPort: integer(env, 'ELECTRUM_PORT', 0, 1, 65535),
+    electrumTls: env.ELECTRUM_TLS === 'true',
+    connectTimeoutMs: integer(env, 'UPSTREAM_CONNECT_TIMEOUT_MS', 10000),
+    requestTimeoutMs: integer(env, 'UPSTREAM_REQUEST_TIMEOUT_MS', 30000),
+    queueTimeoutMs: integer(env, 'UPSTREAM_QUEUE_TIMEOUT_MS', 30000),
+    coreConcurrency: integer(env, 'ELEMENTS_RPC_MAX_CONCURRENCY', 16, 1, 256),
+    corePending: integer(env, 'ELEMENTS_RPC_MAX_PENDING', 256, 0, 10000),
+    useTxoSpenderIndex: false,
+    electrumConcurrency: integer(env, 'ELECTRUM_MAX_CONCURRENCY', 16, 1, 256),
+    electrumPending: integer(env, 'ELECTRUM_MAX_PENDING', 256, 0, 10000),
+    maxResponseBytes: integer(env, 'MAX_RESPONSE_BYTES', 5242880, 1024, 67108864),
+    maxHistory: integer(env, 'MAX_ADDRESS_HISTORY_TXS', 1000, 1, 1000000),
+  });
+}
 /** Validates MAPYOURSATS_MEMPOOL_URL: http(s), no credentials, query or fragment. */
 function mempoolBaseUrl(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
@@ -171,6 +241,11 @@ export function loadConfig(
     )
   )
     throw new Error('Configure at least one valid network pair');
+  for (const network of LIQUID_NETWORKS)
+    if (networks[network] && !networks[LIQUID_BITCOIN_NETWORK[network]])
+      throw new Error(
+        `Configure ${LIQUID_BITCOIN_NETWORK[network]} as well: ${network} is served beside it`,
+      );
   const allowedOrigins = (env.CORS_ALLOW_ORIGINS ?? '')
     .split(',')
     .map((x) => x.trim())

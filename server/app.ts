@@ -5,6 +5,7 @@ import { NetworkRegistry } from './networks';
 import { errorMessage, SafeError } from './errors';
 import { logFailure } from './logging';
 import { addressToScriptHash } from '../src/Core/Bitcoin/scripts';
+import { isLiquidNetwork } from './liquid';
 import { parseRpc } from './rpc-schema';
 
 export function createApp(
@@ -110,11 +111,13 @@ export function createApp(
     const spenderIndexNetworks = networks.spenderIndexNetworks();
     const electrumSourceNetworks = networks.electrumSourceNetworks();
     const priceNetworks = networks.priceNetworks();
+    const liquidNetworks = networks.liquidNetworks();
     res.json({
       networks: networks.configured(),
       ...(spenderIndexNetworks.length ? { spenderIndexNetworks } : {}),
       ...(electrumSourceNetworks.length ? { electrumSourceNetworks } : {}),
       ...(priceNetworks.length ? { priceNetworks } : {}),
+      ...(liquidNetworks.length ? { liquidNetworks } : {}),
     });
   });
   // Read-only: the whole historical price series of the user's own mempool instance.
@@ -175,6 +178,12 @@ export function createApp(
         if (!res.headersSent) res.json({ network: pair.config.network, connected: true, height });
         return;
       }
+      if (pair.indexerOnly) {
+        failure = { component: 'electrum', operation: 'blockchain.headers.subscribe' };
+        const height = await pair.indexerHeight(signal);
+        if (!res.headersSent) res.json({ network: pair.config.network, connected: true, height });
+        return;
+      }
       failure = { component: 'bitcoin-rpc', operation: 'getblockchaininfo' };
       const info = await pair.core!.chainInfo(signal);
       // Negotiated version is connection metadata; a fresh ping checks that the
@@ -207,7 +216,11 @@ export function createApp(
       if (!req.is('application/json'))
         throw new SafeError('Content-Type must be application/json', 415);
       const { network, target, method, params } = parseRpc(req.body);
-      if (method === 'blockchain.scripthash.get_history' && params.length === 2) {
+      if (
+        !isLiquidNetwork(network) &&
+        method === 'blockchain.scripthash.get_history' &&
+        params.length === 2
+      ) {
         try {
           if (addressToScriptHash(String(params[1]), network) !== params[0]) throw new Error();
         } catch {
@@ -221,11 +234,19 @@ export function createApp(
       if (pair.standalone) {
         failure = { component: target === 'electrum' ? 'electrum' : 'http-api', operation: method };
         result = await pair.standalone.rpc(target, method, params, signal);
+      } else if (pair.indexerOnly) {
+        failure = { component: 'electrum', operation: method };
+        result = await pair.indexerRead(target, method, params, signal);
       } else if (target === 'core' && method === 'gettxspendingprevout') {
         result = await pair.spendingPrevouts(params, signal);
       } else {
         failure = { component: 'bitcoin-rpc', operation: 'getblockchaininfo' };
         const info = await pair.core!.chainInfo(signal);
+        if (target === 'core' && isLiquidNetwork(network)) {
+          // A Liquid node is identified by its genesis hash as well as its chain name.
+          failure = { component: 'bitcoin-rpc', operation: 'getblockhash' };
+          await pair.genesis(signal);
+        }
         if (target === 'core') {
           failure = { component: 'bitcoin-rpc', operation: method };
           result =

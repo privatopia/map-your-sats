@@ -4,7 +4,15 @@ import https from 'node:https';
 import type { NetworkConfig } from './config';
 import { SafeError } from './errors';
 import { Limiter } from './limit';
+import { isLiquidNetwork, LIQUID_CHAIN_NAME } from './liquid';
 import { logFailure } from './logging';
+
+/** The `chain` each node reports in `getblockchaininfo`. */
+const CHAIN_NAME = {
+  mainnet: 'main',
+  testnet4: 'testnet4',
+  ...LIQUID_CHAIN_NAME,
+} as const;
 
 /** A pooled keep-alive socket reset by the peer before any response arrived.
  * Node documents that servers may close idle pooled connections; a request
@@ -21,8 +29,11 @@ export class CoreClient {
    * including fresh non-pooled retry sockets that the agent does not own. */
   private lifetime = new AbortController();
   private closed = false;
+  /** Names the node in messages: Bitcoin Core, or elementsd for a Liquid network. */
+  private readonly label: string;
   constructor(private readonly config: NetworkConfig) {
-    if (!config.coreUrl) throw new SafeError('Bitcoin RPC is not configured', 503);
+    this.label = isLiquidNetwork(config.network) ? 'Elements RPC' : 'Bitcoin RPC';
+    if (!config.coreUrl) throw new SafeError(`${this.label} is not configured`, 503);
     this.url = config.coreUrl;
     this.limiter = new Limiter(config.coreConcurrency, config.corePending, config.queueTimeoutMs);
     const options = {
@@ -37,7 +48,7 @@ export class CoreClient {
       if (this.closed) throw new SafeError('Server is shutting down', 503);
       if (!this.config.coreCookieFile && (!this.config.coreUser || !this.config.corePassword))
         throw new SafeError(
-          'Bitcoin RPC is not configured; saved workspaces remain available',
+          `${this.label} is not configured; saved workspaces remain available`,
           503,
         );
       const timeout = AbortSignal.timeout(this.config.requestTimeoutMs);
@@ -58,13 +69,13 @@ export class CoreClient {
           network: this.config.network,
           error,
         });
-        throw new SafeError('Bitcoin RPC authentication unavailable');
+        throw new SafeError(`${this.label} authentication unavailable`);
       }
       if (
         this.config.coreCookieFile &&
         (Buffer.byteLength(auth) > 4096 || !/^[^:\s]+:[^\s]+$/.test(auth))
       )
-        throw new SafeError('Bitcoin RPC authentication cookie is malformed');
+        throw new SafeError(`${this.label} authentication cookie is malformed`);
       const id = ++this.id;
       const body = JSON.stringify({ jsonrpc: '2.0', id, method, params });
       try {
@@ -81,7 +92,7 @@ export class CoreClient {
         }
         const value = JSON.parse(text);
         if (!value || value.id !== id || typeof value !== 'object')
-          throw new SafeError('Invalid Bitcoin RPC response');
+          throw new SafeError(`Invalid ${this.label} response`);
         if (value.error) {
           const rpcCode =
             typeof value.error === 'object' &&
@@ -91,13 +102,13 @@ export class CoreClient {
               : undefined;
           if (method === 'getrawtransaction' && params[1] === 2 && rpcCode === -32603)
             throw new SafeError(
-              'Bitcoin RPC previous-output data is unavailable',
+              `${this.label} previous-output data is unavailable`,
               502,
               'core_prevout_unavailable',
             );
-          throw new SafeError('Bitcoin RPC rejected the request');
+          throw new SafeError(`${this.label} rejected the request`);
         }
-        if (!Object.hasOwn(value, 'result')) throw new SafeError('Invalid Bitcoin RPC response');
+        if (!Object.hasOwn(value, 'result')) throw new SafeError(`Invalid ${this.label} response`);
         return value.result;
       } catch (error) {
         if (error instanceof SafeError) throw error;
@@ -108,8 +119,8 @@ export class CoreClient {
           error,
         });
         if (combined.aborted)
-          throw new SafeError('Bitcoin RPC request timed out or was cancelled', 504);
-        throw new SafeError('Bitcoin RPC connection failed');
+          throw new SafeError(`${this.label} request timed out or was cancelled`, 504);
+        throw new SafeError(`${this.label} connection failed`);
       }
     }, signal);
   }
@@ -154,11 +165,11 @@ export class CoreClient {
           response.on('error', reject);
           response.on('end', () => {
             if (response.statusCode === 401 || response.statusCode === 403) {
-              reject(new SafeError('Bitcoin RPC authentication failed'));
+              reject(new SafeError(`${this.label} authentication failed`));
               return;
             }
             if (!response.statusCode || response.statusCode < 200 || response.statusCode >= 300) {
-              reject(new SafeError('Bitcoin RPC request failed'));
+              reject(new SafeError(`${this.label} request failed`));
               return;
             }
             resolve(Buffer.concat(chunks).toString('utf8'));
@@ -166,7 +177,7 @@ export class CoreClient {
         },
       );
       const connectTimer = setTimeout(() => {
-        reject(new SafeError('Bitcoin RPC connection timed out', 504));
+        reject(new SafeError(`${this.label} connection timed out`, 504));
         request.destroy();
       }, this.config.connectTimeoutMs);
       request.once('socket', (socket) => {
@@ -194,10 +205,14 @@ export class CoreClient {
       chain?: unknown;
       blocks?: unknown;
     } | null;
-    if (!info || info.chain !== (this.config.network === 'mainnet' ? 'main' : 'testnet4'))
-      throw new SafeError('Bitcoin RPC network does not match the configured network', 503);
+    if (!info || info.chain !== CHAIN_NAME[this.config.network])
+      throw new SafeError(`${this.label} network does not match the configured network`, 503);
     if (!Number.isSafeInteger(info.blocks) || Number(info.blocks) < 0)
-      throw new SafeError('Invalid Bitcoin chain status');
+      throw new SafeError(
+        isLiquidNetwork(this.config.network)
+          ? 'Invalid Liquid chain status'
+          : 'Invalid Bitcoin chain status',
+      );
     return info as { chain: string; blocks: number };
   }
   close() {

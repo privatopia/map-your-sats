@@ -1,8 +1,21 @@
-import { NETWORKS, type Network, type NetworkConfig, type ServerConfig } from './config';
+import {
+  NETWORKS,
+  type BitcoinNetwork,
+  type Network,
+  type NetworkConfig,
+  type ServerConfig,
+} from './config';
 import { CoreClient } from './core';
 import { ElectrumChainSource } from './electrumChain';
 import { ElectrumClient } from './electrum';
 import { SafeError } from './errors';
+import {
+  isLiquidNetwork,
+  LIQUID_BITCOIN_NETWORK,
+  LIQUID_GENESIS,
+  LIQUID_NETWORKS,
+  type LiquidNetwork,
+} from './liquid';
 import { MempoolPriceClient } from './prices';
 import { validateSpenderResult } from './rpc-schema';
 
@@ -21,6 +34,11 @@ class NetworkPair {
   private spenderRetryAt = 0;
   constructor(readonly config: NetworkConfig) {
     this.electrum = new ElectrumClient(config);
+    if (isLiquidNetwork(config.network)) {
+      // A Liquid pair has elementsd and its indexer, or the indexer alone. No mempool or prices.
+      if (config.chainSource !== 'electrum') this.core = new CoreClient(config);
+      return;
+    }
     if (config.chainSource === 'electrum')
       this.standalone = new ElectrumChainSource(config, this.electrum);
     else this.core = new CoreClient(config);
@@ -33,14 +51,63 @@ class NetworkPair {
         maxBytes: MAX_PRICE_BYTES,
       });
   }
+  /** A Liquid pair served by its indexer alone, without Elements RPC. */
+  get indexerOnly(): boolean {
+    return isLiquidNetwork(this.config.network) && !this.core;
+  }
   async genesis(signal: AbortSignal): Promise<string> {
     if (this.cachedGenesis) return this.cachedGenesis;
+    if (isLiquidNetwork(this.config.network)) return this.liquidGenesis(signal);
     if (!this.core) throw new SafeError('Bitcoin Core RPC is unavailable', 503);
     const result = await this.core.call('getblockhash', [0], signal);
     if (typeof result !== 'string' || !/^[0-9a-f]{64}$/i.test(result))
       throw new SafeError('Invalid Bitcoin genesis block');
     this.cachedGenesis = result.toLowerCase();
     return this.cachedGenesis;
+  }
+  /**
+   * A Liquid network is identified by its fixed genesis hash. Elements RPC, when configured, must
+   * report it; the Electrum connection is checked against the same value before every call.
+   */
+  private async liquidGenesis(signal: AbortSignal): Promise<string> {
+    const expected = LIQUID_GENESIS[this.config.network as LiquidNetwork];
+    if (this.core) {
+      const result = await this.core.call('getblockhash', [0], signal);
+      if (typeof result !== 'string' || result.toLowerCase() !== expected)
+        throw new SafeError('Elements RPC is not on the configured Liquid network', 503);
+    }
+    this.cachedGenesis = expected;
+    return expected;
+  }
+  /** The tip height reported by the indexer of an indexer-only Liquid pair. */
+  async indexerHeight(signal: AbortSignal): Promise<number> {
+    const header = await this.electrum.call(
+      'blockchain.headers.subscribe',
+      [],
+      await this.genesis(signal),
+      signal,
+    );
+    if (
+      !header ||
+      typeof header !== 'object' ||
+      !('height' in header) ||
+      !Number.isSafeInteger(header.height) ||
+      Number(header.height) < 0 ||
+      Number(header.height) > 0x7fffffff
+    )
+      throw new SafeError('Invalid Electrum chain height');
+    return Number(header.height);
+  }
+  /** Indexer-only Liquid reads: Electrum calls only, checked against the Liquid genesis. */
+  async indexerRead(
+    target: 'core' | 'electrum',
+    method: string,
+    params: unknown[],
+    signal: AbortSignal,
+  ): Promise<unknown> {
+    if (target === 'core')
+      throw new SafeError('Elements RPC is not configured for this Liquid network', 503);
+    return this.electrum.call(method, params, await this.genesis(signal), signal);
   }
   async spendingPrevouts(params: unknown[], signal: AbortSignal) {
     if (!this.core || !this.config.useTxoSpenderIndex || Date.now() < this.spenderRetryAt)
@@ -91,8 +158,19 @@ export class NetworkRegistry {
       if (pair) this.pairs.set(network, new NetworkPair(pair));
     }
   }
-  configured(): Network[] {
-    return [...this.pairs.keys()];
+  /** Configured Bitcoin networks. Liquid networks are listed apart, so older clients see no change. */
+  configured(): BitcoinNetwork[] {
+    return [...this.pairs.keys()].filter(
+      (network): network is BitcoinNetwork => !isLiquidNetwork(network),
+    );
+  }
+  /** Configured Liquid networks, each with the Bitcoin network it is paired with. */
+  liquidNetworks(): { network: LiquidNetwork; bitcoinNetwork: BitcoinNetwork }[] {
+    const configured = LIQUID_NETWORKS.filter((network) => this.pairs.has(network));
+    return configured.map((network) => ({
+      network,
+      bitcoinNetwork: LIQUID_BITCOIN_NETWORK[network],
+    }));
   }
   /** Networks answering exact-output spender lookups: a Core spender index or an Electrum source. */
   spenderIndexNetworks(): Network[] {
@@ -109,7 +187,7 @@ export class NetworkRegistry {
   }
   get(network: unknown): NetworkPair {
     if (typeof network !== 'string' || !NETWORKS.includes(network as Network))
-      throw new SafeError('Specify a supported Bitcoin network', 400);
+      throw new SafeError('Specify a supported network', 400);
     const pair = this.pairs.get(network as Network);
     if (!pair)
       throw new SafeError(

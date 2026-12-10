@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { NETWORKS, type Network } from './config';
 import { SafeError } from './errors';
+import { isLiquidNetwork } from './liquid';
 
 const hash = z.string().regex(/^[0-9a-fA-F]{64}$/);
 const index = z.number().int().min(0).max(0xffffffff);
@@ -71,8 +73,32 @@ const methods: Record<string, z.ZodType> = {
   'electrum:blockchain.transaction.get': z.tuple([hash, z.boolean().optional()]),
   'electrum:blockchain.headers.subscribe': empty,
 };
+/**
+ * Liquid reads needed to scan a wallet: script hash history and unspent outputs, raw
+ * transactions by txid, the chain tip, block headers by height or hash, and transaction
+ * placement. Every parameter is a script hash, a txid, a block hash, a height or a flag. Unlike
+ * the Bitcoin history call, no address may accompany a script hash: a confidential address
+ * carries its blinding public key. Balances are absent because confidential amounts are known
+ * only to the browser after unblinding.
+ */
+const liquidMethods: Record<string, z.ZodType> = {
+  'core:getblockchaininfo': empty,
+  'core:getblockhash': z.tuple([index]),
+  'core:getblockheader': z.tuple([hash, z.literal(true).optional()]),
+  'core:getrawtransaction': z.tuple([
+    hash,
+    z.union([z.boolean(), z.literal(0), z.literal(1)]).optional(),
+    hash.optional(),
+  ]),
+  'electrum:server.version': empty,
+  'electrum:blockchain.scripthash.get_history': z.tuple([hash]),
+  'electrum:blockchain.scripthash.listunspent': z.tuple([hash]),
+  'electrum:blockchain.transaction.get': z.tuple([hash, z.literal(false).optional()]),
+  'electrum:blockchain.headers.subscribe': empty,
+  'electrum:blockchain.block.header': z.tuple([index]),
+};
 const envelope = z.strictObject({
-  network: z.enum(['mainnet', 'testnet4']),
+  network: z.enum(NETWORKS),
   target: z.enum(['core', 'electrum']),
   method: z.string().max(80),
   params: z.array(z.unknown()).max(3),
@@ -80,11 +106,15 @@ const envelope = z.strictObject({
 export function parseRpc(value: unknown) {
   const parsed = envelope.safeParse(value);
   if (!parsed.success) throw new SafeError('Invalid RPC request', 400);
-  const schema = Object.hasOwn(methods, `${parsed.data.target}:${parsed.data.method}`)
-    ? methods[`${parsed.data.target}:${parsed.data.method}`]
-    : undefined;
+  const table = isLiquidNetwork(parsed.data.network) ? liquidMethods : methods;
+  const key = `${parsed.data.target}:${parsed.data.method}`;
+  const schema = Object.hasOwn(table, key) ? table[key] : undefined;
   if (!schema) throw new SafeError('RPC method is not allowed', 400);
   if (!schema.safeParse(parsed.data.params).success)
     throw new SafeError('Invalid RPC parameters', 400);
   return parsed.data;
+}
+/** The `target:method` pairs a network admits, for tests and diagnostics. */
+export function allowedRpcMethods(network: Network): string[] {
+  return Object.keys(isLiquidNetwork(network) ? liquidMethods : methods);
 }

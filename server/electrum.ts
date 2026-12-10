@@ -3,6 +3,7 @@ import tls from 'node:tls';
 import type { NetworkConfig } from './config';
 import { SafeError, transportFailure } from './errors';
 import { Limiter } from './limit';
+import { isLiquidNetwork } from './liquid';
 import { logFailure } from './logging';
 
 interface Pending {
@@ -213,7 +214,12 @@ export class ElectrumClient {
       await this.connect();
       if (signal?.aborted) throw new SafeError('Request cancelled', 408);
       if (this.genesis !== expectedGenesis.toLowerCase())
-        throw new SafeError('Electrum network does not match Bitcoin RPC', 503);
+        throw new SafeError(
+          isLiquidNetwork(this.config.network)
+            ? 'Electrum network does not match the configured Liquid network'
+            : 'Electrum network does not match Bitcoin RPC',
+          503,
+        );
       if (method === 'server.version') return this.version;
       const result = await this.raw(method, params, signal);
       if (method === 'server.ping' && result !== null)
