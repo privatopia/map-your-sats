@@ -103,6 +103,8 @@ describe('Liquid wallet scans in a session', () => {
     // Undoing the addition removes the wallet; Redo brings it back scanned.
     f.session().undo();
     expect(f.session().data.wallets.liquid ?? []).toEqual([]);
+    // Without the wallet, none of its unblinded data stays in the workspace.
+    expect(f.session().data.chainData.liquid).toBeUndefined();
     f.session().redo();
     const restored = f.session().data;
     expect(restored.wallets.liquid![0].scannedAt).toBe(scanned.wallets.liquid![0].scannedAt);

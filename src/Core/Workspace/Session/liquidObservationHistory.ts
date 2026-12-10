@@ -29,19 +29,49 @@ function carryRecord<T>(
   return result;
 }
 
+function only<T>(
+  record: Record<string, T> | undefined,
+  keep: (key: string) => boolean,
+): Record<string, T> | undefined {
+  return record && Object.fromEntries(Object.entries(record).filter(([key]) => keep(key)));
+}
+
+/**
+ * Carry Liquid chain data into a history entry, limited to what the entry's own Liquid wallets
+ * observe: the histories of their scripts and the transactions those histories list. Data of a
+ * wallet the entry does not hold stays out, and without any Liquid wallet the entry holds no
+ * Liquid data at all, as `removeLiquidWallet` leaves it.
+ */
 function carryChain(
   snapshot: LiquidChainData | undefined,
   before: LiquidChainData | undefined,
   after: LiquidChainData | undefined,
+  wallets: readonly LiquidWallet[] | undefined,
 ): LiquidChainData | undefined {
+  if (!wallets?.length) return undefined;
   if (before === after || !after) return snapshot;
   if (snapshot && snapshot.network !== after.network) return snapshot;
+  const scripthashes = new Set(
+    wallets.flatMap((wallet) => wallet.addresses.map((address) => address.scripthash)),
+  );
+  const owned = (scripthash: string) => scripthashes.has(scripthash);
+  const histories = carryRecord(
+    snapshot?.histories,
+    only(before?.histories, owned),
+    only(after.histories, owned),
+  );
+  const listed = new Set(
+    Object.values(histories ?? {}).flatMap((observation) =>
+      observation.history.map((entry) => entry.tx_hash),
+    ),
+  );
+  const held = snapshot?.transactions ?? {};
+  const relevant = (txid: string) => listed.has(txid) || Object.hasOwn(held, txid);
   const transactions = carryRecord(
-    snapshot?.transactions ?? {},
-    before?.transactions,
-    after.transactions,
+    held,
+    only(before?.transactions, relevant),
+    only(after.transactions, relevant),
   )!;
-  const histories = carryRecord(snapshot?.histories, before?.histories, after.histories);
   return {
     network: after.network,
     transactions,
@@ -64,9 +94,6 @@ export function carryLiquidObservations(
   const chainChanged = before.chainData.liquid !== after.chainData.liquid;
   const walletsChanged = before.wallets.liquid !== after.wallets.liquid;
   if (!chainChanged && !walletsChanged) return snapshot;
-  const liquid = chainChanged
-    ? carryChain(snapshot.chainData.liquid, before.chainData.liquid, after.chainData.liquid)
-    : snapshot.chainData.liquid;
   let wallets = snapshot.wallets.liquid;
   if (walletsChanged && wallets?.length) {
     const previous = new Map((before.wallets.liquid ?? []).map((wallet) => [wallet.id, wallet]));
@@ -87,10 +114,19 @@ export function carryLiquidObservations(
     });
     if (changed) wallets = carried;
   }
+  const liquid = chainChanged
+    ? carryChain(
+        snapshot.chainData.liquid,
+        before.chainData.liquid,
+        after.chainData.liquid,
+        wallets,
+      )
+    : snapshot.chainData.liquid;
   if (liquid === snapshot.chainData.liquid && wallets === snapshot.wallets.liquid) return snapshot;
+  const { liquid: _dropped, ...otherChainData } = snapshot.chainData;
   return {
     ...snapshot,
-    chainData: liquid ? { ...snapshot.chainData, liquid } : snapshot.chainData,
+    chainData: liquid ? { ...snapshot.chainData, liquid } : otherChainData,
     wallets: wallets ? { ...snapshot.wallets, liquid: wallets } : snapshot.wallets,
   };
 }
