@@ -43,8 +43,21 @@ const KOINLY = `Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 2026-03-06 10:00 UTC,0.00000000900,btc,,,,,rebalance_fee,,${HASH_REBALANCE}
 2026-03-07 10:00 UTC,0.00000330000,btc,,,,,anchor,,${TX_ANCHOR}:1`;
 
-/** The sum of the valid rows' amounts: what the node's balance changed by. */
-const TOTAL_MSAT = 799_917_642;
+/** The sum of the channel rows' amounts: what the channel balances changed by. */
+const TOTAL_MSAT = 167_642;
+
+/** On-chain rows of a channel account: a closing fee and channel funds paid to an outside
+ * address, next to the same kinds of rows for the node's wallet. */
+const TX_CLOSE = 'a4'.repeat(32);
+const HARMONY_CHAIN = `HarmonyCSV v0.2,,,,,,,,,
+Provenance,cln-bookkeeper,,,,,,,,
+,,,,,,,,,
+Timestamp,Venue,Type,Amount,Asset,Transaction ID,Order ID,Account,Network ID,Note
+2026-04-01T10:00:00Z,cln,fee:network,-0.00000180000,btc,${TX_CLOSE},,${CHANNEL},,
+2026-04-01T10:00:00Z,cln,expense:withdrawal,-0.00300000000,btc,${TX_CLOSE}:0,,${CHANNEL},${TX_CLOSE}:0,
+2026-04-01T11:00:00Z,cln,fee:network,-0.00000250000,btc,${TX_WITHDRAW},,wallet,,
+2026-04-01T11:00:00Z,cln,transfer:deposit,0.00100000000,btc,${TX_DEPOSIT}:0,,wallet,${TX_DEPOSIT}:0,
+2026-04-01T12:00:00Z,cln,income:deposit,0.00100000000,btc,${TX_DEPOSIT}:1,,${CHANNEL},${TX_DEPOSIT}:1,`;
 
 const mainnet = { network: 'mainnet' as const };
 
@@ -54,29 +67,40 @@ describe('Core Lightning bookkeeper CSV', () => {
     expect(detectLightningImporter(KOINLY)).toBe(clnBkprImporter);
   });
 
-  it('books each event, merging payment parts and their routing fee', () => {
+  it('books each channel event, merging payment parts and their routing fee', () => {
     const result = clnBkprImporter.parse(HARMONY, mainnet);
     expect(result.entries.map((e) => [e.id, e.kind, e.msat, e.feeMsat])).toEqual([
-      [`cln:deposit:${TX_DEPOSIT}:0:1000000000`, 'swap-in', 1_000_000_000, 0],
       [`cln:invoice-in:${HASH_IN}`, 'receipt', 2_000_000, 0],
       [`cln:invoice-out:${HASH_OUT}`, 'payment', -1_500_000, 1_500],
       [`cln:routed:${HASH_ROUTED}`, 'receipt', 42, 0],
-      [`cln:onchain_fee:${TX_WITHDRAW}`, 'fee', 0, 250_000],
-      [`cln:withdrawal:${TX_WITHDRAW}:1:-200000000`, 'swap-out', -200_000_000, 0],
       [`cln:rebalance_fee:${HASH_REBALANCE}`, 'fee', 0, 900],
       [`cln:anchor:${TX_ANCHOR}:1:-330000`, 'fee', 0, 330_000],
     ]);
-    expect(result.rows).toEqual([5, 6, 7, 10, 11, 12, 13, 14]);
-    expect(result.entries[0]).toMatchObject({ txid: TX_DEPOSIT, time: '2026-03-01T10:00:00.000Z' });
-    expect(result.entries[2]).toMatchObject({
+    expect(result.rows).toEqual([6, 7, 10, 13, 14]);
+    expect(result.entries[0]).toMatchObject({ time: '2026-03-02T10:00:00.000Z' });
+    expect(result.entries[1]).toMatchObject({
       paymentHash: HASH_OUT,
       note: "Paid 'coffee' and cake",
       source: 'cln-bkpr',
     });
-    expect(result.entries[2].txid).toBeUndefined();
-    expect(result.entries[4].txid).toBe(TX_WITHDRAW);
-    expect(result.entries[5].txid).toBe(TX_WITHDRAW);
-    expect(result.entries[7].txid).toBe(TX_ANCHOR);
+    expect(result.entries[1].txid).toBeUndefined();
+    expect(result.entries[4].txid).toBe(TX_ANCHOR);
+  });
+
+  it("skips the node's on-chain wallet and books channel funds paid out on chain", () => {
+    const wallet = clnBkprImporter.parse(HARMONY, mainnet);
+    expect(wallet.problems.filter((p) => p.ignored).map((p) => p.row)).toEqual([5, 11, 12]);
+    const result = clnBkprImporter.parse(HARMONY_CHAIN, mainnet);
+    expect(result.entries.map((e) => [e.id, e.kind, e.msat, e.feeMsat, e.txid])).toEqual([
+      [`cln:onchain_fee:${TX_CLOSE}`, 'fee', 0, 180_000, TX_CLOSE],
+      [`cln:withdrawal:${TX_CLOSE}:0:-300000000`, 'channel-close', -300_000_000, 0, TX_CLOSE],
+    ]);
+    expect(result.problems).toEqual([
+      { row: 7, reason: expect.any(String), ignored: true },
+      { row: 8, reason: expect.any(String), ignored: true },
+      { row: 9, reason: expect.any(String) },
+    ]);
+    expect(JSON.stringify(result)).not.toContain(TX_DEPOSIT);
   });
 
   it('round-trips the balance change to the exact millisatoshi', () => {
@@ -84,18 +108,22 @@ describe('Core Lightning bookkeeper CSV', () => {
     expect(entries.reduce((sum, e) => sum + e.msat - e.feeMsat, 0)).toBe(TOTAL_MSAT);
   });
 
-  it('reads the koinly layout into the same entries', () => {
+  it('reads the koinly layout into the same entries and reports rows it cannot place', () => {
     const harmony = clnBkprImporter.parse(HARMONY, mainnet);
     const koinly = clnBkprImporter.parse(KOINLY, mainnet);
-    expect(koinly.problems).toEqual([]);
+    // Without an account column, deposits, withdrawals and on-chain fees may be the wallet's.
+    expect(koinly.problems).toEqual([
+      { row: 2, reason: expect.stringContaining('harmony') },
+      { row: 7, reason: expect.stringContaining('harmony') },
+      { row: 8, reason: expect.stringContaining('harmony') },
+    ]);
     expect(koinly.entries).toEqual(harmony.entries);
     expect(findDuplicateEntries(koinly.entries, harmony.entries).every(Boolean)).toBe(true);
   });
 
   it('reports unknown events, inexact amounts, another network and bad dates', () => {
     const result = clnBkprImporter.parse(HARMONY, mainnet);
-    expect(result.problems.map((p) => p.row)).toEqual([15, 16, 17, 18]);
-    expect(result.problems.every((p) => !p.ignored)).toBe(true);
+    expect(result.problems.filter((p) => !p.ignored).map((p) => p.row)).toEqual([15, 16, 17, 18]);
     const testnet = clnBkprImporter.parse(HARMONY, { network: 'testnet4' });
     expect(testnet.entries.map((e) => e.paymentHash)).toEqual(['b6'.repeat(32)]);
   });

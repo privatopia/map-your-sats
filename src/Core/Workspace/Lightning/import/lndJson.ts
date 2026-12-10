@@ -10,8 +10,13 @@
 //
 // Channel lists carry no dates. An entry takes the block time of its funding or closing
 // transaction from `options.transactionTime`; without it the channel is reported, not dated.
-// A closed channel's entry is the balance paid back on chain (settled plus time-locked); the
-// closing fee and anchor amounts are not in the output, so they are not booked.
+// A closed channel's entry is the balance paid back on chain (settled plus time-locked, or the
+// time-locked balance alone after a local force close); the closing fee and anchor amounts are
+// not in the output, so they are not booked.
+//
+// `listinvoices` returns only the last 100 invoices unless `--max_invoices` is raised, and
+// `listpayments --max_payments` cuts the list the same way. A file whose first index is above 1,
+// or that holds exactly one default page of invoices, is reported as possibly incomplete.
 
 import type { LightningEntryKind } from '../lightningRecords';
 import {
@@ -190,7 +195,12 @@ function readClosedChannel(item: Item, options: LightningImportOptions): Entry[]
   if (initiator !== 'INITIATOR_LOCAL' && initiator !== 'INITIATOR_REMOTE')
     throw new LightningRowProblem('Who opened this channel is not stated');
   const capacity = satField(item, 'capacity');
-  const returned = satField(item, 'settled_balance') + satField(item, 'time_locked_balance');
+  // On a local force close LND writes the local balance into both fields and adds outgoing
+  // HTLCs to the time-locked one, so that field alone is the amount returned. Other close types
+  // leave the time-locked balance at zero.
+  const timeLocked = satField(item, 'time_locked_balance');
+  const returned =
+    closeType === 'LOCAL_FORCE_CLOSE' ? timeLocked : satField(item, 'settled_balance') + timeLocked;
   if (!Number.isSafeInteger(returned)) throw new LightningRowProblem('Amount not recognised');
   if (initiator === 'INITIATOR_REMOTE' && !returned)
     throw new LightningRowProblem('No funds of this node were in the channel', true);
@@ -219,6 +229,22 @@ function readClosedChannel(item: Item, options: LightningImportOptions): Entry[]
 }
 
 type Layout = 'payments' | 'invoices' | 'channels';
+
+/** Invoices `lncli listinvoices` returns when no limit is given. */
+const DEFAULT_INVOICE_PAGE = 100;
+
+/** Why a payments or invoices file may hold only part of the node's list, if it may. Indexes
+ * start at 1, so a list starting later leaves earlier items out. */
+function incompleteList(layout: Layout, data: Item, count: number): string | undefined {
+  if (layout === 'channels') return undefined;
+  const first = parseInteger(data.first_index_offset);
+  const cut =
+    (first !== undefined && first > 1) || (layout === 'invoices' && count === DEFAULT_INVOICE_PAGE);
+  if (!cut) return undefined;
+  return layout === 'invoices'
+    ? 'Earlier invoices may be missing: export again with lncli listinvoices --max_invoices set above the number of invoices'
+    : 'Earlier payments may be missing: export again with lncli listpayments without --max_payments or with a value above the number of payments';
+}
 
 /** The list a file holds, from its top-level key. */
 function layoutOf(data: unknown): Layout | undefined {
@@ -257,6 +283,8 @@ export const lndJsonImporter: LightningImporter = {
       return out.result();
     }
     const items = (data as Record<Layout, unknown[]>)[layout];
+    const incomplete = incompleteList(layout, data as Item, items.length);
+    if (incomplete) out.problem(0, incomplete);
     items.forEach((item, index) => {
       const row = index + 1;
       out.row(row, () => {
