@@ -231,3 +231,125 @@ describe('network configuration directory', () => {
     expect(Object.keys(config.networks)).toEqual(['testnet4']);
   });
 });
+
+const liquidValues = (network: 'liquid' | 'liquidtestnet') => ({
+  ELEMENTS_RPC_URL: `http://${network}-elements.invalid:7041`,
+  ELEMENTS_RPC_USER: `${network}-user`,
+  ELEMENTS_RPC_PASSWORD: `${network}-password`,
+  ELECTRUM_HOST: `${network}-electrs.invalid`,
+  ELECTRUM_PORT: '50001',
+});
+
+describe('Liquid network configuration', () => {
+  it('loads each Liquid file beside its paired Bitcoin file without mixing settings', async () => {
+    const dir = await directory();
+    await writeFile(path.join(dir, '.env.mainnet'), text(values('mainnet')));
+    await writeFile(path.join(dir, '.env.testnet4'), text(values('testnet4')));
+    await writeFile(path.join(dir, '.env.liquid'), text(liquidValues('liquid')));
+    await writeFile(
+      path.join(dir, '.env.liquidtestnet'),
+      text({ ...liquidValues('liquidtestnet'), ELECTRUM_TLS: 'true' }),
+    );
+    const config = loadEnvironment({ MAPYOURSATS_NETWORK_CONFIG_DIR: dir });
+    expect(Object.keys(config.networks)).toEqual([
+      'mainnet',
+      'testnet4',
+      'liquid',
+      'liquidtestnet',
+    ]);
+    expect(config.networks.liquid).toMatchObject({
+      network: 'liquid',
+      coreUrl: 'http://liquid-elements.invalid:7041/',
+      coreUser: 'liquid-user',
+      corePassword: 'liquid-password',
+      electrumHost: 'liquid-electrs.invalid',
+      electrumPort: 50001,
+      electrumTls: false,
+      useTxoSpenderIndex: false,
+    });
+    expect(config.networks.liquid).not.toHaveProperty('mempoolUrl');
+    expect(config.networks.liquid).not.toHaveProperty('priceProvider');
+    expect(config.networks.liquid).not.toHaveProperty('chainSource');
+    expect(config.networks.liquidtestnet).toMatchObject({
+      network: 'liquidtestnet',
+      coreUser: 'liquidtestnet-user',
+      electrumTls: true,
+    });
+    // Bitcoin pairs are unchanged by the presence of Liquid files.
+    expect(config.networks.mainnet).toEqual(loadNetworkConfig('mainnet', values('mainnet')));
+  });
+  it('has no default endpoint: an incomplete Liquid file is refused', () => {
+    for (const missing of ['ELEMENTS_RPC_URL', 'ELECTRUM_HOST', 'ELECTRUM_PORT'] as const) {
+      const env: Record<string, string> = { ...liquidValues('liquid') };
+      delete env[missing];
+      expect(() => loadNetworkConfig('liquid', env)).toThrow(missing);
+    }
+    expect(() =>
+      loadNetworkConfig('liquid', { ...liquidValues('liquid'), ELEMENTS_RPC_PASSWORD: undefined }),
+    ).toThrow('Elements RPC authentication mode');
+    expect(() =>
+      loadNetworkConfig('liquid', {
+        ...liquidValues('liquid'),
+        ELEMENTS_RPC_URL: 'https://user:secret@elements.invalid',
+      }),
+    ).toThrow(/^Invalid configuration: ELEMENTS_RPC_URL$/);
+    expect(() =>
+      loadNetworkConfig('liquid', { ...liquidValues('liquid'), ELECTRUM_TLS: 'yes' }),
+    ).toThrow('ELECTRUM_TLS');
+  });
+  it('accepts an indexer-only pair and refuses Elements settings it would not use', () => {
+    const indexer = {
+      MAPYOURSATS_CHAIN_SOURCE: 'electrum',
+      ELECTRUM_HOST: 'electrs.invalid',
+      ELECTRUM_PORT: '50002',
+      ELECTRUM_TLS: 'true',
+    };
+    const config = loadNetworkConfig('liquidtestnet', indexer);
+    expect(config).toMatchObject({ network: 'liquidtestnet', chainSource: 'electrum' });
+    expect(config).not.toHaveProperty('coreUrl');
+    expect(() =>
+      loadNetworkConfig('liquidtestnet', { ...indexer, ELEMENTS_RPC_URL: 'http://e.invalid' }),
+    ).toThrow('ELEMENTS_RPC_URL');
+  });
+  it('refuses Bitcoin settings in a Liquid file, so a copied Bitcoin file is never misread', () => {
+    for (const extra of [
+      { BITCOIN_RPC_URL: 'http://node.invalid:8332' },
+      { BITCOIN_NETWORK: 'mainnet' },
+      { FULCRUM_HOST: 'fulcrum.invalid' },
+      { CORE_RPC_MAX_CONCURRENCY: '2' },
+      { MAPYOURSATS_MEMPOOL_URL: 'https://mempool.invalid' },
+      { CHAINGRAPH_PRICE_PROVIDER: 'mempool.space' },
+      { MAPYOURSATS_USE_TXOSPENDERINDEX: 'true' },
+    ])
+      expect(() => loadNetworkConfig('liquid', { ...liquidValues('liquid'), ...extra })).toThrow(
+        'does not apply to liquid',
+      );
+    expect(() => loadNetworkConfig('liquid', values('mainnet'))).toThrow();
+  });
+  it('serves a Liquid network only beside its paired Bitcoin network', async () => {
+    const liquid = loadNetworkConfig('liquid', liquidValues('liquid'));
+    const liquidtestnet = loadNetworkConfig('liquidtestnet', liquidValues('liquidtestnet'));
+    const testnet4 = loadNetworkConfig('testnet4', values('testnet4'));
+    expect(() => loadConfig({}, { liquid })).toThrow('Configure mainnet as well');
+    expect(() => loadConfig({}, { testnet4, liquid })).toThrow('Configure mainnet as well');
+    expect(() => loadConfig({}, { liquidtestnet: liquid })).toThrow('valid network pair');
+    expect(Object.keys(loadConfig({}, { testnet4, liquidtestnet }).networks)).toEqual([
+      'testnet4',
+      'liquidtestnet',
+    ]);
+    const dir = await directory();
+    await writeFile(path.join(dir, '.env.liquid'), text(liquidValues('liquid')));
+    expect(() => loadEnvironment({ MAPYOURSATS_NETWORK_CONFIG_DIR: dir })).toThrow();
+  });
+  it('reports a malformed Liquid file without its contents', async () => {
+    const dir = await directory();
+    await writeFile(path.join(dir, '.env.mainnet'), text(values('mainnet')));
+    await writeFile(
+      path.join(dir, '.env.liquid'),
+      text({ ...liquidValues('liquid'), ELEMENTS_RPC_URL: 'https://user:hunter2@private.invalid' }),
+    );
+    expect(() => loadEnvironment({ MAPYOURSATS_NETWORK_CONFIG_DIR: dir })).toThrow(
+      /^Invalid liquid configuration file$/,
+    );
+  });
+});

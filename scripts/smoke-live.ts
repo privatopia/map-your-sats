@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { once } from 'node:events';
 import { createApp } from '../server/app';
-import { loadEnvironment, type Network } from '../server/config';
+import { BITCOIN_NETWORKS, loadEnvironment } from '../server/config';
 
 // Runtime configuration loads the named network files. Never print their contents,
 // upstream addresses, transaction data or raw exception messages.
@@ -21,7 +21,8 @@ try {
   server.listen(config.port, config.host);
   await once(server, 'listening');
   const base = `http://127.0.0.1:${config.port}`;
-  const configured = Object.keys(config.networks) as Network[];
+  // Discovery lists Bitcoin networks under `networks`; Liquid networks are listed apart.
+  const configured = BITCOIN_NETWORKS.filter((network) => config.networks[network]);
   step = 'network discovery';
   const discovery = await (await fetch(`${base}/api/networks`)).json();
   if (JSON.stringify(discovery.networks) !== JSON.stringify(configured)) throw new Error();

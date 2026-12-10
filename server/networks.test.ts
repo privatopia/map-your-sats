@@ -2,7 +2,7 @@ import http from 'node:http';
 import net from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from './app';
-import { loadConfig, loadNetworkConfig, type Network } from './config';
+import { loadConfig, loadNetworkConfig, type BitcoinNetwork as Network } from './config';
 
 const queryHash = 'a'.repeat(64);
 const genesis = { mainnet: 'c'.repeat(64), testnet4: 'd'.repeat(64) };

@@ -17,6 +17,7 @@ Contents:
 - [Docker](#docker)
 - [Native](#native)
 - [Network files](#network-files)
+- [Liquid networks from your own node](#liquid-networks-from-your-own-node)
 - [Optional historical prices from your mempool instance](#optional-historical-prices-from-your-mempool-instance)
 - [Optional exact-output spender lookup](#optional-exact-output-spender-lookup)
 - [HTTP settings and reverse proxies](#http-settings-and-reverse-proxies)
@@ -133,7 +134,8 @@ together on <http://127.0.0.1:3001>; see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Network files
 
-The server looks for `.env.mainnet` and `.env.testnet4` in the directory named
+The server looks for `.env.mainnet` and `.env.testnet4` (and the
+[Liquid files](#liquid-networks-from-your-own-node)) in the directory named
 by `MAPYOURSATS_NETWORK_CONFIG_DIR`. Without that setting it uses
 `/run/map-your-sats` when that directory exists, then `/run/chaingraph`, then
 its working directory. An empty setting counts as unset. At least one valid
@@ -194,6 +196,90 @@ Connection failures of either service are reported by category:
 reached), `upstream_timeout` and `upstream_protocol_error` (the service answered,
 but not with the expected protocol or network). The upstream message, host and
 URL are never included.
+
+## Liquid networks from your own node
+
+Map Your Sats can also read Liquid through your own Elements node (`elementsd`)
+and your own Liquid indexer: electrs built in Liquid mode, spoken to over the
+Electrum protocol. There is no default and no public server: without a Liquid
+network file the server has no Liquid network at all.
+
+Each Liquid network has its own file and is paired with one Bitcoin network:
+
+| File                 | Liquid network | Paired with |
+| -------------------- | -------------- | ----------- |
+| `.env.liquid`        | Liquid         | mainnet     |
+| `.env.liquidtestnet` | Liquid testnet | testnet4    |
+
+A Liquid file is accepted only when its paired Bitcoin file is configured as
+well. The files sit beside the Bitcoin files, follow the same dotenv rules and
+use their own setting names. The values below are placeholders:
+
+```dotenv
+# .env.liquid
+ELEMENTS_RPC_URL=http://elements.example.internal:7041
+# Choose exactly one authentication mode.
+ELEMENTS_RPC_USER=replace-me
+ELEMENTS_RPC_PASSWORD=replace-me
+# ELEMENTS_RPC_COOKIE_FILE=/run/elements/liquidv1/.cookie
+ELECTRUM_HOST=electrs-liquid.example.internal
+ELECTRUM_PORT=50001
+ELECTRUM_TLS=false
+```
+
+```dotenv
+# .env.liquidtestnet
+ELEMENTS_RPC_URL=http://elements-testnet.example.internal:7039
+ELEMENTS_RPC_USER=replace-me
+ELEMENTS_RPC_PASSWORD=replace-me
+ELECTRUM_HOST=electrs-liquidtestnet.example.internal
+ELECTRUM_PORT=51001
+ELECTRUM_TLS=false
+```
+
+To use the indexer alone, set `MAPYOURSATS_CHAIN_SOURCE=electrum` and leave out
+every `ELEMENTS_RPC_` setting. Lookups that need the node then answer 503;
+script hash histories, unspent outputs, raw transactions, block headers and the
+chain tip still work.
+
+The optional limits are the same as in a Bitcoin file, under these names:
+`UPSTREAM_CONNECT_TIMEOUT_MS`, `UPSTREAM_REQUEST_TIMEOUT_MS`,
+`UPSTREAM_QUEUE_TIMEOUT_MS`, `ELEMENTS_RPC_MAX_CONCURRENCY`,
+`ELEMENTS_RPC_MAX_PENDING`, `ELECTRUM_MAX_CONCURRENCY`, `ELECTRUM_MAX_PENDING`,
+`MAX_ADDRESS_HISTORY_TXS` and `MAX_RESPONSE_BYTES`. Bitcoin settings
+(`BITCOIN_*`, `FULCRUM_*`, `CORE_RPC_*`, `MAPYOURSATS_MEMPOOL_URL`,
+`MAPYOURSATS_PRICE_PROVIDER`, `MAPYOURSATS_USE_TXOSPENDERINDEX`) are refused in
+a Liquid file, so a copied Bitcoin file cannot be misread. Liquid has no price
+or spender lookup.
+
+**Identity.** Each Liquid network is identified by its genesis block hash. The
+server requires `elementsd` to report chain `liquidv1` or `liquidtestnet` and
+that genesis hash at height 0, and the indexer to report the same hash in
+`server.features`, before any lookup. A Bitcoin Electrum server, a Bitcoin node
+or the other Liquid network behind a Liquid file is refused. Older electrs
+builds report an all-zero genesis hash on Liquid testnet; such an indexer is
+refused, so use a build that reports the indexed genesis hash.
+
+**What the server sees.** Wallet scanning and unblinding run in the browser.
+The browser asks for script hash histories and unspent outputs, transactions by
+txid, block headers and the chain tip. The request schemas accept only script
+hashes, txids, block hashes, heights and flags, and the history lookup takes no
+address, because a confidential address carries its blinding public key.
+Descriptors, extended keys and addresses are refused; the blinding key stays in
+the browser. Balances are not offered, because confidential amounts are known
+only after unblinding. Write methods, wallet methods and Electrum subscriptions
+are refused. Nothing is cached and no credential is stored beyond the running
+process.
+
+`GET /api/networks` lists configured Liquid networks under `liquidNetworks`,
+each with the Bitcoin network it is paired with; `networks` keeps listing
+Bitcoin networks only. `GET /api/status?network=liquid` checks one Liquid
+pair.
+
+**Sizes.** A confidential transaction carries range and surjection proofs, so
+it is larger than a Bitcoin transaction with the same inputs and outputs. The
+default `MAX_RESPONSE_BYTES` of 5 MiB holds far more than Elements' largest
+standard transaction, so it needs no change for Liquid.
 
 ## Optional historical prices from your mempool instance
 
