@@ -407,11 +407,9 @@ describe('Liquid swap sales', () => {
     ).toEqual([hash('f')]);
   });
 
-  // Expected to fail until the shared swap rule decides ownership without the counterparty's
-  // parent transactions (W0 review finding O-W0-1): a market maker's inputs come from
-  // transactions the wallet's own histories never load, so today the swap is not detected.
-  // Remove `.fails` once that rule changes.
-  it.fails('suggests a swap whose counterparty inputs come from unloaded transactions', () => {
+  // A market maker's inputs come from transactions the wallet's own histories never load. Once
+  // every wallet is scanned in full, those inputs count as foreign and the swap is detected.
+  it('suggests a swap whose counterparty inputs come from unloaded transactions', () => {
     const workspace = swapWorkspace();
     const swap = workspace.chainData.liquid!.transactions[SWAP];
     swap.vin[1] = { txid: hash('9'), vout: 3 };
