@@ -200,8 +200,18 @@ export function removeCounterparty(workspace: Workspace, counterpartyId: string)
   const reference = counterpartyReference(id);
   const entities = { ...workspace.annotations.entities };
   delete entities[reference];
+  // The account's Lightning ledger goes with it; a ledger always names an existing account.
+  const { lightning, ...rest } = workspace;
+  const ledgers = lightning?.ledgers.filter((ledger) => ledger.counterpartyId !== id);
+  const keep =
+    lightning && ledgers!.length === lightning.ledgers.length
+      ? { lightning }
+      : ledgers?.length
+        ? { lightning: { ...lightning, ledgers } }
+        : {};
   return {
-    ...workspace,
+    ...rest,
+    ...keep,
     counterparties: {
       definitions: records.definitions.filter((party) => party.id !== id),
       links: records.links.filter((link) => link.counterpartyId !== id),
