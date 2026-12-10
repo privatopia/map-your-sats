@@ -8,6 +8,7 @@ import {
   type FakeLiquidOutput,
 } from '../../Liquid/fakeLiquidPrimitives';
 import type { LiquidBlindingKey, LiquidPrimitives } from '../../Liquid/primitives';
+import { LiquidRpcError } from '../../ChainData/liquidApi';
 import { createWorkspace } from '../createWorkspace';
 import type { Workspace } from '../workspace';
 import { parseWorkspace } from '../Persistence';
@@ -19,6 +20,7 @@ import {
 import { createLiquidWallet } from './liquidWallets';
 import {
   applyLiquidWalletScan,
+  LIQUID_SCAN_BATCH,
   MAX_LIQUID_SCAN_TRANSACTIONS,
   scanLiquidWallet,
   type LiquidScanOptions,
@@ -44,6 +46,10 @@ class FakeIndexer {
   raw = new Map<string, string>();
   times = new Map<number, number>();
   limited = new Set<string>();
+  unavailable = new Set<string>();
+  /** Milliseconds each history request stays in flight; an abort ends it early, as in fetch. */
+  historyLatency = 0;
+  onHistoryRequest?: () => void;
   requests: { url: string; body: string }[] = [];
 
   /** Add a transaction paying `outputs`, listed in the history of every own script it pays and
@@ -85,6 +91,14 @@ class FakeIndexer {
         });
         if (request.method === 'blockchain.scripthash.get_history') {
           const hash = request.params[0] as string;
+          this.onHistoryRequest?.();
+          if (this.historyLatency) await inFlight(this.historyLatency, init?.signal);
+          if (this.unavailable.has(hash))
+            return {
+              ok: false,
+              status: 503,
+              json: async () => ({ error: 'Service unavailable' }),
+            };
           if (this.limited.has(hash))
             return {
               ok: false,
@@ -110,6 +124,32 @@ class FakeIndexer {
       }),
     );
   }
+}
+
+function inFlight(ms: number, signal?: AbortSignal | null) {
+  return new Promise<void>((resolve, reject) => {
+    signal?.throwIfAborted();
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      },
+      { once: true },
+    );
+  });
+}
+
+/** Settles with the scan's outcome, or with 'still running' once `ms` have passed. */
+function settleWithin(scan: Promise<unknown>, ms: number) {
+  return Promise.race([
+    scan.then(
+      () => 'resolved' as const,
+      (error: unknown) => error,
+    ),
+    new Promise<'still running'>((resolve) => setTimeout(() => resolve('still running'), ms)),
+  ]);
 }
 
 const scriptHashes = new Map<string, string>();
@@ -410,6 +450,41 @@ describe('Liquid wallet scan', () => {
     expect(result.wallet.scanComplete).toBe(false);
     // The limited script counts as used: the gap restarts after it.
     expect(result.wallet.addresses.filter((a) => a.branch === 0)).toHaveLength(10);
+  });
+
+  it('ends the scan when it is cancelled during the first history requests', async () => {
+    const indexer = new FakeIndexer();
+    indexer.historyLatency = 20;
+    const controller = new AbortController();
+    indexer.onHistoryRequest = () => {
+      if (!controller.signal.aborted) setTimeout(() => controller.abort(), 5);
+    };
+    indexer.install();
+    const outcome = await settleWithin(
+      scanLiquidWallet(
+        newWorkspace().wallet,
+        'mainnet',
+        undefined,
+        options({ signal: controller.signal }),
+      ),
+      2_000,
+    );
+    expect(outcome).toMatchObject({ name: 'AbortError' });
+    // Both branches queued behind the first wave; none of the queued lookups was sent.
+    expect(indexer.requests.length).toBeLessThan(2 * LIQUID_SCAN_BATCH);
+  });
+
+  it('ends the scan with the error when one history request fails with 503', async () => {
+    const indexer = new FakeIndexer();
+    indexer.historyLatency = 10;
+    indexer.unavailable.add(script(0, 0).scripthash);
+    indexer.install();
+    const outcome = await settleWithin(
+      scanLiquidWallet(newWorkspace().wallet, 'mainnet', undefined, options()),
+      2_000,
+    );
+    expect(outcome).toBeInstanceOf(LiquidRpcError);
+    expect(outcome).toMatchObject({ status: 503 });
   });
 
   it('stops at the address limit and records the scan as incomplete', async () => {
