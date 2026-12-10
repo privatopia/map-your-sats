@@ -4,17 +4,22 @@
 // The `cointracker` and `quickbooks` layouts carry no payment hashes or transaction IDs and are
 // not read.
 //
-// The income statement treats the node as one account, its on-chain wallet included: moves
-// between the wallet and its own channels are not in it. Rows map to entries as follows:
+// A Lightning ledger holds the node's channel balances only. The node's on-chain wallet is a
+// Bitcoin wallet of its own, so its rows (account `wallet`, harmony type `transfer:...`) are
+// skipped. The income statement has no channel-open or channel-close rows: moves between the
+// wallet and the channels are not in it. Rows map to entries as follows:
 // - invoice: a receipt (credit) or a payment (debit). A payment's routing fee is on the same
 //   row (koinly) or a separate `invoice_fee` row with the same payment hash (harmony); parts of
 //   a multi-part payment are merged by payment hash and direction.
 // - routed: routing fees earned, a receipt. rebalance_fee: a fee.
-// - deposit and withdrawal: bitcoin arriving from or leaving to outside the node, booked as
-//   swap-in and swap-out with the on-chain transaction ID.
-// - onchain_fee and anchor: fees, by transaction. htlc_fulfill, pushed, penalty, penalty_adj,
-//   journal_entry: receipt or payment by sign. lease_fee: a fee when paid, a receipt when earned.
-// Anything else is reported. The account column (a channel ID) is not kept.
+// - withdrawal from a channel account: channel funds paid out on chain to an outside address,
+//   booked as a channel close with the transaction ID. A deposit is always the wallet's.
+// - onchain_fee of a channel account and anchor: fees, by transaction. htlc_fulfill, pushed,
+//   penalty, penalty_adj, journal_entry: receipt or payment by sign. lease_fee: a fee when paid,
+//   a receipt when earned.
+// The koinly layout has no account column, so its deposit, withdrawal and onchain_fee rows cannot
+// be told apart from the wallet's and are reported. Anything else is reported too. The account
+// column is read only to recognise the wallet; channel IDs are not kept.
 
 import type { Network } from '../../../Bitcoin/network';
 import type { LightningEntryKind } from '../lightningRecords';
@@ -87,6 +92,13 @@ const KNOWN_TAGS = new Set([
   'lease_fee',
 ]);
 
+/** The bookkeeper's account for the node's on-chain wallet. */
+const WALLET_ACCOUNT = 'wallet';
+const WALLET_ROW =
+  "The node's on-chain wallet: add it as a Bitcoin wallet, not to the Lightning ledger";
+/** Tags whose koinly rows may belong to the wallet or to a channel. */
+const WALLET_OR_CHANNEL_TAGS = new Set(['deposit', 'withdrawal', 'onchain_fee']);
+
 /** The asset column: the network's Lightning invoice prefix, `btc` on mainnet. */
 const ASSETS: Record<string, Network> = { btc: 'mainnet', tb: 'testnet4' };
 
@@ -145,6 +157,8 @@ function harmonyRow(row: CsvRow, options: LightningImportOptions): IncomeRow {
   checkAsset(row.get('asset'), options);
   const type = row.get('type').toLowerCase();
   const tag = tagOf(type === 'fee:network' ? 'onchain_fee' : type.slice(type.indexOf(':') + 1));
+  if (type.startsWith('transfer:') || row.get('account').toLowerCase() === WALLET_ACCOUNT)
+    throw new LightningRowProblem(WALLET_ROW, true);
   const reference = row.get('transaction id');
   const paymentHash = hex32(row.get('order id'));
   if (row.get('order id') && !paymentHash)
@@ -181,6 +195,10 @@ function koinlyRow(row: CsvRow, options: LightningImportOptions): IncomeRow {
   const fee = row.get('fee amount');
   if (fee) checkAsset(row.get('fee currency'), options);
   const tag = tagOf(row.get('label'));
+  if (WALLET_OR_CHANNEL_TAGS.has(tag))
+    throw new LightningRowProblem(
+      "This layout does not say whether the row is the node's wallet or a channel; export the harmony layout",
+    );
   const reference = row.get('txhash');
   const hash = hex32(reference);
   return {
@@ -232,13 +250,11 @@ function kindOf(group: Group): { kind: LightningEntryKind; msat: number; feeMsat
     if (msat < 0) throw new LightningRowProblem('Routing income must be received');
     return { kind: 'receipt', msat, feeMsat: 0 };
   }
-  if (tag === 'deposit') {
-    if (msat < 0) throw new LightningRowProblem('A deposit must be received');
-    return { kind: 'swap-in', msat, feeMsat: 0 };
-  }
+  // Wallet deposits were skipped already; the income statement books no other kind.
+  if (tag === 'deposit') throw new LightningRowProblem('Bookkeeper event not supported');
   if (tag === 'withdrawal') {
     if (msat > 0) throw new LightningRowProblem('A withdrawal must be sent');
-    return { kind: 'swap-out', msat, feeMsat: 0 };
+    return { kind: 'channel-close', msat, feeMsat: 0 };
   }
   return { kind: msat > 0 ? 'receipt' : 'payment', msat, feeMsat: 0 };
 }
