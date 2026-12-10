@@ -153,6 +153,9 @@ describe('linking an inflow to a confidential Liquid payment', () => {
       .getAllByRole('checkbox')
       .filter((box) => box.getAttribute('aria-label')?.includes('cccc'));
     expect(hidden).toHaveLength(2);
-    expect(within(dialog).getAllByText('Amount hidden')).toHaveLength(2);
+    for (const box of hidden) {
+      const row = box.closest('label') as HTMLElement;
+      expect(within(row).getByText('Amount hidden')).toBeTruthy();
+    }
   });
 });
