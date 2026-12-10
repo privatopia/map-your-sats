@@ -220,6 +220,16 @@ order. Pure; memoise on the workspace and the provenance result.
   start of the stretch) or `spent-inside` (at its end), so the balance stays at
   or above zero where the records allow. A balance followed by more
   withdrawals than it and later deposits explain is `overdrawnAfter`.
+- **Lightning ledger.** An imported ledger (`Lightning/ledger.ts`) places its
+  entries as `spent-inside` and `received-inside` movements with their fees,
+  `lightningEntryIds` and `lightningKind`. Amounts are the steps of the rounded
+  millisatoshi balance, so they add up without drift. An entry naming a
+  transaction that already moves the account is that movement; only what the
+  ledger shows beyond it (such as a fee) is added inside. Between the first and
+  last entry a recorded balance only checks: it is `ledgerCovered`, and a
+  difference of more than one sat is `mismatchSats` and `inconsistent-balance`,
+  never an invented movement. Provenance keeps the pool rule, and the box's
+  class still comes from what crossed the chain.
 - **Totals.** `inSats` (deposits and buys), `outSats` (withdrawals with their
   fees, sells, fee charges), `netSats` (in less out, chain and trades only),
   `feeSats`, `spentInsideSats`, `receivedInsideSats` and `balanceSats` (the
@@ -237,6 +247,14 @@ Edits go through `Counterparties/ownAccounts.ts`: `setBlackBoxKind`,
 `unassignOwnAccountTransaction`; templates with a `boxKind` create accounts
 through `createCounterpartyFromTemplate`. `setBridgeVia`
 (`Annotations/bridges.ts`) names the account a link went through.
+`importLightningEntries` and `removeLightningLedger` (`Lightning/ledger.ts`)
+attach and remove a ledger; removing the account removes its ledger.
+`lightningTransactionSuggestions` lists channel opens, closes and swaps a ledger
+names that a wallet took part in and the account does not have yet; accepting
+one is `assignOwnAccountTransaction`. `lightningOwnTransfers` pairs a payment
+hash that leaves one own ledger and arrives in another. `lightningPaymentHints`
+counts payments to others for a hint beside Buys & sells; they never enter the
+cost basis. None of these is applied without the user.
 
 ### Interface for Flow
 

@@ -24,6 +24,8 @@ import {
   setCounterpartyRamp,
 } from '../Counterparties/rampProfiles';
 import { walletTransactionCounterpartySubject } from '../Counterparties/walletCounterpartySubjects';
+import { importLightningEntries, lightningTransactionSuggestions } from '../Lightning/ledger';
+import type { LightningEntry } from '../Lightning/lightningRecords';
 import { computeProvenance } from '../Provenance/provenance';
 import { setProvenanceClass } from '../Provenance/provenanceTags';
 import type { Wallet } from '../Wallets/wallets';
@@ -472,5 +474,218 @@ describe('black box lanes', () => {
     expect(lanes[1].summary).toBe(
       `Phoenix, lightning wallet: ${btc(20_000_000)} in, ${btc(5_000_000)} out, ${btc(5_000_000)} spent inside, balance ${btc(10_000_000)}`,
     );
+  });
+});
+
+const lightning = (
+  id: string,
+  time: string,
+  msat: number,
+  extra: Partial<LightningEntry> = {},
+): LightningEntry => ({
+  id,
+  time,
+  msat,
+  feeMsat: 0,
+  kind: msat < 0 ? 'payment' : 'receipt',
+  ...extra,
+});
+const withLedger = (workspace: Workspace, id: string, entries: LightningEntry[]) =>
+  importLightningEntries(workspace, id, entries).workspace;
+/** Between the day 2 deposit (3 July) and the day 5 withdrawal (6 July). */
+const INSIDE = [
+  lightning('phoenix:1', '2026-07-04T10:00:00Z', 1_000_000_000, { paymentHash: 'aa'.repeat(32) }),
+  lightning('phoenix:2', '2026-07-05T09:00:00Z', -3_000_000_000, { feeMsat: 1_500 }),
+];
+const LANE_EVENT_FIELDS = [
+  'id',
+  'time',
+  'direction',
+  'kind',
+  'sats',
+  'balanceSats',
+  'txid',
+  'bridgeId',
+];
+
+describe('Lightning ledgers in black boxes', () => {
+  it('places ledger entries inside the account, with fees, and keeps the lane shape', () => {
+    const workspace = withLedger(scenario(), PHOENIX, INSIDE);
+    const phoenix = boxOf(workspace, PHOENIX);
+    expect(phoenix.movements.map((entry) => [entry.id, entry.kind, entry.sats])).toEqual([
+      [`tx:${txid(3)}`, 'deposit', 20_000_000],
+      ['lightning:phoenix:1', 'received-inside', 1_000_000],
+      ['lightning:phoenix:2', 'spent-inside', -3_000_002],
+      [`tx:${txid(4)}`, 'withdrawal', -5_000_000],
+    ]);
+    expect(phoenix.movements[2]).toMatchObject({
+      feeSats: 2,
+      lightningEntryIds: ['phoenix:2'],
+      lightningKind: 'payment',
+      time: Date.parse('2026-07-05T09:00:00Z'),
+    });
+    expect(phoenix.series.map((point) => point.balanceSats)).toEqual([
+      20_000_000, 21_000_000, 17_999_998, 12_999_998,
+    ]);
+    expect(phoenix).toMatchObject({
+      receivedInsideSats: 1_000_000,
+      spentInsideSats: 3_000_002,
+      feeSats: 2,
+      // In, out and net stay what crossed the chain; the pool rule and its class are unchanged.
+      netSats: 15_000_000,
+      balanceSats: 12_999_998,
+      status: 'kyc',
+      issues: [],
+    });
+    expect(computeProvenance(workspace).outputs).toEqual(computeProvenance(scenario()).outputs);
+    const lane = blackBoxLanes(boxes(workspace), KIND_COLORS).find(
+      (entry) => entry.counterpartyId === PHOENIX,
+    )!;
+    expect(lane.events.map((event) => [event.direction, event.balanceSats])).toEqual([
+      ['in', 20_000_000],
+      ['inside', 21_000_000],
+      ['inside', 17_999_998],
+      ['out', 12_999_998],
+    ]);
+    for (const event of lane.events)
+      expect(Object.keys(event).every((key) => LANE_EVENT_FIELDS.includes(key))).toBe(true);
+  });
+
+  it('adds only what the ledger shows beyond an assigned on-chain movement', () => {
+    // The ledger counts the 0.2 BTC channel open, then a 10,000 sat fee on the same transaction.
+    const workspace = withLedger(scenario(), PHOENIX, [
+      lightning('open', '2026-07-03T12:00:00Z', 20_000_000_000, {
+        kind: 'channel-open',
+        txid: txid(3),
+      }),
+      lightning('open-fee', '2026-07-03T12:00:01Z', 0, {
+        kind: 'fee',
+        feeMsat: 10_000_000,
+        txid: txid(3),
+      }),
+    ]);
+    const phoenix = boxOf(workspace, PHOENIX);
+    expect(phoenix.movements.map((entry) => [entry.id, entry.kind, entry.sats])).toEqual([
+      [`tx:${txid(3)}`, 'deposit', 20_000_000],
+      [`lightning-tx:${txid(3)}`, 'spent-inside', -10_000],
+      [`tx:${txid(4)}`, 'withdrawal', -5_000_000],
+    ]);
+    expect(phoenix.movements[1]).toMatchObject({
+      feeSats: 10_000,
+      lightningEntryIds: ['open', 'open-fee'],
+      lightningKind: 'channel-open',
+    });
+    expect(phoenix).toMatchObject({ depositedSats: 20_000_000, balanceSats: 14_990_000 });
+    // Nothing to suggest: the transaction is already assigned in that direction.
+    expect(lightningTransactionSuggestions(workspace)).toEqual([]);
+  });
+
+  it('suggests assigning a named transaction and never applies it by itself', () => {
+    let workspace = scenario();
+    workspace.chainData.transactions[txid(7)] = tx(
+      7,
+      [spend(3, 1)],
+      [output(0, CHANNEL, 40_000_000), output(1, 3, 39_980_000)],
+      9,
+    );
+    workspace = withLedger(workspace, PHOENIX, [
+      lightning('open-2', '2026-07-10T12:00:00Z', 40_000_000_000, {
+        kind: 'channel-open',
+        txid: txid(7),
+      }),
+      // Names a transaction no wallet took part in: nothing to assign.
+      lightning('swap', '2026-07-11T12:00:00Z', -1_000_000_000, {
+        kind: 'swap-out',
+        txid: txid(77),
+      }),
+    ]);
+    const before = structuredClone(workspace);
+    const suggestions = lightningTransactionSuggestions(workspace);
+    expect(suggestions).toEqual([
+      {
+        counterpartyId: PHOENIX,
+        txid: txid(7),
+        direction: 'sent',
+        entryIds: ['open-2'],
+        kind: 'channel-open',
+        time: Date.parse('2026-07-10T12:00:00Z'),
+      },
+    ]);
+    const unassigned = boxOf(workspace, PHOENIX);
+    // Deriving boxes and suggestions changes nothing: no link, same provenance.
+    expect(workspace).toEqual(before);
+    expect(unassigned.movements.find((entry) => entry.txid === txid(7))).toBeUndefined();
+    expect(unassigned.movements.at(-2)).toMatchObject({
+      id: 'lightning:open-2',
+      kind: 'received-inside',
+      sats: 40_000_000,
+    });
+    // Accepting it is the existing assignment; the balance stays and the open crosses the chain.
+    const { counterpartyId, txid: chosen, direction } = suggestions[0];
+    const assigned = assignOwnAccountTransaction(workspace, counterpartyId, chosen, direction);
+    const phoenix = boxOf(assigned, PHOENIX);
+    expect(phoenix.movements.find((entry) => entry.txid === txid(7))).toMatchObject({
+      kind: 'deposit',
+      sats: 40_000_000,
+    });
+    expect(phoenix.movements.some((entry) => entry.id === 'lightning:open-2')).toBe(false);
+    expect(phoenix.balanceSats).toBe(unassigned.balanceSats);
+    expect(lightningTransactionSuggestions(assigned)).toEqual([]);
+  });
+
+  it('checks recorded balances against the ledger instead of inventing movements', () => {
+    let workspace = withLedger(scenario(), PHOENIX, INSIDE);
+    // The ledger gives 0.17999998 at the end of 5 July; the app was read as 0.17.
+    workspace = recordBalanceCheck(workspace, PHOENIX, { date: '2026-07-05', sats: 17_000_000 });
+    const phoenix = boxOf(workspace, PHOENIX);
+    expect(phoenix.checks[0]).toMatchObject({
+      derivedSats: 17_999_998,
+      spentInsideSats: 0,
+      receivedInsideSats: 0,
+      ledgerCovered: true,
+      mismatchSats: -999_998,
+    });
+    expect(phoenix.movements.some((entry) => entry.checkDate)).toBe(false);
+    expect(phoenix).toMatchObject({
+      balanceSats: 12_999_998,
+      issues: ['inconsistent-balance'],
+      incomplete: true,
+    });
+    // A reading that differs only by rounding matches.
+    const rounded = boxOf(
+      recordBalanceCheck(workspace, PHOENIX, { date: '2026-07-05', sats: 17_999_999 }),
+      PHOENIX,
+    );
+    expect(rounded.checks[0]).not.toHaveProperty('mismatchSats');
+    expect(rounded).toMatchObject({ issues: [], incomplete: false });
+    // Outside the ledger's period a recorded balance still explains the rest as before.
+    const later = boxOf(
+      recordBalanceCheck(workspace, PHOENIX, { date: '2026-07-11', sats: 12_000_000 }),
+      PHOENIX,
+    );
+    expect(later.checks[1]).toMatchObject({ spentInsideSats: 999_998 });
+    expect(later.checks[1]).not.toHaveProperty('ledgerCovered');
+    expect(later.balanceSats).toBe(12_000_000);
+  });
+
+  it('leaves boxes without a ledger as they were', () => {
+    const plain = scenario();
+    const withOther = withLedger(plain, AQUA, INSIDE);
+    expect(boxOf(withOther, PHOENIX)).toEqual(boxOf(plain, PHOENIX));
+    const checked = recordBalanceCheck(plain, PHOENIX, { date: '2026-07-04', sats: 15_000_000 });
+    expect(boxOf(withLedger(checked, AQUA, INSIDE), PHOENIX)).toEqual(boxOf(checked, PHOENIX));
+  });
+
+  it('drops the ledger with its account, so the workspace still saves', () => {
+    const workspace = withLedger(withLedger(scenario(), PHOENIX, INSIDE), AQUA, INSIDE);
+    const removed = removeCounterparty(workspace, PHOENIX);
+    expect(removed.lightning?.ledgers.map((ledger) => ledger.counterpartyId)).toEqual([AQUA]);
+    expect(validateWorkspace(withoutWallets(removed), false).lightning).toEqual(removed.lightning);
+    const both = removeCounterparty(removed, AQUA);
+    expect(both).not.toHaveProperty('lightning');
+    expect(() => validateWorkspace(withoutWallets(both), false)).not.toThrow();
+    // Removing an account without a ledger keeps the others untouched.
+    const other = removeCounterparty(workspace, COINBASE);
+    expect(other.lightning).toBe(workspace.lightning);
   });
 });
