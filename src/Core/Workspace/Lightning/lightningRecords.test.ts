@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   assertLightningBudget,
+  LIGHTNING_ENTRY_KINDS,
   lightningRecordsSchema,
   MAX_LIGHTNING_ENTRIES,
   validateLightningRecords,
@@ -33,6 +34,37 @@ describe('Lightning ledger records', () => {
       entries: [{ ...entry, paymentHash: 'ab'.repeat(32) }],
     });
     expect(JSON.stringify(parsed)).not.toContain('cd'.repeat(32));
+  });
+
+  it('accepts every entry kind, including on-chain deposits and withdrawals of a node wallet', () => {
+    const entries = LIGHTNING_ENTRY_KINDS.map((kind, n) => ({ ...entry, id: `entry:${n}`, kind }));
+    expect(LIGHTNING_ENTRY_KINDS).toEqual([
+      'payment',
+      'receipt',
+      'channel-open',
+      'channel-close',
+      'swap-in',
+      'swap-out',
+      'fee',
+      'deposit',
+      'withdrawal',
+    ]);
+    const deposit = { ...entry, id: 'cln:deposit', kind: 'deposit', msat: 50_000_000, feeMsat: 0 };
+    const withdrawal = { ...deposit, id: 'cln:withdrawal', kind: 'withdrawal', msat: -20_000_000 };
+    const parsed = lightningRecordsSchema.parse({
+      ledgers: [
+        {
+          counterpartyId: ACCOUNT,
+          entries: [...entries, { ...deposit, txid: 'EF'.repeat(32) }, withdrawal],
+        },
+      ],
+    });
+    expect(parsed.ledgers[0].entries.map(({ kind }) => kind)).toEqual([
+      ...LIGHTNING_ENTRY_KINDS,
+      'deposit',
+      'withdrawal',
+    ]);
+    expect(parsed.ledgers[0].entries.at(-2)).toMatchObject({ txid: 'ef'.repeat(32) });
   });
 
   it.each([
