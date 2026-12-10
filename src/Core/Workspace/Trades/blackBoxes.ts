@@ -1,4 +1,5 @@
 import { isFiatMovement, isBtcCredit } from './tradeKinds';
+import { sats } from '../../Bitcoin';
 import { formatBitcoinAmount } from '../../Formatting';
 import type { BridgeProvider } from '../Annotations/bridges';
 import type { BalanceCheck } from '../Counterparties/counterpartyRecords';
@@ -8,6 +9,7 @@ import {
   type BlackBoxKind,
 } from '../Counterparties/ownAccounts';
 import { counterpartyClass } from '../Counterparties/rampProfiles';
+import { outpointReference } from '../entityReferences';
 import { lightningLedger, lightningSteps } from '../Lightning/ledger';
 import type { LightningEntry, LightningEntryKind } from '../Lightning/lightningRecords';
 import {
@@ -166,8 +168,15 @@ function chainAndTradeMovements(
   rows: readonly LedgerRow[],
   provenance: ProvenanceResult | undefined,
   withheld: ReadonlySet<string>,
-): { movements: AccountMovement[]; unknownAmounts: number; unloadedLink: boolean } {
+): {
+  movements: AccountMovement[];
+  unknownAmounts: number;
+  unloadedLink: boolean;
+  /** Outputs deposited into the account, by outpoint, with their value in sats. */
+  depositedOutputs: Map<string, number>;
+} {
   const movements: AccountMovement[] = [];
+  const depositedOutputs = new Map<string, number>();
   const tradeTxids = new Set<string>();
   let unknownAmounts = 0;
   for (const row of account ? rows : []) {
@@ -201,7 +210,7 @@ function chainAndTradeMovements(
       tradeId: row.id,
     });
   }
-  if (!provenance) return { movements, unknownAmounts, unloadedLink: false };
+  if (!provenance) return { movements, unknownAmounts, unloadedLink: false, depositedOutputs };
   // Links through this account: their payments are deposits, their inflows withdrawals.
   const linkedOutputs = new Map<string, { bridgeId: string; provider: BridgeProvider }>();
   const linkedInflows = new Map<string, { bridgeId: string; provider: BridgeProvider }>();
@@ -224,8 +233,10 @@ function chainAndTradeMovements(
         seenOutputs.add(output.outputId);
         via ??= link;
       }
-      if (link || (output.payable && output.recipientIds.includes(counterpartyId)))
+      if (link || (output.payable && output.recipientIds.includes(counterpartyId))) {
         deposited += output.valueSats;
+        depositedOutputs.set(output.outputId, output.valueSats);
+      }
     }
     if (deposited)
       movements.push({
@@ -254,6 +265,7 @@ function chainAndTradeMovements(
     movements,
     unknownAmounts,
     unloadedLink: [...linkedOutputs.keys()].some((id) => !seenOutputs.has(id)),
+    depositedOutputs,
   };
 }
 
@@ -268,16 +280,24 @@ interface LedgerCoverage {
  * closing fee, for instance) is added inside. Every other entry is inside, including a channel
  * open or swap whose transaction is not assigned yet; assigning it turns that entry into the
  * on-chain movement without changing the balance.
+ *
+ * A Lightning account holds only its channels; a node's on-chain wallet is a Bitcoin wallet of
+ * its own. Coins deposited straight into the account are already in it, though: a channel open
+ * whose funding transaction spends them moves coins within the account and adds nothing but its
+ * mining fee.
  */
 function ledgerMovements(
+  workspace: BoxWorkspace,
   entries: readonly LightningEntry[],
   chain: readonly AccountMovement[],
+  depositedOutputs: ReadonlyMap<string, number>,
 ): { movements: AccountMovement[]; coverage?: LedgerCoverage } {
   const steps = lightningSteps(entries);
   if (!steps.length) return { movements: [] };
   const crossed = new Map<string, number>();
   for (const entry of chain)
     if (entry.txid) crossed.set(entry.txid, (crossed.get(entry.txid) ?? 0) + entry.sats);
+  const internal = internalChannelOpens(workspace, steps, depositedOutputs, crossed);
   const inside = (
     id: string,
     time: number,
@@ -300,6 +320,16 @@ function ledgerMovements(
     { time: number; sats: number; feeSats: number; entryIds: string[]; kind: LightningEntryKind }
   >();
   for (const { entry, time, sats, feeSats } of steps) {
+    if (entry.kind === 'channel-open' && entry.txid && internal.has(entry.txid)) {
+      const fee = internal.get(entry.txid)!;
+      // Several entries for one funding transaction book its fee once.
+      internal.set(entry.txid, 0);
+      if (fee)
+        movements.push(
+          inside(`lightning:${entry.id}`, time, -fee, fee, [entry.id], 'channel-open'),
+        );
+      continue;
+    }
     if (entry.txid && crossed.has(entry.txid)) {
       const group = matched.get(entry.txid);
       if (group) {
@@ -322,6 +352,56 @@ function ledgerMovements(
       );
   }
   return { movements, coverage: { from: steps[0].time, until: steps.at(-1)!.time } };
+}
+
+/**
+ * Channel opens, by funding txid, whose funding transaction is not an on-chain movement of the
+ * account but spends coins already in it: deposited outputs, or outputs of another such funding
+ * transaction (its change stays in the account too). The value is the mining fee in sats when
+ * every input is such a coin, otherwise 0.
+ */
+function internalChannelOpens(
+  workspace: BoxWorkspace,
+  steps: readonly { entry: LightningEntry }[],
+  depositedOutputs: ReadonlyMap<string, number>,
+  crossed: ReadonlyMap<string, number>,
+): Map<string, number> {
+  const coins = new Map(depositedOutputs);
+  const internal = new Map<string, number>();
+  const candidates = new Set(
+    steps
+      .filter(
+        ({ entry }) => entry.kind === 'channel-open' && entry.txid && !crossed.has(entry.txid),
+      )
+      .map(({ entry }) => entry.txid!),
+  );
+  let found = true;
+  while (found) {
+    found = false;
+    for (const txid of candidates) {
+      const transaction = workspace.chainData.transactions[txid];
+      if (!transaction) continue;
+      const inputs = transaction.vin.map((input) =>
+        input.txid === undefined || input.vout === undefined
+          ? undefined
+          : coins.get(outpointReference(input.txid, input.vout)),
+      );
+      if (!inputs.some((value) => value !== undefined)) continue;
+      candidates.delete(txid);
+      found = true;
+      let outputs = 0;
+      for (const output of transaction.vout) {
+        const value = Number.isFinite(output.value) ? sats(output.value) : 0;
+        outputs += value;
+        coins.set(outpointReference(txid, output.n), value);
+      }
+      const fee = inputs.every((value) => value !== undefined)
+        ? inputs.reduce((sum, value) => sum + value!, 0) - outputs
+        : 0;
+      internal.set(txid, Math.max(0, fee));
+    }
+  }
+  return internal;
 }
 
 /**
@@ -460,7 +540,7 @@ function blackBox(
   );
   const ledger = lightningLedger(workspace, counterpartyId);
   const lightning = ledger
-    ? ledgerMovements(ledger.entries, raw.movements)
+    ? ledgerMovements(workspace, ledger.entries, raw.movements, raw.depositedOutputs)
     : { movements: [], coverage: undefined };
   const reconciled = reconcile(
     [...raw.movements, ...lightning.movements],
