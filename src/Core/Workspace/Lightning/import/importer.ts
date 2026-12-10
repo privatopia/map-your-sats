@@ -21,7 +21,7 @@ export interface LightningImportProblem {
 }
 
 /** Result of reading one file. */
-export interface LightningImportResult {
+export interface LightningParseResult {
   /** Importer ID, also saved as each entry's `source`. */
   source: string;
   entries: LightningEntry[];
@@ -46,7 +46,7 @@ export interface LightningImporter {
   /** Human name, such as "Phoenix (CSV export)". */
   label: string;
   detect(text: string): boolean;
-  parse(text: string, options?: LightningImportOptions): LightningImportResult;
+  parse(text: string, options?: LightningImportOptions): LightningParseResult;
 }
 
 /** Upper bound on the text an importer reads. `lncli` output with payment attempts is verbose. */
@@ -102,7 +102,7 @@ export class LightningImportCollector {
     }
   }
 
-  result(): LightningImportResult {
+  result(): LightningParseResult {
     return {
       source: this.source,
       entries: this.entries,

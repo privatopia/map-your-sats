@@ -22,6 +22,26 @@ the file layouts and what their fields mean.
   that cannot be right are reported. LND channel lists carry no dates: entries take the block
   time of their funding or closing transaction from the caller, or are reported.
 
+## Amounts per format
+
+Every entry obeys one rule: the account balance changes by `msat - feeMsat`. `feeMsat` is never
+negative. How on-chain amounts relate to `msat`:
+
+| Format  | Entry                                                        | `msat`                                                                                                                         | `feeMsat`                                                        |
+| ------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| Phoenix | payment, swap-out, channel-close                             | Net: what reached the payee or the on-chain output, `amount_msat` plus the fees (a negative number)                            | Mining fee plus service fee; together with `msat` the full debit |
+| Phoenix | receipt, swap-in                                             | Gross: what arrived plus the fees (for a swap-in, the on-chain deposit if the fees are complete)                               | Mining fee plus service fee deducted on arrival                  |
+| Phoenix | fee (fee bump, liquidity purchase)                           | 0                                                                                                                              | The whole debit                                                  |
+| LND     | channel-open                                                 | The channel capacity, the funding output. The funding transaction's fee is paid by the on-chain wallet and is not in the entry | 0                                                                |
+| LND     | channel-close                                                | Net: settled plus time-locked balance paid back on chain. The closing fee and anchors are not in the output and not booked     | 0                                                                |
+| LND     | payment, receipt (including amounts pushed at opening)       | The amount paid or received, routing fee excluded                                                                              | Routing fee of a payment                                         |
+| CLN     | swap-in, swap-out (deposit into or withdrawal from the node) | The on-chain output amount                                                                                                     | 0; the transaction's fee is a separate `fee` entry with its txid |
+| CLN     | payment, receipt                                             | The amount paid or received, parts of one payment merged                                                                       | Routing fee of a payment                                         |
+| CLN     | fee (on-chain fee, anchor, rebalance fee)                    | 0                                                                                                                              | The fee                                                          |
+
+The bookkeeper income statement has no channel-open or channel-close entries: moves between the
+node's wallet and its channels stay inside the node.
+
 ## Coverage and gaps
 
 | Importer      | Layout                                                                 | Notes                                                                                                             |
