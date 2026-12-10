@@ -24,7 +24,7 @@ import {
  * only to transactions and outputs on the chains it names. Inside a chain, pools order by
  * block height as before. Across chains a deposit counts for a withdrawal only when the order
  * is known: both block times are known and the deposit's is not later, or the deposit is
- * confirmed and the withdrawal is not. When the order cannot be told (a missing block time,
+ * confirmed with a known block time and the withdrawal is not confirmed. When the order cannot be told (a missing block time,
  * or both unconfirmed) the deposit is not inherited and the withdrawal is incomplete. A
  * deposit that spends the withdrawal's own value (through spends and links) is left out, as
  * inside a chain.
@@ -220,8 +220,8 @@ export function planBridges(input: {
     return found;
   };
   // Deposits on the other chain a withdrawal inherits: those known to come first by block
-  // time (not later), or confirmed ones for an unconfirmed withdrawal. Unconfirmed deposits are
-  // later than a confirmed withdrawal. Any other pair cannot be ordered: the deposit is not
+  // time (not later), or confirmed ones of known block time for an unconfirmed withdrawal.
+  // Unconfirmed deposits are later than a confirmed withdrawal. Any other pair cannot be ordered: the deposit is not
   // inherited, and the withdrawal is incomplete. A deposit that carries the withdrawal's own
   // value on is left out, as inside a chain.
   const crossChainMembers = (party: string, txid: string): CrossChainMembers => {
@@ -232,7 +232,12 @@ export function planBridges(input: {
     const unordered: PoolMember[] = [];
     const rank = ranks.get(txid) ?? Number.MAX_SAFE_INTEGER;
     if (!confirmedRank(rank)) {
-      for (const member of pool) (confirmedRank(member.rank) ? members : unordered).push(member);
+      // A confirmed deposit whose block time is unknown is not known to come first either.
+      for (const member of pool)
+        (confirmedRank(member.rank) && times.get(member.txid) !== undefined
+          ? members
+          : unordered
+        ).push(member);
       return { members, unordered };
     }
     const time = times.get(txid);

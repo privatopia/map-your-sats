@@ -714,6 +714,21 @@ describe('own-account pools across the chains', () => {
     expect(pending.outputs.get(out(id(9)))!.status).toBe('kyc');
   });
 
+  it('does not let an unconfirmed withdrawal inherit a confirmed deposit of unknown time', () => {
+    const result = poolScenario(
+      { status: { kind: 'confirmed', blockHeight: LIQUID_HEIGHT + 2070 } },
+      { status: { kind: 'mempool' } },
+    );
+    expect(result.bridges.get(id(9))).toMatchObject({
+      fundingTransactionIds: [],
+      incomplete: true,
+    });
+    const coin = result.outputs.get(out(id(9)))!;
+    expect(coin.incomplete).toBe(true);
+    expect(coin.sourceIds).toContain(MISSING_SOURCE_ID);
+    expect(names(result, coin.sourceIds)).not.toContain('Coinbase');
+  });
+
   it('counts a deposit of the same block time, unless it carries the withdrawal on', () => {
     const SAME = 2400; // Liquid minutes; Bitcoin height 240 has the same block time.
     // D2 deposits B3's change (Coinbase) into Kraken at that time.
