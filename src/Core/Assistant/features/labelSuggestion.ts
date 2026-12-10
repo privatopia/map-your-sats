@@ -5,7 +5,7 @@ import type {
   LabelSuggestionContext,
 } from '../contextPacket';
 import type { LabelSuggestion } from '../suggestions';
-import { isGroundedText, sentPlaceholders } from './answer';
+import { isGroundedText, isNewCounterpartyName, sentPlaceholders } from './answer';
 import type { AssistantFeaturePrompt } from './prompt';
 
 /**
@@ -68,8 +68,9 @@ const sameName = (a: string, b: string) =>
 /**
  * Keeps the suggestions that fit the packet: the subject is the asked transaction or one of its
  * sent outputs, an existing counterparty was sent, the suggestion answers the question asked,
- * and its text links nothing and names only placeholders that were sent. A new name equal to
- * an existing counterparty's becomes a reference to it.
+ * its text is safe (no link, domain, address, transaction ID, secret or instruction) and names
+ * only placeholders that were sent, and a new counterparty name is short and plain. A new name
+ * equal to an existing counterparty's becomes a reference to it.
  */
 export function checkLabelSuggestions(
   suggestions: readonly LabelSuggestion[],
@@ -84,6 +85,9 @@ export function checkLabelSuggestions(
     context.counterparties.map((counterparty) => [counterparty.ref, counterparty]),
   );
   const sent = sentPlaceholders(packet);
+  const knownNames = context.counterparties.flatMap((counterparty) =>
+    counterparty.name ? [counterparty.name] : [],
+  );
   const kept: LabelSuggestion[] = [];
   for (const suggestion of suggestions) {
     if (!subjects.has(suggestion.subject)) continue;
@@ -99,9 +103,10 @@ export function checkLabelSuggestions(
     if (CLASS_QUESTIONS.has(context.question)) {
       if (!suggestion.provenanceClass) continue;
     } else if (!counterparty && !suggestion.rampKind) continue;
+    if (counterparty && 'name' in counterparty && !isNewCounterpartyName(counterparty.name))
+      continue;
     const texts = [suggestion.reasoning, suggestion.confirmWith];
-    if (counterparty && 'name' in counterparty) texts.push(counterparty.name);
-    if (!texts.every((text) => isGroundedText(text, sent))) continue;
+    if (!texts.every((text) => isGroundedText(text, sent, knownNames))) continue;
     kept.push(counterparty ? { ...suggestion, counterparty } : suggestion);
   }
   return kept;

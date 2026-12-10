@@ -7,7 +7,7 @@ import {
 } from '../../Workspace/Trades/tradeExports';
 import type { AssistantContextPacket, AssistantExportFormat } from '../contextPacket';
 import type { ExportHelpSuggestion } from '../suggestions';
-import { hasLink } from './answer';
+import { isSafeModelText } from './answer';
 import type { AssistantFeaturePrompt } from './prompt';
 
 /**
@@ -141,9 +141,9 @@ export const ASSISTANT_EXPORT_FORMATS: readonly AssistantExportFormat[] = [
 
 const EXAMPLE: ExportHelpSuggestion = {
   format: 'kassiber',
-  reasoning: 'Kassiber reads this file directly with its generic transaction import.',
-  contents: ['One row per dated trade with a bitcoin amount.', 'Fees in BTC.'],
-  caveats: ['Fiat deposits and withdrawals are not in the file.'],
+  reasoning:
+    'Kassiber reads this file directly with its generic transaction import; fiat deposits and withdrawals are not in it.',
+  contents: [],
 };
 
 export function exportHelpPrompt(
@@ -153,7 +153,7 @@ export function exportHelpPrompt(
     task: "You explain which of the app's exports fits what the user wants to do, and what the file will contain. You know the formats only from context.formats.",
     rules: [
       `"format" is the "id" of one entry in context.formats: ${packet.context.formats.map((format) => format.id).join(', ')}.`,
-      '"contents" says what the file will contain, taken from that format\'s description. "caveats" names limits that matter for the purpose, such as data the file leaves out or that it is not encrypted.',
+      '"reasoning" says why the format fits the purpose and names limits that matter for it, such as data the file leaves out or that it is not encrypted. Leave "contents" empty: the app shows what the file contains from its own description.',
       'If no format fits, say so in an empty answer rather than recommending one.',
       'Order the items from best fit to weakest; each recommends a different format.',
     ],
@@ -164,8 +164,13 @@ export function exportHelpPrompt(
   };
 }
 
+const CATALOGUE = new Map(ASSISTANT_EXPORT_FORMATS.map((format) => [format.id, format]));
+
 /**
- * Keeps recommendations of a format that was sent, one per format, whose text links nothing.
+ * Keeps recommendations of a format that was sent and that the app describes, one per format,
+ * whose reasoning is safe text. Only the format and the reasoning come from the model: what the
+ * file contains is a claim about privacy, so `contents` is taken from the app's own catalogue
+ * (`ASSISTANT_EXPORT_FORMATS`) and the model's `contents` and `caveats` are dropped.
  */
 export function checkExportHelpSuggestions(
   suggestions: readonly ExportHelpSuggestion[],
@@ -173,11 +178,13 @@ export function checkExportHelpSuggestions(
 ): ExportHelpSuggestion[] {
   const formats = new Set(packet.context.formats.map((format) => format.id));
   const seen = new Set<string>();
-  return suggestions.filter((suggestion) => {
-    if (!formats.has(suggestion.format) || seen.has(suggestion.format)) return false;
-    seen.add(suggestion.format);
-    return [suggestion.reasoning, ...suggestion.contents, ...(suggestion.caveats ?? [])].every(
-      (text) => !hasLink(text),
-    );
-  });
+  const kept: ExportHelpSuggestion[] = [];
+  for (const { format, reasoning } of suggestions) {
+    const entry = CATALOGUE.get(format);
+    if (!entry || !formats.has(format) || seen.has(format)) continue;
+    seen.add(format);
+    if (!isSafeModelText(reasoning, { allowPassword: true })) continue;
+    kept.push({ format, reasoning, contents: [...entry.contents] });
+  }
+  return kept;
 }

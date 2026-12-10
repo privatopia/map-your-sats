@@ -57,8 +57,8 @@ export function unknownSourcePrompt(
 
 /**
  * Keeps an explanation that fits the packet: its subject is the transaction asked about, every
- * point names a finding the app sent (or `other`), and its text links nothing and names only
- * placeholders that were sent.
+ * point names a finding the app sent (or `other`), and its text is safe (no link, domain,
+ * address, transaction ID, secret or instruction) and names only placeholders that were sent.
  */
 export function checkUnknownSourceExplanations(
   explanations: readonly UnknownSourceExplanation[],
@@ -67,6 +67,9 @@ export function checkUnknownSourceExplanations(
   const { context } = packet;
   const findings = new Set<string>(context.findings.map((finding) => finding.kind));
   const sent = sentPlaceholders(packet);
+  const knownNames = context.counterparties.flatMap((counterparty) =>
+    counterparty.name ? [counterparty.name] : [],
+  );
   return explanations.filter(
     (explanation) =>
       explanation.subject === context.transaction.ref &&
@@ -77,6 +80,6 @@ export function checkUnknownSourceExplanations(
         explanation.summary,
         explanation.nextQuestion,
         ...explanation.points.map((point) => point.text),
-      ].every((text) => isGroundedText(text, sent)),
+      ].every((text) => isGroundedText(text, sent, knownNames)),
   );
 }

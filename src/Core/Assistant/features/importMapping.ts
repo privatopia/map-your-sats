@@ -10,7 +10,7 @@ import {
 } from '../../Workspace/Trades/import/mapped';
 import type { AssistantContextPacket } from '../contextPacket';
 import type { ImportMappingSuggestion } from '../suggestions';
-import { hasLink } from './answer';
+import { isSafeModelText } from './answer';
 import type { AssistantFeaturePrompt } from './prompt';
 
 /**
@@ -73,8 +73,8 @@ export function importMappingPrompt(
 
 /**
  * Keeps a mapping suggestion that fits the packet and only fills gaps. Every header must be a
- * sent column and every type value a sent value, each at most once; otherwise the suggestion
- * is discarded. Entries for fields or columns the app already mapped are dropped. A suggestion
+ * sent column and every type value a sent value, each at most once, and the reasoning must be
+ * safe text (`isSafeModelText`); otherwise the suggestion is discarded. Entries for fields or columns the app already mapped are dropped. A suggestion
  * left with nothing to add is discarded.
  */
 export function checkImportMappingSuggestions(
@@ -88,7 +88,7 @@ export function checkImportMappingSuggestions(
   const values = new Set((context.kindValues ?? []).map(valueKey));
   const kept: ImportMappingSuggestion[] = [];
   for (const suggestion of suggestions) {
-    if (hasLink(suggestion.reasoning)) continue;
+    if (!isSafeModelText(suggestion.reasoning)) continue;
     const suggestedHeaders = suggestion.columns.map((column) => column.header);
     if (
       suggestedHeaders.some((header) => !headers.has(header)) ||
