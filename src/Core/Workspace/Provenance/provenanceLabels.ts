@@ -90,6 +90,8 @@ export interface InheritedLabelExport {
 /**
  * Inherited provenance as BIP329 output labels, for coin control in another wallet. Current
  * coins come first so they survive the record limit. Workspace labels are never changed.
+ * BIP329 labels Bitcoin references only, so Liquid outputs are left out: a Liquid
+ * `txid:vout` would name nothing in a Bitcoin wallet and would only disclose Liquid activity.
  */
 export function exportInheritedLabels(
   result: Pick<ProvenanceResult, 'outputs' | 'coins' | 'sources'>,
@@ -99,12 +101,12 @@ export function exportInheritedLabels(
   const seen = new Set<string>();
   for (const coin of result.coins) {
     const output = result.outputs.get(coin.outputId);
-    if (!output) continue;
+    if (!output || output.chain === 'liquid') continue;
     ordered.push(output);
     seen.add(output.outputId);
   }
   for (const output of result.outputs.values())
-    if (!seen.has(output.outputId)) ordered.push(output);
+    if (!seen.has(output.outputId) && output.chain !== 'liquid') ordered.push(output);
   const lines = ordered.slice(0, limit).map((output) =>
     JSON.stringify({
       type: 'output',
