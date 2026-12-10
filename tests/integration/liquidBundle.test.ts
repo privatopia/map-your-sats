@@ -20,7 +20,7 @@ function lazyEntry(): Plugin {
     resolveId: (source) => (source === ENTRY ? ENTRY : undefined),
     load: (id) =>
       id === ENTRY
-        ? `export const loadLiquid = () => import(${JSON.stringify(IMPLEMENTATION)}).then((m) => m.loadLiquidPrimitives());`
+        ? `globalThis.loadLiquid = () => import(${JSON.stringify(IMPLEMENTATION)}).then((m) => m.loadLiquidPrimitives());`
         : undefined,
   };
 }
