@@ -238,9 +238,9 @@ ELECTRUM_TLS=false
 ```
 
 To use the indexer alone, set `MAPYOURSATS_CHAIN_SOURCE=electrum` and leave out
-every `ELEMENTS_RPC_` setting. Lookups that need the node then answer 503;
-script hash histories, unspent outputs, raw transactions, block headers and the
-chain tip still work.
+every `ELEMENTS_RPC_` setting. Lookups that need the node then answer 503 with
+the code `elements_rpc_not_configured`; script hash histories, unspent outputs,
+raw transactions, block headers and the chain tip still work.
 
 The optional limits are the same as in a Bitcoin file, under these names:
 `UPSTREAM_CONNECT_TIMEOUT_MS`, `UPSTREAM_REQUEST_TIMEOUT_MS`,
@@ -271,10 +271,35 @@ only after unblinding. Write methods, wallet methods and Electrum subscriptions
 are refused. Nothing is cached and no credential is stored beyond the running
 process.
 
-`GET /api/networks` lists configured Liquid networks under `liquidNetworks`,
-each with the Bitcoin network it is paired with; `networks` keeps listing
-Bitcoin networks only. `GET /api/status?network=liquid` checks one Liquid
-pair.
+`GET /api/networks` lists configured Liquid networks under `liquidNetworks`;
+`networks` keeps listing Bitcoin networks only. The field is absent when no
+Liquid file is configured. Each entry names the Liquid network, the Bitcoin
+network it is paired with, and whether it is served by the indexer alone:
+
+```json
+{
+  "networks": ["mainnet", "testnet4"],
+  "liquidNetworks": [
+    { "network": "liquid", "bitcoinNetwork": "mainnet", "indexerOnly": false },
+    { "network": "liquidtestnet", "bitcoinNetwork": "testnet4", "indexerOnly": true }
+  ]
+}
+```
+
+On a network with `"indexerOnly": true`, every `/api/rpc` call with
+`"target": "core"` is refused without contacting any upstream:
+
+```json
+{
+  "error": "Elements RPC is not configured for this Liquid network",
+  "code": "elements_rpc_not_configured"
+}
+```
+
+with HTTP status 503. This refusal follows from the configuration and does not
+change until the file does. A configured node that is unreachable or on the
+wrong chain fails with other errors, never with this code.
+`GET /api/status?network=liquid` checks one Liquid pair.
 
 **Sizes.** A confidential transaction carries range and surjection proofs, so
 it is larger than a Bitcoin transaction with the same inputs and outputs. The

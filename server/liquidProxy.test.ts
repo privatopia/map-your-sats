@@ -166,21 +166,30 @@ const isIdentifier = (value: unknown) =>
   (typeof value === 'string' && /^[0-9a-f]{64}$/.test(value));
 
 describe('Liquid backend pair', () => {
-  it('lists configured Liquid networks apart from Bitcoin networks, with their pairing', async () => {
+  it('lists configured Liquid networks apart from Bitcoin networks, with their pairing and mode', async () => {
     const upstream = await electrs(LIQUID_GENESIS.liquid);
     const f = await proxy('liquid', { electrumPort: upstream.port });
     expect(await (await fetch(`${f.base}/api/networks`)).json()).toEqual({
       networks: ['mainnet'],
-      liquidNetworks: [{ network: 'liquid', bitcoinNetwork: 'mainnet' }],
+      liquidNetworks: [{ network: 'liquid', bitcoinNetwork: 'mainnet', indexerOnly: true }],
     });
     const testnet = await electrs(LIQUID_GENESIS.liquidtestnet);
     const t = await proxy('liquidtestnet', { electrumPort: testnet.port });
     expect(await (await fetch(`${t.base}/api/networks`)).json()).toEqual({
       networks: ['testnet4'],
-      liquidNetworks: [{ network: 'liquidtestnet', bitcoinNetwork: 'testnet4' }],
+      liquidNetworks: [{ network: 'liquidtestnet', bitcoinNetwork: 'testnet4', indexerOnly: true }],
+    });
+    const node = await elementsd('liquid');
+    const withNode = await electrs(LIQUID_GENESIS.liquid);
+    const n = await proxy('liquid', { elementsPort: node.port, electrumPort: withNode.port });
+    expect(await (await fetch(`${n.base}/api/networks`)).json()).toEqual({
+      networks: ['mainnet'],
+      liquidNetworks: [{ network: 'liquid', bitcoinNetwork: 'mainnet', indexerOnly: false }],
     });
     // Discovery is configuration only.
     expect(upstream.calls).toHaveLength(0);
+    expect(node.calls).toHaveLength(0);
+    expect(withNode.calls).toHaveLength(0);
     expect((await fetch(`${f.base}/api/prices?network=liquid&currency=EUR`)).status).toBe(404);
   });
 
@@ -274,10 +283,13 @@ describe('Liquid backend pair', () => {
     expect(
       (await f.rpc('electrum', 'blockchain.scripthash.get_history', [scriptHash])).status,
     ).toBe(200);
+    const before = indexer.calls.length;
     const core = await f.rpc('core', 'getrawtransaction', [txid, true]);
     expect(core.status).toBe(503);
+    expect(indexer.calls).toHaveLength(before);
     expect(await core.json()).toEqual({
       error: 'Elements RPC is not configured for this Liquid network',
+      code: 'elements_rpc_not_configured',
     });
   });
 
