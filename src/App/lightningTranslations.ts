@@ -60,6 +60,10 @@ export const lightningTranslations: Record<string, string> = {
   'Channel point not recognised': 'Channel Point nicht erkannt',
   'Closing transaction not recognised': 'Schließungstransaktion nicht erkannt',
   'Date not recognised': 'Datum nicht erkannt',
+  'Earlier invoices may be missing: export again with lncli listinvoices --max_invoices set above the number of invoices':
+    'Frühere Rechnungen fehlen möglicherweise: Exportiere erneut mit lncli listinvoices und einem --max_invoices über der Zahl der Rechnungen',
+  'Earlier payments may be missing: export again with lncli listpayments without --max_payments or with a value above the number of payments':
+    'Frühere Zahlungen fehlen möglicherweise: Exportiere erneut mit lncli listpayments ohne --max_payments oder mit einem Wert über der Zahl der Zahlungen',
   'Date not recognised or without time zone': 'Datum nicht erkannt oder ohne Zeitzone',
   'Fee not recognised': 'Gebühr nicht erkannt',
   'Invoice not paid': 'Rechnung nicht bezahlt',
@@ -74,6 +78,8 @@ export const lightningTranslations: Record<string, string> = {
   'Not bitcoin on mainnet or testnet': 'Kein Bitcoin auf Mainnet oder Testnet',
   'Not the output of lncli listpayments, listinvoices, listchannels or closedchannels':
     'Keine Ausgabe von lncli listpayments, listinvoices, listchannels oder closedchannels',
+  "This layout does not say whether the row is the node's wallet or a channel; export the harmony layout":
+    'Dieses Layout sagt nicht, ob die Zeile zur Wallet des Knotens oder zu einem Kanal gehört; exportiere das harmony-Layout',
   'Opened by the other side without funds of this node':
     'Von der Gegenseite ohne Mittel dieses Knotens eröffnet',
   'Payment did not succeed': 'Zahlung nicht erfolgreich',
@@ -85,6 +91,8 @@ export const lightningTranslations: Record<string, string> = {
   'Row not recognised': 'Zeile nicht erkannt',
   'The amount must equal the fees for this payment type':
     'Bei dieser Zahlungsart muss der Betrag den Gebühren entsprechen',
+  "The node's on-chain wallet: add it as a Bitcoin wallet, not to the Lightning ledger":
+    'Die On-Chain-Wallet des Knotens: Füge sie als Bitcoin-Wallet hinzu, nicht zum Lightning-Verlauf',
   'The channel was never opened or was abandoned':
     'Der Kanal wurde nie eröffnet oder wurde aufgegeben',
   'The fees exceed the amount that left the wallet':
