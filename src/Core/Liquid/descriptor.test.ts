@@ -136,6 +136,88 @@ describe('CT descriptor text with an ELIP-150 view key', () => {
     expect(rejection(wallet(master.privateExtendedKey!, ''))).toBe('private-key');
   });
 
+  /** The same key without its BIP32 metadata, as some wallets export it: depth 0, index 0, no
+   * parent fingerprint. */
+  const stripped = (node: HDKey) =>
+    new HDKey(
+      node.privateKey
+        ? { privateKey: node.privateKey, chainCode: node.chainCode! }
+        : { publicKey: node.publicKey!, chainCode: node.chainCode! },
+    );
+  const bare = (key: string) => `ct(${key},elwpkh(${ACCOUNT}/<0;1>/*))`;
+  const strippedAccount = stripped(account).publicExtendedKey;
+  const strippedWallet = (key: string) => `ct(${key},elwpkh(${strippedAccount}/<0;1>/*))`;
+
+  it('refuses an address key below the account key, not only its direct child', () => {
+    // m/84'/1776'/0'/0/5 holds the spending key of receive address 5.
+    const receive5 = account.derive('m/0/5');
+    expect(receive5.depth).toBe(account.depth + 2);
+    expect(rejection(wallet(receive5.privateExtendedKey))).toBe('private-key');
+    expect(rejection(bare(receive5.privateExtendedKey))).toBe('private-key');
+    // The change branch key and a change address key.
+    expect(rejection(wallet(account.deriveChild(1).privateExtendedKey))).toBe('private-key');
+    expect(rejection(wallet(account.derive('m/1/3').privateExtendedKey))).toBe('private-key');
+    // An address beyond the searched range, found through the index the key carries.
+    expect(rejection(wallet(account.derive('m/0/250').privateExtendedKey))).toBe('private-key');
+    // Address keys without metadata, under an account key without metadata.
+    expect(rejection(bare(stripped(receive5).privateExtendedKey))).toBe('private-key');
+    expect(rejection(strippedWallet(stripped(receive5).privateExtendedKey))).toBe('private-key');
+  });
+
+  it('refuses an ancestor of the account key without an origin', () => {
+    // m/84' and m/84'/1776' derive the account key through the standard steps.
+    expect(rejection(bare(master.derive("m/84'").privateExtendedKey))).toBe('private-key');
+    expect(rejection(bare(master.derive("m/84'/1776'").privateExtendedKey))).toBe('private-key');
+    expect(rejection(bare(master.privateExtendedKey))).toBe('private-key');
+    // The same keys with their metadata removed.
+    for (const path of ['m', "m/84'", "m/84'/1776'"])
+      expect(rejection(bare(stripped(master.derive(path)).privateExtendedKey))).toBe('private-key');
+    // The parent of an account beyond the searched range, by the account key's own index.
+    const account42 = master.derive("m/84'/1776'/42'");
+    expect(
+      rejection(
+        `ct(${master.derive("m/84'/1776'").privateExtendedKey},elwpkh(${account42.publicExtendedKey}/<0;1>/*))`,
+      ),
+    ).toBe('private-key');
+  });
+
+  it('refuses the master key under an account key without metadata', () => {
+    expect(stripped(account).depth).toBe(0);
+    expect(rejection(strippedWallet(master.privateExtendedKey))).toBe('private-key');
+    expect(rejection(strippedWallet(`${master.privateExtendedKey}/<0;1>/*`))).toBe('private-key');
+    expect(rejection(strippedWallet(stripped(master).privateExtendedKey))).toBe('private-key');
+    // Another standard account, purpose and coin type.
+    const legacy = stripped(master.derive("m/44'/0'/3'")).publicExtendedKey;
+    expect(rejection(`ct(${master.privateExtendedKey},elwpkh(${legacy}/<0;1>/*))`)).toBe(
+      'private-key',
+    );
+    expect(
+      rejection(`ct(${master.derive("m/44'").privateExtendedKey},elwpkh(${legacy}/<0;1>/*))`),
+    ).toBe('private-key');
+  });
+
+  it('refuses an ancestor along a non-standard origin path, from any of its steps', () => {
+    const custom = master.derive("m/12'/34'/56'");
+    const origin = `[${master.fingerprint.toString(16).padStart(8, '0')}/12h/34h/56h]`;
+    const customWallet = (key: string) =>
+      `ct(${key},elwpkh(${origin}${stripped(custom).publicExtendedKey}/<0;1>/*))`;
+    for (const path of ['m', "m/12'", "m/12'/34'"])
+      expect(rejection(customWallet(stripped(master.derive(path)).privateExtendedKey))).toBe(
+        'private-key',
+      );
+  });
+
+  it('accepts an unrelated view key under an account key without metadata or origin', () => {
+    expect(parseCtDescriptorText(strippedWallet(VIEW), 'liquid').viewKey).toEqual({
+      key: VIEW,
+      ranged: false,
+    });
+    expect(parseCtDescriptorText(bare(`${VIEW}/<0;1>/*`), 'liquid').viewKey).toEqual({
+      key: VIEW,
+      ranged: true,
+    });
+  });
+
   it('refuses a view key of another form or network', () => {
     expect(rejection(wallet(`${VIEW}/0/*`))).toBe('unsupported-blinding-key');
     expect(rejection(wallet(`[2cbe2a6d]${VIEW}`))).toBe('unsupported-blinding-key');

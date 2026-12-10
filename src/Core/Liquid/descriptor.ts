@@ -8,8 +8,8 @@ import { bitcoinNetworkForLiquid, type LiquidNetwork } from './network';
  * master blinding key or, as ELIP-150 permits, an extended private view key.
  *
  * The blinding key is a secret. It lets anyone who holds it see the wallet's amounts and
- * assets, never spend: a view key that is, or is directly related to, the account key is
- * refused. It lives in memory and in the encrypted workspace only: never in a request, a log
+ * assets, never spend: a view key found to derive the account key, or to be derived from it,
+ * is refused. It lives in memory and in the encrypted workspace only: never in a request, a log
  * line, an error message or a plain export.
  */
 export const LIQUID_SCRIPT_TYPES = ['elwpkh', 'elsh-wpkh'] as const;
@@ -87,10 +87,25 @@ export const BIP32_VERSIONS: Record<LiquidNetwork, { private: number; public: nu
 const sameBytes = (a?: Uint8Array | null, b?: Uint8Array | null) =>
   !!a && !!b && a.length === b.length && a.every((byte, i) => byte === b[i]);
 
+/** Account indexes and address indexes tried when looking for a spending relation. */
+export const SEARCHED_ACCOUNTS = 10;
+export const SEARCHED_ADDRESSES = 20;
+
+/** Purposes and coin types of single-signature wallets: BIP44, 49, 84 and 86 on Bitcoin,
+ * Bitcoin testnets and Liquid (coin type 1776). */
+const STANDARD_PURPOSES = [44, 49, 84, 86];
+const STANDARD_COINS = [0, 1, 1776];
+const HARDENED = 0x80000000;
+
 /**
- * The view key's BIP32 node, refusing one that could spend: the account key itself, its parent
- * or child, or the origin's master key (by fingerprint), or any key the origin path derives the
- * account key from.
+ * The view key's BIP32 node, refusing one that could spend the wallet. Every check compares
+ * public keys derived from the view key or the account key; the depth, index and parent
+ * fingerprint written into either key only add indexes to try. Refused: the account key
+ * itself; an ancestor that derives the account key along the origin path, read from any of
+ * its steps, or along a standard path m/purpose'/coin'/account' (accounts below
+ * `SEARCHED_ACCOUNTS`, and the account key's own index); a branch key or an address key below
+ * the account (addresses below `SEARCHED_ADDRESSES`, and the view key's own index); and the
+ * master key the origin names. A key from the same seed on any other path is not recognised.
  */
 function viewKeyNode(
   key: string,
@@ -108,53 +123,79 @@ function viewKeyNode(
     throw new LiquidDescriptorError('invalid-key');
   }
   if (!node.privateKey) throw new LiquidDescriptorError('invalid-key');
-  const spends =
+  if (
     sameBytes(node.publicKey, account.publicKey) ||
-    standardAccountParent(node, account) ||
-    node.fingerprint === account.parentFingerprint ||
-    node.parentFingerprint === account.fingerprint ||
-    (origin !== undefined &&
-      node.depth === 0 &&
-      node.fingerprint === parseInt(origin.fingerprint, 16)) ||
-    derivesAccount(node, account, origin);
-  if (spends) throw new LiquidDescriptorError('private-key');
+    (origin !== undefined && node.fingerprint === parseInt(origin.fingerprint, 16)) ||
+    derivesAccount(node, account, origin) ||
+    derivesFromAccount(node, account)
+  )
+    throw new LiquidDescriptorError('private-key');
   return node;
 }
 
-/** Account parents of single-signature wallets: m/purpose'/coin' for BIP44, 49, 84 and 86 on
- * Bitcoin, Bitcoin testnets and Liquid (coin type 1776). */
-const STANDARD_ACCOUNT_PARENTS = [44, 49, 84, 86].flatMap((purpose) =>
-  [0, 1, 1776].map((coin) => `m/${purpose}'/${coin}'`),
-);
+const childOf = (node: HDKey | undefined, index: number): HDKey | undefined => {
+  try {
+    return node?.deriveChild(index);
+  } catch {
+    return undefined;
+  }
+};
 
-/** Whether a master view key is the seed of an account at a standard path, with or without an
- * origin in the descriptor. */
-function standardAccountParent(node: HDKey, account: HDKey): boolean {
-  if (node.depth !== 0 || account.depth !== 3) return false;
-  return STANDARD_ACCOUNT_PARENTS.some((path) => {
-    try {
-      return node.derive(path).fingerprint === account.parentFingerprint;
-    } catch {
-      return false;
-    }
-  });
-}
-
-/** Whether the origin path, from the view key's depth on, derives the account key from it. */
+/** Whether the view key is an ancestor of the account key: along the origin path, read from
+ * any of its steps, or as the master, purpose or coin key of a standard account. */
 function derivesAccount(
   node: HDKey,
   account: HDKey,
   origin: { fingerprint: string; path: string } | undefined,
 ): boolean {
-  if (!origin || node.depth >= account.depth) return false;
-  const steps = origin.path.split('/').filter(Boolean);
-  if (steps.length !== account.depth) return false;
-  try {
-    const path = steps.slice(node.depth).join('/').replace(/[hH]/g, "'");
-    return sameBytes(node.derive(`m/${path}`).publicKey, account.publicKey);
-  } catch {
-    return false;
+  const reaches = (from: HDKey | undefined) => sameBytes(from?.publicKey, account.publicKey);
+  if (origin) {
+    const steps = origin.path
+      .split('/')
+      .filter(Boolean)
+      .map((step) => {
+        const hardened = /['hH]$/.test(step);
+        const index = parseInt(step, 10);
+        return hardened ? index + HARDENED : index;
+      });
+    for (let start = 0; start < steps.length; start++) {
+      let from: HDKey | undefined = node;
+      for (const step of steps.slice(start)) from = childOf(from, step);
+      if (reaches(from)) return true;
+    }
   }
+  // Account indexes: the searched range and the index the account key carries.
+  const indexes = new Set(
+    Array.from({ length: SEARCHED_ACCOUNTS }, (_, index) => index + HARDENED),
+  ).add(account.index);
+  const accounts = (parent: HDKey | undefined) => {
+    if (!parent) return false;
+    for (const index of indexes) if (reaches(childOf(parent, index))) return true;
+    return false;
+  };
+  // The view key as a coin key, a purpose key and a master key.
+  if (accounts(node)) return true;
+  for (const coin of STANDARD_COINS) if (accounts(childOf(node, coin + HARDENED))) return true;
+  for (const purpose of STANDARD_PURPOSES) {
+    const purposeKey = childOf(node, purpose + HARDENED);
+    for (const coin of STANDARD_COINS)
+      if (accounts(childOf(purposeKey, coin + HARDENED))) return true;
+  }
+  return false;
+}
+
+/** Whether the view key is a descendant of the account key: a branch key, or an address key
+ * on the receive or change branch. */
+function derivesFromAccount(node: HDKey, account: HDKey): boolean {
+  const indexes = new Set(Array.from({ length: SEARCHED_ADDRESSES }, (_, index) => index));
+  if (node.index < HARDENED) indexes.add(node.index);
+  const branches = [0, 1].map((branch) => childOf(account, branch));
+  for (const index of indexes) {
+    if (sameBytes(childOf(account, index)?.publicKey, node.publicKey)) return true;
+    for (const branch of branches)
+      if (sameBytes(childOf(branch, index)?.publicKey, node.publicKey)) return true;
+  }
+  return false;
 }
 
 /**
