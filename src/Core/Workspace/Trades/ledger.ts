@@ -139,8 +139,8 @@ export interface TradeLedger {
   rows: LedgerRow[];
   /** Rows that need information, in ledger order: the "Next missing" sequence. */
   missing: LedgerRow[];
-  /** Liquid swaps: suggested sales the user confirms, and reverse swaps shown as a hint.
-   * Absent without Liquid chain data. */
+  /** Liquid swaps: suggested sales and purchases the user confirms, and swaps whose earlier
+   * trade waits to be linked again. Absent without Liquid chain data. */
   liquidSwaps?: LiquidSwapSuggestions;
 }
 
