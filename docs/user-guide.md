@@ -335,6 +335,24 @@ that balance is marked; record another balance or add the missing deposit.
 on a card changes its kind, and the graph button opens its transactions in
 Flow. Every change is one Undo step.
 
+**Lightning history.** A Lightning wallet's card takes its payment history as a
+file: **Import Lightning history** reads a Phoenix CSV export, LND `lncli`
+JSON (`listpayments`, `listinvoices`, `listchannels`, `closedchannels`) or a
+Core Lightning bookkeeper CSV (`bkpr-dumpincomecsv`, harmony or koinly). The
+preview shows the new entries, those already imported and every row it could
+not read, with the reason. LND channel lists have no dates, so their entries
+take the block time of the channel transaction; **Look up dates** fetches
+transactions that are not loaded from your own node by txid. Imported payments
+then appear inside the account: the balance and chart follow the history, a
+recorded balance in its period only checks it and is flagged when it
+differs, and **Lightning history** lists the entries. A channel open, close or
+swap the history names that is not yet a deposit or withdrawal is offered for
+adding, and a payment that arrived in another of your Lightning wallets is
+shown as a transfer between your accounts. Nothing is added without you.
+Payments to others appear as a note beside **Buys & sells**; only recorded
+sales count in the tax calculation. Importing and removing a history are each
+one Undo step.
+
 For a swap or peg whose value sat in one of your accounts between the payment
 and the payout, such as L-BTC in Aqua between a peg-in and a peg-out, choose
 the account under **Through** on the linked inflow. The account then counts

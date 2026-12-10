@@ -94,6 +94,7 @@ import { germanDate } from '../../../../Core/Workspace/Trades/lots';
 import { SaleProfitChart } from './SaleProfitChart';
 import { TradeCharts } from './TradeCharts';
 import { TradeImportAction } from './TradeImportAction';
+import { LightningPaymentHint } from './LightningPaymentHint';
 import { PRICE_SOURCE_NAMES, TradePrices } from './TradePrices';
 import { workspacePriceSeries } from '../../../../Core/Workspace/Trades/prices/priceCache';
 import { TradeEditor, type TradeEditing } from './TradeEditor';
@@ -1034,6 +1035,11 @@ export function TradesWorkbenchView({
           {' ' + t('trades in other currencies are left out of the euro totals.')}
         </p>
       )}
+      <LightningPaymentHint
+        workspace={workspace}
+        active={active}
+        onOpenBlackBoxes={onOpenBlackBoxes}
+      />
       {onPrices && (
         <TradePrices
           key={workspace.id}
