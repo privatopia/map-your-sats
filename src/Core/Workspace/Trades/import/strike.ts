@@ -139,6 +139,22 @@ function targetSaleRoles(rows: readonly CsvRow[], amountColumn: string) {
   return roles;
 }
 
+/** Strike rounds amount, fee and price to cents; a figure this close is the bitcoin's worth. */
+const PRICE_TOLERANCE_CENTS = 2;
+
+/**
+ * The fiat amount before the fee, in cents. A buy's amount is read as paid before its fee and a
+ * sale's as received before its fee, unless the row's own price shows the other reading: a buy
+ * amount less the fee, or a sale amount plus the fee, that is the bitcoin's worth at that price
+ * (and nearer to it than the amount itself) already has the fee in it.
+ */
+function fiatBeforeFee(cash: number, fee: number, buy: boolean, worth: number | undefined) {
+  if (!fee || worth === undefined) return cash;
+  const other = buy ? cash - fee : cash + fee;
+  const gap = (figure: number) => Math.abs(figure - worth);
+  return gap(other) <= PRICE_TOLERANCE_CENTS && gap(other) < gap(cash) ? other : cash;
+}
+
 /** The account currency from an "Amount EUR" style header. */
 function strikeCurrency(headers: string[]): string | undefined {
   for (const header of headers) {
@@ -250,10 +266,18 @@ export const strikeImporter: TradeImporter = {
           return;
         }
         if ((cents < 0 && sats > 0) || (cents > 0 && sats < 0)) {
+          const fee = feeFields(row.get(feeColumn), currency);
+          const feeCents = Math.round((fee.feeAmount ?? 0) * 100);
+          const before = fiatBeforeFee(
+            Math.abs(cents),
+            feeCents,
+            sats > 0,
+            price ? satsTimesPrice(Math.abs(sats), price) : undefined,
+          );
           out.add(row.line, {
             ...base,
             kind: sats > 0 ? 'buy' : 'sell',
-            ...amounts(fiatFields(cents, currency), feeFields(row.get(feeColumn), currency), note),
+            ...amounts(fiatFields(before, currency), fee, note),
           });
           return;
         }

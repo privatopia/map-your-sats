@@ -153,10 +153,9 @@ describe('Kassiber Strike exports', () => {
     expectLine(strikeImporter, 'strike', 'smoke.csv', 3);
   });
 
-  // Difference: `Amount EUR` 49 and `Fee EUR` 1 add up to 0.0005 BTC at the BTC Price of
-  // 100000, so 49 is what Strike credited after the fee. Kassiber's proceeds are 49; the
-  // importer takes 49 as the amount before the fee and its proceeds are 48.
-  it.fails('books the sale of strike:smoke like Kassiber', () => {
+  // `Amount EUR` 49 and `Fee EUR` 1 add up to 0.0005 BTC at the BTC Price of 100000, so 49 is
+  // what Strike credited after the fee.
+  it('books the sale of strike:smoke like Kassiber', () => {
     expectLine(strikeImporter, 'strike', 'smoke.csv', 4);
   });
 
@@ -185,18 +184,13 @@ describe('Kassiber Strike exports', () => {
     expectLine(strikeImporter, 'strike', 'smoke.csv', 7);
   });
 
-  // The Activity export writes dates month first ("8/22/2026 9:39"). Line 5 is the executed
-  // target sale: two rows under one Reference, the BTC on the initiation and the fiat on the
-  // execution. Line 9 is a send whose `Amount BTC` includes its `Fee BTC`.
-  for (const line of [5, 9, 10, 11])
+  // The Activity export writes dates month first ("8/22/2026 9:39"). Line 3 is a sale whose
+  // `Amount EUR` 99 and `Fee EUR` 1 add up to the bitcoin at its price, so 99 is the proceeds
+  // after the fee. Line 5 is the executed target sale: two rows under one Reference, the BTC on
+  // the initiation and the fiat on the execution. Line 9 is a send whose `Amount BTC` includes
+  // its `Fee BTC`.
+  for (const line of [3, 5, 9, 10, 11])
     it(`books line ${line} of the Strike Activity export like Kassiber`, () => {
-      expectLine(strikeImporter, 'strike', 'activity.csv', line);
-    });
-
-  // Difference: line 3 is a sale whose `Amount EUR` 99 and `Fee EUR` 1 add up to the bitcoin
-  // at its price, so 99 is the proceeds after the fee (see the fee reading below).
-  for (const line of [3])
-    it.fails(`books line ${line} of the Strike Activity export like Kassiber`, () => {
       expectLine(strikeImporter, 'strike', 'activity.csv', line);
     });
 
@@ -213,9 +207,8 @@ describe('Kassiber Strike exports', () => {
     expectFeeReading(2);
   });
 
-  // Difference: `Amount EUR` -101 with `Fee EUR` 1 for 0.001 BTC at 100000 already includes
-  // the fee. Kassiber's cost is 101; the importer adds the fee again (102).
-  it.fails('reads a buy whose amount already includes its fee like Kassiber', () => {
+  // `Amount EUR` -101 with `Fee EUR` 1 for 0.001 BTC at 100000 already includes the fee.
+  it('reads a buy whose amount already includes its fee like Kassiber', () => {
     expectFeeReading(3);
   });
 

@@ -159,3 +159,26 @@ describe('Strike target sales', () => {
     expect(result.skipped.map((row) => row.line)).toEqual([2, 3, 4, 5, 6, 7]);
   });
 });
+
+describe('Strike fiat fees', () => {
+  const HEADER =
+    'Reference,Date & Time (UTC),Transaction Type,Amount EUR,Fee EUR,Amount BTC,Fee BTC,BTC Price,Destination,Description,Transaction Hash,Note';
+  const fiat = (row: string) => {
+    const [draft] = strikeImporter.parse([HEADER, row].join('\n')).drafts;
+    return [draft.fiatAmount, draft.feeAmount];
+  };
+
+  it('takes the fee out of an amount the row price shows to include it', () => {
+    // 0.001 BTC at 100000 is worth 100: a buy of 101 paid the fee in it, a sale of 99 had it taken.
+    expect(fiat('a,Mar 08 2026 09:15:00,Purchase,-101,1,0.001,,100000,,,,')).toEqual([100, 1]);
+    expect(fiat('b,Mar 08 2026 09:15:00,Sale,99,1,-0.001,,100000,,,,')).toEqual([100, 1]);
+  });
+
+  it('keeps the fee beside an amount the row price shows to be before it, or cannot place', () => {
+    expect(fiat('a,Mar 08 2026 09:15:00,Purchase,-100,1,0.001,,100000,,,,')).toEqual([100, 1]);
+    expect(fiat('b,Mar 08 2026 09:15:00,Sale,100,1,-0.001,,100000,,,,')).toEqual([100, 1]);
+    // No price, or a price neither reading meets: the amount is before the fee.
+    expect(fiat('c,Mar 08 2026 09:15:00,Purchase,-101,1,0.001,,,,,,')).toEqual([101, 1]);
+    expect(fiat('d,Mar 08 2026 09:15:00,Sale,99,1,-0.001,,90000,,,,')).toEqual([99, 1]);
+  });
+});
