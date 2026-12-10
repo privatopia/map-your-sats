@@ -7,7 +7,9 @@ import { usePossibleOwnWallets } from '../../../../usePossibleOwnWallets';
 import { blackBoxes } from '../../../../../../Core/Workspace/Trades/blackBoxes';
 import { buildTradeLedger } from '../../../../../../Core/Workspace/Trades/ledger';
 import { useColorTheme } from '../../../../../useColorTheme';
-import { useLocale } from '../../../../../i18n';
+import { t, useLocale } from '../../../../../i18n';
+import { formatLiquidAmount } from '../../../../Wallets/liquidFormat';
+import { liquidGraphLane, liquidLanes } from './liquidLanes';
 import { usePrivacyMode, usePrivate } from '../../../../../privacyMode';
 import { ShownSnapshot } from '../../../../shownSnapshot';
 import { createChaingraphFetcher, explorerCacheFor } from './chaingraphFetcher';
@@ -109,6 +111,26 @@ export function useExplorerDataSources(
         : undefined,
     [provenanceWorkspace, provenance],
   );
+  // Liquid wallets, one lane each with their stablecoin balances in its name.
+  const liquid = useMemo(
+    () => (provenanceWorkspace ? liquidLanes(provenanceWorkspace) : []),
+    [provenanceWorkspace],
+  );
+  const liquidNetwork = provenanceWorkspace?.chainData.liquid?.network;
+  const liquidGraphLanes = useMemo(
+    () =>
+      liquidNetwork
+        ? liquid.map((lane) =>
+            liquidGraphLane(lane, liquidNetwork, {
+              kind: t('Liquid wallet'),
+              stable: (amount, ticker, precision) =>
+                mask(`${formatLiquidAmount(amount, precision, locale)} ${ticker}`),
+            }),
+          )
+        : [],
+    // The language and privacy mode change the names.
+    [liquid, liquidNetwork, locale, mask],
+  );
   const styleProvider = useMemo(
     () =>
       provenance
@@ -124,6 +146,7 @@ export function useExplorerDataSources(
             ownWallets,
             possible,
             boxes,
+            liquid: liquidGraphLanes,
             mask,
           })
         : undefined,
@@ -138,6 +161,7 @@ export function useExplorerDataSources(
       ownWallets,
       possible,
       boxes,
+      liquidGraphLanes,
     ],
   );
   // Transactions the explorer has read this session, for adding one to the workspace.
@@ -146,7 +170,7 @@ export function useExplorerDataSources(
     [cache],
   );
   return useMemo(
-    () => ({ fetcher, styleProvider, cachedTransaction, boxes }),
-    [fetcher, styleProvider, cachedTransaction, boxes],
+    () => ({ fetcher, styleProvider, cachedTransaction, boxes, liquid }),
+    [fetcher, styleProvider, cachedTransaction, boxes, liquid],
   );
 }

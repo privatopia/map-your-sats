@@ -1,3 +1,5 @@
+import { liquidSwaps } from '../../../../Core/Workspace/Trades/liquidSwapTrades';
+import { LiquidSwapSales, swapSaleReceipts } from './LiquidSwapSales';
 import { useTranslation, useLocale } from '../../../i18n';
 import { isBtcCredit, isFiatMovement } from '../../../../Core/Workspace/Trades/tradeKinds';
 import {
@@ -280,7 +282,7 @@ export function TradesWorkbenchView({
   const t = useTranslation();
   // Amounts, names and references below are masked while privacy mode is on.
   const { btc, fiat, privateText } = useTradesFormat();
-  const hasWallets = workspace.wallets.definitions.length > 0;
+  const hasWallets = workspace.wallets.definitions.length > 0 || !!workspace.wallets.liquid?.length;
   const series = workspacePriceSeries(workspace, 'EUR');
   const seriesPrice = useMemo(() => seriesPriceAt(series), [series]);
   const priceAt = priceSource ?? seriesPrice;
@@ -401,6 +403,12 @@ export function TradesWorkbenchView({
     [method, workspace, ledger.rows, accounts, provenance, priceAt],
   );
   const lots = method === 'fifo' ? overviewFifo : otherLots;
+  // Liquid swaps the user confirmed as sales, with what each received, for the EUR questions.
+  const swapReceipts = useMemo(
+    () =>
+      workspace.chainData.liquid ? swapSaleReceipts(liquidSwaps(workspace), locale) : undefined,
+    [workspace, locale],
+  );
   const eurQuestions = useMemo(
     () => (fifo ? eurValueQuestions(fifoRows, priceAt) : []),
     [fifo, fifoRows, priceAt],
@@ -738,6 +746,7 @@ export function TradesWorkbenchView({
         selectYear={setTaxYear}
         renderReference={renderReference}
         questions={eurQuestions}
+        swapReceipts={swapReceipts}
         actions={{
           disabled: !active,
           answerEurValues: (answers) => onChange((current) => answerEurValues(current, answers)),
@@ -879,6 +888,16 @@ export function TradesWorkbenchView({
             'Without wallets, trades cannot be linked to transactions yet. Add a wallet in Wallet to link them.',
           )}
         </p>
+      )}
+      {ledger.liquidSwaps && (
+        <LiquidSwapSales
+          swaps={ledger.liquidSwaps}
+          workspace={workspace}
+          active={active}
+          priceAt={priceAt}
+          onChange={onChange}
+          onNotice={onNotice}
+        />
       )}
       <dl className="trade-kpis" aria-label={t('Totals')}>
         <Kpi

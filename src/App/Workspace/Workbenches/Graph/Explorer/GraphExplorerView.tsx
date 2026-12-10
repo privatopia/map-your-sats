@@ -32,6 +32,8 @@ import { usePossibleOwnWallets } from '../../../usePossibleOwnWallets';
 import { adjacentUnknown, flowUnknowns } from './flowUnknowns';
 import { FlowOwnWalletSuggestion } from './FlowOwnWalletSuggestion';
 import { FlowBoxPanel } from './FlowBoxPanel';
+import { FlowLiquidPanel } from './FlowLiquidPanel';
+import { liquidLaneId } from './adapter/liquidLanes';
 import { AttentionMark } from '../../../../Controls/Display/AttentionMark';
 import { usePrivate } from '../../../../privacyMode';
 import './explorer-view.css';
@@ -117,10 +119,13 @@ export default function GraphExplorerView({
     right: { collapsed: rightCollapsed },
     toggleSidePanels,
   } = workspace.graph.panels;
-  const { fetcher, styleProvider, cachedTransaction, boxes } = useExplorerDataSources(workspace);
-  // The black box lane whose details are open beside Flow
+  const { fetcher, styleProvider, cachedTransaction, boxes, liquid } =
+    useExplorerDataSources(workspace);
+  // The black box or Liquid wallet lane whose details are open beside Flow
   const [boxLane, setBoxLane] = useState<string>();
   const openBox = boxes?.find((box) => `box:${box.counterpartyId}` === boxLane);
+  const openLiquid = liquid?.find((lane) => liquidLaneId(lane.walletId) === boxLane);
+  const liquidNetwork = activeWorkspace?.chainData.liquid?.network;
   const { openSection } = workspace.provenance.actions;
   const network = explorerNetwork(activeWorkspace?.network);
   const transactions = activeWorkspace?.chainData.transactions;
@@ -179,7 +184,8 @@ export default function GraphExplorerView({
     : undefined;
   // What still needs information: the "?" markers, the counter and Next unknown.
   const asking =
-    (shownWorkbench ?? 'graph') === 'graph' && !!activeWorkspace?.wallets.definitions.length;
+    (shownWorkbench ?? 'graph') === 'graph' &&
+    (!!activeWorkspace?.wallets.definitions.length || !!activeWorkspace?.wallets.liquid?.length);
   const provenance = useWorkspaceProvenance(activeWorkspace, asking);
   const records = useMemo(
     () =>
@@ -516,6 +522,20 @@ export default function GraphExplorerView({
             formatAmount={formatAmount}
             onClose={() => setBoxLane(undefined)}
             onOpenProvenance={() => openSection('accounts')}
+            onShowTransaction={(txid) => {
+              setBrowsedId(undefined);
+              showInFlow(`tx:${txid}`);
+            }}
+          />
+        )}
+        {openLiquid && liquidNetwork && (
+          <FlowLiquidPanel
+            key={openLiquid.walletId}
+            lane={openLiquid}
+            network={liquidNetwork}
+            formatAmount={formatAmount}
+            onClose={() => setBoxLane(undefined)}
+            onOpenWallet={() => workspace.switchWorkbench('wallet', { focus: 'workbench' })}
             onShowTransaction={(txid) => {
               setBrowsedId(undefined);
               showInFlow(`tx:${txid}`);

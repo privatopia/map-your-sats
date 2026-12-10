@@ -10,6 +10,8 @@ import {
 import { Modal } from '../../../Dialogs/Modal';
 import { BulkWalletImport } from './BulkWalletImport';
 import { LndWalletImport } from './LndWalletImport';
+import { LiquidWalletImport } from './LiquidWalletImport';
+import type { LiquidWalletsController } from '../useLiquidWallets';
 import './wallet-dialog.css';
 import { Private } from '../../../Controls/Display/Private';
 
@@ -20,6 +22,8 @@ export function WalletDialog({
   canDetect = false,
   onAdd,
   onAddMany,
+  liquid,
+  onLiquidAdded,
   onClose,
 }: {
   network: Network;
@@ -29,9 +33,17 @@ export function WalletDialog({
   canDetect?: boolean;
   onAdd: (w: Wallet) => void;
   onAddMany?: (wallets: Wallet[]) => void;
+  /** Offers adding a Liquid wallet from its CT descriptor. */
+  liquid?: LiquidWalletsController;
+  onLiquidAdded?: () => void;
   onClose: () => void;
 }) {
-  const [mode, setMode] = useState<'one' | 'several' | 'lnd'>('one');
+  const [mode, setMode] = useState<'one' | 'several' | 'lnd' | 'liquid'>('one');
+  const modes = [
+    'one',
+    ...(onAddMany ? (['several', 'lnd'] as const) : []),
+    ...(liquid ? (['liquid'] as const) : []),
+  ] as const;
   const [name, setName] = useState('Personal wallet');
   const [key, setKey] = useState('');
   const [script, setScript] = useState<ScriptType>('p2wpkh');
@@ -51,13 +63,13 @@ export function WalletDialog({
   }
   return (
     <Modal
-      title={mode === 'one' ? 'Add a wallet' : 'Add wallets'}
+      title={mode === 'one' || mode === 'liquid' ? 'Add a wallet' : 'Add wallets'}
       onClose={onClose}
-      className={mode === 'one' ? undefined : 'wallet-dialog-bulk'}
+      className={mode === 'one' || mode === 'liquid' ? undefined : 'wallet-dialog-bulk'}
     >
-      {onAddMany && (
+      {modes.length > 1 && (
         <div className="wallet-dialog-modes" role="tablist" aria-label="Wallets to add">
-          {(['one', 'several', 'lnd'] as const).map((value) => (
+          {modes.map((value) => (
             <button
               key={value}
               type="button"
@@ -70,12 +82,23 @@ export function WalletDialog({
                 ? 'One wallet'
                 : value === 'several'
                   ? 'Several wallets'
-                  : 'LND / Umbrel'}
+                  : value === 'lnd'
+                    ? 'LND / Umbrel'
+                    : 'Liquid'}
             </button>
           ))}
         </div>
       )}
-      {mode === 'lnd' && onAddMany ? (
+      {mode === 'liquid' && liquid ? (
+        <LiquidWalletImport
+          liquid={liquid}
+          bitcoinNetwork={network}
+          onAdded={() => {
+            onLiquidAdded?.();
+            onClose();
+          }}
+        />
+      ) : mode === 'lnd' && onAddMany ? (
         <LndWalletImport
           network={network}
           existingWallets={existingWallets}

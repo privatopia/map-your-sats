@@ -8,7 +8,9 @@ import {
 /** The immutable snapshot parts `computeProvenance` reads. View, selection and camera
  * changes keep these references, so they never trigger a recomputation. Of the wallets it
  * reads only identity and addresses, and of the coin observations only those of wallet
- * addresses, so refresh dates and coin checks of other addresses keep the cached result. */
+ * addresses, so refresh dates and coin checks of other addresses keep the cached result.
+ * Liquid chain data and Liquid wallets are compared as a whole; they change only by a scan
+ * or a wallet edit. */
 function inputsOf(workspace: ProvenanceWorkspace): readonly unknown[] {
   const observations = workspace.chainData.addressUtxos;
   return [
@@ -19,6 +21,8 @@ function inputsOf(workspace: ProvenanceWorkspace): readonly unknown[] {
     workspace.annotations.ownWallets,
     workspace.annotations.bridges,
     workspace.counterparties,
+    workspace.chainData.liquid,
+    workspace.wallets.liquid,
     workspace.wallets.definitions.length,
     ...workspace.wallets.definitions.flatMap((wallet) => [
       wallet.id,
@@ -62,13 +66,15 @@ export function useWorkspaceProvenance(
   const ownWallets = workspace?.annotations.ownWallets;
   const bridges = workspace?.annotations.bridges;
   const counterparties = workspace?.counterparties;
+  const liquid = workspace?.chainData.liquid;
+  const liquidWallets = workspace?.wallets.liquid;
   return useMemo(
     () =>
       enabled && network && transactions && wallets && entities
         ? workspaceProvenance({
             network,
-            chainData: { transactions, addressUtxos },
-            wallets: { definitions: wallets },
+            chainData: { transactions, addressUtxos, ...(liquid && { liquid }) },
+            wallets: { definitions: wallets, ...(liquidWallets && { liquid: liquidWallets }) },
             annotations: { entities, tags, ownWallets, bridges },
             counterparties,
           })
@@ -84,6 +90,8 @@ export function useWorkspaceProvenance(
       ownWallets,
       bridges,
       counterparties,
+      liquid,
+      liquidWallets,
     ],
   );
 }

@@ -18,6 +18,7 @@ import type { PossibleOwnWalletDeepSearchController } from '../../../usePossible
 import { PossibleOwnWalletList } from './PossibleOwnWallets';
 import { CoinList, CombinedList, SourceList } from './ProvenanceLists';
 import { ProvenanceOverview } from './ProvenanceOverview';
+import { LiquidPegIns } from './LiquidPegIns';
 import {
   BridgedList,
   InflowWorklist,
@@ -119,7 +120,7 @@ export function ProvenanceWorkbenchView({
   const exportId = useId();
   const descriptionId = useId();
   if (exportAnchor && !active) setExportAnchor(undefined);
-  const hasWallets = workspace.wallets.definitions.length > 0;
+  const hasWallets = workspace.wallets.definitions.length > 0 || !!workspace.wallets.liquid?.length;
   const result = useWorkspaceProvenance(workspace, shown && hasWallets);
   const possible = usePossibleOwnWallets(workspace, shown && hasWallets);
   const definitions = workspace.wallets.definitions;
@@ -281,12 +282,15 @@ export function ProvenanceWorkbenchView({
           }}
         />
       ) : section === 'inflows' ? (
-        <InflowWorklist
-          editing={editing}
-          progress={progress.inflows}
-          newestFirst={newestFirst}
-          toolbar={order}
-        />
+        <>
+          <LiquidPegIns editing={editing} />
+          <InflowWorklist
+            editing={editing}
+            progress={progress.inflows}
+            newestFirst={newestFirst}
+            toolbar={order}
+          />
+        </>
       ) : section === 'outflows' ? (
         <OutflowWorklist
           editing={editing}

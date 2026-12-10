@@ -3,6 +3,7 @@ import type { Workspace } from '../../../../Core/Workspace/workspace';
 import type { WalletPresentation } from '../../../../Core/Workspace/view';
 import type { WorkspaceOperation } from '../../useWorkspaceOperation';
 import type { WalletDiscovery } from './useWalletActivity';
+import type { LiquidWalletsController } from '../../Wallets/useLiquidWallets';
 
 import type { WalletUtxoRecord } from '../../../../Core/Workspace/Wallets/walletRecords';
 
@@ -55,4 +56,6 @@ export interface WalletWorkbenchContext {
   onIsolateInGraph: (nodeId: string, utxo?: WalletUtxoRecord) => void;
   onShowSelection: (ids: string[], isolate: boolean) => void;
   onInspect: (nodeId: string, utxo?: WalletUtxoRecord) => void;
+  /** The workspace's Liquid wallets, listed beside the Bitcoin wallets. */
+  liquid?: LiquidWalletsController;
 }

@@ -27,6 +27,12 @@ import {
 import type { Workspace } from '../workspace';
 import type { Network } from '../../Bitcoin/network';
 import { scanWallet } from '../Wallets/scanning';
+import {
+  applyLiquidWalletScan,
+  scanLiquidWallet,
+  type LiquidScanOptions,
+  type LiquidScanResult,
+} from '../Wallets/liquidScanning';
 import { applyWalletScan } from '../Wallets/walletActivity';
 import { sameWalletDerivation } from '../Wallets/walletDerivation';
 import { MAX_WORKSPACE_WALLET_ADDRESSES, type Wallet } from '../Wallets/wallets';
@@ -97,6 +103,14 @@ export interface ChainDataAcquisition {
   observe: {
     /** One refresh intention: accepted discovery, bounded coin batches, then changed-evidence analysis. */
     walletRefresh: (wallet: Wallet, options: WalletRefreshOptions) => Promise<WalletRefreshResult>;
+    /**
+     * One scan of a Liquid wallet with the given Liquid primitives, accepted in one edit that is
+     * not an Undo step. Resolves to undefined when the wallet is gone or was replaced meanwhile.
+     */
+    liquidWallet: (
+      walletId: string,
+      options: Omit<LiquidScanOptions, 'otherWallets'>,
+    ) => Promise<LiquidScanResult | undefined>;
     /** One analysis pass over the union of the wallets' loaded transactions, accepted in one edit. */
     walletAnalysis: (
       walletIds: readonly string[],
@@ -211,6 +225,13 @@ export function createChainDataAcquisition({
       ? session
       : undefined;
   };
+  const settleOnAbort = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const abort = () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+      if (signal.aborted) return abort();
+      signal.addEventListener('abort', abort, { once: true });
+      work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+    });
   const requireSession = (signal?: AbortSignal) => {
     signal?.throwIfAborted();
     if (!activeWorkspace) throw new Error('Open a workspace first.');
@@ -777,6 +798,34 @@ export function createChainDataAcquisition({
           unchangedAddresses,
           snapshot: completedSnapshot,
         };
+      },
+      liquidWallet: async (walletId, options) => {
+        const session = requireSession(options.signal);
+        if (activeWorkspace?.demo)
+          throw new Error('Live Liquid data is unavailable in this demo workspace.');
+        const wallets = session.data.wallets.liquid ?? [];
+        const wallet = wallets.find((entry) => entry.id === walletId);
+        if (!wallet) return undefined;
+        const signal = options.signal
+          ? AbortSignal.any([options.signal, fetchScope!.signal])
+          : fetchScope!.signal;
+        // Cancelling settles the call at once, even if a lookup inside the scan never does;
+        // a result that arrives later is dropped by the check below.
+        const result = await settleOnAbort(
+          scanLiquidWallet(wallet, session.data.network, session.data.chainData.liquid, {
+            ...options,
+            signal,
+            otherWallets: wallets.filter((entry) => entry.id !== walletId),
+          }),
+          signal,
+        );
+        let accepted = false;
+        requireSession(options.signal).edit((current) => {
+          const next = applyLiquidWalletScan(current, result);
+          accepted = next !== current;
+          return next;
+        }, false);
+        return accepted ? result : undefined;
       },
       walletAnalysis: async (walletIds, options = {}) => {
         const session = requireSession(options.signal);

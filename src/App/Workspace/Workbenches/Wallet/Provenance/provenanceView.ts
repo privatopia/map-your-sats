@@ -41,6 +41,13 @@ export interface ProvenanceEditing {
 
 export function transactionDate(workspace: Pick<Workspace, 'chainData'>, txid: string): string {
   const transaction = workspace.chainData.transactions[txid];
+  const liquid = transaction ? undefined : workspace.chainData.liquid?.transactions[txid];
+  if (liquid) {
+    const status = liquid.status;
+    if (status?.kind === 'confirmed' && status.blocktime !== undefined)
+      return new Date(status.blocktime * 1000).toISOString().slice(0, 10);
+    return status?.kind === 'mempool' ? 'Unconfirmed' : 'Unknown date';
+  }
   const time = transactionBlockTime(transaction);
   if (time) return time.compact.slice(0, 10);
   return transactionStatus(transaction).kind === 'mempool' ? 'Unconfirmed' : 'Unknown date';
@@ -56,6 +63,7 @@ export function walletNames(
     .map(
       (id) =>
         workspace.wallets.definitions.find((wallet) => wallet.id === id)?.name ??
+        workspace.wallets.liquid?.find((wallet) => wallet.id === id)?.name ??
         unknownWalletName(workspace.annotations.ownWallets, id) ??
         id,
     )
@@ -211,4 +219,20 @@ export function fiatReceivedBySource(
     }
   }
   return sums;
+}
+
+/**
+ * Satoshis paid to these outputs, or undefined when a confidential Liquid output among them
+ * hides its amount: such an output carries a value of 0 that must not be shown as a real zero.
+ */
+export function paidSats(
+  outputs: readonly { valueSats: number; payable?: boolean; valueUnknown?: true }[],
+): number | undefined {
+  let sum = 0;
+  for (const output of outputs) {
+    if (output.payable === false) continue;
+    if (output.valueUnknown) return undefined;
+    sum += output.valueSats;
+  }
+  return sum;
 }

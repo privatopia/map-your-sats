@@ -29,7 +29,7 @@ import { PROVENANCE_CLASS_COLORS } from '../../../../Controls/Display/provenance
 import { CounterpartyPicker } from '../WalletCounterparties';
 import { ClassButtons } from './ProvenanceWorklists';
 import { LinkToOutflow } from './ProvenanceLinkPicker';
-import { counterpartyName, type ProvenanceEditing } from './provenanceView';
+import { counterpartyName, paidSats, type ProvenanceEditing } from './provenanceView';
 import { allWalletScripthashes } from '../../../../../Core/Workspace/Provenance/inheritance';
 import type { WorkspaceController } from '../../../useWorkspace';
 import { useWorkspaceProvenance } from '../../../useWorkspaceProvenance';
@@ -349,9 +349,7 @@ function QuickAnswers({
           (sum, id) => sum + (result.outputs.get(id)?.valueSats ?? 0),
           0,
         )
-      : (transaction?.externalOutputs ?? [])
-          .filter((output) => output.payable)
-          .reduce((sum, output) => sum + output.valueSats, 0);
+      : paidSats(transaction?.externalOutputs ?? []);
   return (
     <div className="provenance-quick-answers">
       <h3 className="provenance-quick-heading" id={headingId} ref={headingRef} tabIndex={-1}>

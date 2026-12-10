@@ -60,6 +60,8 @@ export interface ProvenanceStyleOptions {
   possible?: PossibleOwnWalletResult;
   /** The user's own accounts outside the chain: one black box lane each, before the wallets. */
   boxes?: readonly BlackBox[];
+  /** Liquid wallets, drawn like own accounts after the black boxes (see `liquidGraphLane`). */
+  liquid?: readonly GraphLane[];
   /** Replaces sender, recipient and counterparty names in titles and markers, for privacy mode. */
   mask?: (name: string) => string;
 }
@@ -188,7 +190,7 @@ const shortAddress = (address: string) =>
  * its current balance when every one of its coins has a known spend status.
  */
 export function provenanceLanes(
-  opts: Pick<ProvenanceStyleOptions, 'wallets' | 'ownWallets' | 'boxes'>,
+  opts: Pick<ProvenanceStyleOptions, 'wallets' | 'ownWallets' | 'boxes' | 'liquid'>,
   theme: ColorTheme,
   balances: ReadonlyMap<string, number | undefined> = new Map(),
 ): GraphLane[] {
@@ -228,6 +230,7 @@ export function provenanceLanes(
       };
     },
   );
+  lanes.push(...(opts.liquid ?? []));
   lanes.push(
     ...(opts.wallets ?? []).map((wallet): GraphLane => ({
       id: wallet.id,

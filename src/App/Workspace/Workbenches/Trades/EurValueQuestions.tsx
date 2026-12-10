@@ -13,12 +13,15 @@ import { useTradesFormat } from './useTradesFormat';
  */
 export function EurValueQuestions({
   questions,
+  swapReceipts,
   day,
   disabled,
   onAnswer,
   renderReference,
 }: {
   questions: readonly EurValueQuestion[];
+  /** What a sale confirmed from a Liquid swap received, by trade ID, shown for comparison. */
+  swapReceipts?: ReadonlyMap<string, string>;
   day: (at: string) => string;
   disabled?: boolean;
   onAnswer: (answers: EurValueAnswer[]) => void;
@@ -28,13 +31,21 @@ export function EurValueQuestions({
   const headingId = useId();
   if (!questions.length) return null;
   const priced = questions.filter((question) => question.proposed !== undefined);
-  const imported = questions.filter((question) => question.imported).length;
+  // A sale confirmed from a Liquid swap counts as imported for tax, but came from no CSV.
+  const swaps = questions.filter((question) => swapReceipts?.has(question.id)).length;
+  const imported = questions.filter(
+    (question) => question.imported && !swapReceipts?.has(question.id),
+  ).length;
   const origin =
-    imported === questions.length
-      ? 'The CSV has no EUR value for these bookings.'
-      : imported === 0
-        ? 'These bookings were entered without a EUR value.'
-        : 'These bookings have no EUR value, neither from the CSV nor entered.';
+    swaps === questions.length
+      ? 'A Liquid swap records no EUR value, so these sales have none yet.'
+      : swaps > 0
+        ? 'These bookings have no EUR value yet: Liquid swaps record none, and the others came without one.'
+        : imported === questions.length
+          ? 'The CSV has no EUR value for these bookings.'
+          : imported === 0
+            ? 'These bookings were entered without a EUR value.'
+            : 'These bookings have no EUR value, neither from the CSV nor entered.';
   return (
     <section className="fifo-questions compact-controls" aria-labelledby={headingId}>
       <div className="fifo-questions-heading">
@@ -73,6 +84,7 @@ export function EurValueQuestions({
           <Question
             key={question.id}
             question={question}
+            received={swapReceipts?.get(question.id)}
             day={day}
             disabled={disabled}
             onAnswer={onAnswer}
@@ -86,12 +98,15 @@ export function EurValueQuestions({
 
 function Question({
   question,
+  received,
   day,
   disabled,
   onAnswer,
   renderReference,
 }: {
   question: EurValueQuestion;
+  /** What the Liquid swap behind the sale received, such as "1,234.50 EURx". */
+  received?: string;
   day: (at: string) => string;
   disabled?: boolean;
   onAnswer: (answers: EurValueAnswer[]) => void;
@@ -101,7 +116,7 @@ function Question({
   const locale = useLocale();
   const errorId = useId();
   // Amounts and prices are masked while privacy mode is on.
-  const { btc, fiat } = useTradesFormat();
+  const { btc, fiat, privateText } = useTradesFormat();
   const { proposed, price } = question;
   const [entering, setEntering] = useState(proposed === undefined);
   const [text, setText] = useState('');
@@ -132,6 +147,8 @@ function Question({
         {btc(question.sats, locale)} BTC
         {question.recorded &&
           ' · ' + fiat(question.recorded.amount, question.recorded.currency, 2, locale)}
+        {received !== undefined &&
+          ' · ' + t('Liquid swap, received {amount}', { amount: privateText(received) })}
       </span>
       <span className="fifo-question-value">
         {proposed !== undefined && price !== undefined
