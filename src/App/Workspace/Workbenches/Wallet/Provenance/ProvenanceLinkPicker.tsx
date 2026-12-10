@@ -10,10 +10,10 @@ import {
 } from '../../../../../Core/Workspace/Annotations/bridges';
 import { rankLinkCandidates } from '../../../../../Core/Workspace/Provenance/bridgeCandidates';
 import { AnchoredPopover } from '../../../../Controls/AnchoredPopover';
-import { Amount } from '../../../../Controls/Display/Amount';
 import { Private } from '../../../../Controls/Display/Private';
 import { usePrivate } from '../../../../privacyMode';
 import { useTranslation } from '../../../../i18n';
+import { ProvenanceAmount } from './ProvenanceAmount';
 import {
   counterpartyName,
   sourceNames,
@@ -171,7 +171,10 @@ function LinkPicker({
                   <span className="provenance-date">
                     {transactionDate(workspace, candidate.transactionId)}
                   </span>{' '}
-                  <Amount value={candidate.valueSats} as="strong" />{' '}
+                  <ProvenanceAmount
+                    value={candidate.valueUnknown ? undefined : candidate.valueSats}
+                    as="strong"
+                  />{' '}
                   <span className="small muted">
                     {candidate.feePercent !== undefined && (
                       <>
