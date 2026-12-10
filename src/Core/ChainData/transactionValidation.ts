@@ -66,7 +66,7 @@ const outputSchema = outputDetailsSchema.extend({
   n: uint32,
 });
 
-const transactionStatusSchema = z
+export const transactionStatusSchema = z
   .object({
     kind: z.enum(['confirmed', 'mempool', 'inactive', 'unknown']),
     confirmations: z.number().int().min(-0x7fffffff).max(0x7fffffff).optional(),
