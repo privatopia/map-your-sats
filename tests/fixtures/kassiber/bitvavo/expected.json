@@ -1,0 +1,76 @@
+{
+  "files": [
+    {
+      "file": "export.csv",
+      "kassiberTest": "bitvavo_csv_maps_every_documented_btc_row_type_into_its_custodial_wallet",
+      "records": [
+        {
+          "line": 3,
+          "external_id": "bitvavo:buy-gross",
+          "occurred_at": "2024-01-02T09:00:00Z",
+          "direction": "inbound",
+          "kind": "buy",
+          "amount": 1000000000,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "401"
+        },
+        {
+          "line": 4,
+          "external_id": "bitvavo:buy-net",
+          "occurred_at": "2024-01-02T10:00:00Z",
+          "direction": "inbound",
+          "kind": "buy",
+          "amount": 99990000,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "25"
+        },
+        {
+          "line": 5,
+          "external_id": "bitvavo:dep-btc",
+          "occurred_at": "2024-01-03T00:00:00Z",
+          "direction": "inbound",
+          "kind": "deposit",
+          "amount": 500000000,
+          "fee": 0,
+          "amount_includes_fee": 0
+        },
+        {
+          "line": 6,
+          "external_id": "bitvavo:wd-btc",
+          "occurred_at": "2024-07-05T12:30:45Z",
+          "direction": "outbound",
+          "kind": "withdrawal",
+          "amount": 400000000,
+          "fee": 10000000,
+          "amount_includes_fee": 0
+        },
+        {
+          "line": 7,
+          "external_id": "bitvavo:sell",
+          "occurred_at": "2024-07-06T00:00:00Z",
+          "direction": "outbound",
+          "kind": "sell",
+          "amount": 200000000,
+          "fee": 0,
+          "amount_includes_fee": 0,
+          "fiat_currency": "EUR",
+          "fiat_value_exact": "83.79"
+        },
+        {
+          "line": 8,
+          "external_id": "bitvavo:stake",
+          "occurred_at": "2024-07-07T00:00:00Z",
+          "direction": "inbound",
+          "kind": "staking",
+          "amount": 1000000,
+          "fee": 0,
+          "amount_includes_fee": 0
+        }
+      ]
+    }
+  ]
+}

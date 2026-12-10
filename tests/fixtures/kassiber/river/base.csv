@@ -1,0 +1,2 @@
+Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Bitcoin Price Amount,Bitcoin Price Currency,Transaction ID,Reference Code,Transaction Type,Tag,Method,Source,Destination,Payment Hash,payment_hash
+2025-01-02T01:02:03+01:00,100.00,EUR,0.002,BTC,1.00,EUR,50000,EUR,,river-buy,Buy,Buy,wire,bank,balance,,

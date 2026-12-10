@@ -1,0 +1,4 @@
+id,exchange_name,depot_name,transaction_date,buy_asset,buy_amount,sell_asset,sell_amount,fee_asset,fee_amount,transaction_type,note,linked_transaction
+1,21bitcoin,main,01.01.222 03:00:39,EUR,22.67,,,,,deposit,Promotion Payout EUR Deposit,
+2,21bitcoin,main,01.06.222 03:00:42,BTC,0.00049106,EUR,36.93,EUR,0.56,trade,Promotion Payout BTC Purchase,
+16,21bitcoin,main,07.10.2022 16:31:20,,,BTC,0.00040000,BTC,0.00001,withdrawal,Automatic Limit L1 BTC Withdrawal,

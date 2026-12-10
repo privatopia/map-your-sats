@@ -1,0 +1,7 @@
+Reference,Date & Time (UTC),Transaction Type,Amount EUR,Fee EUR,Amount BTC,Fee BTC,BTC Price,Cost Basis (EUR),Destination,Description,Transaction Hash,Note
+strike-fiat-1,Mar 07 2026 21:59:51,Deposit,100.00,,-,-,,,,,,Bank deposit
+strike-buy-1,Mar 08 2026 09:15:00,Buy,-100.00,1.00,0.00100000,-,100000.00,100.00,,BTC purchase,,Cash balance
+strike-sell-1,Mar 08 2026 09:45:00,Sell,49.00,1.00,-0.00050000,-,100000.00,50.00,,BTC sale,,Cash balance
+strike-ln-1,Mar 08 2026 10:37:13,Receive,,,0.00272794,,,,lnbc1sampleinvoice,,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,Transfer Coinos
+strike-price-only,Mar 08 2026 11:00:00,,,,0.00050000,-,80000.00,,,Price-only inbound,,
+strike-chain-1,Mar 09 2026 10:37:13,Send,,,-0.00100000,0.00001000,60000.00,55.00,bc1qstrikewithdrawal,On-chain withdrawal,bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,Self custody
