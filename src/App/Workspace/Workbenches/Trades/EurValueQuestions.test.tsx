@@ -41,3 +41,22 @@ it('explains a missing EUR value by where the booking came from', () => {
     'An amount in another currency stays recorded',
   );
 });
+
+it('names a Liquid swap, not a CSV, as the origin of a confirmed swap sale and shows what it received', () => {
+  setLocale('en');
+  const sale = question({ id: 'swap-sale', kind: 'sell' });
+  const receipts = new Map([['swap-sale', '5,400.00 EURx']]);
+  render(
+    <EurValueQuestions
+      questions={[sale]}
+      swapReceipts={receipts}
+      day={(at) => at}
+      onAnswer={() => {}}
+    />,
+  );
+  expect(screen.getByText(/5,400\.00 EURx/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'About missing EUR values' }));
+  const text = screen.getByRole('dialog').textContent ?? '';
+  expect(text).toContain('Liquid swap');
+  expect(text).not.toContain('CSV');
+});

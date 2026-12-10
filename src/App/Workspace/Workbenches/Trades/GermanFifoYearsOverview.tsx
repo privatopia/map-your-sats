@@ -38,6 +38,7 @@ export function GermanFifoYearsOverview({
   selectYear,
   renderReference,
   questions = [],
+  swapReceipts,
   actions = {},
   showSteps,
 }: {
@@ -45,6 +46,8 @@ export function GermanFifoYearsOverview({
   showSteps?: (saleId: string | undefined, launcher: HTMLButtonElement) => void;
   /** Bookings without a EUR value (`eurValueQuestions`). */
   questions?: readonly EurValueQuestion[];
+  /** What a sale confirmed from a Liquid swap received, by trade ID. */
+  swapReceipts?: ReadonlyMap<string, string>;
   actions?: TaxQuestionActions;
   selectedYear?: number;
   selectYear: (year: number) => void;
@@ -257,6 +260,7 @@ export function GermanFifoYearsOverview({
 
         <EurValueQuestions
           questions={questions}
+          swapReceipts={swapReceipts}
           day={day}
           disabled={!actions.answerEurValues || actions.disabled}
           onAnswer={(answers) => actions.answerEurValues?.(answers)}

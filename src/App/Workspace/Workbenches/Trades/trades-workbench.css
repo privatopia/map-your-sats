@@ -1183,3 +1183,32 @@ details[open] > summary > .fifo-sale-chevron {
 .trade-market-price {
   white-space: nowrap;
 }
+.trade-liquid-swaps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm, 0.5rem);
+  margin-block: var(--space-sm, 0.5rem);
+}
+.trade-liquid-swaps h3 {
+  margin: 0;
+  font-size: var(--text-sm, 0.875rem);
+}
+.trade-liquid-swaps p {
+  margin: 0;
+}
+.trade-liquid-swap-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.trade-liquid-swap-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs, 0.25rem) var(--space-sm, 0.5rem);
+  padding-block: var(--space-xs, 0.25rem);
+  font-variant-numeric: tabular-nums;
+}
+.trade-liquid-swap-list li > button {
+  margin-inline-start: auto;
+}
