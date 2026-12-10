@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { isSecretKeyName } from './redaction';
+
+describe('assistant secret floor', () => {
+  it('blanks fields named after secrets, whatever their spelling', () => {
+    for (const name of [
+      'descriptor',
+      'masterBlindingKey',
+      'blinding_key',
+      'xpub',
+      'accountXpub',
+      'tprv',
+      'seed',
+      'mnemonic',
+      'bip39Passphrase',
+      'password',
+      'apiKey',
+      'api_key',
+      'API-KEY',
+      'Authorization',
+      'accessToken',
+      'backendUrl',
+      'electrum.url',
+      'fileName',
+      'file-path',
+      'workspace name',
+    ])
+      expect(isSecretKeyName(name)).toBe(true);
+  });
+
+  it('keeps every field name of the context packet and messages', () => {
+    for (const name of [
+      'version',
+      'tier',
+      'precision',
+      'question',
+      'context',
+      'feature',
+      'transaction',
+      'related',
+      'counterparties',
+      'findings',
+      'ref',
+      'refs',
+      'txid',
+      'chain',
+      'kind',
+      'time',
+      'confirmed',
+      'feeRate',
+      'label',
+      'note',
+      'tags',
+      'inputs',
+      'outputs',
+      'omittedInputs',
+      'omittedOutputs',
+      'addressRef',
+      'address',
+      'amount',
+      'asset',
+      'scriptType',
+      'owner',
+      'counterpartyRef',
+      'name',
+      'rampKind',
+      'provenanceClass',
+      'platform',
+      'count',
+      'columns',
+      'header',
+      'samples',
+      'kindValues',
+      'rows',
+      'mapped',
+      'field',
+      'formats',
+      'id',
+      'description',
+      'contents',
+      'role',
+      'content',
+    ])
+      expect(isSecretKeyName(name)).toBe(false);
+  });
+});
