@@ -58,10 +58,17 @@ function linkedBitcoinTxids(bridges: readonly BridgeLink[] | undefined): Map<str
   return linked;
 }
 
+/**
+ * The wallet's change in one transaction. With the wallet's history read in full, every
+ * transaction paying one of its scripts is loaded, so an input whose previous transaction is
+ * missing spent someone else's coin. Otherwise that input might have been the wallet's, and the
+ * movement's amount is unknown, as in Core provenance.
+ */
 function movementOf(
   transaction: LiquidTransaction,
   own: ReadonlySet<string>,
   chain: LiquidChainData,
+  complete: boolean,
 ): Omit<LiquidLaneMovement, 'bitcoinTxid'> {
   const change = new Map<string, bigint>();
   let unknown = false;
@@ -73,8 +80,16 @@ function movementOf(
     change.set(asset, (change.get(asset) ?? 0n) + sign * BigInt(amount));
   };
   for (const input of transaction.vin) {
-    const previous = chain.transactions[input.txid]?.vout.find((out) => out.n === input.vout);
-    if (previous?.scriptPubKey && own.has(previous.scriptPubKey))
+    // A peg-in input claims a Bitcoin output, never one of the wallet's Liquid coins.
+    if (input.pegin) continue;
+    const parent = chain.transactions[input.txid];
+    if (!parent) {
+      if (!complete) unknown = true;
+      continue;
+    }
+    const previous = parent.vout.find((out) => out.n === input.vout);
+    if (!previous) unknown = true;
+    else if (previous.scriptPubKey && own.has(previous.scriptPubKey))
       add(previous.asset, previous.amount, -1n);
   }
   for (const output of transaction.vout)
@@ -110,12 +125,17 @@ export function liquidLanes(workspace: {
   const linked = linkedBitcoinTxids(workspace.annotations.bridges);
   return wallets.map((wallet) => {
     const own = new Set(wallet.addresses.map((address) => address.scriptPubKey));
+    const balance = liquidWalletBalance(wallet, chain);
+    const complete =
+      wallet.scanComplete === true &&
+      !wallet.historyLimitScripts?.length &&
+      balance.missingTransactions === 0;
     const movements = chain
       ? liquidWalletTransactions(wallet, chain)
           .transactions.map((transaction) => {
             const bitcoinTxid = linked.get(transaction.txid);
             return {
-              ...movementOf(transaction, own, chain),
+              ...movementOf(transaction, own, chain, complete),
               ...(bitcoinTxid ? { bitcoinTxid } : {}),
             };
           })
@@ -130,7 +150,7 @@ export function liquidLanes(workspace: {
       walletId: wallet.id,
       name: wallet.name,
       color: wallet.color,
-      balance: liquidWalletBalance(wallet, chain),
+      balance,
       movements,
     };
   });

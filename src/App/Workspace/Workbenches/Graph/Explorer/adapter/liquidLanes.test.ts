@@ -7,6 +7,7 @@ import {
   PEG_PAYMENT_TXID,
   SWAP_CHANGE_SATS,
   SWAP_EURX,
+  SWAP_PARTNER_TXID,
   SWAP_TXID,
 } from '../../../../../../../tests/fixtures/liquidPegSwapWorkspace';
 import { EURX_ASSET_ID } from '../../../../../../Core/Liquid/assets';
@@ -51,6 +52,37 @@ describe('Liquid wallets as Flow lanes', () => {
     const graph = liquidGraphLane(lane, 'liquid', names);
     expect(graph.box?.events[0].txid).toBe(PEG_PAYMENT_TXID);
     expect(graph.box?.events[1].txid).toBeUndefined();
+  });
+
+  it('shows a movement as amount unknown while its funding transaction is missing from an incomplete scan', () => {
+    const workspace = liquidPegSwapWorkspace();
+    // The scan listed the peg-in but could not load it: the swap spends a coin of unknown size.
+    delete workspace.chainData.liquid!.transactions[PEG_IN_TXID];
+    const [lane] = liquidLanes(workspace);
+    expect(lane.balance.missingTransactions).toBe(1);
+    expect(lane.movements.map((movement) => [movement.txid, movement.lbtcSats])).toEqual([
+      [SWAP_TXID, undefined],
+    ]);
+    const graph = liquidGraphLane(lane, 'liquid', names);
+    expect(graph.box?.incomplete).toBe(true);
+    expect(graph.box?.events).toEqual([]);
+    expect(graph.box?.inSats).toBe(0);
+  });
+
+  it('treats an input from a transaction outside a fully read history as foreign only then', () => {
+    const complete = liquidPegSwapWorkspace();
+    delete complete.chainData.liquid!.transactions[SWAP_PARTNER_TXID];
+    expect(liquidLanes(complete)[0].movements.map((movement) => movement.lbtcSats)).toEqual([
+      PEG_IN_SATS,
+      SWAP_CHANGE_SATS - PEG_IN_SATS,
+    ]);
+    const partial = liquidPegSwapWorkspace();
+    delete partial.chainData.liquid!.transactions[SWAP_PARTNER_TXID];
+    partial.wallets.liquid![0].scanComplete = false;
+    expect(liquidLanes(partial)[0].movements.map((movement) => movement.lbtcSats)).toEqual([
+      PEG_IN_SATS,
+      undefined,
+    ]);
   });
 
   it('adds no lane for a workspace without Liquid wallets', () => {
