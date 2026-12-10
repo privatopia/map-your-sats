@@ -45,7 +45,7 @@ describe('Liquid peg-ins in Provenance', () => {
     const linked = updates[0](workspace);
     expect(linked.annotations.bridges).toEqual([
       expect.objectContaining({
-        inflowTransactionId: PEG_IN_TXID,
+        inflowTransactionIds: [PEG_IN_TXID],
         outflowOutputIds: [PEG_PAYMENT_OUTPUT],
         provider: 'peg',
         inflowChain: 'liquid',

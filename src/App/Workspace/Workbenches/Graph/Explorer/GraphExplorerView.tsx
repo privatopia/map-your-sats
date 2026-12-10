@@ -124,7 +124,7 @@ export default function GraphExplorerView({
   // The black box or Liquid wallet lane whose details are open beside Flow
   const [boxLane, setBoxLane] = useState<string>();
   const openBox = boxes?.find((box) => `box:${box.counterpartyId}` === boxLane);
-  const openLiquid = liquid.find((lane) => liquidLaneId(lane.walletId) === boxLane);
+  const openLiquid = liquid?.find((lane) => liquidLaneId(lane.walletId) === boxLane);
   const liquidNetwork = activeWorkspace?.chainData.liquid?.network;
   const { openSection } = workspace.provenance.actions;
   const network = explorerNetwork(activeWorkspace?.network);
