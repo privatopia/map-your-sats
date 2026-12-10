@@ -11,6 +11,7 @@ import type { Workspace } from '../workspace';
 import { buildTradeLedger, fifoInputRows, type PriceAt } from './ledger';
 import {
   LIQUID_SWAP_SOURCE,
+  confirmLiquidSwapPurchase,
   confirmLiquidSwapSale,
   liquidSwapSuggestions,
   unlinkRemovedLiquidTrades,
@@ -27,6 +28,7 @@ const id = (n: number) => `71000000-0000-4000-8000-${n.toString(16).padStart(12,
 const WALLET = id(1);
 const BUY = id(2);
 const SALE = id(3);
+const PURCHASE = id(4);
 const hash = (char: string) => char.repeat(64);
 const FUNDING = hash('a');
 const FOREIGN = hash('b');
@@ -60,6 +62,7 @@ function swapWorkspace(): Workspace {
       color: '#17becf',
       descriptor: descriptor.text,
       scriptType: descriptor.scriptType,
+      scanComplete: true,
       addresses: scripts.map(({ branch, index, scriptPubKey, scripthash, address }) => ({
         branch,
         index,
@@ -156,7 +159,7 @@ const pool = (workspace: Workspace) => {
 };
 
 describe('Liquid swap sales', () => {
-  it('suggests each swap out of L-BTC once and only a hint for the reverse swap', () => {
+  it('suggests each swap out of L-BTC once as a sale and each swap into L-BTC as a purchase', () => {
     const workspace = swapWorkspace();
     const { liquidSwaps } = ledgerOf(workspace);
     expect(liquidSwaps?.sales).toHaveLength(1);
@@ -170,8 +173,18 @@ describe('Liquid swap sales', () => {
         received: { amount: 5_400_000_000, asset: { ticker: 'EURx' } },
       },
     });
-    expect(liquidSwaps?.reverse.map((record) => record.txid)).toEqual([REVERSE]);
-    expect(liquidSwaps?.reverse[0].swap.direction).toBe('to-bitcoin');
+    expect(liquidSwaps?.purchases).toHaveLength(1);
+    expect(liquidSwaps?.purchases[0]).toMatchObject({
+      txid: REVERSE,
+      occurredAt: new Date(REVERSE_TIME * 1000).toISOString(),
+      walletIds: [WALLET],
+      swap: {
+        direction: 'to-bitcoin',
+        sent: { amount: 5_400_000_000, asset: { ticker: 'EURx' } },
+        received: { amount: 59_000, asset: { ticker: 'L-BTC' } },
+      },
+    });
+    expect(liquidSwaps?.relinks).toEqual([]);
     // Nothing is in the ledger or the pool before the user confirms.
     expect(ledgerOf(workspace).rows.map((row) => row.id)).toEqual([BUY]);
     expect(pool(workspace).disposals).toEqual([]);
@@ -189,9 +202,9 @@ describe('Liquid swap sales', () => {
       source: LIQUID_SWAP_SOURCE,
     });
     const ledger = ledgerOf(workspace);
-    // The suggestion is gone; the reverse swap still only gets a hint.
+    // The suggestion is gone; the purchase is still suggested.
     expect(ledger.liquidSwaps?.sales).toEqual([]);
-    expect(ledger.liquidSwaps?.reverse.map((record) => record.txid)).toEqual([REVERSE]);
+    expect(ledger.liquidSwaps?.purchases.map((record) => record.txid)).toEqual([REVERSE]);
     const row = ledger.rows.find((entry) => entry.id === SALE)!;
     expect(row).toMatchObject({ kind: 'sell', sats: 60_000, link: 'transaction' });
     expect(row.walletIds).toEqual([WALLET]);
@@ -209,8 +222,46 @@ describe('Liquid swap sales', () => {
     expect(() => confirmLiquidSwapSale(workspace, SWAP)).toThrow();
   });
 
-  it('proposes no trade for a reverse swap', () => {
+  it('records a confirmed swap into L-BTC as a purchase at the market price from the swap day', () => {
+    const workspace = confirmLiquidSwapPurchase(swapWorkspace(), REVERSE, PURCHASE);
+    const purchase = workspace.trades?.entries.find((trade) => trade.id === PURCHASE);
+    expect(purchase).toEqual({
+      id: PURCHASE,
+      kind: 'buy',
+      sats: 59_000,
+      occurredAt: new Date(REVERSE_TIME * 1000).toISOString(),
+      liquidTxid: REVERSE,
+      source: LIQUID_SWAP_SOURCE,
+    });
+    const ledger = ledgerOf(workspace);
+    // Suggested once: gone after confirming, while the sale is still suggested.
+    expect(ledger.liquidSwaps?.purchases).toEqual([]);
+    expect(ledger.liquidSwaps?.sales.map((record) => record.txid)).toEqual([SWAP]);
+    const row = ledger.rows.find((entry) => entry.id === PURCHASE)!;
+    expect(row).toMatchObject({ kind: 'buy', sats: 59_000, link: 'transaction' });
+    expect(row.walletIds).toEqual([WALLET]);
+    expect(row.issues).toEqual(['fiat']);
+    const rows = fifoInputRows(workspace, ledger.rows);
+    expect(eurValueQuestions(rows, priceAt)).toMatchObject([
+      { id: PURCHASE, kind: 'buy', sats: 59_000, proposed: 53.1 },
+    ]);
+    const result = computePooledFifo(rows, priceAt);
+    expect(result.marketPriced).toEqual([PURCHASE]);
+    // The holding period of the bought bitcoin starts on the swap day.
+    expect(result.open).toContainEqual(
+      expect.objectContaining({
+        lotId: PURCHASE,
+        acquiredAt: new Date(REVERSE_TIME * 1000).toISOString(),
+        sats: 59_000,
+        cost: 53.1,
+      }),
+    );
+    expect(() => confirmLiquidSwapPurchase(workspace, REVERSE)).toThrow();
+  });
+
+  it('records each swap only in its own direction', () => {
     expect(() => confirmLiquidSwapSale(swapWorkspace(), REVERSE, SALE)).toThrow();
+    expect(() => confirmLiquidSwapPurchase(swapWorkspace(), SWAP, PURCHASE)).toThrow();
   });
 
   it('does not suggest a swap whose own amounts are still blinded', () => {
@@ -231,6 +282,7 @@ describe('Liquid swap sales', () => {
       kind: 'sell',
       sats: 60_000,
       occurredAt: new Date(SWAP_TIME * 1000).toISOString(),
+      reportedTxid: SWAP,
     });
     const row = ledgerOf(unlinked).rows.find((entry) => entry.id === SALE)!;
     expect(row.link).toBe('missing');
@@ -245,6 +297,79 @@ describe('Liquid swap sales', () => {
       confirmed.trades?.entries.find((trade) => trade.id === BUY),
     );
     expect(unlinkRemovedLiquidTrades(confirmed, (txid) => txid === REVERSE)).toBe(confirmed);
+  });
+
+  it('links the same sale again when its swap comes back and never suggests it twice', () => {
+    const original = swapWorkspace();
+    const swap = structuredClone(original.chainData.liquid!.transactions[SWAP]);
+    const confirmed = confirmLiquidSwapSale(original, SWAP, SALE);
+    // The user answers the EUR question before the transaction leaves.
+    const answered = withTradeRecords(confirmed, {
+      ...confirmed.trades!,
+      entries: confirmed.trades!.entries.map((trade) =>
+        trade.id === SALE ? { ...trade, fiatAmount: 55, fiatCurrency: 'EUR' as const } : trade,
+      ),
+    });
+    const unlinked = unlinkRemovedLiquidTrades(answered, (txid) => txid === SWAP);
+    delete unlinked.chainData.liquid!.transactions[SWAP];
+    // A former swap sale is offered no Bitcoin transaction in the meantime.
+    const waiting = ledgerOf(unlinked).rows.find((entry) => entry.id === SALE)!;
+    const provenance = {
+      transactions: new Map([
+        [
+          hash('f'),
+          {
+            transactionId: hash('f'),
+            kind: 'outflow',
+            ownOutputIds: [],
+            externalOutputs: [{ vout: 0, valueSats: 60_000, payable: true }],
+          },
+        ],
+      ]),
+      outputs: new Map(),
+    } as unknown as ProvenanceResult;
+    expect(suggestTradeMatches(unlinked, provenance, waiting)).toEqual([]);
+    // A rescan loads the swap again.
+    unlinked.chainData.liquid!.transactions[SWAP] = swap;
+    const { liquidSwaps } = ledgerOf(unlinked);
+    expect(liquidSwaps?.sales).toEqual([]);
+    expect(liquidSwaps?.relinks).toMatchObject([{ txid: SWAP, unlinkedTradeId: SALE }]);
+    const relinked = confirmLiquidSwapSale(unlinked, SWAP, id(9));
+    expect(relinked.trades?.entries).toHaveLength(answered.trades!.entries.length);
+    expect(relinked.trades?.entries.find((trade) => trade.id === SALE)).toEqual(
+      answered.trades?.entries.find((trade) => trade.id === SALE),
+    );
+    const ledger = ledgerOf(relinked);
+    expect(ledger.liquidSwaps?.sales).toEqual([]);
+    expect(ledger.liquidSwaps?.relinks).toEqual([]);
+    expect(ledger.rows.filter((row) => row.kind === 'sell').map((row) => row.id)).toEqual([SALE]);
+    expect(pool(relinked).disposals).toMatchObject([{ eventId: SALE, sats: 60_000, proceeds: 55 }]);
+    expect(() => confirmLiquidSwapSale(relinked, SWAP)).toThrow();
+  });
+
+  it('unlinks a confirmed purchase and links it again when its swap comes back', () => {
+    const original = swapWorkspace();
+    const reverse = structuredClone(original.chainData.liquid!.transactions[REVERSE]);
+    const confirmed = confirmLiquidSwapPurchase(original, REVERSE, PURCHASE);
+    const unlinked = unlinkRemovedLiquidTrades(confirmed, (txid) => txid === REVERSE);
+    delete unlinked.chainData.liquid!.transactions[REVERSE];
+    expect(unlinked.trades?.entries.find((trade) => trade.id === PURCHASE)).toEqual({
+      id: PURCHASE,
+      kind: 'buy',
+      sats: 59_000,
+      occurredAt: new Date(REVERSE_TIME * 1000).toISOString(),
+      reportedTxid: REVERSE,
+    });
+    expect(pool(unlinked).open.map((lot) => lot.lotId)).not.toContain(PURCHASE);
+    unlinked.chainData.liquid!.transactions[REVERSE] = reverse;
+    const { liquidSwaps } = ledgerOf(unlinked);
+    expect(liquidSwaps?.purchases).toEqual([]);
+    expect(liquidSwaps?.relinks).toMatchObject([{ txid: REVERSE, unlinkedTradeId: PURCHASE }]);
+    const relinked = confirmLiquidSwapPurchase(unlinked, REVERSE);
+    expect(relinked.trades?.entries.find((trade) => trade.id === PURCHASE)).toEqual(
+      confirmed.trades?.entries.find((trade) => trade.id === PURCHASE),
+    );
+    expect(relinked.trades?.entries).toHaveLength(confirmed.trades!.entries.length);
   });
 
   it('asks to load a Liquid transaction a sale still links to', () => {
@@ -293,6 +418,66 @@ describe('Liquid swap sales', () => {
     expect(liquidSwapSuggestions(workspace).sales.map((record) => record.txid)).toEqual([SWAP]);
   });
 
+  it('lists no swap of a wallet whose scan is not complete', () => {
+    for (const unfinished of [
+      { scanComplete: false },
+      { scanComplete: undefined },
+      { historyLimitScripts: ['ab'.repeat(32)] },
+    ]) {
+      const workspace = swapWorkspace();
+      Object.assign(workspace.wallets.liquid![0], unfinished);
+      const suggestions = liquidSwapSuggestions(workspace);
+      expect(suggestions.sales).toEqual([]);
+      expect(suggestions.purchases).toEqual([]);
+      expect(suggestions.incompleteWalletIds).toEqual([WALLET]);
+      expect(() => confirmLiquidSwapSale(workspace, SWAP, SALE)).toThrow();
+      expect(() => confirmLiquidSwapPurchase(workspace, REVERSE, PURCHASE)).toThrow();
+    }
+  });
+
+  it('lists no swap spending a parent not loaded while another wallet is still scanning', () => {
+    const workspace = swapWorkspace();
+    const primitives = createFakeLiquidPrimitives();
+    const descriptor = primitives.parseCtDescriptor(
+      fakeCtDescriptorText(LIQUID_TEST_XPUB, LIQUID_TEST_BLINDING_KEY),
+      'liquid',
+    );
+    const other = primitives.deriveScript(descriptor, 1, 0);
+    workspace.wallets.liquid!.push({
+      ...workspace.wallets.liquid![0],
+      id: id(5),
+      name: 'Liquid wallet still scanning',
+      scanComplete: false,
+      addresses: [
+        {
+          branch: other.branch,
+          index: other.index,
+          scriptPubKey: other.scriptPubKey,
+          scripthash: other.scripthash,
+          address: other.address,
+        },
+      ],
+    });
+    // Every parent loaded and no coin of the unfinished wallet: still suggested.
+    const suggestions = liquidSwapSuggestions(workspace);
+    expect(suggestions.sales.map((record) => record.txid)).toEqual([SWAP]);
+    expect(suggestions.purchases.map((record) => record.txid)).toEqual([REVERSE]);
+    expect(suggestions.incompleteWalletIds).toEqual([id(5)]);
+    // An input whose parent is not loaded may be the unfinished wallet's coin.
+    workspace.chainData.liquid!.transactions[SWAP].vin[1] = { txid: hash('9'), vout: 3 };
+    expect(liquidSwapSuggestions(workspace).sales).toEqual([]);
+    // A swap paying the unfinished wallet is not listed either.
+    const reverse = workspace.chainData.liquid!.transactions[REVERSE];
+    reverse.vout[1] = {
+      n: 1,
+      kind: 'unblinded',
+      scriptPubKey: other.scriptPubKey,
+      asset: lbtc,
+      amount: 1_000,
+    };
+    expect(liquidSwapSuggestions(workspace).purchases).toEqual([]);
+  });
+
   it('leaves the ledger of a workspace without Liquid data unchanged', () => {
     const workspace = swapWorkspace();
     delete workspace.chainData.liquid;
@@ -305,8 +490,10 @@ describe('Liquid swap sales', () => {
     const transactions = workspace.chainData.liquid!.transactions;
     transactions[SWAP].vout[0] = { ...transactions[SWAP].vout[0], asset: USDT_ASSET_ID };
     expect(liquidSwapSuggestions(workspace).sales[0].swap.received.asset.ticker).toBe('USDt');
-    // The reverse swap now gives USDt; make it pay EURx instead of L-BTC.
+    expect(liquidSwapSuggestions(workspace).purchases[0].swap.sent.asset.ticker).toBe('USDt');
+    // The swap back now gives USDt; make it pay EURx instead of L-BTC.
     transactions[REVERSE].vout[0] = { ...transactions[REVERSE].vout[0], asset: EURX_ASSET_ID };
-    expect(liquidSwapSuggestions(workspace).reverse).toEqual([]);
+    expect(liquidSwapSuggestions(workspace).purchases).toEqual([]);
+    expect(() => confirmLiquidSwapPurchase(workspace, REVERSE, PURCHASE)).toThrow();
   });
 });

@@ -16,7 +16,7 @@ recorded on a transaction is a trade linked to it.
 | `blackBoxes.ts`                                    | Own accounts: movements, balance series, recorded balances, class; lanes for Flow    |
 | `venueAccounts.ts`                                 | The black boxes with a venue account, as Buys & sells and lots read them             |
 | `tradeMatching.ts`                                 | Transaction suggestions for a trade (never links by itself)                          |
-| `liquidSwapTrades.ts`                              | Liquid swaps: suggested sales of L-BTC, reverse-swap hints, confirm and unlink       |
+| `liquidSwapTrades.ts`                              | Liquid swaps: suggested sales and purchases of L-BTC, confirm, unlink and relink     |
 | `lots.ts`                                          | `computeLots`: moving average (and a plain FIFO queue) over location pools           |
 | `ledgerLots.ts`                                    | `computeLedgerLots`: German FIFO, or moving-average events from the location pools   |
 | `pooledFifo.ts`                                    | `computePooledFifo`: German FIFO over one pool of all bitcoin, with notes            |
@@ -140,20 +140,30 @@ recorded on a transaction is a trade linked to it.
 - A transaction carries at most one purchase or sale, and one movement per
   venue account.
 - A swap of L-BTC into EURx or USDt in the user's Liquid wallets is a sale of
-  bitcoin at market value (owner decision, 10 December 2026). The ledger lists
-  each such swap once as a suggested sale (`liquidSwaps.sales`); nothing enters
-  German FIFO until the user confirms it (`confirmLiquidSwapSale`). The
-  confirmed trade is kind `sell` with the L-BTC the wallets gave, network fee
-  included, the swap's block time, `liquidTxid` and `source: 'liquid-swap'`,
-  so it counts like an imported sale. Its EUR value is the usual question with
-  the market price as the default; the stablecoin amount received stays on the
-  suggestion for comparison. A swap the rule cannot decide (an own amount still
-  blinded, a previous transaction not loaded) is not suggested. A swap of a
-  stablecoin into L-BTC has no tax rule yet: it appears only as a hint
-  (`liquidSwaps.reverse`) and no trade is proposed. When a Liquid transaction
-  leaves the workspace, `unlinkRemovedLiquidTrades` drops the link and, for a
-  confirmed swap sale, its swap source, so the sale stays in the ledger as
-  entered by hand and leaves the tax pool until the user records it again.
+  bitcoin at market value; a swap of EURx or USDt into L-BTC is a purchase of
+  bitcoin at market value, whose holding period starts on the swap day (owner
+  decisions, 10 December 2026). The ledger lists each such swap once as a
+  suggested sale (`liquidSwaps.sales`) or purchase (`liquidSwaps.purchases`);
+  nothing enters German FIFO until the user confirms it
+  (`confirmLiquidSwapSale`, `confirmLiquidSwapPurchase`). The confirmed trade
+  is kind `sell` with the L-BTC the wallets gave, network fee included, or kind
+  `buy` with the L-BTC they received net of what they put in, and carries the
+  swap's block time, `liquidTxid` and `source: 'liquid-swap'`, so it counts
+  like an imported trade. Its EUR value is the usual question with the market
+  price as the default; the stablecoin amount stays on the suggestion for
+  comparison. A swap the rule cannot decide (an own amount still blinded, a
+  previous transaction not loaded) and a swap between stablecoins are not
+  suggested. Nor is a swap that touches a Liquid wallet whose scan is not
+  complete, or spends a parent not loaded while such a wallet exists
+  (`liquidSwaps.incompleteWalletIds`): only a full scan proves such an input
+  foreign. When a Liquid transaction leaves the workspace,
+  `unlinkRemovedLiquidTrades` drops the link and, for a confirmed swap trade,
+  its swap source, so the trade stays in the ledger as entered by hand and
+  leaves the tax pool. It keeps the Liquid txid as `reportedTxid` and is
+  offered no Bitcoin transaction. If the swap comes back it is listed in
+  `liquidSwaps.relinks`, not as a new suggestion, and confirming it links the
+  same trade again with the answers the user gave it, so a swap never carries
+  two trades.
 - A venue account belongs to an `own-account` counterparty. Its on-chain
   deposits and withdrawals are that counterparty's provenance pool; linking a
   withdrawal also assigns the account as the inflow's sender.

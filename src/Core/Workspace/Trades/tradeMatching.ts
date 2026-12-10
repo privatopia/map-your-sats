@@ -4,6 +4,7 @@ import type { ProvenanceResult } from '../Provenance/provenance';
 import type { Workspace } from '../workspace';
 import { paidSats, receivedSats, type LedgerRow } from './ledger';
 import { isTransactionTrade } from './tradeRecords';
+import { unlinkedLiquidSwapTxid } from './liquidSwapTrades';
 
 /**
  * Suggestions for the transaction a trade belongs to: a withdrawal's inflow, a deposit's
@@ -35,13 +36,15 @@ export function suggestTradeMatches(
   row: LedgerRow,
   limit = 8,
 ): TradeMatch[] {
-  // A trade recording a Liquid transaction is linked already, on the other chain.
+  // A trade recording a Liquid transaction is linked already, on the other chain; one that
+  // lost its Liquid link waits for its swap to come back.
   if (
     !row.kind ||
     isFiatMovement(row.kind) ||
     isBtcCredit(row.kind) ||
     row.kind === 'fee' ||
-    row.trade.liquidTxid
+    row.trade.liquidTxid ||
+    unlinkedLiquidSwapTxid(row.trade)
   )
     return [];
   const incoming = row.kind === 'buy' || row.kind === 'withdrawal';
