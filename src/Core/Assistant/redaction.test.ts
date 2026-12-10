@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { isSecretKeyName } from './redaction';
+import { ASSISTANT_NEVER_SENT, isSecretKeyName, type AssistantRedactionFinding } from './redaction';
 
 describe('assistant secret floor', () => {
+  it('names on-chain identifiers removed on a remote tier as their own item', () => {
+    expect(ASSISTANT_NEVER_SENT).toContain('onchain-identifier');
+    const finding: AssistantRedactionFinding = {
+      item: 'onchain-identifier',
+      path: 'context.transaction.note',
+    };
+    expect(finding.item).toBe('onchain-identifier');
+  });
+
   it('blanks fields named after secrets, whatever their spelling', () => {
     for (const name of [
       'descriptor',

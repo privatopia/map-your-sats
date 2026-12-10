@@ -2,7 +2,7 @@ import type { AssistantTier } from './vocabulary';
 
 /**
  * The secret floor: what never leaves the app in an assistant request, on any tier, whatever
- * the user chooses. The context builders do not select these items in the first place; the
+ * the user chooses (`onchain-identifier`: on any remote tier). The context builders do not select these items in the first place; the
  * redactor runs over the finished packet and the assembled messages as a second line.
  */
 export const ASSISTANT_NEVER_SENT = [
@@ -22,6 +22,11 @@ export const ASSISTANT_NEVER_SENT = [
   'file-name',
   /** The workspace name, which is public in the saved index and would link the request. */
   'workspace-name',
+  /**
+   * Real transaction IDs, outpoints and addresses, and hex runs that may be one. Sent only on
+   * the local tier, as structured fields; on remote tiers placeholders stand in for them.
+   */
+  'onchain-identifier',
 ] as const;
 export type AssistantNeverSentItem = (typeof ASSISTANT_NEVER_SENT)[number];
 
