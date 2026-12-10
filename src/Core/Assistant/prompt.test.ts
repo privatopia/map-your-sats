@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
   ASSISTANT_PROMPT_TOOLS,
+  ASSISTANT_TIER_DISCLOSURES,
   ASSISTANT_TOOL_AREA_DESCRIPTIONS,
   MAX_SYSTEM_PROMPT_LENGTH,
   assistantPromptUnknownTools,
@@ -9,10 +10,11 @@ import {
   assistantToolAreaIndex,
   type AssistantSystemPromptOptions,
 } from './prompt';
-import { createReadReferenceTool } from './references';
+import { availableAssistantReferenceNames, createReadReferenceTool } from './references';
 import {
   ASSISTANT_TOOL_AREAS,
   ASSISTANT_TOOL_NAME_PATTERN,
+  ASSISTANT_TOOL_WIRE_NAME_PATTERN,
   assistantToolWireName,
   createAssistantToolCatalog,
   defineAssistantTool,
@@ -22,6 +24,7 @@ import {
   type AssistantToolDefinition,
   type AssistantToolKind,
 } from './tools/contracts';
+import { CORE_TOOL_AREA_PREFIX, CORE_TOOL_NAMES } from './tools/coreToolNames';
 import { ASSISTANT_TIERS, type AssistantTier } from './vocabulary';
 
 const tool = (
@@ -45,15 +48,15 @@ const tool = (
   }) as AssistantToolDefinition;
 
 const fullTools = (): AssistantToolDefinition[] => [
-  tool('workspace.summary', 'core'),
-  tool('worklist', 'core'),
-  tool('next_actions', 'core'),
-  tool('changes_since_last_answer', 'core'),
-  tool('recent_failures', 'core'),
-  tool('load_tools', 'core'),
-  tool('request_input', 'core'),
+  tool(CORE_TOOL_NAMES.workspaceSummary, 'core'),
+  tool(CORE_TOOL_NAMES.worklist, 'core'),
+  tool(CORE_TOOL_NAMES.nextActions, 'core'),
+  tool(CORE_TOOL_NAMES.changesSinceLastAnswer, 'core'),
+  tool(CORE_TOOL_NAMES.recentFailures, 'core'),
+  tool(CORE_TOOL_NAMES.loadTools, 'core'),
+  tool(CORE_TOOL_NAMES.requestInput, 'core'),
   createReadReferenceTool() as unknown as AssistantToolDefinition,
-  tool('undo_last_change', 'core', 'write'),
+  tool(CORE_TOOL_NAMES.undoLastChange, 'core', 'write'),
   tool('transactions.list', 'transactions'),
   tool('transactions.set_label', 'transactions', 'write'),
   tool('provenance.plan', 'provenance'),
@@ -117,7 +120,7 @@ describe('system prompt drift: it names only tools the catalogue offers', () => 
   it('names no write tool under the read-only grant and says the chat is read only', () => {
     const catalog = catalogOf(fullTools());
     const prompt = assistantSystemPrompt(options(catalog, 'local', false));
-    expect(mentions(prompt, 'undo_last_change')).toBe(false);
+    expect(mentions(prompt, 'core_undo_last_change')).toBe(false);
     expect(prompt).toContain('This chat is read only');
     expect(prompt).not.toContain('only by calling a write tool');
     const writing = assistantSystemPrompt(options(catalog, 'local', true));
@@ -133,15 +136,53 @@ describe('system prompt drift: it names only tools the catalogue offers', () => 
   });
 
   it('reports a tool name the options do not offer', () => {
-    const catalog = catalogOf([tool('worklist', 'core')]);
+    const catalog = catalogOf([tool(CORE_TOOL_NAMES.worklist, 'core')]);
     expect(
-      assistantPromptUnknownTools('Use `worklist` or `transactions_delete`.', options(catalog)),
-    ).toEqual(['transactions_delete']);
+      assistantPromptUnknownTools(
+        'Use `core_worklist`, `worklist` or `transactions_delete`.',
+        options(catalog),
+      ),
+    ).toEqual(['worklist', 'transactions_delete']);
   });
 
   it('pins the hint names to the catalogue name pattern', () => {
     for (const name of Object.values(ASSISTANT_PROMPT_TOOLS))
       expect(name).toMatch(ASSISTANT_TOOL_NAME_PATTERN);
+  });
+
+  it('names every hinted tool area.name, with a known area', () => {
+    for (const name of Object.values(ASSISTANT_PROMPT_TOOLS)) {
+      const [area, ...rest] = name.split('.');
+      expect(rest.length).toBeGreaterThan(0);
+      expect(ASSISTANT_TOOL_AREAS).toContain(area);
+    }
+  });
+
+  it('takes every core hint from the shared core tool names', () => {
+    const coreNames: readonly string[] = Object.values(CORE_TOOL_NAMES);
+    for (const name of Object.values(ASSISTANT_PROMPT_TOOLS))
+      if (name.startsWith(CORE_TOOL_AREA_PREFIX)) expect(coreNames).toContain(name);
+    expect(ASSISTANT_PROMPT_TOOLS.undoLastChange).toBe('core.undo_last_change');
+  });
+
+  it('names every core tool core.name, usable on the wire', () => {
+    for (const name of Object.values(CORE_TOOL_NAMES)) {
+      expect(name).toMatch(/^core\.[a-z][a-z0-9_]*$/);
+      expect(name).toMatch(ASSISTANT_TOOL_NAME_PATTERN);
+      expect(assistantToolWireName(name)).toMatch(ASSISTANT_TOOL_WIRE_NAME_PATTERN);
+    }
+  });
+
+  it('drops the core hints for core tools registered without the area prefix', () => {
+    const unprefixed = fullTools().map((entry) =>
+      entry.name.startsWith(CORE_TOOL_AREA_PREFIX) && entry.name !== CORE_TOOL_NAMES.readReference
+        ? tool(entry.name.slice(CORE_TOOL_AREA_PREFIX.length), 'core', entry.kind)
+        : entry,
+    );
+    const prompt = assistantSystemPrompt(options(catalogOf(unprefixed)));
+    expect(mentions(prompt, 'undo_last_change')).toBe(false);
+    expect(mentions(prompt, 'core_undo_last_change')).toBe(false);
+    expect(prompt).toContain(`\`${assistantToolWireName(CORE_TOOL_NAMES.readReference)}\``);
   });
 });
 
@@ -159,6 +200,34 @@ describe('system prompt content', () => {
       'Say when a fact is unavailable',
     ])
       expect(prompt).toContain(rule);
+  });
+
+  it('states per tier what this chat sends and to whom', () => {
+    const catalog = catalogOf(fullTools());
+    for (const tier of ASSISTANT_TIERS) {
+      const prompt = assistantSystemPrompt(options(catalog, tier));
+      expect(prompt).toContain(ASSISTANT_TIER_DISCLOSURES[tier]);
+      for (const other of ASSISTANT_TIERS)
+        if (other !== tier) expect(prompt).not.toContain(ASSISTANT_TIER_DISCLOSURES[other]);
+      expect(prompt).toContain('what leaves the computer');
+    }
+    expect(ASSISTANT_TIER_DISCLOSURES.local).toContain('stay on this computer');
+    expect(ASSISTANT_TIER_DISCLOSURES.tee).toContain('encrypted to that enclave');
+    expect(ASSISTANT_TIER_DISCLOSURES.tee).toContain('not protected from the provider');
+    expect(ASSISTANT_TIER_DISCLOSURES.cloud).toContain(
+      'the provider receives the questions and the redacted workspace data',
+    );
+    // The same disclosure also holds for an empty catalogue.
+    expect(assistantSystemPrompt(options(catalogOf([]), 'cloud'))).toContain(
+      ASSISTANT_TIER_DISCLOSURES.cloud,
+    );
+  });
+
+  it('points to a privacy reference only when one is offered', () => {
+    const prompt = assistantSystemPrompt(options(catalogOf(fullTools())));
+    expect(prompt.includes('its privacy model')).toBe(
+      availableAssistantReferenceNames().includes('privacy'),
+    );
   });
 
   it('explains placeholders and rounding only off the device', () => {

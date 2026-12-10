@@ -9,6 +9,8 @@ import {
   type AssistantToolCatalog,
   type AssistantToolDefinition,
 } from './tools/contracts';
+import { CORE_TOOL_NAMES } from './tools/coreToolNames';
+import { availableAssistantReferenceNames } from './references';
 import { isRemoteTier, type AssistantTier } from './vocabulary';
 
 /** Upper bound of the system prompt, index included. */
@@ -32,21 +34,33 @@ export const ASSISTANT_TOOL_AREA_DESCRIPTIONS: Readonly<Record<AssistantToolArea
 
 /**
  * Catalogue names the prompt may mention, each in a line that is left out unless the tool is
- * offered. The tool catalogue owns the names; a renamed tool drops its line, never adds a
- * name the model cannot call.
+ * offered. Core names come from `CORE_TOOL_NAMES`, which the catalogue uses too; a renamed
+ * tool drops its line, never adds a name the model cannot call.
  */
 export const ASSISTANT_PROMPT_TOOLS = {
-  readReference: 'read_reference',
-  loadTools: 'load_tools',
-  worklist: 'worklist',
-  nextActions: 'next_actions',
-  changesSinceLastAnswer: 'changes_since_last_answer',
-  recentFailures: 'recent_failures',
-  requestInput: 'request_input',
-  undoLastChange: 'undo_last_change',
+  readReference: CORE_TOOL_NAMES.readReference,
+  loadTools: CORE_TOOL_NAMES.loadTools,
+  worklist: CORE_TOOL_NAMES.worklist,
+  nextActions: CORE_TOOL_NAMES.nextActions,
+  changesSinceLastAnswer: CORE_TOOL_NAMES.changesSinceLastAnswer,
+  recentFailures: CORE_TOOL_NAMES.recentFailures,
+  requestInput: CORE_TOOL_NAMES.requestInput,
+  undoLastChange: CORE_TOOL_NAMES.undoLastChange,
   provenancePlan: 'provenance.plan',
 } as const;
 type PromptTool = keyof typeof ASSISTANT_PROMPT_TOOLS;
+
+/**
+ * What this chat sends and to whom, one sentence per tier. The prompt states it so that an
+ * answer about privacy starts from this chat, not from the app's other connections.
+ */
+export const ASSISTANT_TIER_DISCLOSURES: Readonly<Record<AssistantTier, string>> = {
+  local:
+    'This chat runs on a local model: the questions and the workspace data sent with them stay on this computer.',
+  tee: "This chat runs on a remote provider's enclave: each request, with its redacted workspace data, is encrypted to that enclave, but the answer is not protected from the provider.",
+  cloud:
+    'This chat runs on a cloud provider: the provider receives the questions and the redacted workspace data sent with them.',
+};
 
 export interface AssistantSystemPromptOptions {
   /** The full catalogue. Only tools offered on `tier` (and writes only with `writes`) count. */
@@ -95,6 +109,8 @@ export function assistantSystemPrompt(options: AssistantSystemPromptOptions): st
   const sections: string[][] = [];
   sections.push([
     "You are Map Your Sats' in-app assistant. Map Your Sats is a watch-only tool that shows where a user's bitcoin came from, keeps a ledger of buys and sells, and analyses their own wallets. It is not tax software and gives no tax or legal advice.",
+    ASSISTANT_TIER_DISCLOSURES[options.tier],
+    'When the user asks what leaves the computer, say this about the chat first.',
   ]);
 
   const facts = [
@@ -133,10 +149,12 @@ export function assistantSystemPrompt(options: AssistantSystemPromptOptions): st
       `If you need an area that is not offered, call ${name('loadTools')}; otherwise name the area so the user can ask about it.`,
     );
   else tools.push('If you need an area that is not offered, name it so the user can ask about it.');
-  if (has('readReference'))
-    tools.push(
-      `For how the app works, its privacy model or its Provenance rules, call ${name('readReference')} with the name "index" first.`,
-    );
+  if (has('readReference')) {
+    const topics = availableAssistantReferenceNames().includes('privacy')
+      ? 'how the app works, its privacy model or its Provenance rules'
+      : 'how the app works or its Provenance rules';
+    tools.push(`For ${topics}, call ${name('readReference')} with the name "index" first.`);
+  }
   if (has('requestInput'))
     tools.push(
       `When only the user can provide a missing input, ask with ${name('requestInput')} and wait.`,

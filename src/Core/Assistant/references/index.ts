@@ -3,6 +3,7 @@
 // is Map Your Sats' own public documentation, not Kassiber's.
 import { z } from 'zod';
 import { defineAssistantTool, isPlainToolText } from '../tools/contracts';
+import { CORE_TOOL_NAMES } from '../tools/coreToolNames';
 import { ASSISTANT_TIERS } from '../vocabulary';
 import { ASSISTANT_REFERENCE_SOURCES } from './sources';
 
@@ -43,7 +44,8 @@ function sourceText(name: Exclude<AssistantReferenceName, 'index'>): string | nu
 
 /**
  * The names that can be read now: `index` and every reference with content. The empty
- * tax-methods slot is left out until its text exists.
+ * tax-methods slot is left out until its text exists, and so are the privacy and FAQ
+ * documents until they describe the assistant (see `describesAssistant`).
  */
 export function availableAssistantReferenceNames(): AssistantReferenceName[] {
   return ASSISTANT_REFERENCE_NAMES.filter((name) => name === 'index' || sourceText(name) !== null);
@@ -86,7 +88,7 @@ export function readReferenceParameters() {
 }
 
 /** Catalogue name of the reference tool. */
-export const READ_REFERENCE_TOOL = 'read_reference';
+export const READ_REFERENCE_TOOL = CORE_TOOL_NAMES.readReference;
 
 /**
  * The reference tool (Kassiber's `read_skill_reference`). A local read with no workspace
