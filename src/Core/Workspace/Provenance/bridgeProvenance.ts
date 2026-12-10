@@ -22,8 +22,12 @@ import {
  * Transactions are on Bitcoin or Liquid. Transaction IDs are unique across both chains (the
  * engine leaves out a Liquid transaction whose ID is also a Bitcoin one), and a link applies
  * only to transactions and outputs on the chains it names. Inside a chain, pools order by
- * block height as before; across chains a deposit counts for a withdrawal when its block time
- * is not later, or when the order cannot be told.
+ * block height as before. Across chains a deposit counts for a withdrawal only when the order
+ * is known: both block times are known and the deposit's is not later, or the deposit is
+ * confirmed and the withdrawal is not. When the order cannot be told (a missing block time,
+ * or both unconfirmed) the deposit is not inherited and the withdrawal is incomplete. A
+ * deposit that spends the withdrawal's own value (through spends and links) is left out, as
+ * inside a chain.
  */
 
 /** What planning needs to know about one wallet-related transaction. */
@@ -88,9 +92,26 @@ interface PlanState extends BridgePlan {
   liquidPools: ReadonlyMap<string, readonly PoolMember[]>;
   payments: ReadonlyMap<string, ReadonlySet<string>>;
   chainOf: (txid: string) => BridgeChain;
-  /** Deposits on the other chain that a withdrawal inherits. Empty without Liquid data. */
-  crossChainMembers: (party: string, txid: string) => readonly PoolMember[];
+  /** Deposits on the other chain that a withdrawal inherits, and those whose order against
+   * it cannot be told. Empty without Liquid data. */
+  crossChainMembers: (party: string, txid: string) => CrossChainMembers;
 }
+
+interface CrossChainMembers {
+  /** Deposits known to come before the withdrawal: it inherits them. */
+  members: readonly PoolMember[];
+  /** Deposits whose order against the withdrawal is unknown: it is incomplete. */
+  unordered: readonly PoolMember[];
+}
+
+const NO_CROSS_CHAIN: CrossChainMembers = Object.freeze({
+  members: NONE_MEMBERS,
+  unordered: NONE_MEMBERS,
+});
+/** How far a block time may lag behind the one of a transaction it descends from. Bitcoin
+ * block times are only roughly monotonic (two hours ahead, the median of eleven blocks
+ * behind); a day is far beyond that. */
+const BLOCK_TIME_SLACK_SECONDS = 24 * 60 * 60;
 
 export function planBridges(input: {
   ownAccountIds: ReadonlySet<string>;
@@ -121,7 +142,7 @@ export function planBridges(input: {
       liquidPools,
       payments,
       chainOf,
-      crossChainMembers: () => NONE_MEMBERS,
+      crossChainMembers: () => NO_CROSS_CHAIN,
     };
   for (const link of links) {
     for (const id of link.inflowTransactionIds)
@@ -156,21 +177,73 @@ export function planBridges(input: {
   for (const chainPools of [pools, liquidPools])
     for (const members of chainPools.values())
       members.sort((a, b) => a.rank - b.rank || a.txid.localeCompare(b.txid));
-  // A deposit on the other chain counts for a withdrawal when it is not later by block time.
-  // Unconfirmed withdrawals take every deposit; unconfirmed deposits count only for them. When
-  // either block time is unknown the order cannot be told, and the deposit counts.
-  const crossChainMembers = (party: string, txid: string): readonly PoolMember[] => {
-    if (!chains.size) return NONE_MEMBERS;
-    const members = (chainOf(txid) === 'liquid' ? pools : liquidPools).get(party);
-    if (!members?.length) return NONE_MEMBERS;
+  // Transactions that spend a transaction's wallet outputs or inherit its outflows through a
+  // link, built on first use: the edges along which value moves on to a later transaction.
+  let childrenOf: Map<string, string[]> | undefined;
+  const children = () => {
+    if (childrenOf) return childrenOf;
+    const map = new Map<string, string[]>();
+    const add = (parent: string, child: string) => {
+      const list = map.get(parent);
+      if (list) list.push(child);
+      else map.set(parent, [child]);
+    };
+    for (const fact of facts) {
+      for (const parent of fact.parents) add(parent, fact.txid);
+      const link = linkByInflow.get(chainKey(fact.chain, fact.txid));
+      if (link)
+        for (const id of link.outflowOutputIds) {
+          const outflow = id.slice(4, 68);
+          if (outflow !== fact.txid && chainOf(outflow) === outflowChainOf(link))
+            add(outflow, fact.txid);
+        }
+    }
+    return (childrenOf = map);
+  };
+  // Confirmed transactions that carry value of a confirmed withdrawal on, up to a day past its
+  // block time: later ones cannot be deposits it inherits.
+  const descendants = new Map<string, ReadonlySet<string>>();
+  const descendantsOf = (txid: string, time: number): ReadonlySet<string> => {
+    let found = descendants.get(txid);
+    if (found) return found;
+    const reached = new Set<string>();
+    const stack = [txid];
+    while (stack.length)
+      for (const child of children().get(stack.pop()!) ?? []) {
+        if (reached.has(child) || !confirmedRank(ranks.get(child) ?? UNCONFIRMED_RANK)) continue;
+        const childTime = times.get(child);
+        if (childTime !== undefined && childTime > time + BLOCK_TIME_SLACK_SECONDS) continue;
+        reached.add(child);
+        stack.push(child);
+      }
+    descendants.set(txid, (found = reached));
+    return found;
+  };
+  // Deposits on the other chain a withdrawal inherits: those known to come first by block
+  // time (not later), or confirmed ones for an unconfirmed withdrawal. Unconfirmed deposits are
+  // later than a confirmed withdrawal. Any other pair cannot be ordered: the deposit is not
+  // inherited, and the withdrawal is incomplete. A deposit that carries the withdrawal's own
+  // value on is left out, as inside a chain.
+  const crossChainMembers = (party: string, txid: string): CrossChainMembers => {
+    if (!chains.size) return NO_CROSS_CHAIN;
+    const pool = (chainOf(txid) === 'liquid' ? pools : liquidPools).get(party);
+    if (!pool?.length) return NO_CROSS_CHAIN;
+    const members: PoolMember[] = [];
+    const unordered: PoolMember[] = [];
     const rank = ranks.get(txid) ?? Number.MAX_SAFE_INTEGER;
-    if (!confirmedRank(rank)) return members;
+    if (!confirmedRank(rank)) {
+      for (const member of pool) (confirmedRank(member.rank) ? members : unordered).push(member);
+      return { members, unordered };
+    }
     const time = times.get(txid);
-    return members.filter((member) => {
-      if (!confirmedRank(member.rank)) return false;
+    for (const member of pool) {
+      if (!confirmedRank(member.rank)) continue;
       const memberTime = times.get(member.txid);
-      return time === undefined || memberTime === undefined || memberTime <= time;
-    });
+      if (time === undefined || memberTime === undefined) unordered.push(member);
+      else if (memberTime <= time && !descendantsOf(txid, time).has(member.txid))
+        members.push(member);
+    }
+    return { members, unordered };
   };
   // Whether `txid` spends value of `ancestor`, following spends within one rank: a descendant
   // cannot sit at a lower height than its ancestor.
@@ -202,7 +275,7 @@ export function planBridges(input: {
     }
     const parents: string[] = [];
     for (const party of fact.senderIds) {
-      for (const member of crossChainMembers(party, fact.txid)) parents.push(member.txid);
+      for (const member of crossChainMembers(party, fact.txid).members) parents.push(member.txid);
       const members = (fact.chain === 'liquid' ? liquidPools : pools).get(party);
       if (!members) continue;
       const last = lastAtOrBefore(members, fact.rank);
@@ -304,26 +377,32 @@ export function createBridgeResolver<P>(plan: PlanState, profiles: BridgeProfile
     const last = lastAtOrBefore(members, rank);
     const skipped = plan.poolExclusions(txid);
     const crossChain = plan.crossChainMembers(party, txid);
-    if (skipped?.size || crossChain.length) {
+    if (skipped?.size || crossChain.members.length || crossChain.unordered.length) {
       // Rare: the shared running unions include a member this inflow must not inherit, or
       // deposits on the other chain take part.
       const included = [
         ...members.slice(0, last + 1).filter((member) => !skipped?.has(member.txid)),
-        ...crossChain,
+        ...crossChain.members,
       ];
       const all = included.map((member) => ({
         profile: funded.get(member.txid) ?? profiles.missing(),
         outputIds: member.outputIds,
       }));
-      const union = all.length ? profiles.union(all.map((part) => part.profile)) : undefined;
+      // A deposit that cannot be ordered against this withdrawal may or may not be in it:
+      // missing data.
+      const unordered = crossChain.unordered.length ? [profiles.missing()] : [];
+      const union =
+        all.length || unordered.length
+          ? profiles.union([...all.map((part) => part.profile), ...unordered])
+          : undefined;
       return {
         kind: 'own-account',
         parts: union ? [union] : [],
         counterpartyIds: [party],
         fundingTransactionIds: included.map((member) => member.txid),
         fundingOutputIds: included.flatMap((member) => member.outputIds),
-        incomplete: included.some((member) => !funded.has(member.txid)),
-        emptyPoolIds: included.length ? NONE : [party],
+        incomplete: unordered.length > 0 || included.some((member) => !funded.has(member.txid)),
+        emptyPoolIds: included.length || unordered.length ? NONE : [party],
         merge: union ? mergeOf(`pool:${party}`, union, all) : undefined,
       };
     }

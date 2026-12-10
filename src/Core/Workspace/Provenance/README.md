@@ -119,10 +119,12 @@ Bitcoin entries have no `chain` field.
 - **Unknown stays unknown.** A wallet output the blinding key could not open
   (`blinded`, or an asset or amount missing) is no coin, and spending it adds
   `missing` and marks the spend incomplete. An input whose previous transaction
-  is not loaded is someone else's coin when every Liquid wallet's scan is
-  complete (`scanComplete` and no `historyLimitScripts`), since a complete
-  history loads every transaction paying or spending a wallet script;
-  otherwise it is unknown, as on Bitcoin.
+  is not loaded is someone else's coin only when every Liquid wallet's scan is
+  complete (`scanComplete` and no `historyLimitScripts`) and no wallet history
+  in `chainData.liquid.histories` lists that transaction: a complete history
+  names every transaction paying or spending a wallet script. A listed but
+  unloaded parent, or any unloaded parent while a scan is incomplete, is
+  unknown, as on Bitcoin.
 - **Liquid payments.** Outside outputs of a transaction with wallet L-BTC
   inputs are payments when they are L-BTC: an explicit or opened amount, or a
   confidential output. When every wallet amount is known and nobody else put
@@ -130,7 +132,10 @@ Bitcoin entries have no `chain` field.
   fee; a single confidential output gets that amount, and confidential outputs
   get none of it when nothing is left (a stablecoin payment with an L-BTC fee
   is internal). Otherwise a confidential payment has `valueUnknown` and
-  `valueSats` 0 and still asks for a recipient. The fee output is never a
+  `valueSats` 0 and still asks for a recipient. That 0 is no amount: an
+  outflow work item with such an output has `valueUnknown` too, and its
+  `valueSats` sums only the known outputs. Consumers that sum or compare
+  `valueSats` must check the flag. The fee output is never a
   payment. An OP_RETURN output with value (a peg-out or burn) is payable.
 - **Swaps** (`Liquid/swaps.ts`, own inputs and outputs of one transaction across
   all Liquid wallets). L-BTC into EURx or USDt (`from-bitcoin`) is an outflow:
@@ -157,9 +162,15 @@ Bitcoin entries have no `chain` field.
   IDs and `out:` references stay unique.
 - **Pools across chains.** An own account's deposits on the same chain count up
   to the withdrawal's height, as before. A deposit on the other chain counts
-  when its block time is not later than the withdrawal's, or when either time
-  is unknown; an unconfirmed withdrawal takes every deposit, an unconfirmed
-  deposit counts only for unconfirmed withdrawals.
+  only when the order is known: both block times are known and the deposit's
+  is not later than the withdrawal's, or the deposit is confirmed and the
+  withdrawal is not. An unconfirmed deposit is later than a confirmed
+  withdrawal. Otherwise (a block time missing, or both unconfirmed) the
+  withdrawal inherits nothing from that deposit, adds `missing` and is
+  incomplete, and its bridge is not reported as an empty pool. As inside a
+  chain, a deposit that carries the withdrawal's own value on (through spends
+  and links, at most a day of block time later) is left out, so a withdrawal
+  pegged across and deposited again at the same block time forms no cycle.
 - **Coins.** Liquid coins are wallet L-BTC outputs without a loaded spender,
   with `spendState: 'unknown'` (Liquid has no saved coin checks).
 
@@ -225,7 +236,10 @@ through a bridge (`bridgeProvenance.ts`, a pure step called from
   amount or time. Within a chain the window falls back to heights (288 Bitcoin
   or 2,880 Liquid blocks); across chains only block times compare. Pass the
   Liquid transactions as the fifth argument; a Liquid candidate has
-  `chain: 'liquid'`, to be linked with `outflowChain: 'liquid'`.
+  `chain: 'liquid'`, to be linked with `outflowChain: 'liquid'`. A
+  confidential output of unknown amount (`valueUnknown`) cannot be placed in
+  the fee band: it is listed as `near` by time alone, with `valueUnknown` and
+  no `feePercent`.
   `suggestPegInLinks` lists every unlinked peg-in with the wallet payments it
   claims, for one-click or bulk confirmation (one `linkInflowToOutflows` per
   peg-in with `inflowChain: 'liquid'` and provider `peg`). They only suggest;
@@ -244,6 +258,11 @@ through a bridge (`bridgeProvenance.ts`, a pure step called from
   later inflow; the user links or labels them by hand.
 - **A Liquid output the blinding key cannot open** may hold L-BTC that provenance
   does not see; its spend is marked incomplete.
+- **Unknown Liquid amounts outside provenance.** Black-box movements
+  (`Trades/blackBoxes.ts`), ledger payments (`Trades/ledger.ts` `paidSats`,
+  `Trades/ledgerLots.ts`) and the worklist and link-picker amounts do not
+  read `valueUnknown` yet and would show such a payment as 0. They see Liquid
+  results only once Liquid data reaches them.
 
 - **Spend of an unloaded coin.** A wallet spend whose funding transaction is not
   loaded and whose inputs carry no previous output cannot be told from an

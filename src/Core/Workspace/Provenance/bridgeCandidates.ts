@@ -25,8 +25,12 @@ export interface LinkCandidate {
   recipientIds: readonly string[];
   /** Sources the outflow carries, which a link would give the inflow. */
   sourceIds: readonly string[];
-  /** Share of the outflow output that did not come back, in percent. */
-  feePercent: number;
+  /** Share of the outflow output that did not come back, in percent. Absent when the
+   * output's amount is unknown. */
+  feePercent?: number;
+  /** Liquid only: a confidential output whose amount the wallet cannot see; `valueSats` is
+   * then 0, no amount. Listed as `near`, by time alone. */
+  valueUnknown?: true;
   /** Time from the outflow to the inflow, when both have block times. */
   secondsBefore?: number;
   /** `exact`: a Liquid peg-in claims this very Bitcoin output. Otherwise inside the usual
@@ -117,19 +121,25 @@ export function rankLinkCandidates(
     for (const output of transaction.externalOutputs) {
       // The Bitcoin output a peg-in claims is the one that came back, whatever the amount.
       const claimed = chain === 'bitcoin' && exact.has(output.outputId) && output.payable;
+      // A confidential output with an unknown amount may be the one: it cannot be ruled out by
+      // its amount, nor placed in the fee band.
+      const unknown = output.valueUnknown === true;
       if (!claimed) {
         if (!window.ok) continue;
         // Deposits into an own account are pooled already; they are not swap payments.
-        if (!output.payable || output.bridged === 'own-account' || output.valueSats <= 0) continue;
+        if (!output.payable || output.bridged === 'own-account') continue;
+        if (!unknown && output.valueSats <= 0) continue;
       }
       const fee = output.valueSats > 0 ? (output.valueSats - received) / output.valueSats : 0;
       const match = claimed
         ? 'exact'
-        : fee >= LINK_FEE_BAND.min && fee <= LINK_FEE_BAND.max
-          ? 'fee-band'
-          : fee >= NEAR.min && fee <= NEAR.max
-            ? 'near'
-            : undefined;
+        : unknown
+          ? 'near'
+          : fee >= LINK_FEE_BAND.min && fee <= LINK_FEE_BAND.max
+            ? 'fee-band'
+            : fee >= NEAR.min && fee <= NEAR.max
+              ? 'near'
+              : undefined;
       if (!match) continue;
       ranked.push({
         transactionId: transaction.transactionId,
@@ -138,7 +148,9 @@ export function rankLinkCandidates(
         ...(output.address ? { address: output.address } : {}),
         recipientIds: output.recipientIds,
         sourceIds: transaction.senderSourceIds,
-        feePercent: Math.round(fee * 10_000) / 100,
+        ...(unknown
+          ? { valueUnknown: true as const }
+          : { feePercent: Math.round(fee * 10_000) / 100 }),
         ...(window.seconds !== undefined ? { secondsBefore: window.seconds } : {}),
         match,
         linked: output.bridged === 'link' || linkedOutputIds.has(output.outputId),

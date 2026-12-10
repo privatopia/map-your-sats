@@ -581,6 +581,176 @@ describe('Liquid payments', () => {
   });
 });
 
+describe('missing Liquid data', () => {
+  it('counts an input as unknown when a wallet history names its unloaded transaction', () => {
+    // The scan is complete, but the parent the wallet's history lists was not loaded: it
+    // may have been the wallet's own coin, so it is no outside input.
+    const L12 = ltx(12, [lspend(lid(30))], [lbtc(0, script(11), 5_000)], 2100);
+    const workspace = workspaceWith([], [L12]);
+    const scripthash = LQ.addresses[11].scripthash;
+    const entry = (txid: string, minutes: number) => ({
+      tx_hash: txid,
+      height: LIQUID_HEIGHT + minutes,
+    });
+    workspace.chainData.liquid!.histories = {
+      [scripthash]: { history: [entry(lid(30), 2000), entry(lid(12), 2100)], truncated: false },
+    };
+    let result = computeProvenance(workspace);
+    expect(result.transactions.get(lid(12))).toMatchObject({
+      unknownInputCount: 1,
+      incomplete: true,
+    });
+    expect(result.outputs.get(out(lid(12)))!.incomplete).toBe(true);
+
+    // A parent that no wallet history lists spent someone else's coin.
+    workspace.chainData.liquid!.histories = {
+      [scripthash]: { history: [entry(lid(12), 2100)], truncated: false },
+    };
+    result = computeProvenance(workspace);
+    expect(result.transactions.get(lid(12))).toMatchObject({
+      unknownInputCount: 0,
+      incomplete: false,
+    });
+  });
+
+  it('marks confidential payments of unknown amount as unknown, not as zero', () => {
+    // Two confidential outside outputs share the 0.2 L-BTC the wallet sent: neither amount
+    // is known.
+    const L8 = ltx(
+      8,
+      [lspend(lid(1))],
+      [blinded(0), blinded(1), lbtc(2, script(8), 29_980_000), fee(3, 10_000)],
+      2070,
+    );
+    // A Bitcoin inflow half an hour later, which the payment may have been swapped into.
+    const B15 = tx(15, [outside(15, 0.2)], [output(0, 6, 0.1999)], 210);
+    // Only L1's peg-in is linked: B4's peg-in payment stays a Bitcoin outflow to label.
+    const workspace = pegIn(pegScenario([L8], [B15]), 301, lid(1), [out(id(3))]);
+    const result = computeProvenance(workspace);
+    expect(result.transactions.get(lid(8))!.externalOutputs).toEqual([
+      expect.objectContaining({ outputId: out(lid(8), 0), valueSats: 0, valueUnknown: true }),
+      expect.objectContaining({ outputId: out(lid(8), 1), valueSats: 0, valueUnknown: true }),
+    ]);
+    expect(result.worklists.outflows.find((row) => row.transactionId === lid(8))).toMatchObject({
+      outputIds: [out(lid(8), 0), out(lid(8), 1)],
+      valueSats: 0,
+      valueUnknown: true,
+    });
+    // A payment of known amount carries no marker.
+    expect(
+      result.worklists.outflows.find((row) => row.transactionId === id(4))!.valueUnknown,
+    ).toBeUndefined();
+
+    const candidates = rankLinkCandidates(
+      result,
+      workspace.chainData.transactions,
+      id(15),
+      new Set(),
+      workspace.chainData.liquid!.transactions,
+    ).filter((candidate) => candidate.chain === 'liquid');
+    expect(candidates).toEqual([
+      expect.objectContaining({ outputId: out(lid(8), 0), match: 'near', valueUnknown: true }),
+      expect.objectContaining({ outputId: out(lid(8), 1), match: 'near', valueUnknown: true }),
+    ]);
+    expect(candidates.every((candidate) => candidate.feePercent === undefined)).toBe(true);
+  });
+});
+
+describe('own-account pools across the chains', () => {
+  /** L8 deposits L1's 0.4999 L-BTC (Coinbase, KYC) into the Kraken account; B8 and B9 are
+   * withdrawals from it on Bitcoin, before and after the deposit by block time. */
+  function poolScenario(
+    deposit: Partial<LiquidTransaction> = {},
+    withdrawal: Partial<Transaction> = {},
+  ) {
+    const L8 = { ...ltx(8, [lspend(lid(1))], [blinded(0), fee(1, 10_000)], 2070), ...deposit };
+    const B8 = tx(8, [outside(8, 0.2)], [output(0, 7, 0.1)], 120);
+    const B9 = { ...tx(9, [outside(9, 0.2)], [output(0, 8, 0.1)], 240), ...withdrawal };
+    const workspace = pegged([L8], [B8, B9]);
+    party(workspace, KRAKEN, 'Kraken account', 'own-account');
+    relate(workspace, sent(KRAKEN, LQ.id, lid(8), [out(lid(1))]));
+    relate(workspace, received(KRAKEN, HOT.id, id(8), [out(id(8))]));
+    relate(workspace, received(KRAKEN, HOT.id, id(9), [out(id(9))]));
+    return computeProvenance(workspace);
+  }
+
+  it('inherits nothing it cannot order and marks the withdrawal incomplete', () => {
+    // The Liquid deposit's block time is unknown: B9 might have come before it.
+    const unknownDeposit = poolScenario({
+      status: { kind: 'confirmed', blockHeight: LIQUID_HEIGHT + 2070 },
+    });
+    for (const withdrawal of [id(8), id(9)]) {
+      expect(unknownDeposit.bridges.get(withdrawal)).toMatchObject({
+        fundingTransactionIds: [],
+        incomplete: true,
+        emptyPoolIds: [],
+      });
+      const coin = unknownDeposit.outputs.get(out(withdrawal))!;
+      expect(coin.incomplete).toBe(true);
+      expect(coin.sourceIds).toContain(MISSING_SOURCE_ID);
+      expect(names(unknownDeposit, coin.sourceIds)).not.toContain('Coinbase');
+      expect(coin.status).not.toBe('kyc');
+    }
+
+    // The Bitcoin withdrawal's block time is unknown.
+    const unknownWithdrawal = poolScenario({}, { status: { kind: 'confirmed', blockHeight: 240 } });
+    expect(unknownWithdrawal.bridges.get(id(9))).toMatchObject({
+      fundingTransactionIds: [],
+      incomplete: true,
+    });
+    expect(unknownWithdrawal.outputs.get(out(id(9)))!.sourceIds).toContain(MISSING_SOURCE_ID);
+    // B8's time is known and earlier than the deposit's: still an empty pool.
+    expect(unknownWithdrawal.bridges.get(id(8))).toMatchObject({
+      emptyPoolIds: [KRAKEN],
+      incomplete: false,
+    });
+
+    // An unconfirmed withdrawal comes after every confirmed deposit.
+    const pending = poolScenario({}, { status: { kind: 'mempool' } });
+    expect(pending.bridges.get(id(9))).toMatchObject({
+      fundingTransactionIds: [lid(8)],
+      incomplete: false,
+    });
+    expect(pending.outputs.get(out(id(9)))!.status).toBe('kyc');
+  });
+
+  it('counts a deposit of the same block time, unless it carries the withdrawal on', () => {
+    const SAME = 2400; // Liquid minutes; Bitcoin height 240 has the same block time.
+    // D2 deposits B3's change (Coinbase) into Kraken at that time.
+    const D2 = tx(12, [spend(id(3), 1)], [output(0, 73, 0.4998)], 240);
+    // W is a Liquid withdrawal from Kraken; P pegs its L-BTC out, it comes back as B13 on
+    // Bitcoin, and D deposits that into Kraken again, all at the same block time.
+    const W = ltx(20, [partner(20)], [lbtc(0, script(6), 30_000_000)], SAME);
+    const P = ltx(
+      21,
+      [lspend(lid(20))],
+      [
+        { n: 0, kind: 'explicit', scriptPubKey: PEG_OUT_SCRIPT, asset: LBTC, amount: 29_990_000 },
+        fee(1, 10_000),
+      ],
+      SAME,
+    );
+    const B13 = tx(13, [outside(13, 0.3)], [output(0, 5, 0.2999)], 240);
+    const D = tx(14, [spend(id(13))], [output(0, 74, 0.2998)], 240);
+    const workspace = pegOut(pegScenario([W, P], [D2, B13, D]), 310, id(13), [out(lid(21))]);
+    party(workspace, KRAKEN, 'Kraken account', 'own-account');
+    relate(workspace, sent(KRAKEN, HOT.id, id(12), [out(id(3), 1)]));
+    relate(workspace, sent(KRAKEN, HOT.id, id(14), [out(id(13))]));
+    relate(workspace, received(KRAKEN, LQ.id, lid(20), [out(lid(20))]));
+    const result = computeProvenance(workspace);
+    expect(result.bridges.get(lid(20))).toMatchObject({
+      fundingTransactionIds: [id(12)],
+      incomplete: false,
+    });
+    const coin = result.outputs.get(out(lid(20)))!;
+    expect(coin.sourceIds).not.toContain(MISSING_SOURCE_ID);
+    expect(names(result, coin.sourceIds)).toEqual(['Coinbase', 'Kraken account']);
+    // The value went round once and came back: no missing data anywhere on the way.
+    for (const outputId of [out(id(13)), out(lid(20))])
+      expect(result.outputs.get(outputId)!.incomplete).toBe(false);
+  });
+});
+
 describe('workspaces without Liquid links', () => {
   /** The canonical text of a value, maps and sets in order, undefined kept. */
   const canonical = (value: unknown) =>

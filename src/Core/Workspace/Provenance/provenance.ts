@@ -120,7 +120,8 @@ export interface ProvenanceExternalOutput {
   /** Liquid only: the L-BTC went into a swap for this stablecoin. It needs no recipient. */
   swappedTo?: LiquidAssetTicker;
   /** Liquid only: a confidential output whose L-BTC amount the wallet cannot see.
-   * `valueSats` is then 0 and the output is still payable. */
+   * `valueSats` is then 0, which is no amount, and the output is still payable. Consumers
+   * that sum or compare values must treat it as unknown. */
   valueUnknown?: true;
 }
 
@@ -240,7 +241,11 @@ export interface OutflowWorkItem {
   walletIds: readonly string[];
   /** Payable external outputs with no recipient. */
   outputIds: readonly string[];
+  /** Sum of the outputs' known values; see `valueUnknown`. */
   valueSats: number;
+  /** Liquid only: some of the outputs are confidential with an amount the wallet cannot see,
+   * so `valueSats` covers only the others and is no total. */
+  valueUnknown?: true;
   /** True for mixed-role transactions, where an external output may belong to a co-spender. */
   collaborative: boolean;
   subjects: readonly ProvenanceSubject[];
@@ -514,15 +519,20 @@ function addLiquidFacts(
   const ownScript = (script: string | undefined) =>
     script === undefined ? undefined : walletsByScript.get(script);
   // With every wallet's history read in full, each transaction paying or spending a wallet
-  // script is loaded, so an input whose previous transaction is not loaded spent someone
-  // else's coin. Otherwise it might have been the wallet's: unknown.
+  // script is in a wallet history, so an input whose previous transaction is in none spent
+  // someone else's coin. A previous transaction a history lists but that is not loaded, or
+  // any unloaded one while a scan is incomplete, might have been the wallet's: unknown.
   const complete = wallets.every(
     (wallet) => wallet.scanComplete === true && !wallet.historyLimitScripts?.length,
   );
+  const historyTxids = new Set<string>();
+  if (complete)
+    for (const observation of Object.values(data.histories ?? {}))
+      for (const entry of observation.history) historyTxids.add(entry.tx_hash);
   const FOREIGN: LiquidTxOutput = { n: 0, kind: 'blinded', scriptPubKey: '' };
   const previous = (txid: string, vout: number): LiquidTxOutput | undefined => {
     const parent = data.transactions[txid];
-    if (!parent) return complete ? FOREIGN : undefined;
+    if (!parent) return complete && !historyTxids.has(txid) ? FOREIGN : undefined;
     const output = parent.vout[vout];
     return output?.n === vout ? output : undefined;
   };
@@ -1401,19 +1411,20 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
             // A deposit into an own account is not a payment to a recipient.
             (bridgePlan.isOwnAccount(recipient) ? entry.deposits : entry.recipients).add(recipient);
       }
-      if (missing.length)
+      if (missing.length) {
+        const listed = externalOutputs.filter((output) => missing.includes(output.outputId));
         outflows.push({
           transactionId: txid,
           height: where.height,
           walletIds: inputWalletIds,
           outputIds: missing,
-          valueSats: externalOutputs
-            .filter((output) => missing.includes(output.outputId))
-            .reduce((sum, output) => sum + output.valueSats, 0),
+          valueSats: listed.reduce((sum, output) => sum + output.valueSats, 0),
+          ...(listed.some((output) => output.valueUnknown) ? { valueUnknown: true as const } : {}),
           collaborative: kind === 'mixed',
           subjects: provenanceSubjects(txid, 'sent', ownInputs),
           ...onChain,
         });
+      }
       if (inputUnion.noKyc) {
         const disclosed = externalOutputs.filter(
           (output) => output.payable && output.recipientIds.some(partyIsKyc),
