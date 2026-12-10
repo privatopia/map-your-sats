@@ -151,8 +151,14 @@ function LinkPicker({
                   </span>{' '}
                   <Amount value={candidate.valueSats} as="strong" />{' '}
                   <span className="small muted">
-                    {candidate.feePercent.toLocaleString(undefined, { maximumFractionDigits: 2 })}%
-                    fee
+                    {candidate.feePercent !== undefined && (
+                      <>
+                        {candidate.feePercent.toLocaleString(undefined, {
+                          maximumFractionDigits: 2,
+                        })}
+                        % fee
+                      </>
+                    )}
                     {candidate.secondsBefore !== undefined &&
                       ` · ${hours(candidate.secondsBefore)} before`}
                   </span>
