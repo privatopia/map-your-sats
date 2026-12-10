@@ -90,6 +90,8 @@ export function hostedPolicy(): Plugin {
   return {
     name: 'hosted-site-policy',
     apply: 'build',
+    // Before Vite's own resolver, which would otherwise resolve the library first.
+    enforce: 'pre',
     resolveId(source) {
       return source === LIQUID_LIBRARY ? LIQUID_LIBRARY_STUB : undefined;
     },
