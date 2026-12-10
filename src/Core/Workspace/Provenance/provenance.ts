@@ -16,7 +16,11 @@ import { reconcileWalletUtxos } from '../Wallets/WalletUtxos/walletUtxoObservati
 import type { Workspace } from '../workspace';
 import { isUnknownWalletId } from '../Annotations/ownWallets';
 import { addConfirmedOwnWallets } from './unknownWallets';
-import type { BridgeProvider } from '../Annotations/bridges';
+import type { BridgeChain, BridgeProvider } from '../Annotations/bridges';
+import type { LiquidTransaction, LiquidTxOutput } from '../../ChainData/liquidTransaction';
+import { isLbtc, type LiquidAssetTicker } from '../../Liquid/assets';
+import { liquidNetworkFor } from '../../Liquid/network';
+import { detectLiquidSwap, type LiquidSwap } from '../../Liquid/swaps';
 import { createBridgeResolver, planBridges, type BridgeInheritance } from './bridgeProvenance';
 import { activeTransactions, transactionRank } from './activeTransactions';
 
@@ -71,6 +75,9 @@ export interface ProvenanceSource {
   /** Payable outflow outputs funded by this source that have no recipient or link yet.
    * `listOutflowsFundedBy` lists them on demand. */
   unassignedOutflowCount: number;
+  /** Stablecoins this source's L-BTC was swapped into on Liquid (the swap is its recipient).
+   * Present only when there is one. */
+  swappedToAssets?: readonly LiquidAssetTicker[];
 }
 
 export interface OutputProvenance {
@@ -94,6 +101,8 @@ export interface OutputProvenance {
   incomplete: boolean;
   /** Loaded spending transaction, when one is loaded. */
   spentBy?: string;
+  /** Present only for an L-BTC output on Liquid; absent means Bitcoin. */
+  chain?: 'liquid';
 }
 
 export type ProvenanceTransactionKind = 'inflow' | 'outflow' | 'internal' | 'mixed';
@@ -108,7 +117,15 @@ export interface ProvenanceExternalOutput {
   recipientIds: readonly string[];
   /** Value that stays the user's: paid into an own account, or linked to a later inflow. */
   bridged?: 'own-account' | 'link';
+  /** Liquid only: the L-BTC went into a swap for this stablecoin. It needs no recipient. */
+  swappedTo?: LiquidAssetTicker;
+  /** Liquid only: a confidential output whose L-BTC amount the wallet cannot see.
+   * `valueSats` is then 0 and the output is still payable. */
+  valueUnknown?: true;
 }
+
+/** A swap one Liquid transaction made, from the observed own inputs and outputs. */
+export type ProvenanceSwap = Pick<LiquidSwap, 'direction' | 'sent' | 'received'>;
 
 export interface TransactionProvenance {
   transactionId: string;
@@ -143,6 +160,12 @@ export interface TransactionProvenance {
   /** The CoinJoin implementation the structure matches, when `likelyCoinJoin`. */
   coinJoinKind?: CoinJoinKind;
   incomplete: boolean;
+  /** Present only for a Liquid transaction; absent means Bitcoin. */
+  chain?: 'liquid';
+  /** Liquid peg-in: the Bitcoin outputs (`out:<txid>:<vout>`) its peg-in inputs claim. */
+  peginOutputIds?: readonly string[];
+  /** Liquid: the swap this transaction made, when the rule in `Liquid/swaps.ts` sees one. */
+  swap?: ProvenanceSwap;
 }
 
 export interface ContaminationEvent {
@@ -207,6 +230,8 @@ export interface InflowWorkItem {
   missingClassification: boolean;
   /** Pass one of these to `setCounterpartySelection` / `CounterpartyPicker`. */
   subjects: readonly ProvenanceSubject[];
+  /** Present only for a Liquid inflow. */
+  chain?: 'liquid';
 }
 
 export interface OutflowWorkItem {
@@ -219,6 +244,8 @@ export interface OutflowWorkItem {
   /** True for mixed-role transactions, where an external output may belong to a co-spender. */
   collaborative: boolean;
   subjects: readonly ProvenanceSubject[];
+  /** Present only for a Liquid outflow. */
+  chain?: 'liquid';
 }
 
 export interface ProvenanceCoin extends Omit<OutputProvenance, 'spentBy'> {
@@ -257,8 +284,8 @@ export interface ProvenanceResult {
 }
 
 export type ProvenanceWorkspace = Pick<Workspace, 'network' | 'counterparties'> & {
-  chainData: Pick<Workspace['chainData'], 'transactions' | 'addressUtxos'>;
-  wallets: Pick<Workspace['wallets'], 'definitions'>;
+  chainData: Pick<Workspace['chainData'], 'transactions' | 'addressUtxos' | 'liquid'>;
+  wallets: Pick<Workspace['wallets'], 'definitions' | 'liquid'>;
   annotations: Pick<Workspace['annotations'], 'entities' | 'tags' | 'ownWallets' | 'bridges'>;
 };
 
@@ -285,16 +312,31 @@ interface OwnOutput {
   vout: number;
   scripthash: string;
   walletIds: readonly string[];
+  /** Bitcoin address; it also names the address in tags and entity links. */
   address?: string;
   valueSats: number;
+  /** Liquid: the wallet's confidential address, shown but never an annotation subject. */
+  liquidAddress?: string;
+}
+
+interface Placement {
+  height?: number;
+  mempool: boolean;
+  rank: number;
 }
 
 interface Facts {
   txid: string;
-  transaction: Transaction;
+  chain: BridgeChain;
+  /** The Bitcoin transaction; absent on Liquid. */
+  transaction?: Transaction;
+  place: Placement;
+  /** Block time of a confirmed transaction, when known. */
+  time?: number;
   coinbase: boolean;
   ownInputs: OwnInput[];
-  foreignInputs: { id: string; output: TxOutput }[];
+  /** On Liquid the previous output is not decoded: only the outpoint names an owner. */
+  foreignInputs: { id: string; output?: TxOutput }[];
   unknownInputCount: number;
   ownOutputs: OwnOutput[];
   externalOutputs: {
@@ -303,7 +345,13 @@ interface Facts {
     address?: string;
     valueSats: number;
     payable: boolean;
+    swappedTo?: LiquidAssetTicker;
+    valueUnknown?: true;
   }[];
+  peginOutputIds?: readonly string[];
+  swap?: ProvenanceSwap;
+  /** Liquid swap: the other inputs are the swap partner's and add no outside source. */
+  swapPartnerInputs?: boolean;
 }
 
 const EMPTY: readonly string[] = Object.freeze([]);
@@ -343,10 +391,277 @@ function mergeSorted<T extends string | number>(
   return merged;
 }
 
-function placement(transaction: Transaction): { height?: number; mempool: boolean; rank: number } {
+function placement(transaction: Transaction): Placement {
   const rank = transactionRank(transaction);
   const mempool = transaction.status?.kind === 'mempool';
   return rank < Number.MAX_SAFE_INTEGER - 1 ? { height: rank, mempool, rank } : { mempool, rank };
+}
+
+/** Block time of a confirmed transaction, when observed. */
+const blockTime = (status: Transaction['status']): number | undefined =>
+  status?.kind === 'confirmed' && Number.isFinite(status.blocktime) ? status.blocktime : undefined;
+
+/** Outside inputs that add an outside source: in a swap the partner's inputs do not. */
+const outsideInputsOf = (fact: Facts): Facts['foreignInputs'] =>
+  fact.swapPartnerInputs ? [] : fact.foreignInputs;
+
+/**
+ * Two chains' transactions, each in its own height order, interleaved by block time. Each
+ * chain's order is kept; a confirmed transaction without a block time takes the time of the
+ * one before it, and unconfirmed ones come last. Bitcoin first on equal times.
+ */
+function interleaveByTime(bitcoin: readonly Facts[], liquid: readonly Facts[]): Facts[] {
+  const times = (list: readonly Facts[]) => {
+    let last = -Infinity;
+    return list.map((fact) => {
+      if (fact.place.height === undefined) return Infinity;
+      if (fact.time !== undefined) last = Math.max(last, fact.time);
+      return last;
+    });
+  };
+  const left = times(bitcoin);
+  const right = times(liquid);
+  const merged: Facts[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < bitcoin.length || j < liquid.length)
+    if (j >= liquid.length || (i < bitcoin.length && left[i] <= right[j]))
+      merged.push(bitcoin[i++]);
+    else merged.push(liquid[j++]);
+  return merged;
+}
+
+const statusPlacement = (status: Transaction['status']): Placement =>
+  placement({ txid: '', vin: [], vout: [], status });
+
+const NO_LIQUID_OUTPUTS: ReadonlySet<string> = new Set();
+
+/**
+ * Liquid transactions that can be valid together, by the rule `activeTransactions` applies to
+ * Bitcoin: inactive ones are left out, of several spending one output (or claiming one peg-in)
+ * the first by placement wins, and descendants of a left-out transaction are left out. A Liquid
+ * transaction whose ID is also a loaded Bitcoin transaction is left out, so IDs stay unique.
+ */
+function activeLiquidTransactions(
+  transactions: Readonly<Record<string, LiquidTransaction>>,
+  bitcoin: Readonly<Record<string, Transaction>>,
+): Map<string, LiquidTransaction> {
+  const claims = (transaction: LiquidTransaction) =>
+    transaction.vin.map((input) =>
+      input.pegin ? `pegin:${input.pegin.txid}:${input.pegin.vout}` : `${input.txid}:${input.vout}`,
+    );
+  const ordered = Object.entries(transactions).sort(
+    ([a, x], [b, y]) =>
+      statusPlacement(x.status).rank - statusPlacement(y.status).rank || a.localeCompare(b),
+  );
+  const claimed = new Set<string>();
+  const excluded = new Set<string>();
+  for (const [txid, transaction] of ordered) {
+    const spent = claims(transaction);
+    if (
+      transaction.status?.kind === 'inactive' ||
+      Object.hasOwn(bitcoin, txid) ||
+      spent.some((claim) => claimed.has(claim))
+    ) {
+      excluded.add(txid);
+      continue;
+    }
+    for (const claim of spent) claimed.add(claim);
+  }
+  if (excluded.size) {
+    const children = new Map<string, string[]>();
+    for (const [txid, transaction] of ordered)
+      for (const input of transaction.vin)
+        if (!input.pegin) children.set(input.txid, [...(children.get(input.txid) ?? []), txid]);
+    const queue = [...excluded];
+    while (queue.length)
+      for (const child of children.get(queue.pop()!) ?? [])
+        if (!excluded.has(child)) {
+          excluded.add(child);
+          queue.push(child);
+        }
+  }
+  return new Map(ordered.filter(([txid]) => !excluded.has(txid)));
+}
+
+/**
+ * Liquid transactions that move the wallets' L-BTC join the facts. Only L-BTC carries
+ * provenance: stablecoins and other assets are left out, and an own output whose asset or
+ * amount the wallet could not see makes its spend incomplete. Returns the IDs of the L-BTC
+ * wallet outputs added.
+ */
+function addLiquidFacts(
+  workspace: ProvenanceWorkspace,
+  facts: Map<string, Facts>,
+  spentBy: Map<string, string>,
+): ReadonlySet<string> {
+  const data = workspace.chainData.liquid;
+  const wallets = workspace.wallets.liquid ?? [];
+  if (!data || !wallets.length) return NO_LIQUID_OUTPUTS;
+  const network = liquidNetworkFor(workspace.network);
+  if (data.network !== network) return NO_LIQUID_OUTPUTS;
+  const walletsByScript = new Map<string, string[]>();
+  const addressByScript = new Map<string, { address: string; scripthash: string }>();
+  for (const wallet of wallets)
+    for (const address of wallet.addresses) {
+      const script = address.scriptPubKey.toLowerCase();
+      const ids = walletsByScript.get(script) ?? [];
+      if (!ids.includes(wallet.id)) ids.push(wallet.id);
+      walletsByScript.set(script, ids);
+      addressByScript.set(script, address);
+    }
+  for (const ids of walletsByScript.values()) ids.sort();
+  const ownScript = (script: string | undefined) =>
+    script === undefined ? undefined : walletsByScript.get(script);
+  // With every wallet's history read in full, each transaction paying or spending a wallet
+  // script is loaded, so an input whose previous transaction is not loaded spent someone
+  // else's coin. Otherwise it might have been the wallet's: unknown.
+  const complete = wallets.every(
+    (wallet) => wallet.scanComplete === true && !wallet.historyLimitScripts?.length,
+  );
+  const FOREIGN: LiquidTxOutput = { n: 0, kind: 'blinded', scriptPubKey: '' };
+  const previous = (txid: string, vout: number): LiquidTxOutput | undefined => {
+    const parent = data.transactions[txid];
+    if (!parent) return complete ? FOREIGN : undefined;
+    const output = parent.vout[vout];
+    return output?.n === vout ? output : undefined;
+  };
+  const isLbtcOutput = (output: LiquidTxOutput) =>
+    output.asset !== undefined && isLbtc(network, output.asset);
+  const added = new Set<string>();
+
+  for (const [txid, transaction] of activeLiquidTransactions(
+    data.transactions,
+    workspace.chainData.transactions,
+  )) {
+    const ownInputs: OwnInput[] = [];
+    const foreignInputs: Facts['foreignInputs'] = [];
+    const peginOutputIds: string[] = [];
+    let unknownInputCount = 0;
+    // Every amount of the wallet's L-BTC in this transaction is known.
+    let known = true;
+    let lbtcIn = 0;
+    const seenInputs = new Set<string>();
+    for (const input of transaction.vin) {
+      if (input.pegin) {
+        peginOutputIds.push(outpointReference(input.pegin.txid, input.pegin.vout));
+        continue;
+      }
+      const id = outpointReference(input.txid, input.vout);
+      if (seenInputs.has(id)) continue;
+      seenInputs.add(id);
+      if (!spentBy.has(id)) spentBy.set(id, txid);
+      const output = previous(input.txid, input.vout);
+      if (!output) {
+        unknownInputCount++;
+        known = false;
+        continue;
+      }
+      const walletIds = ownScript(output.scriptPubKey);
+      if (!walletIds) foreignInputs.push({ id });
+      else if (output.asset === undefined || output.amount === undefined) {
+        // The wallet's coin, of an asset or amount it could not see: missing data.
+        ownInputs.push({ id, parent: input.txid, walletIds });
+        known = false;
+      } else if (isLbtcOutput(output)) {
+        ownInputs.push({ id, parent: input.txid, walletIds });
+        lbtcIn += output.amount;
+      }
+    }
+    const ownOutputs: OwnOutput[] = [];
+    const outside: LiquidTxOutput[] = [];
+    let lbtcOut = 0;
+    let fee = 0;
+    for (const output of transaction.vout) {
+      if (output.kind === 'fee') {
+        if (isLbtcOutput(output)) fee += output.amount ?? 0;
+        continue;
+      }
+      const walletIds = ownScript(output.scriptPubKey);
+      if (!walletIds) outside.push(output);
+      else if (output.asset === undefined || output.amount === undefined) known = false;
+      else if (isLbtcOutput(output)) {
+        const script = addressByScript.get(output.scriptPubKey!)!;
+        ownOutputs.push({
+          id: outpointReference(txid, output.n),
+          vout: output.n,
+          scripthash: script.scripthash,
+          walletIds,
+          valueSats: output.amount,
+          liquidAddress: script.address,
+        });
+        lbtcOut += output.amount;
+      }
+    }
+    if (!ownInputs.length && !ownOutputs.length) continue;
+
+    const detected = detectLiquidSwap(
+      network,
+      transaction,
+      (script) => walletsByScript.has(script),
+      previous,
+    );
+    const direction = detected?.direction;
+    // In a swap out of L-BTC or between stablecoins the other inputs are the swap partner's
+    // stablecoins: they add no outside source. L-BTC received in a swap is fresh: its inputs
+    // are the partner's and count like any outside inputs.
+    const swapPartnerInputs = direction === 'from-bitcoin' || direction === 'between-stable';
+    const externalOutputs: Facts['externalOutputs'] = [];
+    if (ownInputs.length && direction !== 'to-bitcoin' && direction !== 'between-stable') {
+      const swappedTo = direction === 'from-bitcoin' ? detected!.received.asset.ticker : undefined;
+      const visible = (output: LiquidTxOutput) =>
+        output.asset !== undefined && output.amount !== undefined;
+      // L-BTC the wallet's inputs sent outside, when every amount is known and nobody else
+      // put coins in.
+      let residual =
+        known && !foreignInputs.length && !swappedTo ? lbtcIn - lbtcOut - fee : undefined;
+      for (const output of outside)
+        if (residual !== undefined && visible(output) && isLbtcOutput(output))
+          residual -= output.amount!;
+      const hidden = outside.filter((output) => !visible(output)).length;
+      for (const output of outside) {
+        const base = {
+          id: outpointReference(txid, output.n),
+          vout: output.n,
+          ...(swappedTo ? { swappedTo } : {}),
+        };
+        if (visible(output)) {
+          // A stablecoin or other asset paid out is not bitcoin.
+          if (!isLbtcOutput(output)) continue;
+          externalOutputs.push({ ...base, valueSats: output.amount!, payable: output.amount! > 0 });
+        } else if (residual === undefined || (residual > 0 && hidden > 1))
+          externalOutputs.push({ ...base, valueSats: 0, payable: true, valueUnknown: true });
+        else if (residual > 0)
+          externalOutputs.push({ ...base, valueSats: residual, payable: true });
+        // A confidential output when all the wallet's L-BTC is accounted for carries none of it.
+      }
+    }
+    for (const output of ownOutputs) added.add(output.id);
+    facts.set(txid, {
+      txid,
+      chain: 'liquid',
+      place: statusPlacement(transaction.status),
+      time: blockTime(transaction.status),
+      coinbase: false,
+      ownInputs,
+      foreignInputs,
+      unknownInputCount,
+      ownOutputs,
+      externalOutputs,
+      ...(peginOutputIds.length ? { peginOutputIds } : {}),
+      ...(detected
+        ? {
+            swap: {
+              direction: detected.direction,
+              sent: detected.sent,
+              received: detected.received,
+            },
+          }
+        : {}),
+      ...(swapPartnerInputs ? { swapPartnerInputs } : {}),
+    });
+  }
+  return added;
 }
 
 /**
@@ -658,7 +973,10 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     if (!ownInputs.length && !ownOutputs.length) continue;
     facts.set(txid, {
       txid,
+      chain: 'bitcoin',
       transaction,
+      place: placement(transaction),
+      time: blockTime(transaction.status),
       coinbase,
       ownInputs,
       foreignInputs,
@@ -667,8 +985,10 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       externalOutputs,
     });
   }
+  const liquidOutputs = addLiquidFacts(workspace, facts, spentBy);
 
   const outputProfiles = new Map<string, Profile>();
+  const outputChain = (id: string): BridgeChain => (liquidOutputs.has(id) ? 'liquid' : 'bitcoin');
   // Own-account pools and confirmed links add ordering edges: a bridged inflow is derived
   // after the outflows it inherits from.
   const bridgePlan = planBridges({
@@ -686,7 +1006,9 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
         );
         yield {
           txid: fact.txid,
-          rank: placement(fact.transaction).rank,
+          rank: fact.place.rank,
+          ...(fact.chain === 'liquid' ? { chain: 'liquid' as const } : {}),
+          time: fact.time,
           payments: fact.ownInputs.length
             ? fact.externalOutputs
                 .filter((output) => output.payable)
@@ -698,7 +1020,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
             : [
                 ...new Set([
                   ...fact.ownOutputs.flatMap((output) => receivedPartiesOf(fact.txid, output)),
-                  ...foreignInputParties(fact.foreignInputs),
+                  ...foreignInputParties(outsideInputsOf(fact)),
                 ]),
               ],
         };
@@ -711,7 +1033,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     kyc: (value) => value.kyc,
     noKyc: (value) => value.noKyc,
     sourceIds: (parts) => idsOfIndexes(sortedIndexes(parts.flatMap((part) => part.sources))),
-    output: (id) => outputProfiles.get(id),
+    output: (id, chain) => (outputChain(id) === chain ? outputProfiles.get(id) : undefined),
   });
   // A bridged inflow's senders pass value through: they add their own tags and appear as
   // sources, but leave it unclassified only when nothing is inherited, or when an ordinary
@@ -780,10 +1102,13 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
   };
 
   // Deterministic order: block height (mempool, then unknown last), txid; parents before children.
-  const base = [...facts.values()].sort(
-    (a, b) =>
-      placement(a.transaction).rank - placement(b.transaction).rank || a.txid.localeCompare(b.txid),
-  );
+  // Each chain keeps its own height order; the two are interleaved by block time, and only
+  // bridges (dependencies) order a transaction after one on the other chain.
+  const byRank = (a: Facts, b: Facts) =>
+    a.place.rank - b.place.rank || a.txid.localeCompare(b.txid);
+  const bitcoinBase = [...facts.values()].filter((fact) => fact.chain === 'bitcoin').sort(byRank);
+  const liquidBase = [...facts.values()].filter((fact) => fact.chain === 'liquid').sort(byRank);
+  const base = liquidBase.length ? interleaveByTime(bitcoinBase, liquidBase) : bitcoinBase;
   const order: Facts[] = [];
   const state = new Map<string, 1 | 2>();
   for (const root of base) {
@@ -820,29 +1145,35 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
   // Outflow funding grouped by the funding profile; expanded per source once at the end.
   const funding = new Map<
     Profile,
-    { recipients: Set<string>; deposits: Set<string>; unassigned: number }
+    { recipients: Set<string>; deposits: Set<string>; swaps: Set<string>; unassigned: number }
   >();
 
   const fundingFor = (value: Profile) => {
     let entry = funding.get(value);
     if (!entry)
-      funding.set(value, (entry = { recipients: new Set(), deposits: new Set(), unassigned: 0 }));
+      funding.set(
+        value,
+        (entry = { recipients: new Set(), deposits: new Set(), swaps: new Set(), unassigned: 0 }),
+      );
     return entry;
   };
 
   for (const fact of order) {
     const { txid, transaction, ownInputs, ownOutputs } = fact;
-    const where = placement(transaction);
+    const where = fact.place;
+    const liquid = fact.chain === 'liquid';
+    const onChain = liquid ? { chain: 'liquid' as const } : {};
+    const outsideInputs = outsideInputsOf(fact);
     const txTags = tagIndex.get(`tx:${txid}`) ?? EMPTY;
     const inputWalletIds = sortedUnique(ownInputs.flatMap((input) => input.walletIds));
     const outputWalletIds = sortedUnique(ownOutputs.flatMap((output) => output.walletIds));
     const ownInputIds = new Set(ownInputs.map((input) => input.id));
     const coinJoinKind =
-      ownInputs.length > 0 && fact.foreignInputs.length > 0
+      ownInputs.length > 0 && fact.foreignInputs.length > 0 && transaction
         ? detectTransactionCoinJoin(transaction, network, previousOutputOf)
         : undefined;
     const likelyCoinJoin = coinJoinKind !== undefined;
-    const inputParties = foreignInputParties(fact.foreignInputs);
+    const inputParties = foreignInputParties(outsideInputs);
     const receivedParties = (output: OwnOutput) => receivedPartiesOf(txid, output);
 
     let kind: ProvenanceTransactionKind;
@@ -934,13 +1265,10 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
           outputsMissingSender: missingSender,
           missingClassification,
           subjects: provenanceSubjects(txid, 'received', ownOutputs),
+          ...onChain,
         });
     } else {
-      kind = fact.foreignInputs.length
-        ? 'mixed'
-        : fact.externalOutputs.length
-          ? 'outflow'
-          : 'internal';
+      kind = outsideInputs.length ? 'mixed' : fact.externalOutputs.length ? 'outflow' : 'internal';
       const parts: Profile[] = [];
       const inputProfiles: { id: string; profile: Profile }[] = [];
       for (const input of ownInputs) {
@@ -953,7 +1281,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
         parts.push(inherited);
         inputProfiles.push({ id: input.id, profile: inherited });
       }
-      if (fact.foreignInputs.length) {
+      if (outsideInputs.length) {
         const received = ownOutputs.flatMap((output) => receivedParties(output));
         const parties = [...new Set([...received, ...inputParties])];
         assignedSenderIds = sortedUnique(parties);
@@ -962,7 +1290,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
         // participants stay unknown whatever the user calls the transaction.
         const covered =
           (!likelyCoinJoin && received.length > 0) ||
-          fact.foreignInputs.every((input) => entityParties(inputEntityIds(input)).length > 0);
+          outsideInputs.every((input) => entityParties(inputEntityIds(input)).length > 0);
         if (parties.length) {
           const sourceIds = parties.map(partySource);
           const tags = tagsOfSources(sourceIds);
@@ -1038,7 +1366,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       const bridged =
         !output.payable || !bridgePlan.active
           ? undefined
-          : bridgePlan.linkOfOutput(output.id)
+          : bridgePlan.linkOfOutput(output.id, fact.chain)
             ? 'link'
             : recipientIds.some(bridgePlan.isOwnAccount)
               ? 'own-account'
@@ -1051,6 +1379,8 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
         payable: output.payable,
         recipientIds,
         ...(bridged ? { bridged } : {}),
+        ...(output.swappedTo ? { swappedTo: output.swappedTo } : {}),
+        ...(output.valueUnknown ? { valueUnknown: output.valueUnknown } : {}),
       };
     });
     if (inputUnion) {
@@ -1058,9 +1388,12 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       for (const output of externalOutputs) {
         if (!output.payable) continue;
         const entry = fundingFor(inputUnion);
+        // L-BTC swapped into a stablecoin reaches the swap.
+        if (output.swappedTo) entry.swaps.add(output.swappedTo);
         if (!output.recipientIds.length) {
-          // Linked value comes back as an inflow: it needs no recipient.
-          if (output.bridged) continue;
+          // Linked value comes back as an inflow, swapped value went into the swap: neither
+          // needs a recipient.
+          if (output.bridged || output.swappedTo) continue;
           missing.push(output.outputId);
           entry.unassigned++;
         } else
@@ -1079,6 +1412,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
             .reduce((sum, output) => sum + output.valueSats, 0),
           collaborative: kind === 'mixed',
           subjects: provenanceSubjects(txid, 'sent', ownInputs),
+          ...onChain,
         });
       if (inputUnion.noKyc) {
         const disclosed = externalOutputs.filter(
@@ -1111,7 +1445,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
         transactionId: txid,
         vout: output.vout,
         walletIds: output.walletIds,
-        address: output.address,
+        address: liquid ? output.liquidAddress : output.address,
         valueSats: output.valueSats,
         sourceIds: idsOf(derived),
         tags: derived.tags,
@@ -1121,6 +1455,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
         unclassified: derived.unclassified,
         incomplete: derived.incomplete,
         spentBy: spentBy.get(output.id),
+        ...onChain,
       });
     }
     transactions.set(txid, {
@@ -1142,6 +1477,9 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       likelyCoinJoin,
       ...(coinJoinKind ? { coinJoinKind } : {}),
       incomplete: txIncomplete,
+      ...onChain,
+      ...(fact.peginOutputIds ? { peginOutputIds: fact.peginOutputIds } : {}),
+      ...(fact.swap ? { swap: fact.swap } : {}),
     });
   }
 
@@ -1204,8 +1542,14 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
   });
   for (const output of outputs.values()) {
     if (output.spentBy) continue;
-    const observed = observedUnspent.get(output.outputId);
     const derived = outputProfiles.get(output.outputId)!;
+    if (output.chain === 'liquid') {
+      // Liquid coins have no saved coin checks: a loaded output with no loaded spender.
+      coins.push(coinRow(output.outputId, derived, output, 'unknown'));
+      coinIds.add(output.outputId);
+      continue;
+    }
+    const observed = observedUnspent.get(output.outputId);
     if (observed) {
       coins.push(coinRow(output.outputId, derived, output, 'unspent-at-check', observed.checkedAt));
       coinIds.add(output.outputId);
@@ -1255,6 +1599,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
 
   const reached: (Set<string> | undefined)[] = [];
   const deposited: (Set<string> | undefined)[] = [];
+  const swapped: (Set<string> | undefined)[] = [];
   const unassigned: number[] = [];
   const recipientSources = new Map<string, Set<number>>();
   const depositSources = new Map<string, Set<number>>();
@@ -1277,6 +1622,10 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     for (const index of value.sources) {
       collect(entry.recipients, index, reached, recipientSources);
       collect(entry.deposits, index, deposited, depositSources);
+      if (entry.swaps.size) {
+        const set = (swapped[index] ??= new Set());
+        for (const ticker of entry.swaps) set.add(ticker);
+      }
       if (entry.unassigned) unassigned[index] = (unassigned[index] ?? 0) + entry.unassigned;
     }
   const finalSources = new Map<string, ProvenanceSource>();
@@ -1286,6 +1635,9 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       reachedRecipientIds: sortedUnique(reached[index] ?? []),
       depositedOwnAccountIds: sortedUnique(deposited[index] ?? []),
       unassignedOutflowCount: unassigned[index] ?? 0,
+      ...(swapped[index]
+        ? { swappedToAssets: sortedUnique(swapped[index]) as readonly LiquidAssetTicker[] }
+        : {}),
     }),
   );
   const reverse = (back: Map<string, Set<number>>) => {
