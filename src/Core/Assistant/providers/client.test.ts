@@ -626,8 +626,9 @@ describe('assistant provider client: end-to-end encryption seam', () => {
                 throw new Error(`plaintext ${KEY}`);
               text += Buffer.from(content.slice(4), 'hex').toString();
             }
+            if (text === '') return '';
             const out = held + text.slice(0, -1);
-            held = text === '' ? held : text.slice(-1);
+            held = text.slice(-1);
             return out;
           },
           finish: () => held,
