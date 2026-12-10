@@ -181,6 +181,21 @@ describe('Lightning history in a black box', () => {
     expect(within(card()).getByRole('button', { name: 'Lightning history (0)' })).toBeDefined();
   });
 
+  it('says that a Core Lightning income CSV has no channel opens or closes', async () => {
+    render(createElement(UndoHarness, { initial: fixture() }));
+    openAccounts();
+    fireEvent.click(within(card()).getByRole('button', { name: 'Import Lightning history' }));
+    const dialog = screen.getByRole('dialog', { name: 'Import Lightning history' });
+    upload(PHOENIX_CSV, 'phoenix.csv');
+    await within(dialog).findByText(/^4 new entries/);
+    const notice = /has no channel opens or closes/;
+    expect(within(dialog).queryByText(notice)).toBeNull();
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Format' }), {
+      target: { value: 'cln-bkpr' },
+    });
+    expect(within(dialog).getByText(notice)).toBeDefined();
+  });
+
   it('offers the swap out the history names as a withdrawal, applied only when accepted', async () => {
     render(createElement(UndoHarness, { initial: fixture() }));
     openAccounts();

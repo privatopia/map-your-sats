@@ -212,6 +212,13 @@ export function LightningImportDialog({
             {t('Format not recognised. Choose the format the file was exported in.')}
           </p>
         )}
+        {file && importerId === 'cln-bkpr' && (
+          <p className="small muted">
+            {t(
+              'The Core Lightning income CSV has no channel opens or closes, so this history leaves out what funded the channels and what closing them returned.',
+            )}
+          </p>
+        )}
         {preview && !fileProblem && (
           <>
             <p className="small" aria-live="polite">

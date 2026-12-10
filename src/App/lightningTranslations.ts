@@ -16,6 +16,8 @@ export const lightningTranslations: Record<string, string> = {
   'Choose file': 'Datei auswählen',
   'Format not recognised. Choose the format the file was exported in.':
     'Format nicht erkannt. Wähle das Format, in dem die Datei exportiert wurde.',
+  'The Core Lightning income CSV has no channel opens or closes, so this history leaves out what funded the channels and what closing them returned.':
+    'Die Core-Lightning-Einnahmen-CSV enthält keine Kanaleröffnungen und -schließungen. Dieser Verlauf lässt deshalb aus, womit die Kanäle finanziert wurden und was ihre Schließung zurückgegeben hat.',
   'The file exceeds 25 MB.': 'Die Datei ist größer als 25 MB.',
   '1 new entry': '1 neuer Eintrag',
   '{count} new entries': '{count} neue Einträge',
