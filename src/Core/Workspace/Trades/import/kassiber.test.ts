@@ -186,11 +186,18 @@ describe('Kassiber Strike exports', () => {
     expectLine(strikeImporter, 'strike', 'smoke.csv', 7);
   });
 
-  // Difference: the Activity export writes dates month first ("8/22/2026 9:39"). The importer
-  // reads them day first, so "4/6/2026" becomes 4 June instead of 6 April and "8/22/2026" is
-  // not recognised; the executed target sale (two rows under one Reference, the BTC on the
-  // initiation and the fiat on the execution) is not booked at all.
-  for (const line of [3, 5, 9, 10, 11])
+  // The Activity export writes dates month first ("8/22/2026 9:39").
+  for (const line of [10, 11])
+    it(`books line ${line} of the Strike Activity export like Kassiber`, () => {
+      expectLine(strikeImporter, 'strike', 'activity.csv', line);
+    });
+
+  // Difference: line 3 is a sale whose `Amount EUR` 99 and `Fee EUR` 1 add up to the bitcoin
+  // at its price, so 99 is the proceeds after the fee (see the fee reading below); line 5 is
+  // the executed target sale (two rows under one Reference, the BTC on the initiation and the
+  // fiat on the execution), which the importer does not book; line 9 is a send whose
+  // `Amount BTC` includes its `Fee BTC` (see the on-chain send of strike:smoke).
+  for (const line of [3, 5, 9])
     it.fails(`books line ${line} of the Strike Activity export like Kassiber`, () => {
       expectLine(strikeImporter, 'strike', 'activity.csv', line);
     });
@@ -200,17 +207,8 @@ describe('Kassiber Strike exports', () => {
     for (const line of [2, 4, 6, 7, 8]) expect(btcLines(result)).not.toContain(line);
   });
 
-  /** fee-reading.csv with its month-first dates written as ISO dates, to compare fees only. */
-  const feeReading = () =>
-    fixture('strike', 'fee-reading.csv').replace(
-      /(\d{1,2})\/(\d{1,2})\/(\d{4})/g,
-      (_, month: string, day: string, year: string) =>
-        `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`,
-    );
   const expectFeeReading = (line: number) => {
-    const expected = kassiberView(record(kassiber('strike', 'fee-reading.csv'), line));
-    const result = read(strikeImporter, 'strike', 'fee-reading.csv', feeReading());
-    expect(draftView(draftAt(result, line), expected)).toEqual(expected);
+    expectLine(strikeImporter, 'strike', 'fee-reading.csv', line);
   };
 
   it('reads a sale stated before its fee like Kassiber', () => {

@@ -55,7 +55,7 @@ history importer.
 | `coinbase-fills`   | Coinbase Advanced fills                             |                                                 |
 | `coinbase-history` | App transaction history                             | Takes a withdrawal address from the notes       |
 | `cashapp`          | Bitcoin transactions CSV                            | US zone abbreviations converted to UTC          |
-| `strike`           | Both statement layouts, any account currency        |                                                 |
+| `strike`           | Both statement layouts, any account currency        | Numeric dates month or day first, from evidence |
 | `21bitcoin`        | Transaction export                                  | Local times read as UTC                         |
 | `river`            | Account activity                                    | No row id; local times read as UTC              |
 | `revolutx`         | Account statement (English, Polish)                 | No row id; local times read as UTC              |

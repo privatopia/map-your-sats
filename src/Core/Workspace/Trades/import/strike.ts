@@ -8,14 +8,55 @@
 // - B (newer): Reference, Date & Time (UTC), Transaction Type, Amount EUR, Fee EUR, Amount BTC,
 //   Fee BTC, BTC Price, Cost Basis (EUR), Destination, Description, Transaction Hash, Note
 // The fiat columns are named after the account currency (Amount USD, Fee GBP, ...).
+// Layout B as the Activity export writes it has numeric dates, month first (`8/22/2026 9:39`).
+// The month-first reading and the target order rows follow Kassiber's Strike importer
+// (https://github.com/bitcoinaustria/kassiber @ 7a0a2dbf, crates/wallets/src/file_import/strike.rs,
+// MIT License, Copyright (c) 2026 Bitcoin Austria).
 
 import type { TradeImporter } from '../tradeDraft';
 import { parseCents, parseSats, satsTimesPrice } from './amounts';
-import { headerCandidates, readCsvTable } from './csv';
+import { headerCandidates, readCsvTable, type CsvRow } from './csv';
 import { parseTimestamp } from './dates';
 import { amounts, feeFields, fiatFields, ImportCollector, isTxid } from './drafts';
 
 const REQUIRED = ['transaction type', 'amount btc', 'fee btc'];
+
+/** The reason on every row of a file whose numeric dates read both ways. */
+export const STRIKE_DATE_ORDER_UNCLEAR =
+  'The file does not show whether its dates are month or day first';
+
+const NUMERIC_DATE = /^\s*(\d{1,2})\/(\d{1,2})\/\d{4}\b/;
+
+const monotone = (times: readonly number[]) =>
+  times.every((time) => Number.isFinite(time)) &&
+  (times.every((time, i) => i === 0 || time >= times[i - 1]) ||
+    times.every((time, i) => i === 0 || time <= times[i - 1]));
+
+/**
+ * Whether the numeric dates of a file are month first: `undefined` when the file has none, `null`
+ * when it does not show. A first part above 12 is a day, a second part above 12 is a day; with
+ * neither, the export's time order decides when only one reading keeps the rows in order. A file
+ * with both, or with no evidence, is never read by assumption.
+ */
+function monthFirstDates(values: readonly string[]): boolean | null | undefined {
+  const dates = values.filter((value) => NUMERIC_DATE.test(value));
+  if (!dates.length) return undefined;
+  let dayFirst = false;
+  let monthFirst = false;
+  for (const value of dates) {
+    const [, first, second] = NUMERIC_DATE.exec(value)!;
+    if (+first > 12) dayFirst = true;
+    if (+second > 12) monthFirst = true;
+  }
+  if (dayFirst !== monthFirst) return monthFirst;
+  if (dayFirst) return null;
+  if (dates.every((value) => NUMERIC_DATE.exec(value)![1] === NUMERIC_DATE.exec(value)![2]))
+    return true;
+  const ordered = (first: boolean) =>
+    monotone(dates.map((value) => Date.parse(parseTimestamp(value, { monthFirst: first }) ?? '')));
+  const asMonthFirst = ordered(true);
+  return asMonthFirst !== ordered(false) ? asMonthFirst : null;
+}
 
 /** The account currency from an "Amount EUR" style header. */
 function strikeCurrency(headers: string[]): string | undefined {
@@ -39,7 +80,14 @@ export const strikeImporter: TradeImporter = {
     const currency = strikeCurrency(table?.headers ?? []) ?? '';
     const amountColumn = `amount ${currency.toLowerCase()}`;
     const feeColumn = `fee ${currency.toLowerCase()}`;
-    for (const row of table?.rows ?? [])
+    const rows = table?.rows ?? [];
+    const dateOf = (row: CsvRow) => row.get('time (utc)', 'date & time (utc)');
+    const monthFirst = monthFirstDates(rows.map(dateOf));
+    if (monthFirst === null) {
+      for (const row of rows) out.skip(row.line, STRIKE_DATE_ORDER_UNCLEAR);
+      return out.result();
+    }
+    for (const row of rows)
       out.row(row.line, () => {
         if (row.get('status').toLowerCase() === 'reversed')
           return out.skip(row.line, 'Reversed transaction');
@@ -48,7 +96,7 @@ export const strikeImporter: TradeImporter = {
         const sats = parseSats(row.get('amount btc')) ?? 0;
         const cents = parseCents(row.get(amountColumn)) ?? 0;
         const price = parseCents(row.get('exchange rate', 'btc price'));
-        const occurredAt = parseTimestamp(row.get('time (utc)', 'date & time (utc)')) ?? '';
+        const occurredAt = parseTimestamp(dateOf(row), { monthFirst: !!monthFirst }) ?? '';
         const externalRef = row.get('transaction id', 'reference') || undefined;
         const hash = row.get('transaction hash');
         const note = row.get('note') || undefined;

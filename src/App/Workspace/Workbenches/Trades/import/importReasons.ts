@@ -37,6 +37,8 @@ const reasons: Record<string, string> = {
   'No fiat amount': 'Geldbetrag fehlt',
   'Date not recognised': 'Datum nicht erkannt',
   'Row not recognised': 'Zeile nicht erkannt',
+  'The file does not show whether its dates are month or day first':
+    'Die Datei zeigt nicht, ob ihre Daten mit dem Monat oder dem Tag beginnen',
   'Currency not supported; the amount is kept in the note':
     'Währung nicht unterstützt. Der Betrag steht in der Notiz.',
   'Bitcoin amount exceeds the supply.': 'BTC-Betrag übersteigt die maximale Bitcoin-Menge.',

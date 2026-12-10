@@ -2,7 +2,7 @@
 // (https://github.com/wilqq-the/BTC-Tracker @ f7c63dfa). MIT License, Copyright (c) 2025 wilqq-the.
 import { describe, expect, it } from 'vitest';
 import { detectImporter } from './registry';
-import { strikeImporter } from './strike';
+import { STRIKE_DATE_ORDER_UNCLEAR, strikeImporter } from './strike';
 
 const HASH = 'ab'.repeat(32);
 const FORMAT_A = `Transaction ID,Time (UTC),Status,Transaction Type,Amount EUR,Fee EUR,Amount BTC,Fee BTC,Description,Exchange Rate,Transaction Hash
@@ -58,5 +58,61 @@ describe('Strike', () => {
       fiatCurrency: 'USD',
       feeAmount: 0.5,
     });
+  });
+});
+
+describe('Strike Activity export dates', () => {
+  const HEADER =
+    'Reference,Date & Time (UTC),Transaction Type,Amount EUR,Fee EUR,Amount BTC,Fee BTC,BTC Price,Destination,Description,Transaction Hash,Note';
+  const receive = (reference: string, date: string) => `${reference},${date},Receive,,,0.001,,,,,,`;
+  const times = (...rows: string[]) =>
+    strikeImporter.parse([HEADER, ...rows].join('\n')).drafts.map((draft) => draft.occurredAt);
+
+  it('reads the dates month first when a second part above 12 shows it', () => {
+    expect(times(receive('a', '8/22/2026 9:39'), receive('b', '4/6/2026 11:09'))).toEqual([
+      '2026-08-22T09:39:00.000Z',
+      '2026-04-06T11:09:00.000Z',
+    ]);
+  });
+
+  it('reads the dates day first when a first part above 12 shows it', () => {
+    expect(times(receive('a', '22/8/2026 9:39'), receive('b', '4/6/2026 11:09'))).toEqual([
+      '2026-08-22T09:39:00.000Z',
+      '2026-06-04T11:09:00.000Z',
+    ]);
+  });
+
+  it('takes the reading that keeps the rows in time order when no part is above 12', () => {
+    // Month first: 6 April, 5 April, 4 March, 12 January, in descending order. Day first, the
+    // last row would be 1 December after 3 April.
+    expect(
+      times(
+        receive('a', '4/6/2026 10:00'),
+        receive('b', '4/5/2026 10:00'),
+        receive('c', '3/4/2026 10:00'),
+        receive('d', '1/12/2026 10:00'),
+      ),
+    ).toEqual([
+      '2026-04-06T10:00:00.000Z',
+      '2026-04-05T10:00:00.000Z',
+      '2026-03-04T10:00:00.000Z',
+      '2026-01-12T10:00:00.000Z',
+    ]);
+  });
+
+  it('reads no row of a file whose dates read both ways', () => {
+    for (const rows of [
+      // Both readings keep the order.
+      [receive('a', '4/6/2026 10:00'), receive('b', '3/5/2026 10:00')],
+      // One date is day first, another month first.
+      [receive('a', '22/8/2026 9:39'), receive('b', '8/22/2026 9:39')],
+    ]) {
+      const result = strikeImporter.parse([HEADER, ...rows].join('\n'));
+      expect(result.drafts).toEqual([]);
+      expect(result.skipped).toEqual([
+        { line: 2, reason: STRIKE_DATE_ORDER_UNCLEAR },
+        { line: 3, reason: STRIKE_DATE_ORDER_UNCLEAR },
+      ]);
+    }
   });
 });
