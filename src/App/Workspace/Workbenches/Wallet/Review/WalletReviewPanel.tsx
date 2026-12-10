@@ -76,6 +76,7 @@ import {
 import { createCounterpartyLookup } from '../../../../../Core/Workspace/Counterparties/counterparties';
 import { WalletOverview } from '../WalletOverview';
 import { YourWallets } from '../YourWallets';
+import { LiquidWallets } from '../LiquidWallets';
 import { MultiSelectFilter } from '../../../../Controls/MultiSelectFilter';
 import { WalletItemDetail } from './WalletItemDetail';
 import { WalletDecisionButtons, type WalletDecisionAction } from './WalletReviewInteractions';
@@ -99,14 +100,19 @@ import '../wallet-workbench.css';
 
 function YourWalletsSection(props: WalletWorkbenchViewProps) {
   return (
-    <YourWallets
-      workspace={props.workspace}
-      selectedWallet={props.wallet?.id}
-      editable={props.active && !props.tourPreview}
-      onSelectWallet={props.onSelectWallet}
-      onChange={props.onChange}
-      onShowAddress={props.onShowAddress}
-    />
+    <>
+      <YourWallets
+        workspace={props.workspace}
+        selectedWallet={props.wallet?.id}
+        editable={props.active && !props.tourPreview}
+        onSelectWallet={props.onSelectWallet}
+        onChange={props.onChange}
+        onShowAddress={props.onShowAddress}
+      />
+      {props.liquid && !props.tourPreview && (
+        <LiquidWallets workspace={props.workspace} liquid={props.liquid} editable={props.active} />
+      )}
+    </>
   );
 }
 

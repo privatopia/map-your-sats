@@ -227,6 +227,8 @@ export function WalletDialogs({ workspace }: Props) {
             }));
             workspace.switchWorkbench('wallet', { focus: 'workbench' });
           }}
+          liquid={activeWorkspace.demo ? undefined : workspace.wallet.liquid}
+          onLiquidAdded={() => workspace.switchWorkbench('wallet', { focus: 'workbench' })}
           onClose={() => workspace.dialogs.closeAddWallet()}
         />
       )}

@@ -45,6 +45,7 @@ import { buildChainDataUnavailableReason } from '../../buildMode';
 import { useWorkspaceOperation } from './useWorkspaceOperation';
 import { useWalletActivity } from './Workbenches/Wallet/useWalletActivity';
 import { usePossibleOwnWalletsDeepSearch } from './usePossibleOwnWalletsDeepSearch';
+import { useLiquidWallets } from './Wallets/useLiquidWallets';
 import {
   useWalletNavigationSessions,
   walletNavigationFor,
@@ -406,6 +407,13 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
       ready: canLoadChainData && viewOwner === workspaceId && !lockingWorkspace && !tourStep,
       busy: !!operation,
     },
+  });
+  const liquid = useLiquidWallets({
+    core,
+    transactions: transactionEvidence,
+    editable: viewOwner === workspaceId && !lockingWorkspace && !tourStep,
+    gap: walletDiscovery.gapLimit,
+    maxIndex: walletDiscovery.addressesPerBranch,
   });
   const possibleOwnWalletSearch = usePossibleOwnWalletsDeepSearch({
     core,
@@ -792,6 +800,7 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
       discovery: walletDiscovery,
       sectionRef: walletWorkspaceRef,
       actions: walletActions,
+      liquid,
     },
     analysis: {
       sessions: analysis.sessions,
