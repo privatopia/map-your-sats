@@ -181,12 +181,16 @@ export function receivedSats(
   );
 }
 
-/** BTC the wallets paid to outside outputs in a transaction (change excluded). */
-export function paidSats(transaction: TransactionProvenance): number {
-  return transaction.externalOutputs.reduce(
-    (sum, output) => sum + (output.payable ? output.valueSats : 0),
-    0,
-  );
+/** BTC the wallets paid to outside outputs in a transaction (change excluded). Undefined when
+ * a confidential Liquid output hides its amount: the sum of the visible ones is not the total. */
+export function paidSats(transaction: TransactionProvenance): number | undefined {
+  let sats = 0;
+  for (const output of transaction.externalOutputs) {
+    if (!output.payable) continue;
+    if (output.valueUnknown) return undefined;
+    sats += output.valueSats;
+  }
+  return sats;
 }
 
 const incoming = (kind: TradeKind | undefined) =>

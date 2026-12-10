@@ -172,10 +172,13 @@ export function ledgerLotEvents(
       unrecorded.set(id, 'inflow');
     } else if (transaction.kind === 'outflow') {
       // Value paid into an own account or into a linked swap stays the user's.
-      const sats = transaction.externalOutputs.reduce(
-        (sum, output) => sum + (output.payable && !output.bridged ? output.valueSats : 0),
-        0,
+      const paid = transaction.externalOutputs.filter(
+        (output) => output.payable && !output.bridged,
       );
+      // A confidential Liquid payment of unknown amount is no payment of zero; it is left out
+      // like any movement whose amount is not known.
+      if (paid.some((output) => output.valueUnknown)) continue;
+      const sats = paid.reduce((sum, output) => sum + output.valueSats, 0);
       if (!sats) continue;
       events.push({ kind: 'dispose', id, at, pool: WALLET_POOL, sats });
       unrecorded.set(id, 'payment');
