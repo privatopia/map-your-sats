@@ -60,3 +60,20 @@ it('names a Liquid swap, not a CSV, as the origin of a confirmed swap sale and s
   expect(text).toContain('Liquid swap');
   expect(text).not.toContain('CSV');
 });
+
+it('shows what a purchase confirmed from a Liquid swap paid, and calls the bookings bookings', () => {
+  setLocale('en');
+  const purchase = question({ id: 'swap-purchase', kind: 'buy' });
+  render(
+    <EurValueQuestions
+      questions={[purchase]}
+      swapReceipts={new Map([['swap-purchase', '5,400.00 EURx']])}
+      day={(at) => at}
+      onAnswer={() => {}}
+    />,
+  );
+  expect(screen.getByText(/Liquid swap, paid 5,400\.00 EURx/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'About missing EUR values' }));
+  const text = screen.getByRole('dialog').textContent ?? '';
+  expect(text).toContain('A Liquid swap records no EUR value, so these bookings have none yet.');
+});

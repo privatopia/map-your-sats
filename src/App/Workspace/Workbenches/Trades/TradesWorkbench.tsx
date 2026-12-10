@@ -1,5 +1,5 @@
 import { liquidSwaps } from '../../../../Core/Workspace/Trades/liquidSwapTrades';
-import { LiquidSwapSales, swapSaleReceipts } from './LiquidSwapSales';
+import { LiquidSwapSales, swapTradeReceipts } from './LiquidSwapSales';
 import { useTranslation, useLocale } from '../../../i18n';
 import { isBtcCredit, isFiatMovement } from '../../../../Core/Workspace/Trades/tradeKinds';
 import {
@@ -404,10 +404,10 @@ export function TradesWorkbenchView({
     [method, workspace, ledger.rows, accounts, provenance, priceAt],
   );
   const lots = method === 'fifo' ? overviewFifo : otherLots;
-  // Liquid swaps the user confirmed as sales, with what each received, for the EUR questions.
+  // Liquid swaps the user confirmed as trades, with what the other side was, for the EUR questions.
   const swapReceipts = useMemo(
     () =>
-      workspace.chainData.liquid ? swapSaleReceipts(liquidSwaps(workspace), locale) : undefined,
+      workspace.chainData.liquid ? swapTradeReceipts(liquidSwaps(workspace), locale) : undefined,
     [workspace, locale],
   );
   const eurQuestions = useMemo(

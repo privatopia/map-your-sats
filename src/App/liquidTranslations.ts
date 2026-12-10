@@ -128,12 +128,37 @@ export const liquidTranslations: Record<string, string> = {
   'This Liquid transaction is not a swap of L-BTC into a stablecoin.':
     'Diese Liquid-Transaktion ist kein Swap von L-BTC in einen Stablecoin.',
   'This swap is already recorded as a sale.': 'Dieser Swap ist bereits als Verkauf erfasst.',
-  'Swaps into L-BTC ({count})': 'Swaps in L-BTC ({count})',
-  'No tax rule is set for swapping a stablecoin into L-BTC yet, so no purchase is suggested.':
-    'Für einen Swap von einem Stablecoin in L-BTC ist noch keine Steuerregel festgelegt. Deshalb wird kein Kauf vorgeschlagen.',
+  'Liquid swaps to record as purchases ({count})': 'Liquid-Swaps, als Kauf zu erfassen ({count})',
+  'Record all as purchases ({count})': 'Alle als Kauf erfassen ({count})',
+  'Swapping a stablecoin into L-BTC is a purchase of bitcoin at market value on the swap day. Nothing is recorded until you confirm.':
+    'Ein Swap von einem Stablecoin in L-BTC ist ein Kauf von Bitcoin zum Marktwert am Tag des Swaps. Erfasst wird erst, wenn du bestätigst.',
+  'Record purchase': 'Kauf erfassen',
+  'Record the swap of {date} as a purchase': 'Swap vom {date} als Kauf erfassen',
+  'Could not record the purchase.': 'Der Kauf konnte nicht erfasst werden.',
+  'Recorded the swap as a purchase. Its EUR value is the market price until you enter another.':
+    'Swap als Kauf erfasst. Sein Euro-Wert ist der Marktpreis, bis du einen anderen einträgst.',
+  'Recorded {count} swaps as purchases. Their EUR value is the market price until you enter another.':
+    '{count} Swaps als Kauf erfasst. Ihr Euro-Wert ist der Marktpreis, bis du einen anderen einträgst.',
+  'This Liquid transaction is not a swap of a stablecoin into L-BTC.':
+    'Diese Liquid-Transaktion ist kein Swap von einem Stablecoin in L-BTC.',
+  'This swap is already recorded as a purchase.': 'Dieser Swap ist bereits als Kauf erfasst.',
+  'Recorded Liquid swaps found again ({count})': 'Wiedergefundene erfasste Liquid-Swaps ({count})',
+  'These swaps were recorded, left the workspace and are back. Linking keeps what you entered for each trade.':
+    'Diese Swaps waren erfasst, sind aus dem Workspace verschwunden und wieder da. Beim Verknüpfen bleibt erhalten, was du für jede Buchung eingetragen hast.',
+  'Link the swap of {date} to its trade again':
+    'Swap vom {date} wieder mit seiner Buchung verknüpfen',
+  'Link again': 'Wieder verknüpfen',
+  'Could not link the swap.': 'Der Swap konnte nicht verknüpft werden.',
+  'Linked the swap to its trade again. What you entered for the trade is kept.':
+    'Swap wieder mit seiner Buchung verknüpft. Was du für die Buchung eingetragen hast, bleibt erhalten.',
+  'Swaps of {wallets} are suggested once their scan is complete.':
+    'Swaps von {wallets} werden vorgeschlagen, sobald ihr Scan vollständig ist.',
   'A Liquid swap records no EUR value, so these sales have none yet.':
     'Ein Liquid-Swap enthält keinen Euro-Wert, deshalb haben diese Verkäufe noch keinen.',
   'These bookings have no EUR value yet: Liquid swaps record none, and the others came without one.':
     'Diese Buchungen haben noch keinen Euro-Wert: Liquid-Swaps enthalten keinen, und die übrigen kamen ohne.',
   'Liquid swap, received {amount}': 'Liquid-Swap, erhalten {amount}',
+  'Liquid swap, paid {amount}': 'Liquid-Swap, bezahlt {amount}',
+  'A Liquid swap records no EUR value, so these bookings have none yet.':
+    'Ein Liquid-Swap enthält keinen Euro-Wert, deshalb haben diese Buchungen noch keinen.',
 };

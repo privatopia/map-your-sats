@@ -20,7 +20,8 @@ export function EurValueQuestions({
   renderReference,
 }: {
   questions: readonly EurValueQuestion[];
-  /** What a sale confirmed from a Liquid swap received, by trade ID, shown for comparison. */
+  /** The other side of a trade confirmed from a Liquid swap, by trade ID, shown for comparison:
+   * what a sale received or what a purchase paid. */
   swapReceipts?: ReadonlyMap<string, string>;
   day: (at: string) => string;
   disabled?: boolean;
@@ -31,14 +32,17 @@ export function EurValueQuestions({
   const headingId = useId();
   if (!questions.length) return null;
   const priced = questions.filter((question) => question.proposed !== undefined);
-  // A sale confirmed from a Liquid swap counts as imported for tax, but came from no CSV.
-  const swaps = questions.filter((question) => swapReceipts?.has(question.id)).length;
+  // A trade confirmed from a Liquid swap counts as imported for tax, but came from no CSV.
+  const swapQuestions = questions.filter((question) => swapReceipts?.has(question.id));
+  const swaps = swapQuestions.length;
   const imported = questions.filter(
     (question) => question.imported && !swapReceipts?.has(question.id),
   ).length;
   const origin =
     swaps === questions.length
-      ? 'A Liquid swap records no EUR value, so these sales have none yet.'
+      ? swapQuestions.every((question) => question.kind === 'sell')
+        ? 'A Liquid swap records no EUR value, so these sales have none yet.'
+        : 'A Liquid swap records no EUR value, so these bookings have none yet.'
       : swaps > 0
         ? 'These bookings have no EUR value yet: Liquid swaps record none, and the others came without one.'
         : imported === questions.length
@@ -105,7 +109,8 @@ function Question({
   renderReference,
 }: {
   question: EurValueQuestion;
-  /** What the Liquid swap behind the sale received, such as "1,234.50 EURx". */
+  /** The other side of the Liquid swap behind the trade, such as "1,234.50 EURx": what a sale
+   * received or what a purchase paid. */
   received?: string;
   day: (at: string) => string;
   disabled?: boolean;
@@ -148,7 +153,13 @@ function Question({
         {question.recorded &&
           ' · ' + fiat(question.recorded.amount, question.recorded.currency, 2, locale)}
         {received !== undefined &&
-          ' · ' + t('Liquid swap, received {amount}', { amount: privateText(received) })}
+          ' · ' +
+            t(
+              question.kind === 'buy'
+                ? 'Liquid swap, paid {amount}'
+                : 'Liquid swap, received {amount}',
+              { amount: privateText(received) },
+            )}
       </span>
       <span className="fifo-question-value">
         {proposed !== undefined && price !== undefined

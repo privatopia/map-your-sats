@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { short } from '../../../../Core/Formatting';
 import type { PriceAt } from '../../../../Core/Workspace/Trades/ledger';
 import {
+  confirmLiquidSwapPurchase,
   confirmLiquidSwapSale,
   type LiquidSwapRecord,
   type LiquidSwapSuggestions,
@@ -18,22 +19,30 @@ export function swapLegText(leg: LiquidSwapRecord['swap']['received'], locale?: 
   return `${formatLiquidAmount(BigInt(leg.amount), leg.asset.precision, locale)} ${leg.asset.ticker}`;
 }
 
-/** What confirmed swap sales received, by trade ID, to show beside their EUR question. */
-export function swapSaleReceipts(
+/**
+ * What the other side of each confirmed swap trade was, by trade ID, to show beside its EUR
+ * question: what a sale received, or what a purchase paid.
+ */
+export function swapTradeReceipts(
   swaps: readonly LiquidSwapRecord[],
   locale?: string,
 ): Map<string, string> {
   const receipts = new Map<string, string>();
-  for (const record of swaps)
-    if (record.tradeId && record.swap.direction === 'from-bitcoin')
+  for (const record of swaps) {
+    if (!record.tradeId) continue;
+    if (record.swap.direction === 'from-bitcoin')
       receipts.set(record.tradeId, swapLegText(record.swap.received, locale));
+    else if (record.swap.direction === 'to-bitcoin')
+      receipts.set(record.tradeId, swapLegText(record.swap.sent, locale));
+  }
   return receipts;
 }
 
 /**
  * Liquid swaps in Buys & sells. A swap of L-BTC into EURx or USDt is a sale of bitcoin at market
- * value; it is suggested and recorded only when the user confirms it. A swap back into L-BTC
- * has no tax rule yet, so it is listed without a suggested purchase.
+ * value, and a swap back into L-BTC a purchase at market value. Each is suggested and recorded
+ * only when the user confirms it. A swap whose trade lost its link is offered for linking that
+ * trade again, and wallets still being scanned are named, since their swaps are not listed yet.
  */
 export function LiquidSwapSales({
   swaps,
@@ -54,37 +63,88 @@ export function LiquidSwapSales({
   const locale = useLocale();
   const { btc, fiat, privateText } = useTradesFormat();
   const salesId = useId();
-  const reverseId = useId();
-  if (!swaps.sales.length && !swaps.reverse.length) return null;
+  const purchasesId = useId();
+  const relinksId = useId();
+  const incomplete = (workspace.wallets.liquid ?? []).filter((wallet) =>
+    swaps.incompleteWalletIds.includes(wallet.id),
+  );
+  if (!swaps.sales.length && !swaps.purchases.length && !swaps.relinks.length && !incomplete.length)
+    return null;
   const day = (record: LiquidSwapRecord) =>
     record.occurredAt ? displayDay(germanDate(record.occurredAt), locale) : t('Unconfirmed');
-  const confirm = (records: readonly LiquidSwapRecord[]) => {
-    const apply = (current: Workspace) =>
-      records.reduce((next, record) => confirmLiquidSwapSale(next, record.txid), current);
+  const confirmOne = (current: Workspace, record: LiquidSwapRecord) =>
+    record.swap.direction === 'from-bitcoin'
+      ? confirmLiquidSwapSale(current, record.txid)
+      : confirmLiquidSwapPurchase(current, record.txid);
+  const confirm = (records: readonly LiquidSwapRecord[], done: string, failed: string) => {
+    const apply = (current: Workspace) => records.reduce(confirmOne, current);
     try {
       apply(workspace);
     } catch (cause) {
-      onNotice(t(cause instanceof Error ? cause.message : 'Could not record the sale.'));
+      onNotice(t(cause instanceof Error ? cause.message : failed));
       return;
     }
     onChange(apply);
-    onNotice(
-      t(
-        records.length === 1
-          ? 'Recorded the swap as a sale. Its EUR value is the market price until you enter another.'
-          : 'Recorded {count} swaps as sales. Their EUR value is the market price until you enter another.',
-        { count: records.length },
-      ),
+    onNotice(t(done, { count: records.length }));
+  };
+  const recordSales = (records: readonly LiquidSwapRecord[]) =>
+    confirm(
+      records,
+      records.length === 1
+        ? 'Recorded the swap as a sale. Its EUR value is the market price until you enter another.'
+        : 'Recorded {count} swaps as sales. Their EUR value is the market price until you enter another.',
+      'Could not record the sale.',
     );
-  };
-  const marketValue = (record: LiquidSwapRecord) => {
+  const recordPurchases = (records: readonly LiquidSwapRecord[]) =>
+    confirm(
+      records,
+      records.length === 1
+        ? 'Recorded the swap as a purchase. Its EUR value is the market price until you enter another.'
+        : 'Recorded {count} swaps as purchases. Their EUR value is the market price until you enter another.',
+      'Could not record the purchase.',
+    );
+  const relink = (record: LiquidSwapRecord) =>
+    confirm(
+      [record],
+      'Linked the swap to its trade again. What you entered for the trade is kept.',
+      'Could not link the swap.',
+    );
+  const marketValue = (record: LiquidSwapRecord, sats: number) => {
     const price = record.occurredAt ? priceAt?.(new Date(record.occurredAt)) : undefined;
-    return price === undefined
-      ? undefined
-      : Math.round(((price * record.swap.sent.amount) / 1e8) * 100) / 100;
+    return price === undefined ? undefined : Math.round(((price * sats) / 1e8) * 100) / 100;
   };
+  const valueText = (record: LiquidSwapRecord, sats: number) => {
+    const value = marketValue(record, sats);
+    return value !== undefined
+      ? t('{amount} at market price', { amount: fiat(value, 'EUR', 2, locale) })
+      : t('No market price for this day');
+  };
+  const txid = (record: LiquidSwapRecord) => (
+    <code className="muted" title={privateText(record.txid)}>
+      {privateText(short(record.txid))}
+    </code>
+  );
+  const saleText = (record: LiquidSwapRecord) => (
+    <>
+      {day(record)} · {t('Sold')} {btc(record.swap.sent.amount, locale)} L-BTC ·{' '}
+      {t('received {amount}', { amount: privateText(swapLegText(record.swap.received, locale)) })}
+    </>
+  );
+  const purchaseText = (record: LiquidSwapRecord) => (
+    <>
+      {day(record)} · {t('Bought')} {btc(record.swap.received.amount, locale)} L-BTC ·{' '}
+      {t('paid {amount}', { amount: privateText(swapLegText(record.swap.sent, locale)) })}
+    </>
+  );
   return (
     <section className="trade-liquid-swaps compact-controls">
+      {incomplete.length > 0 && (
+        <p className="small muted">
+          {t('Swaps of {wallets} are suggested once their scan is complete.', {
+            wallets: incomplete.map((wallet) => wallet.name).join(', '),
+          })}
+        </p>
+      )}
       {swaps.sales.length > 0 && (
         <section aria-labelledby={salesId}>
           <div className="fifo-questions-heading">
@@ -92,7 +152,7 @@ export function LiquidSwapSales({
               {t('Liquid swaps to record as sales ({count})', { count: swaps.sales.length })}
             </h3>
             {swaps.sales.length > 1 && (
-              <button type="button" disabled={!active} onClick={() => confirm(swaps.sales)}>
+              <button type="button" disabled={!active} onClick={() => recordSales(swaps.sales)}>
                 {t('Record all as sales ({count})', { count: swaps.sales.length })}
               </button>
             )}
@@ -103,63 +163,97 @@ export function LiquidSwapSales({
             )}
           </p>
           <ul className="trade-liquid-swap-list">
-            {swaps.sales.map((record) => {
-              const value = marketValue(record);
-              return (
-                <li key={record.txid}>
-                  <span>
-                    {day(record)} · {t('Sold')} {btc(record.swap.sent.amount, locale)} L-BTC ·{' '}
-                    {t('received {amount}', {
-                      amount: privateText(swapLegText(record.swap.received, locale)),
-                    })}
-                  </span>
-                  <span className="muted">
-                    {value !== undefined
-                      ? t('{amount} at market price', { amount: fiat(value, 'EUR', 2, locale) })
-                      : t('No market price for this day')}
-                  </span>
-                  <code className="muted" title={privateText(record.txid)}>
-                    {privateText(short(record.txid))}
-                  </code>
-                  <button
-                    type="button"
-                    className="primary"
-                    disabled={!active}
-                    aria-label={t('Record the swap of {date} as a sale', { date: day(record) })}
-                    onClick={() => confirm([record])}
-                  >
-                    {t('Record sale')}
-                  </button>
-                </li>
-              );
-            })}
+            {swaps.sales.map((record) => (
+              <li key={record.txid}>
+                <span>{saleText(record)}</span>
+                <span className="muted">{valueText(record, record.swap.sent.amount)}</span>
+                {txid(record)}
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={!active}
+                  aria-label={t('Record the swap of {date} as a sale', { date: day(record) })}
+                  onClick={() => recordSales([record])}
+                >
+                  {t('Record sale')}
+                </button>
+              </li>
+            ))}
           </ul>
         </section>
       )}
-      {swaps.reverse.length > 0 && (
-        <section aria-labelledby={reverseId}>
-          <h3 id={reverseId}>{t('Swaps into L-BTC ({count})', { count: swaps.reverse.length })}</h3>
+      {swaps.purchases.length > 0 && (
+        <section aria-labelledby={purchasesId}>
+          <div className="fifo-questions-heading">
+            <h3 id={purchasesId}>
+              {t('Liquid swaps to record as purchases ({count})', {
+                count: swaps.purchases.length,
+              })}
+            </h3>
+            {swaps.purchases.length > 1 && (
+              <button
+                type="button"
+                disabled={!active}
+                onClick={() => recordPurchases(swaps.purchases)}
+              >
+                {t('Record all as purchases ({count})', { count: swaps.purchases.length })}
+              </button>
+            )}
+          </div>
           <p className="small muted">
             {t(
-              'No tax rule is set for swapping a stablecoin into L-BTC yet, so no purchase is suggested.',
+              'Swapping a stablecoin into L-BTC is a purchase of bitcoin at market value on the swap day. Nothing is recorded until you confirm.',
             )}
           </p>
           <ul className="trade-liquid-swap-list">
-            {swaps.reverse.map((record) => (
+            {swaps.purchases.map((record) => (
+              <li key={record.txid}>
+                <span>{purchaseText(record)}</span>
+                <span className="muted">{valueText(record, record.swap.received.amount)}</span>
+                {txid(record)}
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={!active}
+                  aria-label={t('Record the swap of {date} as a purchase', { date: day(record) })}
+                  onClick={() => recordPurchases([record])}
+                >
+                  {t('Record purchase')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {swaps.relinks.length > 0 && (
+        <section aria-labelledby={relinksId}>
+          <h3 id={relinksId}>
+            {t('Recorded Liquid swaps found again ({count})', { count: swaps.relinks.length })}
+          </h3>
+          <p className="small muted">
+            {t(
+              'These swaps were recorded, left the workspace and are back. Linking keeps what you entered for each trade.',
+            )}
+          </p>
+          <ul className="trade-liquid-swap-list">
+            {swaps.relinks.map((record) => (
               <li key={record.txid}>
                 <span>
-                  {day(record)} ·{' '}
-                  {t('received {amount}', {
-                    amount: `${btc(record.swap.received.amount, locale)} L-BTC`,
-                  })}{' '}
-                  ·{' '}
-                  {t('paid {amount}', {
-                    amount: privateText(swapLegText(record.swap.sent, locale)),
-                  })}
+                  {record.swap.direction === 'from-bitcoin'
+                    ? saleText(record)
+                    : purchaseText(record)}
                 </span>
-                <code className="muted" title={privateText(record.txid)}>
-                  {privateText(short(record.txid))}
-                </code>
+                {txid(record)}
+                <button
+                  type="button"
+                  disabled={!active}
+                  aria-label={t('Link the swap of {date} to its trade again', {
+                    date: day(record),
+                  })}
+                  onClick={() => relink(record)}
+                >
+                  {t('Link again')}
+                </button>
               </li>
             ))}
           </ul>
