@@ -1,8 +1,14 @@
+import { useState } from 'react';
 import { ArrowRight, X } from 'lucide-react';
 import { short } from '../../../../../Core/Formatting';
 import { BRIDGE_PROVIDER_NAMES } from '../../../../../Core/Workspace/Annotations/bridges';
 import { BLACK_BOX_KIND_NAMES } from '../../../../../Core/Workspace/Counterparties/ownAccounts';
 import type { AccountMovement, BlackBox } from '../../../../../Core/Workspace/Trades/blackBoxes';
+import {
+  groupedMovements,
+  type MovementRow,
+} from '../../../../../Core/Workspace/Trades/blackBoxGroups';
+import { LIGHTNING_KIND_NAMES } from '../../../../Controls/Display/lightningEntryKind';
 import { BlackBoxKindIcon } from '../../../../Controls/Display/blackBoxKind';
 import { ProvenanceStatusBadge } from '../../../../Controls/Display/ProvenanceStatusBadge';
 import { useTranslation } from '../../../../i18n';
@@ -32,16 +38,21 @@ function movementName(movement: AccountMovement, t: ReturnType<typeof useTransla
   return t(names[movement.kind]);
 }
 
-/** Each movement with the balance right after it. */
-function withBalances(movements: readonly AccountMovement[]) {
-  const rows: { movement: AccountMovement; balance: number }[] = [];
-  let balance = 0;
-  for (const movement of movements) {
-    balance += movement.sats;
-    rows.push({ movement, balance });
-  }
-  return rows;
+/** A row's name: the movement, a Lightning entry by its kind, or a day of Lightning entries. */
+function rowName({ movement, count }: MovementRow, t: ReturnType<typeof useTranslation>): string {
+  const kind = movement.lightningKind;
+  if (count > 1)
+    return kind === 'payment'
+      ? t('{count} Lightning payments', { count: count.toLocaleString() })
+      : kind === 'receipt'
+        ? t('{count} Lightning receipts', { count: count.toLocaleString() })
+        : t('{count} Lightning entries', { count: count.toLocaleString() });
+  if (kind && movement.id.startsWith('lightning')) return t(LIGHTNING_KIND_NAMES[kind]);
+  return movementName(movement, t);
 }
+
+/** Rows the panel lists at first, newest last; earlier ones on request. */
+const SHOWN_ROWS = 100;
 
 const dayOf = (time: number | undefined) =>
   time === undefined ? undefined : new Date(time).toISOString().slice(0, 10);
@@ -67,7 +78,10 @@ export function FlowBoxPanel({
   const mask = usePrivate();
   const name = mask(box.name);
   const signed = (sats: number) => `${sats < 0 ? '−' : '+'}${formatAmount(Math.abs(sats))}`;
-  const rows = withBalances(box.movements);
+  const [shown, setShown] = useState(SHOWN_ROWS);
+  // A Lightning history becomes one row per day, so tens of thousands of payments stay a list.
+  const all = groupedMovements(box.movements);
+  const rows = all.slice(-shown);
   const totals: [string, number][] = [
     ['In', box.inSats],
     ['Out', box.outSats],
@@ -115,26 +129,38 @@ export function FlowBoxPanel({
         </div>
       </dl>
       <h4 className="flow-box-panel-subheading">{t('Movements')}</h4>
+      {all.length > rows.length && (
+        <button
+          type="button"
+          className="text-button"
+          onClick={() => setShown((current) => current + SHOWN_ROWS)}
+        >
+          {t('Show earlier ({count})', { count: (all.length - rows.length).toLocaleString() })}
+        </button>
+      )}
       {rows.length ? (
         <ol className="flow-box-panel-movements">
-          {rows.map(({ movement, balance: after }) => (
-            <li key={movement.id}>
-              <span className="muted">{dayOf(movement.time) ?? t('Unconfirmed')}</span>
-              <span>{movementName(movement, t)}</span>
-              <strong>{signed(movement.sats)}</strong>
-              <span className="muted">→ {formatAmount(after)}</span>
-              {movement.txid && (
-                <button
-                  type="button"
-                  className="text-button"
-                  aria-label={t('Show transaction {txid} in Flow', { txid: mask(movement.txid) })}
-                  onClick={() => onShowTransaction(movement.txid!)}
-                >
-                  <code>{mask(short(movement.txid))}</code>
-                </button>
-              )}
-            </li>
-          ))}
+          {rows.map((row) => {
+            const { movement, balanceSats: after } = row;
+            return (
+              <li key={movement.id}>
+                <span className="muted">{dayOf(movement.time) ?? t('Unconfirmed')}</span>
+                <span>{rowName(row, t)}</span>
+                <strong>{signed(movement.sats)}</strong>
+                <span className="muted">→ {formatAmount(after)}</span>
+                {movement.txid && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    aria-label={t('Show transaction {txid} in Flow', { txid: mask(movement.txid) })}
+                    onClick={() => onShowTransaction(movement.txid!)}
+                  >
+                    <code>{mask(short(movement.txid))}</code>
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ol>
       ) : (
         <p className="small muted">{t('Nothing moved through this account yet.')}</p>
