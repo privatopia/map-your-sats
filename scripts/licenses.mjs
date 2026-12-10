@@ -61,6 +61,13 @@ const localData = [
     source: 'https://github.com/wilqq-the/BTC-Tracker',
   },
   {
+    name: 'Kassiber assistant tool mechanisms',
+    file: 'src/Core/Assistant/',
+    notice: 'src/Core/Assistant/Kassiber.LICENSE.txt',
+    license: 'MIT',
+    source: 'https://github.com/bitcoinaustria/kassiber',
+  },
+  {
     name: 'BIP39 English wordlist',
     file: 'src/Core/Workspace/Wallets/bip39English.ts',
     notice: 'src/Core/Workspace/Wallets/bip39English.LICENSE.txt',
