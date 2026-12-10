@@ -1,0 +1,79 @@
+{
+  "labels.jsonl": {
+    "source": "examples/labels.jsonl; acceptance per docs/reference/imports.md (BIP329) and crates/transactions/src/metadata/bip329.rs normalized()",
+    "accepted": [
+      {
+        "type": "tx",
+        "ref": "abc123",
+        "label": "vip-customer",
+        "origin": "wpkh([d34db33f/84'/0'/0'])"
+      },
+      {
+        "type": "output",
+        "ref": "abc123:0",
+        "label": "reserve",
+        "spendable": false
+      }
+    ]
+  },
+  "duplicate-merge.jsonl": {
+    "source": "crates/transactions/tests/bip329.rs duplicate_merge_keeps_null_fields_and_nested_kassiber_data_and_projects_only_last_tag (refs 'single' and 'out:0' replaced by the BIP-329 example txid)",
+    "distinctRecords": 2,
+    "tx": {
+      "label": "last",
+      "origin": "old"
+    },
+    "output": {
+      "label": "locked",
+      "spendable": false
+    }
+  },
+  "malformed-line": {
+    "source": "crates/transactions/tests/bip329.rs malformed_lines_and_failed_invalidation_leave_labels_tags_and_history_unchanged (ref 'single' replaced by the BIP-329 example txid)",
+    "text": "\r\n{\"type\":\"tx\",\"ref\":\"f91d0a8a78462bc59398f2c5d7a84fcff491c26ba54c4833478b202796c8aafd\",\"label\":\"tag\"}\r\n{broken\r\n",
+    "error": "Invalid BIP329 JSON on line 3",
+    "errorLine": 3,
+    "imported": 0
+  },
+  "rules": {
+    "source": "crates/transactions/src/metadata/bip329.rs normalized() and load() (one record per file; any refused record refuses the whole file)",
+    "cases": [
+      {
+        "name": "input record",
+        "text": "{\"type\":\"input\",\"ref\":\"f91d0a8a78462bc59398f2c5d7a84fcff491c26ba54c4833478b202796c8aafd:0\",\"label\":\"spent here\"}",
+        "accepted": true,
+        "label": "spent here"
+      },
+      {
+        "name": "missing label",
+        "text": "{\"type\":\"tx\",\"ref\":\"f91d0a8a78462bc59398f2c5d7a84fcff491c26ba54c4833478b202796c8aafd\"}",
+        "accepted": true,
+        "label": null
+      },
+      {
+        "name": "null label",
+        "text": "{\"type\":\"tx\",\"ref\":\"f91d0a8a78462bc59398f2c5d7a84fcff491c26ba54c4833478b202796c8aafd\",\"label\":null}",
+        "accepted": true,
+        "label": null
+      },
+      {
+        "name": "spendable on a tx record",
+        "text": "{\"type\":\"tx\",\"ref\":\"f91d0a8a78462bc59398f2c5d7a84fcff491c26ba54c4833478b202796c8aafd\",\"label\":\"x\",\"spendable\":false}",
+        "accepted": false,
+        "error": "BIP329 spendable is only valid for output records"
+      },
+      {
+        "name": "non-boolean spendable",
+        "text": "{\"type\":\"output\",\"ref\":\"f91d0a8a78462bc59398f2c5d7a84fcff491c26ba54c4833478b202796c8aafd:1\",\"label\":\"x\",\"spendable\":\"no\"}",
+        "accepted": false,
+        "error": "BIP329 spendable must be a boolean when present"
+      },
+      {
+        "name": "unknown type",
+        "text": "{\"type\":\"utxo\",\"ref\":\"f91d0a8a78462bc59398f2c5d7a84fcff491c26ba54c4833478b202796c8aafd:1\",\"label\":\"x\"}",
+        "accepted": false,
+        "error": "Unsupported BIP329 record type 'utxo'"
+      }
+    ]
+  }
+}

@@ -1,0 +1,396 @@
+{
+  "source": "crates/wallets/tests/vectors/python_descriptors.json, section previews",
+  "dataPolicy": "Synthetic deterministic test keys only; generated without books or network.",
+  "keys": [
+    {
+      "name": "material-xpub-p2pkh",
+      "material": "xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A",
+      "scriptType": "p2pkh",
+      "network": "main",
+      "addresses": [
+        {
+          "branch": "receive",
+          "index": 0,
+          "address": "1KahbQ6ik1D6WXqhBcA8KPmTWLqkiZwvx1",
+          "path": "m/0/0"
+        },
+        {
+          "branch": "receive",
+          "index": 1,
+          "address": "1Knxm7bkethjsY7swsQwPjDUNYmtryeQSa",
+          "path": "m/0/1"
+        },
+        {
+          "branch": "change",
+          "index": 0,
+          "address": "1Ho5BmBHXM9rMQ4HmNAeRDAS1rPQGHsBgX",
+          "path": "m/1/0"
+        }
+      ]
+    },
+    {
+      "name": "material-xpub-p2sh-p2wpkh",
+      "material": "xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A",
+      "scriptType": "p2sh-p2wpkh",
+      "network": "main",
+      "addresses": [
+        {
+          "branch": "receive",
+          "index": 0,
+          "address": "3Qu6tgTDyVQobEkou2z4wC91xByR239usm",
+          "path": "m/0/0"
+        },
+        {
+          "branch": "receive",
+          "index": 1,
+          "address": "3PztPv1uYHbLCGQKbNHaVuB5HN9rcVqwgD",
+          "path": "m/0/1"
+        },
+        {
+          "branch": "change",
+          "index": 0,
+          "address": "3HpLFHSNT7UZJ6keN43ibAT8BwfTqjU5DM",
+          "path": "m/1/0"
+        }
+      ]
+    },
+    {
+      "name": "material-xpub-p2wpkh",
+      "material": "xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A",
+      "scriptType": "p2wpkh",
+      "network": "main",
+      "addresses": [
+        {
+          "branch": "receive",
+          "index": 0,
+          "address": "bc1qe0g7q5f92pqjy3jfaana4qyzs5y9d2vrdx64ff",
+          "path": "m/0/0"
+        },
+        {
+          "branch": "receive",
+          "index": 1,
+          "address": "bc1qec3cw6eyhxumwuzqmg962ceyae3255fezaygwj",
+          "path": "m/0/1"
+        },
+        {
+          "branch": "change",
+          "index": 0,
+          "address": "bc1qhqu2gp8khrvyc7zg6fmshun6yc0ppc7zn07s8y",
+          "path": "m/1/0"
+        }
+      ]
+    },
+    {
+      "name": "material-xpub-p2tr",
+      "material": "xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A",
+      "scriptType": "p2tr",
+      "network": "main",
+      "addresses": [
+        {
+          "branch": "receive",
+          "index": 0,
+          "address": "bc1p4dmjmnu0d60phgpq2xfhushdszur68626ls7wp2amxr0whaqhwcq7vw0n7",
+          "path": "m/0/0"
+        },
+        {
+          "branch": "receive",
+          "index": 1,
+          "address": "bc1pv5nj5e3xjznp37ekp4dv3adcufw5xl3wcnm82acmrwxf7p3nqr7s8q4k9x",
+          "path": "m/0/1"
+        },
+        {
+          "branch": "change",
+          "index": 0,
+          "address": "bc1pehrj36tyqxrvcmu4r4hc5qe4ftnlfplyndfqg5jydaq92eftksgsgtm93d",
+          "path": "m/1/0"
+        }
+      ]
+    },
+    {
+      "name": "material-ypub",
+      "material": "ypub6X69ydjKgYmxMNQ1WauPmj6r6q9XVZ77orACMcKrW9gWkznaGbRDkyCACqvt3DR5fJy6PQhg9u5RtwD4Feb3SDZs3GXaMgDnJLBgebLFH8h",
+      "network": "main",
+      "addresses": [
+        {
+          "branch": "receive",
+          "index": 0,
+          "address": "3Qu6tgTDyVQobEkou2z4wC91xByR239usm",
+          "path": "m/0/0"
+        },
+        {
+          "branch": "receive",
+          "index": 1,
+          "address": "3PztPv1uYHbLCGQKbNHaVuB5HN9rcVqwgD",
+          "path": "m/0/1"
+        },
+        {
+          "branch": "change",
+          "index": 0,
+          "address": "3HpLFHSNT7UZJ6keN43ibAT8BwfTqjU5DM",
+          "path": "m/1/0"
+        }
+      ]
+    },
+    {
+      "name": "material-zpub",
+      "material": "zpub6qvRHJQEqEKSCfb8Lwh1ypCMGoHySB6cixgR91DjtA4Pp6boXFanP2rJE3tU38514x5u8tJEcZRynDpcyM14ETFTucDzwb3Ga4FL36cDWPY",
+      "network": "main",
+      "addresses": [
+        {
+          "branch": "receive",
+          "index": 0,
+          "address": "bc1qe0g7q5f92pqjy3jfaana4qyzs5y9d2vrdx64ff",
+          "path": "m/0/0"
+        },
+        {
+          "branch": "receive",
+          "index": 1,
+          "address": "bc1qec3cw6eyhxumwuzqmg962ceyae3255fezaygwj",
+          "path": "m/0/1"
+        },
+        {
+          "branch": "change",
+          "index": 0,
+          "address": "bc1qhqu2gp8khrvyc7zg6fmshun6yc0ppc7zn07s8y",
+          "path": "m/1/0"
+        }
+      ]
+    },
+    {
+      "name": "material-tpub-p2pkh",
+      "material": "tpubDCdXCCt6F9BvmsPk8R6rmZLiFz6jYKcgSNEGvmV7U44XTBe46A6kHMCrRg45ZoiQ3aPCFWczELYvhq66vp2GXRLZEXaTTJ4XcZiT21Uvy92",
+      "scriptType": "p2pkh",
+      "network": "test",
+      "addresses": [
+        {
+          "branch": "receive",
+          "index": 0,
+          "address": "mz6etTBhZ2eMHeKJuB8W9JynNLSTbg6rtK",
+          "path": "m/0/0"
+        },
+        {
+          "branch": "receive",
+          "index": 1,
+          "address": "mzJv4AgjTv8zeebVfSPKDeRoEYNbkAHXbE",
+          "path": "m/0/1"
+        },
+        {
+          "branch": "change",
+          "index": 0,
+          "address": "mxK2UpGGLNb78WXuUw92F8Nksqz7BayYzE",
+          "path": "m/1/0"
+        }
+      ]
+    },
+    {
+      "name": "material-tpub-p2sh-p2wpkh",
+      "material": "tpubDCdXCCt6F9BvmsPk8R6rmZLiFz6jYKcgSNEGvmV7U44XTBe46A6kHMCrRg45ZoiQ3aPCFWczELYvhq66vp2GXRLZEXaTTJ4XcZiT21Uvy92",
+      "scriptType": "p2sh-p2wpkh",
+      "network": "test",
+      "addresses": [
+        {
+          "branch": "receive",
+          "index": 0,
+          "address": "2NGTJxRPFawv9o2PMaAbwZ98HAYBampsrRR",
+          "path": "m/0/0"
+        },
+        {
+          "branch": "receive",
+          "index": 1,
+          "address": "2NFZ6Teww9k6gQ42sGVuT7rALViN2SEmzvf",
+          "path": "m/0/1"
+        },
+        {
+          "branch": "change",
+          "index": 0,
+          "address": "2N9NYK2NQ4ZyuVtPC3BfbD7SPQHsdex51YM",
+          "path": "m/1/0"
+        }
+      ]
+    },
+    {
+      "name": "material-tpub-p2wpkh",
+      "material": "tpubDCdXCCt6F9BvmsPk8R6rmZLiFz6jYKcgSNEGvmV7U44XTBe46A6kHMCrRg45ZoiQ3aPCFWczELYvhq66vp2GXRLZEXaTTJ4XcZiT21Uvy92",
+      "scriptType": "p2wpkh",
+      "network": "test",
+      "addresses": [
+        {
+          "branch": "receive",
+          "index": 0,
+          "address": "tb1qe0g7q5f92pqjy3jfaana4qyzs5y9d2vr8qpxj6",
+          "path": "m/0/0"
+        },
+        {
+          "branch": "receive",
+          "index": 1,
+          "address": "tb1qec3cw6eyhxumwuzqmg962ceyae3255fegmlm4p",
+          "path": "m/0/1"
+        },
+        {
+          "branch": "change",
+          "index": 0,
+          "address": "tb1qhqu2gp8khrvyc7zg6fmshun6yc0ppc7zef9ruh",
+          "path": "m/1/0"
+        }
+      ]
+    },
+    {
+      "name": "material-tpub-p2tr",
+      "material": "tpubDCdXCCt6F9BvmsPk8R6rmZLiFz6jYKcgSNEGvmV7U44XTBe46A6kHMCrRg45ZoiQ3aPCFWczELYvhq66vp2GXRLZEXaTTJ4XcZiT21Uvy92",
+      "scriptType": "p2tr",
+      "network": "test",
+      "addresses": [
+        {
+          "branch": "receive",
+          "index": 0,
+          "address": "tb1p4dmjmnu0d60phgpq2xfhushdszur68626ls7wp2amxr0whaqhwcqfycqf3",
+          "path": "m/0/0"
+        },
+        {
+          "branch": "receive",
+          "index": 1,
+          "address": "tb1pv5nj5e3xjznp37ekp4dv3adcufw5xl3wcnm82acmrwxf7p3nqr7ssgrelf",
+          "path": "m/0/1"
+        },
+        {
+          "branch": "change",
+          "index": 0,
+          "address": "tb1pehrj36tyqxrvcmu4r4hc5qe4ftnlfplyndfqg5jydaq92eftksgslrd2tz",
+          "path": "m/1/0"
+        }
+      ]
+    },
+    {
+      "name": "material-upub",
+      "material": "upub5Dm6ky3f5pc2xBdYB9ktwNiqQxZjj5989Q5KE2kJz8AzYbXfFxkyGiZc826Y3aoQ2kVsPWKSKFfEMnkoNrvzFGqTZujt22wqDRw76HRBpMG",
+      "network": "test",
+      "addresses": [
+        {
+          "branch": "receive",
+          "index": 0,
+          "address": "2NGTJxRPFawv9o2PMaAbwZ98HAYBampsrRR",
+          "path": "m/0/0"
+        },
+        {
+          "branch": "receive",
+          "index": 1,
+          "address": "2NFZ6Teww9k6gQ42sGVuT7rALViN2SEmzvf",
+          "path": "m/0/1"
+        },
+        {
+          "branch": "change",
+          "index": 0,
+          "address": "2N9NYK2NQ4ZyuVtPC3BfbD7SPQHsdex51YM",
+          "path": "m/1/0"
+        }
+      ]
+    },
+    {
+      "name": "material-vpub",
+      "material": "vpub5YbN4diaEW9WoUpf1WYX9TpLaviBfh8d4WbY1ReCN8YsbhLtWcvXtnDk9E483VTKSPcg8yuzmv1nF5NN6ZM13WX4SFSJbwmKV9zkUpoWMcH",
+      "network": "test",
+      "addresses": [
+        {
+          "branch": "receive",
+          "index": 0,
+          "address": "tb1qe0g7q5f92pqjy3jfaana4qyzs5y9d2vr8qpxj6",
+          "path": "m/0/0"
+        },
+        {
+          "branch": "receive",
+          "index": 1,
+          "address": "tb1qec3cw6eyhxumwuzqmg962ceyae3255fegmlm4p",
+          "path": "m/0/1"
+        },
+        {
+          "branch": "change",
+          "index": 0,
+          "address": "tb1qhqu2gp8khrvyc7zg6fmshun6yc0ppc7zef9ruh",
+          "path": "m/1/0"
+        }
+      ]
+    },
+    {
+      "name": "material-xpub-ambiguous",
+      "material": "xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A",
+      "error": "Bare xpub/tpub is ambiguous"
+    },
+    {
+      "name": "material-invalid-base58",
+      "material": "zpub0",
+      "error": "Invalid base58 extended public key"
+    },
+    {
+      "name": "material-bad-key-checksum",
+      "material": "xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P71",
+      "error": "Bare xpub/tpub is ambiguous"
+    }
+  ],
+  "privateMaterial": [
+    {
+      "name": "material-private-wpkh",
+      "material": "wpkh(xprv9yGYGTXWhVgBHb8RaCamCW4cNqAb9UPmXWiNmq2MZomeq6eCUPwQb7DYLQ2prX4aFBTpF8CpqabzQVCeuhBNJo9YvKHjfnJBCeM9Vk8mN5H/0/*)",
+      "error": "Spending-private wallet material is not accepted"
+    },
+    {
+      "name": "material-private-sh",
+      "material": "sh(wpkh(xprv9yGYGTXWhVgBHb8RaCamCW4cNqAb9UPmXWiNmq2MZomeq6eCUPwQb7DYLQ2prX4aFBTpF8CpqabzQVCeuhBNJo9YvKHjfnJBCeM9Vk8mN5H/0/*))",
+      "error": "Spending-private wallet material is not accepted"
+    },
+    {
+      "name": "material-private-tr",
+      "material": "tr(xprv9yGYGTXWhVgBHb8RaCamCW4cNqAb9UPmXWiNmq2MZomeq6eCUPwQb7DYLQ2prX4aFBTpF8CpqabzQVCeuhBNJo9YvKHjfnJBCeM9Vk8mN5H/0/*)",
+      "error": "Spending-private wallet material is not accepted"
+    },
+    {
+      "name": "material-private-multi",
+      "material": "wsh(sortedmulti(1,xprv9yGYGTXWhVgBHb8RaCamCW4cNqAb9UPmXWiNmq2MZomeq6eCUPwQb7DYLQ2prX4aFBTpF8CpqabzQVCeuhBNJo9YvKHjfnJBCeM9Vk8mN5H/0/*,xpub6CFtfy4QXsEUW5CtgE7mZe1Lvs15Yw7ctjdyaDRy89JdhtyM1wFf8uY2BdyJ3JmAFfrHdw77hEit1ebVXxB2dytGAvq9mmQJ2c83G1q8P7A/0/*))",
+      "error": "Spending-private wallet material is not accepted"
+    },
+    {
+      "name": "material-private-multipath",
+      "material": "wpkh(xprv9yGYGTXWhVgBHb8RaCamCW4cNqAb9UPmXWiNmq2MZomeq6eCUPwQb7DYLQ2prX4aFBTpF8CpqabzQVCeuhBNJo9YvKHjfnJBCeM9Vk8mN5H/<0;1>/*)",
+      "error": "Spending-private wallet material is not accepted"
+    },
+    {
+      "name": "material-private-wif",
+      "material": "wpkh(L3p6f2PScShrdcXda5fJwHZHhnTuVJi68mt2adye8dYZAXew6xWt)",
+      "error": "Spending-private wallet material is not accepted"
+    },
+    {
+      "name": "material-private-liquid",
+      "material": "ct(slip77(KwKZk7r1qMx7r3T1CxazQUq2mKxHLRohBStymiQmShiwyTzfBf5N),elwpkh(xprv9yGYGTXWhVgBHb8RaCamCW4cNqAb9UPmXWiNmq2MZomeq6eCUPwQb7DYLQ2prX4aFBTpF8CpqabzQVCeuhBNJo9YvKHjfnJBCeM9Vk8mN5H/0/*))",
+      "error": "Spending-private wallet material is not accepted"
+    },
+    {
+      "name": "material-standalone-xprv",
+      "material": "xprv9yGYGTXWhVgBHb8RaCamCW4cNqAb9UPmXWiNmq2MZomeq6eCUPwQb7DYLQ2prX4aFBTpF8CpqabzQVCeuhBNJo9YvKHjfnJBCeM9Vk8mN5H",
+      "error": "Spending-private wallet material is not accepted"
+    },
+    {
+      "name": "material-standalone-tprv",
+      "material": "tprv8fwV3nqr6mWFtQMxEmSGN9gbgxaoNzRms4dVeFSp3nG8chPHTmHA6razFaCUrtStcczbFDpazwBnsLkQ2uXK7rR9SxW3L92E7k6ZwTiMpwZ",
+      "error": "Spending-private wallet material is not accepted"
+    },
+    {
+      "name": "material-standalone-yprv",
+      "material": "yprvAJ6oa8CRrBDf8tKYQZNPQbA7YoK366PGSdEbZDvEwp9XtCTRj46yDAsgMbzQrRiVepaczboPJExYHmpDdPbP72q9nezAFh7fUNQntGf6DjV",
+      "error": "Spending-private wallet material is not accepted"
+    },
+    {
+      "name": "material-standalone-zprv",
+      "material": "zprvAcw4snsLzrm8zBWfEvA1cgFcimTV2iNmMjkpLcp8KpXQwJGeyiGXqEXpNowzrLNR4ThRk5PwkuK6B4RnM61PuGWkezgaqbw9k6USGwgin99",
+      "error": "Spending-private wallet material is not accepted"
+    },
+    {
+      "name": "material-standalone-uprv",
+      "material": "uprv8zmkMTWmFT3jjhZ558DtaEn6rvjFKcRGnB9iReLhRne1foCWiRSiivF8GnA4ro6p2G7PzhR9TbYLkdMxkbwKv66kKJCTv3qiPUADL1M5LrU",
+      "error": "Spending-private wallet material is not accepted"
+    },
+    {
+      "name": "material-standalone-vprv",
+      "material": "vprv9Kc1f8BgQ8bDazkBuV1WnKsc2tshGEQmhHfwD3Eaoo1tiu1jy5cHLyuGHz7erhkjRuECkB1hvFttduyXUJMLiKnMBdttVxfCfCDriabjB7R",
+      "error": "Spending-private wallet material is not accepted"
+    }
+  ]
+}
