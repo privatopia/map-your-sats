@@ -24,13 +24,19 @@ export function migrateWorkspace(data: unknown): unknown {
   if (raw.version === CURRENT_WORKSPACE_VERSION) return data;
   if (
     Object.prototype.hasOwnProperty.call(raw, 'version') &&
-    ![1, 2, 3, 4, 5, 6, 7, 8].includes(raw.version as number)
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(raw.version as number)
   )
     throw new WorkspaceSchemaVersionError();
+  // Version 10 only adds optional Liquid and Lightning data. The bump makes older builds
+  // refuse a version 10 file instead of dropping that data when they save it.
+  if (raw.version === 9) return { ...raw, version: CURRENT_WORKSPACE_VERSION };
   // Version 8 moves its per-transaction fiat records into trades; nothing else changed.
   if (raw.version === 8) return migrateFiatRecordsToTrades(raw, CURRENT_WORKSPACE_VERSION);
+  // Nested versions 5 to 7 carry the same optional fiat records if one was written into them.
   const nested: Record<string, unknown> =
-    raw.version === 5 || raw.version === 6 || raw.version === 7 ? raw : nestWorkspace(raw);
+    raw.version === 5 || raw.version === 6 || raw.version === 7
+      ? migrateFiatRecordsToTrades(raw, raw.version)
+      : nestWorkspace(raw);
   const chainData = nested.chainData as Record<string, unknown> | undefined;
   const scans = nested.connectionScans as Record<string, unknown> | undefined;
   const { inputContext, ...document } = nested;

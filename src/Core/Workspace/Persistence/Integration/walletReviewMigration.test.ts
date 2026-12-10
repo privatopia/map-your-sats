@@ -9,7 +9,7 @@ import {
   walletFindingEvidence,
 } from '../../Wallets/walletReviewEvidence';
 import type { AnalysisFinding } from '../../Analysis/finding';
-import type { Workspace } from '../../workspace';
+import { CURRENT_WORKSPACE_VERSION, type Workspace } from '../../workspace';
 import { encryptWorkspace, decryptWorkspace } from '../Codec/encryptedEnvelope';
 import { decryptAndValidateWorkspace, validateAndEncryptWorkspace } from '../Codec/workspaceCodec';
 import { parseWorkspace } from '../Codec/parseWorkspace';
@@ -92,7 +92,7 @@ describe('saved support baselines for legacy finding decisions', () => {
     const encoded = await validateAndEncryptWorkspace(legacy as unknown as Workspace, password);
     const raw = await decryptWorkspace(encoded, password);
     expect(raw).toMatchObject({
-      version: 9,
+      version: CURRENT_WORKSPACE_VERSION,
       retainedField: legacy.retainedField,
       wallets: {
         reviews: {
@@ -107,7 +107,7 @@ describe('saved support baselines for legacy finding decisions', () => {
 
   it('seeds older flattened documents through the same validated migration boundary', () => {
     const { version: _version, ...legacy } = fixture();
-    const flattened = legacyWorkspace({ ...legacy, version: 9 });
+    const flattened = legacyWorkspace({ ...legacy, version: CURRENT_WORKSPACE_VERSION });
     const restored = parseWorkspace(flattened);
     expect(restored.wallets.reviews?.[key].supportEvidence).toBe(
       walletFindingEvidence(restored, finding),

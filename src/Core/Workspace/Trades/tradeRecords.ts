@@ -188,6 +188,9 @@ export interface Trade {
   note?: string;
   /** Linked on-chain transaction. */
   txid?: string;
+  /** Liquid transaction this trade records, such as the sale an L-BTC swap into a stablecoin
+   * is (version 10). Never together with `txid`; one trade per Liquid transaction. */
+  liquidTxid?: string;
   /** Venue account the trade was booked on. */
   accountId?: string;
   /** User-confirmed reciprocal movement on another own venue account. */
@@ -312,6 +315,7 @@ const tradeSchema = z
     evidence: z.array(fiatEvidenceSchema).min(1).max(MAX_FIAT_EVIDENCE).optional(),
     note: z.string().trim().min(1).max(1000).optional(),
     txid: txid.optional(),
+    liquidTxid: txid.optional(),
     accountId: uuid.optional(),
     pairedTransferId: uuid.optional(),
     skipAutomaticTransfer: z.boolean().optional(),
@@ -338,7 +342,8 @@ const tradeSchema = z
           !!trade.fiatCurrency &&
           (trade.fiatAmount ?? 0) > 0 &&
           trade.feeCurrency !== 'BTC' &&
-          !trade.txid
+          !trade.txid &&
+          !trade.liquidTxid
         : trade.sats !== 0,
     'A fiat movement needs a positive fiat amount, currency and zero BTC. Bitcoin amounts must be positive.',
   )
@@ -365,6 +370,10 @@ const tradeSchema = z
   .refine(
     (trade) => trade.kind !== undefined || trade.txid !== undefined,
     'A trade needs a kind unless it is linked to a transaction.',
+  )
+  .refine(
+    (trade) => trade.txid === undefined || trade.liquidTxid === undefined,
+    'A trade records either a Bitcoin or a Liquid transaction.',
   )
   .refine(
     (trade) => (trade.feeAmount === undefined) === (trade.feeCurrency === undefined),
@@ -537,9 +546,15 @@ export function validateTradeRecords(records: TradeRecords): TradeRecords {
   validateImportTemplates(records.importTemplates ?? []);
   const entriesById = new Map(records.entries.map((entry) => [entry.id, entry]));
   const transactionTrades = new Set<string>();
+  const liquidTrades = new Set<string>();
   const movements = new Set<string>();
   for (const trade of records.entries) {
     unique(trade.id, 'trade');
+    if (trade.liquidTxid) {
+      if (liquidTrades.has(trade.liquidTxid))
+        throw new Error('A Liquid transaction carries at most one trade.');
+      liquidTrades.add(trade.liquidTxid);
+    }
     if (trade.accountId && !accounts.has(trade.accountId))
       throw new Error('A trade refers to a venue account that does not exist.');
     if (trade.paymentAccountId && !payments.has(trade.paymentAccountId))

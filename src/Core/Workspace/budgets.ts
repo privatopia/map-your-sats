@@ -6,10 +6,18 @@ import { assertGraphNodeBudget, assertHiddenNodeBudget } from './view';
 import { assertDeepSearchBudget } from './Provenance/possibleOwnWalletsDeepSearchRecords';
 
 import {
+  assertLiquidWalletBudget,
   assertWalletHistoryBudget,
   assertWalletReviewBudget,
   MAX_WORKSPACE_WALLET_ADDRESSES,
 } from './Wallets/wallets';
+import { assertLightningBudget } from './Lightning/lightningRecords';
+import {
+  MAX_LIQUID_HISTORIES,
+  MAX_LIQUID_HISTORY_ENTRIES,
+  MAX_LIQUID_RECORDS,
+  MAX_LIQUID_TRANSACTIONS,
+} from './chainData';
 
 const MAX_GRAPH_RECORDS = 50_000;
 /** Per-map limit for address balance and UTXO observations. Wallet refresh stores only
@@ -42,12 +50,14 @@ export function assertWorkspaceBudget(data: unknown, validateScanBytes = false) 
       addressHistories?: unknown;
       addressBalances?: unknown;
       addressUtxos?: unknown;
+      liquid?: unknown;
     };
-    wallets?: { definitions?: unknown; reviews?: unknown };
+    wallets?: { definitions?: unknown; reviews?: unknown; liquid?: unknown };
     annotations?: { tags?: unknown };
     view?: { inputContext?: unknown };
     counterparties?: unknown;
     trades?: unknown;
+    lightning?: unknown;
   };
   // Budgets run before schema parsing, on the v5 groups, including invalid input.
   const chainData =
@@ -146,6 +156,9 @@ export function assertWorkspaceBudget(data: unknown, validateScanBytes = false) 
   assertTagBudget(raw.tags);
   assertCounterpartyBudget(document.counterparties);
   assertTradeBudget(document.trades);
+  assertLightningBudget(document.lightning);
+  assertLiquidWalletBudget(document.wallets?.liquid);
+  assertLiquidChainBudget(raw.liquid);
   assertWalletHistoryBudget(raw.wallets);
   assertWalletReviewBudget(raw.walletReviews);
   const view = (data as { view?: unknown }).view;
@@ -191,6 +204,52 @@ export function assertWorkspaceBudget(data: unknown, validateScanBytes = false) 
         throw new WorkspaceValidationError(
           'wallet-address-limit',
           'Workspace exceeds the 50,000 wallet address limit.',
+        );
+    }
+  }
+}
+
+/** Liquid transactions with their inputs and outputs, and Liquid script histories, counted
+ * before schema parsing like their Bitcoin counterparts. */
+function assertLiquidChainBudget(liquid: unknown): void {
+  if (!liquid || typeof liquid !== 'object' || Array.isArray(liquid)) return;
+  const { transactions, histories } = liquid as { transactions?: unknown; histories?: unknown };
+  if (transactions && typeof transactions === 'object' && !Array.isArray(transactions)) {
+    const records = Object.values(transactions);
+    if (records.length > MAX_LIQUID_TRANSACTIONS)
+      throw new WorkspaceValidationError(
+        'transaction-limit',
+        `Workspace exceeds the ${MAX_LIQUID_TRANSACTIONS.toLocaleString('en-US')} Liquid transaction limit.`,
+      );
+    let count = records.length;
+    for (const item of records) {
+      if (!item || typeof item !== 'object') continue;
+      const tx = item as { vin?: unknown; vout?: unknown };
+      count +=
+        (Array.isArray(tx.vin) ? tx.vin.length : 0) + (Array.isArray(tx.vout) ? tx.vout.length : 0);
+      if (count > MAX_LIQUID_RECORDS)
+        throw new WorkspaceValidationError(
+          'graph-limit',
+          `Workspace exceeds the ${MAX_LIQUID_RECORDS.toLocaleString('en-US')} Liquid transaction/input/output record limit.`,
+        );
+    }
+  }
+  if (histories && typeof histories === 'object' && !Array.isArray(histories)) {
+    const records = Object.values(histories);
+    if (records.length > MAX_LIQUID_HISTORIES)
+      throw new WorkspaceValidationError(
+        'wallet-address-limit',
+        `Workspace exceeds the ${MAX_LIQUID_HISTORIES.toLocaleString('en-US')} Liquid history limit.`,
+      );
+    let entries = 0;
+    for (const history of records) {
+      if (!history || typeof history !== 'object') continue;
+      const list = (history as { history?: unknown }).history;
+      entries += Array.isArray(list) ? list.length : 0;
+      if (entries > MAX_LIQUID_HISTORY_ENTRIES)
+        throw new WorkspaceValidationError(
+          'graph-limit',
+          `Workspace exceeds the ${MAX_LIQUID_HISTORY_ENTRIES.toLocaleString('en-US')} Liquid history entry limit.`,
         );
     }
   }

@@ -3,7 +3,14 @@ const txid = z.string().regex(/^[0-9a-f]{64}$/);
 const height = z.number().int().min(-1).max(0x7fffffff);
 const timestamp = z.iso.datetime({ offset: true });
 const derivationIndex = z.number().int().min(0).max(0x7fffffff);
-import type { ScriptType } from '../../Bitcoin/index';
+import { scriptHashHex, type Network, type ScriptType } from '../../Bitcoin/index';
+import {
+  LIQUID_SCRIPT_TYPES,
+  MAX_CT_DESCRIPTOR_LENGTH,
+  parseCtDescriptorText,
+  type LiquidScriptType,
+} from '../../Liquid/descriptor';
+import { liquidNetworkFor } from '../../Liquid/network';
 export interface DerivedAddress {
   address: string;
   scripthash: string;
@@ -168,7 +175,130 @@ const walletSchema = z.object({
     .optional(),
   historyLimitAddresses: z.array(z.string().min(1).max(150)).max(2000).optional(),
 });
+
+export const MAX_LIQUID_WALLETS = 20;
+/** Derived scripts per Liquid wallet. */
+export const MAX_LIQUID_WALLET_ADDRESSES = 10_000;
+/** Derived scripts across all Liquid wallets of a workspace. */
+export const MAX_WORKSPACE_LIQUID_ADDRESSES = 20_000;
+
+/** One derived script of a Liquid wallet. Its history is `chainData.liquid.histories`. */
+export interface LiquidWalletAddress {
+  branch: 0 | 1;
+  index: number;
+  /** Output script, lowercase hex. */
+  scriptPubKey: string;
+  /** Electrum script hash of `scriptPubKey`. */
+  scripthash: string;
+  /** Confidential address. */
+  address: string;
+}
+
+/**
+ * A watch-only Liquid wallet (version 10) on the Liquid network paired with the workspace's
+ * Bitcoin network. Its IDs share one space with Bitcoin wallets.
+ *
+ * `descriptor` contains the SLIP-77 master blinding key. It is saved here, inside the
+ * encrypted workspace, and nowhere else: never in a request, log line, error message or
+ * plain export.
+ */
+export interface LiquidWallet {
+  id: string;
+  name: string;
+  color: string;
+  /** Canonical CT descriptor text (`CtDescriptor.text`), without checksum. Secret. */
+  descriptor: string;
+  scriptType: LiquidScriptType;
+  addresses: LiquidWalletAddress[];
+  scannedAt?: string;
+  refreshedAt?: string;
+  scanComplete?: boolean;
+  scanLimit?: number;
+  scanGap?: number;
+  /** Script hashes whose history exceeds the server's limit; their history was not read. */
+  historyLimitScripts?: string[];
+}
+
+export const liquidWalletSchema: z.ZodType<LiquidWallet> = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1).max(MAX_WALLET_NAME_LENGTH),
+  color: z.string().regex(/^#[0-9a-f]{6}$/i),
+  descriptor: z.string().min(1).max(MAX_CT_DESCRIPTOR_LENGTH),
+  scriptType: z.enum(LIQUID_SCRIPT_TYPES),
+  addresses: z
+    .array(
+      z.object({
+        branch: z.union([z.literal(0), z.literal(1)]),
+        index: derivationIndex,
+        scriptPubKey: z
+          .string()
+          .max(200)
+          .regex(/^(?:[0-9a-f]{2})+$/),
+        scripthash: txid,
+        address: z
+          .string()
+          .min(1)
+          .max(200)
+          .regex(/^[0-9A-Za-z]+$/),
+      }),
+    )
+    .max(MAX_LIQUID_WALLET_ADDRESSES),
+  scannedAt: timestamp.optional(),
+  refreshedAt: timestamp.optional(),
+  scanComplete: z.boolean().optional(),
+  scanLimit: z.number().int().min(1).max(0x80000000).optional(),
+  scanGap: z.number().int().min(1).max(100).optional(),
+  historyLimitScripts: z.array(txid).max(2000).optional(),
+});
+
+/** Count raw Liquid wallets and scripts before schema allocation. */
+export function assertLiquidWalletBudget(value: unknown): void {
+  if (!Array.isArray(value)) return;
+  if (value.length > MAX_LIQUID_WALLETS)
+    throw new Error(`Workspace supports at most ${MAX_LIQUID_WALLETS} Liquid wallets.`);
+  let addresses = 0;
+  for (const wallet of value) {
+    if (!wallet || typeof wallet !== 'object' || Array.isArray(wallet)) continue;
+    const list = (wallet as { addresses?: unknown }).addresses;
+    if (Array.isArray(list)) addresses += list.length;
+    if (addresses > MAX_WORKSPACE_LIQUID_ADDRESSES)
+      throw new Error(
+        `Workspace exceeds the ${MAX_WORKSPACE_LIQUID_ADDRESSES.toLocaleString('en-US')} Liquid address limit.`,
+      );
+  }
+}
+
+const LIQUID_SCRIPT_SHAPES: Record<LiquidScriptType, RegExp> = {
+  elwpkh: /^0014[0-9a-f]{40}$/,
+  'elsh-wpkh': /^a914[0-9a-f]{40}87$/,
+};
+
+/** Cross-record rules for Liquid wallets: the descriptor is an accepted watch-only form on the
+ * paired Liquid network and saved canonically, each slot appears once and each script matches
+ * its script hash and the descriptor's script type. Derivation from the key is not re-checked
+ * here: that needs the Liquid primitives, which load only on demand. */
+export function validateLiquidWallets(wallets: readonly LiquidWallet[], network: Network): void {
+  const liquidNetwork = liquidNetworkFor(network);
+  for (const wallet of wallets) {
+    const descriptor = parseCtDescriptorText(wallet.descriptor, liquidNetwork);
+    if (descriptor.text !== wallet.descriptor || descriptor.scriptType !== wallet.scriptType)
+      throw new Error('Liquid wallet descriptor is not in its saved form.');
+    const slots = new Set<string>();
+    for (const address of wallet.addresses) {
+      const slot = `${address.branch}/${address.index}`;
+      if (slots.has(slot))
+        throw new Error('Liquid wallet contains duplicate receive/change derivation indexes.');
+      slots.add(slot);
+      if (!LIQUID_SCRIPT_SHAPES[wallet.scriptType].test(address.scriptPubKey))
+        throw new Error('Liquid wallet script does not match its script type.');
+      if (scriptHashHex(address.scriptPubKey) !== address.scripthash)
+        throw new Error('Liquid wallet script does not match its script hash.');
+    }
+  }
+}
+
 export const walletsSchema = z.object({
   definitions: z.array(walletSchema).max(100),
   reviews: walletReviewsSchema.optional(),
+  liquid: z.array(liquidWalletSchema).max(MAX_LIQUID_WALLETS).optional(),
 });

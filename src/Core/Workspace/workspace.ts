@@ -41,7 +41,19 @@ import { canonicalEntityReference } from './entityReferences';
 const text = z.string().max(10000);
 const timestamp = z.iso.datetime({ offset: true });
 import { chainDataSchema, type ChainDataDocument } from './chainData';
-import { walletsSchema, type Wallet, type WalletReviewRecords } from './Wallets/wallets';
+import {
+  validateLiquidWallets,
+  walletsSchema,
+  type LiquidWallet,
+  type Wallet,
+  type WalletReviewRecords,
+} from './Wallets/wallets';
+import {
+  lightningRecordsSchema,
+  validateLightningRecords,
+  type LightningRecords,
+} from './Lightning/lightningRecords';
+import { liquidNetworkFor } from '../Liquid/network';
 
 import { analysisSchema, type AnalysisFinding } from './Analysis/finding';
 import {
@@ -51,7 +63,7 @@ import {
 } from './Counterparties/counterpartyRecords';
 
 /** Decrypted workspace schema version, independent of the encrypted envelope version. */
-export const CURRENT_WORKSPACE_VERSION = 9 as const;
+export const CURRENT_WORKSPACE_VERSION = 10 as const;
 
 /** Canonical live and decrypted document. Runtime services belong to the unlocked session. */
 export interface WorkspaceDocument {
@@ -67,6 +79,8 @@ export interface WorkspaceDocument {
     definitions: Wallet[];
     /** Review decisions keyed by `walletId|reason|subject`. */
     reviews?: WalletReviewRecords;
+    /** Watch-only Liquid wallets (version 10). Their descriptors hold the blinding key. */
+    liquid?: LiquidWallet[];
   };
   annotations: {
     entities: Record<string, Annotation>;
@@ -82,6 +96,8 @@ export interface WorkspaceDocument {
   /** Buys, sells, venue accounts and payment accounts (version 9). Fiat values of purchases
    * and sales recorded on a transaction are trades linked to it. */
   trades?: TradeRecords;
+  /** Lightning ledgers imported from files, one per own account (version 10). */
+  lightning?: LightningRecords;
   /** Compact scan records and retained path evidence, encrypted with this workspace. */
   connectionScans?: ConnectionScanRecords;
   /** Possible own wallets deep search: kept transactions, last run and checkpoint. Not
@@ -131,6 +147,7 @@ const workspaceSchema: z.ZodType<Workspace> = z.object({
   analysis: analysisSchema,
   counterparties: counterpartiesSchema.optional(),
   trades: tradeRecordsSchema.optional(),
+  lightning: lightningRecordsSchema.optional(),
 });
 export function validateWorkspace(data: unknown, verifyDerivation = true): Workspace {
   assertWorkspaceBudget(data, true);
@@ -159,6 +176,12 @@ export function validateWorkspace(data: unknown, verifyDerivation = true): Works
     )
   )
     throw new Error('A link names an account that is not part of this workspace.');
+  if (parsed.lightning)
+    parsed.lightning = validateLightningRecords(
+      parsed.lightning,
+      new Set(parsed.counterparties?.definitions.map((party) => party.id)),
+    );
+  validateLiquid(parsed);
   for (const finding of parsed.analysis.findings) {
     if (!finding.subjects) continue;
     const subjects = finding.subjects.map((id) => canonicalEntityReference(id, parsed.network));
@@ -271,4 +294,26 @@ export function validateWorkspace(data: unknown, verifyDerivation = true): Works
       throw new Error('Address UTXO observation contains an invalid transaction ID.');
   }
   return parsed;
+}
+
+/** Liquid wallets and chain data belong to the Liquid network paired with the workspace's
+ * Bitcoin network; wallet IDs are unique across Bitcoin and Liquid wallets. */
+function validateLiquid(workspace: Workspace): void {
+  const liquidWallets = workspace.wallets.liquid ?? [];
+  const ids = new Set(workspace.wallets.definitions.map((wallet) => wallet.id));
+  for (const wallet of liquidWallets) {
+    if (ids.has(wallet.id))
+      throw new WorkspaceValidationError(
+        'wallet-identity',
+        'Workspace contains duplicate wallet IDs.',
+      );
+    ids.add(wallet.id);
+  }
+  validateLiquidWallets(liquidWallets, workspace.network);
+  const liquid = workspace.chainData.liquid;
+  if (!liquid) return;
+  if (liquid.network !== liquidNetworkFor(workspace.network))
+    throw new Error('Liquid chain data belongs to a different network.');
+  if (Object.entries(liquid.transactions).some(([id, transaction]) => id !== transaction.txid))
+    throw new Error('Workspace has invalid Liquid transaction records.');
 }

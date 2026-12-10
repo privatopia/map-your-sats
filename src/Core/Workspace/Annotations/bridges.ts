@@ -12,7 +12,15 @@ import { canonicalEntityReference } from '../entityReferences';
  * name the own account the value sat in between (`viaCounterpartyId`, such as a Liquid wallet
  * between a peg-in and a peg-out); provenance still follows the link exactly, and the account
  * counts the linked payments as deposits and the inflows as withdrawals.
+ *
+ * Since version 10 either side may be on Liquid (`outflowChain`, `inflowChain`; absent means
+ * Bitcoin), so a peg-in, a peg-out or a swap between the chains is one link. The `peg`
+ * provider covers Liquid pegs in both directions. References on the Liquid side name Liquid
+ * transactions and outputs in the same `out:<txid>:<vout>` and txid forms.
  */
+export const BRIDGE_CHAINS = ['bitcoin', 'liquid'] as const;
+export type BridgeChain = (typeof BRIDGE_CHAINS)[number];
+
 export const BRIDGE_PROVIDERS = ['boltz', 'sideswap', 'peg', 'other'] as const;
 export type BridgeProvider = (typeof BRIDGE_PROVIDERS)[number];
 
@@ -34,7 +42,21 @@ export interface BridgeLink {
   note?: string;
   /** The own account (`own-account` counterparty) the value sat in between, when known. */
   viaCounterpartyId?: string;
+  /** Chain of the outflow outputs; absent means Bitcoin. Saved only when `liquid`. */
+  outflowChain?: BridgeChain;
+  /** Chain of the inflow transactions; absent means Bitcoin. Saved only when `liquid`. */
+  inflowChain?: BridgeChain;
 }
+
+export const outflowChainOf = (bridge: Pick<BridgeLink, 'outflowChain'>): BridgeChain =>
+  bridge.outflowChain ?? 'bitcoin';
+export const inflowChainOf = (bridge: Pick<BridgeLink, 'inflowChain'>): BridgeChain =>
+  bridge.inflowChain ?? 'bitcoin';
+
+const chainFields = (outflowChain: BridgeChain, inflowChain: BridgeChain) => ({
+  ...(outflowChain === 'liquid' && { outflowChain }),
+  ...(inflowChain === 'liquid' && { inflowChain }),
+});
 
 export const MAX_BRIDGES = 5_000;
 export const MAX_BRIDGE_MEMBERS = 100;
@@ -55,6 +77,8 @@ export const bridgeLinkSchema = z.object({
     .uuid()
     .transform((value) => value.toLowerCase())
     .optional(),
+  outflowChain: z.enum(BRIDGE_CHAINS).optional(),
+  inflowChain: z.enum(BRIDGE_CHAINS).optional(),
 });
 
 export const bridgesSchema = z.array(bridgeLinkSchema).max(MAX_BRIDGES);
@@ -62,7 +86,8 @@ export const bridgesSchema = z.array(bridgeLinkSchema).max(MAX_BRIDGES);
 type WithBridges = { network: Network; annotations: { bridges?: BridgeLink[] } };
 
 /** Canonical form and cross-record rules: each output and each inflow belongs to at most one
- * link, and an inflow is never one of its own linked outflows. Unloaded subjects are fine. */
+ * link, and an inflow is never one of its own linked outflows on the same chain. Unloaded
+ * subjects are fine. */
 export function validateBridges(
   network: Network,
   bridges: readonly BridgeLink[] | undefined,
@@ -75,6 +100,8 @@ export function validateBridges(
     const bridge = bridgeLinkSchema.parse(original);
     if (ids.has(bridge.id)) throw new Error('Workspace contains duplicate bridge IDs.');
     ids.add(bridge.id);
+    const outflowChain = outflowChainOf(bridge);
+    const inflowChain = inflowChainOf(bridge);
     const outflowOutputIds = [
       ...new Set(
         bridge.outflowOutputIds.map((id) => {
@@ -87,13 +114,18 @@ export function validateBridges(
     ].sort();
     const inflowTransactionIds = [...new Set(bridge.inflowTransactionIds)].sort();
     for (const id of outflowOutputIds) {
-      if (outputs.has(id)) throw new Error('An outflow output belongs to more than one bridge.');
-      outputs.add(id);
+      const key = `${outflowChain}|${id}`;
+      if (outputs.has(key)) throw new Error('An outflow output belongs to more than one bridge.');
+      outputs.add(key);
     }
     for (const id of inflowTransactionIds) {
-      if (inflows.has(id)) throw new Error('An inflow belongs to more than one bridge.');
-      inflows.add(id);
-      if (outflowOutputIds.some((output) => output.slice(4, 68) === id))
+      const key = `${inflowChain}|${id}`;
+      if (inflows.has(key)) throw new Error('An inflow belongs to more than one bridge.');
+      inflows.add(key);
+      if (
+        outflowChain === inflowChain &&
+        outflowOutputIds.some((output) => output.slice(4, 68) === id)
+      )
         throw new Error('A transaction cannot bridge to itself.');
     }
     return {
@@ -104,6 +136,7 @@ export function validateBridges(
       provider: bridge.provider,
       ...(bridge.note ? { note: bridge.note } : {}),
       ...(bridge.viaCounterpartyId ? { viaCounterpartyId: bridge.viaCounterpartyId } : {}),
+      ...chainFields(outflowChain, inflowChain),
     };
   });
 }
@@ -118,7 +151,8 @@ function withBridges<T extends WithBridges>(workspace: T, bridges: BridgeLink[])
 /**
  * Link an inflow to outflow outputs the user confirmed, in one update. Outputs already in a
  * link join it, so one swap paid out or received in several transactions stays one link
- * (N:M); separate swaps stay separate. The inflow leaves any link it was in before.
+ * (N:M); separate swaps stay separate. The inflow leaves any link it was in before. Chains
+ * default to Bitcoin; a link keeps one chain per side.
  */
 export function linkInflowToOutflows<T extends WithBridges>(
   workspace: T,
@@ -128,22 +162,34 @@ export function linkInflowToOutflows<T extends WithBridges>(
     outflowOutputIds: readonly string[];
     provider: BridgeProvider;
     note?: string;
+    outflowChain?: BridgeChain;
+    inflowChain?: BridgeChain;
   },
 ): T {
   const inflow = txid.parse(change.inflowTransactionId);
+  const outflowChain = change.outflowChain ?? 'bitcoin';
+  const inflowChain = change.inflowChain ?? 'bitcoin';
   if (!change.outflowOutputIds.length) throw new Error('Choose at least one outflow.');
   const outputs = change.outflowOutputIds.map((id) =>
     canonicalEntityReference(id, workspace.network),
   );
   const current = (workspace.annotations.bridges ?? [])
-    .map((bridge) => ({
-      ...bridge,
-      inflowTransactionIds: bridge.inflowTransactionIds.filter((id) => id !== inflow),
-    }))
+    .map((bridge) =>
+      inflowChainOf(bridge) === inflowChain
+        ? {
+            ...bridge,
+            inflowTransactionIds: bridge.inflowTransactionIds.filter((id) => id !== inflow),
+          }
+        : bridge,
+    )
     .filter((bridge) => bridge.inflowTransactionIds.length);
-  const joined = current.filter((bridge) =>
-    bridge.outflowOutputIds.some((id) => outputs.includes(id)),
+  const joined = current.filter(
+    (bridge) =>
+      outflowChainOf(bridge) === outflowChain &&
+      bridge.outflowOutputIds.some((id) => outputs.includes(id)),
   );
+  if (joined.some((bridge) => inflowChainOf(bridge) !== inflowChain))
+    throw new Error('The inflows of one link are on one chain.');
   const note = change.note?.trim() || joined.find((bridge) => bridge.note)?.note;
   const via = joined.find((bridge) => bridge.viaCounterpartyId)?.viaCounterpartyId;
   const merged: BridgeLink = {
@@ -154,6 +200,7 @@ export function linkInflowToOutflows<T extends WithBridges>(
     provider: change.provider,
     ...(note ? { note } : {}),
     ...(via ? { viaCounterpartyId: via } : {}),
+    ...chainFields(outflowChain, inflowChain),
   };
   if (
     merged.outflowOutputIds.length > MAX_BRIDGE_MEMBERS ||
@@ -167,19 +214,29 @@ export function linkInflowToOutflows<T extends WithBridges>(
 }
 
 /** Remove an inflow from its link; a link left without inflows is removed. */
-export function unlinkInflow<T extends WithBridges>(workspace: T, inflowTransactionId: string): T {
+export function unlinkInflow<T extends WithBridges>(
+  workspace: T,
+  inflowTransactionId: string,
+  inflowChain: BridgeChain = 'bitcoin',
+): T {
   const bridges = workspace.annotations.bridges ?? [];
-  if (!bridges.some((bridge) => bridge.inflowTransactionIds.includes(inflowTransactionId)))
-    return workspace;
+  const holds = (bridge: BridgeLink) =>
+    inflowChainOf(bridge) === inflowChain &&
+    bridge.inflowTransactionIds.includes(inflowTransactionId);
+  if (!bridges.some(holds)) return workspace;
   return withBridges(
     workspace,
     bridges
-      .map((bridge) => ({
-        ...bridge,
-        inflowTransactionIds: bridge.inflowTransactionIds.filter(
-          (id) => id !== inflowTransactionId,
-        ),
-      }))
+      .map((bridge) =>
+        holds(bridge)
+          ? {
+              ...bridge,
+              inflowTransactionIds: bridge.inflowTransactionIds.filter(
+                (id) => id !== inflowTransactionId,
+              ),
+            }
+          : bridge,
+      )
       .filter((bridge) => bridge.inflowTransactionIds.length),
   );
 }
@@ -204,7 +261,13 @@ export function setBridgeVia<T extends WithBridges>(
   );
 }
 
-/** Transaction references a link keeps alive: its inflows and the outflows it names. */
+/** Bitcoin transaction references a link keeps alive: its inflows and the outflows it names,
+ * on the sides that are on Bitcoin. Liquid-side references are not Bitcoin entities. */
 export function bridgeReferences(bridge: BridgeLink): string[] {
-  return [...bridge.inflowTransactionIds.map((id) => `tx:${id}`), ...bridge.outflowOutputIds];
+  return [
+    ...(inflowChainOf(bridge) === 'bitcoin'
+      ? bridge.inflowTransactionIds.map((id) => `tx:${id}`)
+      : []),
+    ...(outflowChainOf(bridge) === 'bitcoin' ? bridge.outflowOutputIds : []),
+  ];
 }

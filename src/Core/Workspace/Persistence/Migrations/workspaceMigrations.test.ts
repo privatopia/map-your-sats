@@ -117,14 +117,14 @@ describe('decrypted workspace schema boundary', () => {
     },
   );
 
-  it.each([2, 3, 4, 5, 6, 7, 8] as const)(
+  it.each([2, 3, 4, 5, 6, 7, 8, 9] as const)(
     'rejects missing v%s graph membership before accepting the document',
     (version) => {
       const current = createWorkspace('Public migration fixture', 'mainnet');
       const payload =
-        version === 5 || version === 6 || version === 7 || version === 8
-          ? { ...current, version }
-          : legacyWorkspace(current, version);
+        version === 2 || version === 3 || version === 4
+          ? legacyWorkspace(current, version)
+          : { ...current, version };
       delete payload.view.graphNodeIds;
       expect(() => parseWorkspace(payload)).toThrow('explicit graph entity membership');
     },
@@ -176,4 +176,32 @@ describe('decrypted workspace schema boundary', () => {
     // A v8 document without fiat records gains no trades.
     expect(parseWorkspace({ ...current, version: 8 }).trades).toBeUndefined();
   });
+
+  it('opens a version 9 document as version 10 without changing anything else', () => {
+    const current = laboratoryWorkspace();
+    const legacy = { ...current, version: 9 };
+    const before = structuredClone(legacy);
+    expect(migrateWorkspace(legacy)).toEqual(current);
+    expect(parseWorkspace(legacy)).toEqual(current);
+    expect(legacy).toEqual(before);
+  });
+
+  it.each([5, 6, 7] as const)(
+    'keeps per-transaction fiat records found in a nested v%s document as trades',
+    (version) => {
+      const current = laboratoryWorkspace();
+      const bought = 'a'.repeat(64);
+      const fiat = { [`tx:${bought}`]: { currency: 'EUR', amount: 120, tradeDate: '2026-04-02' } };
+      const legacy = { ...current, version, annotations: { ...current.annotations, fiat } };
+      const before = structuredClone(legacy);
+      const parsed = parseWorkspace(legacy);
+      expect(legacy).toEqual(before);
+      expect(parsed.annotations).toEqual(current.annotations);
+      expect(parsed.trades?.entries).toEqual([
+        expect.objectContaining({ txid: bought, fiatAmount: 120, occurredAt: '2026-04-02' }),
+      ]);
+      expect(transactionFiatRecords(parsed)).toEqual(fiat);
+      expect(parseWorkspace({ ...current, version }).trades).toBeUndefined();
+    },
+  );
 });

@@ -209,7 +209,7 @@ and results are inside the envelope.
 
 ### Workspace schema and migrations
 
-`CURRENT_WORKSPACE_VERSION` is 9. `WorkspaceDocument` is both the plain encrypted
+`CURRENT_WORKSPACE_VERSION` is 10. `WorkspaceDocument` is both the plain encrypted
 document and the in-memory document. Chain data, wallet definitions/reviews,
 annotations/tags and analysis findings have explicit nested groups; there is no
 second flattened runtime model. `workspaceMigrations.ts` transforms supported
@@ -219,9 +219,13 @@ Version 7 replaces the transient new-transaction review queue with an activity
 summary. Version 8 adds Counterparties and precise goal/assessment decisions,
 retaining historical acknowledgments and validated assessment support.
 Version 9 moves per-transaction fiat records (`annotations.fiat`) into
-`trades`, the one store of buys and sells (see Buys & sells). Only
-versionless/v1 documents may have graph membership seeded after validation;
-v2-v9 require explicit membership. Migration never invents observation timestamps or sources, mutates
+`trades`, the one store of buys and sells (see Buys & sells); nested v5-v7
+documents go through the same step. Version 10 adds optional Liquid wallets
+(`wallets.liquid`), Liquid observations (`chainData.liquid`), Lightning ledgers
+(`lightning`), Liquid sides of links and Liquid swap trades; its migration only
+raises the version, so an older build refuses the file instead of dropping that
+data on save. Only versionless/v1 documents may have graph membership seeded
+after validation; v2-v10 require explicit membership. Migration never invents observation timestamps or sources, mutates
 the input, or guesses at null, zero or unknown versions. Unlock never writes a
 migration back by itself; the next edited save or export uses the current
 schema and envelope v2. Backward-compatible optional observations can be
