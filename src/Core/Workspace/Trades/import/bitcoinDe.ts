@@ -18,7 +18,12 @@ const kinds = new Map<string, TradeDraftKind>([
   ['einzahlung', 'deposit'],
   ['auszahlung', 'withdrawal'],
   ['netzwerk-gebühr', 'fee'],
+  // Bitcoin credited by Bitcoin.de: acquired at its value on receipt.
+  ['partnerprogramm', 'affiliate-credit'],
+  ['welcome btc', 'affiliate-credit'],
+  ['kickback', 'rebate-credit'],
 ]);
+const credits = new Set<TradeDraftKind>(['affiliate-credit', 'rebate-credit']);
 const amountColumns = [
   'Zu- / Abgang',
   'BTC vor Gebühr',
@@ -146,7 +151,7 @@ export const bitcoinDeImporter: TradeImporter = {
         const kind = kinds.get(type);
         if (!kind) return out.skip(row.line, 'Review Bitcoin.de entry type: ' + type);
         const delta = parseSats(movement, decimal);
-        if (!delta || delta > 0 !== (kind === 'buy' || kind === 'deposit'))
+        if (!delta || delta > 0 !== (kind === 'buy' || kind === 'deposit' || credits.has(kind)))
           return out.skip(row.line, 'Check the signed BTC movement');
         const sats = Math.abs(delta);
         // Withdrawals and their separate network fee can share a reference.
@@ -160,6 +165,7 @@ export const bitcoinDeImporter: TradeImporter = {
         if (kind === 'fee')
           return out.add(row.line, { ...base, feeAmount: sats, feeCurrency: 'BTC' });
         if (kind === 'deposit' || kind === 'withdrawal') return out.add(row.line, base);
+        if (credits.has(kind)) return out.add(row.line, { ...base, note: row.get('Typ') });
         // The actual BTC booked and actual payment settle the two sides, already net of the venue fee.
         const net = row.get('Menge nach Bitcoin.de-Gebühr');
         const settlementCode = row.get('Einheit (Menge nach Bitcoin.de-Gebühr)').toUpperCase();

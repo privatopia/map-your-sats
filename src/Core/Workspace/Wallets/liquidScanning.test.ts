@@ -275,6 +275,45 @@ describe('Liquid wallet scan', () => {
     expect(balance.complete).toBe(true);
   });
 
+  it('opens outputs blinded to the view key of their own branch and index', async () => {
+    // An ELIP-150 view key written /<0;1>/*: each script has the key of its own slot.
+    const viewKey =
+      'xprv9s21ZrQH143K28NgQ7bHCF61hy9VzwquBZvpzTwXLsbmQLRJ6iV9k2hUBRt5qzmBaSpeMj5LdcsHaXJvM7iFEivPryRcL8irN7Na9p65UUb';
+    const text = `ct(${viewKey}/<0;1>/*,elwpkh(${LIQUID_TEST_XPUB}/<0;1>/*))`;
+    const view = primitives.parseCtDescriptor(text, 'liquid');
+    const indexer = new FakeIndexer();
+    const txid = indexer.add(
+      [
+        {
+          kind: 'blinded',
+          scriptPubKey: script(1, 2).scriptPubKey,
+          asset: lbtc,
+          amount: 4_000,
+          blindedTo: primitives.blindingKeyFor(view, script(1, 2).scriptPubKey, {
+            branch: 1,
+            index: 2,
+          }),
+        },
+        { kind: 'fee', asset: lbtc, amount: 10 },
+      ],
+      9,
+    );
+    indexer.install();
+    const workspace = createWorkspace('Liquid view key', 'mainnet');
+    workspace.wallets.liquid = [
+      createLiquidWallet(
+        { id: WALLET_ID, name: 'Liquid', color: '#17becf', descriptor: text },
+        workspace,
+        primitives,
+      ),
+    ];
+    const { workspace: next } = await scanAndApply(workspace);
+    expect(next.chainData.liquid!.transactions[txid].vout[0]).toMatchObject({
+      kind: 'unblinded',
+      amount: 4_000,
+    });
+  });
+
   it('sends only script hashes, txids and heights and never key material', async () => {
     const indexer = new FakeIndexer();
     const txid = indexer.add(

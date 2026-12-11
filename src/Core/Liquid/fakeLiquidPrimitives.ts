@@ -13,6 +13,7 @@ import {
   type LiquidDecodedTransaction,
   type LiquidDerivedScript,
   type LiquidPrimitives,
+  type LiquidScriptSlot,
   type LiquidUnblindedValue,
 } from './primitives';
 
@@ -83,7 +84,11 @@ function deriveScript(
   const program = digest('script', descriptor.key, String(branch), String(index)).slice(0, 40);
   const scriptPubKey = descriptor.scriptType === 'elwpkh' ? `0014${program}` : `a914${program}87`;
   const testnet = descriptor.network === 'liquidtestnet';
-  const blindingPublic = digest('blinding', descriptor.masterBlindingKey, scriptPubKey);
+  const blindingPublic = digest(
+    'blinding',
+    fakeBlindingSecret(descriptor, { branch, index }),
+    scriptPubKey,
+  );
   return {
     branch,
     index,
@@ -94,9 +99,22 @@ function deriveScript(
   };
 }
 
-function blindingKeyFor(descriptor: CtDescriptor, scriptPubKey: string): LiquidBlindingKey {
+/** The fake's blinding secret: the SLIP-77 master key, or a digest of the view key and, for a
+ * ranged view key, the script's slot. */
+function fakeBlindingSecret(descriptor: CtDescriptor, slot?: LiquidScriptSlot): string {
+  if (descriptor.masterBlindingKey !== undefined) return descriptor.masterBlindingKey;
+  const view = descriptor.viewKey!;
+  if (view.ranged && !slot) throw new LiquidPrimitiveError('invalid-derivation');
+  return digest('view', view.key, view.ranged ? `${slot!.branch}/${slot!.index}` : '');
+}
+
+function blindingKeyFor(
+  descriptor: CtDescriptor,
+  scriptPubKey: string,
+  slot?: LiquidScriptSlot,
+): LiquidBlindingKey {
   return bytesToHex(
-    hmac(sha256, hexToBytes(descriptor.masterBlindingKey), hexToBytes(scriptPubKey)),
+    hmac(sha256, hexToBytes(fakeBlindingSecret(descriptor, slot)), hexToBytes(scriptPubKey)),
   ) as LiquidBlindingKey;
 }
 

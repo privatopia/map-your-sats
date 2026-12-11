@@ -11,17 +11,19 @@ const CSV = `Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fe
 2024-07-06 12:00:00,500.00,USD,,,,,`;
 
 describe('River', () => {
-  it('imports buys, sells, deposits and withdrawals and reports interest', () => {
+  it('imports buys, sells, deposits, withdrawals and bitcoin interest', () => {
     expect(detectImporter(CSV)).toBe(riverImporter);
     const result = riverImporter.parse(CSV);
     expect(result.drafts.map((d) => [d.kind, d.sats])).toEqual([
       ['buy', 160_000],
+      ['affiliate-credit', 500],
       ['deposit', 1_000_000],
       ['sell', 100_000],
       ['withdrawal', 500_000],
     ]);
     expect(result.drafts[0]).toMatchObject({ fiatAmount: 100, fiatCurrency: 'USD', feeAmount: 1 });
-    expect(result.drafts[3]).toMatchObject({ feeAmount: 1_000, feeCurrency: 'BTC' });
-    expect(result.skipped.map((s) => s.line)).toEqual([3, 7]);
+    expect(result.drafts[1].note).toBe('Interest');
+    expect(result.drafts[4]).toMatchObject({ feeAmount: 1_000, feeCurrency: 'BTC' });
+    expect(result.skipped.map((s) => s.line)).toEqual([7]);
   });
 });

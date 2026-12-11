@@ -95,7 +95,7 @@ export function LiquidWalletImport({
       </label>
       <p className="muted small" id={keyNoteId}>
         {t(
-          'The descriptor holds the wallet’s blinding key, which reveals amounts but cannot spend. It stays in this browser and in the encrypted workspace, and is never sent to the server or written to an export. Seeds and private keys are refused.',
+          'The descriptor holds the wallet’s blinding key, which reveals amounts but cannot spend. It stays in this browser and in the encrypted workspace, and is never sent to the server or written to an export. Recognised spending keys are refused.',
         )}
       </p>
       {liquid.backend === 'unavailable' && (

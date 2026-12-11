@@ -137,8 +137,8 @@ describe('Kassiber River exports', () => {
     expectLine(riverImporter, 'river', 'smoke.csv', 3);
   });
 
-  // Difference: interest is skipped as "not a trade"; Kassiber books 0.0001 BTC of income.
-  it.fails('books the interest of river:smoke like Kassiber', () => {
+  // Interest of 0.0001 BTC is a BTC credit.
+  it('books the interest of river:smoke like Kassiber', () => {
     expectLine(riverImporter, 'river', 'smoke.csv', 4);
   });
 });
@@ -153,10 +153,9 @@ describe('Kassiber Strike exports', () => {
     expectLine(strikeImporter, 'strike', 'smoke.csv', 3);
   });
 
-  // Difference: `Amount EUR` 49 and `Fee EUR` 1 add up to 0.0005 BTC at the BTC Price of
-  // 100000, so 49 is what Strike credited after the fee. Kassiber's proceeds are 49; the
-  // importer takes 49 as the amount before the fee and its proceeds are 48.
-  it.fails('books the sale of strike:smoke like Kassiber', () => {
+  // `Amount EUR` 49 and `Fee EUR` 1 add up to 0.0005 BTC at the BTC Price of 100000, so 49 is
+  // what Strike credited after the fee.
+  it('books the sale of strike:smoke like Kassiber', () => {
     expectLine(strikeImporter, 'strike', 'smoke.csv', 4);
   });
 
@@ -164,10 +163,9 @@ describe('Kassiber Strike exports', () => {
     expectLine(strikeImporter, 'strike', 'smoke.csv', 5);
   });
 
-  // Difference: the row pays an invoice (`Destination` lnbc...), so its `Transaction Hash` is a
-  // Lightning payment hash. Kassiber keeps it as the payment hash and never as a chain
-  // transaction id; the importer sets it as the draft's on-chain `txid`.
-  it.fails('does not take the payment hash of a Lightning receive as a txid', () => {
+  // The row pays an invoice (`Destination` lnbc...), so its `Transaction Hash` is a Lightning
+  // payment hash, never a chain transaction id.
+  it('does not take the payment hash of a Lightning receive as a txid', () => {
     const result = read(strikeImporter, 'strike', 'smoke.csv');
     expect(draftAt(result, 5)).toBeDefined();
     expect(draftAt(result, 5)?.txid).toBeUndefined();
@@ -179,19 +177,19 @@ describe('Kassiber Strike exports', () => {
     expectLine(strikeImporter, 'strike', 'smoke.csv', 6);
   });
 
-  // Difference: Kassiber reads `Amount BTC` of a send as the whole balance change with the
-  // `Fee BTC` in it (0.00099 BTC sent, 0.00001 fee). The importer adds the fee on top, so the
-  // balance drops by 0.00101 BTC instead of 0.001.
-  it.fails('books the on-chain send of strike:smoke fee-inclusive like Kassiber', () => {
+  // `Amount BTC` of a send is the whole balance change with the `Fee BTC` in it (0.00099 BTC
+  // sent, 0.00001 fee).
+  it('books the on-chain send of strike:smoke fee-inclusive like Kassiber', () => {
     expectLine(strikeImporter, 'strike', 'smoke.csv', 7);
   });
 
-  // Difference: the Activity export writes dates month first ("8/22/2026 9:39"). The importer
-  // reads them day first, so "4/6/2026" becomes 4 June instead of 6 April and "8/22/2026" is
-  // not recognised; the executed target sale (two rows under one Reference, the BTC on the
-  // initiation and the fiat on the execution) is not booked at all.
+  // The Activity export writes dates month first ("8/22/2026 9:39"). Line 3 is a sale whose
+  // `Amount EUR` 99 and `Fee EUR` 1 add up to the bitcoin at its price, so 99 is the proceeds
+  // after the fee. Line 5 is the executed target sale: two rows under one Reference, the BTC on
+  // the initiation and the fiat on the execution. Line 9 is a send whose `Amount BTC` includes
+  // its `Fee BTC`.
   for (const line of [3, 5, 9, 10, 11])
-    it.fails(`books line ${line} of the Strike Activity export like Kassiber`, () => {
+    it(`books line ${line} of the Strike Activity export like Kassiber`, () => {
       expectLine(strikeImporter, 'strike', 'activity.csv', line);
     });
 
@@ -200,26 +198,16 @@ describe('Kassiber Strike exports', () => {
     for (const line of [2, 4, 6, 7, 8]) expect(btcLines(result)).not.toContain(line);
   });
 
-  /** fee-reading.csv with its month-first dates written as ISO dates, to compare fees only. */
-  const feeReading = () =>
-    fixture('strike', 'fee-reading.csv').replace(
-      /(\d{1,2})\/(\d{1,2})\/(\d{4})/g,
-      (_, month: string, day: string, year: string) =>
-        `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`,
-    );
   const expectFeeReading = (line: number) => {
-    const expected = kassiberView(record(kassiber('strike', 'fee-reading.csv'), line));
-    const result = read(strikeImporter, 'strike', 'fee-reading.csv', feeReading());
-    expect(draftView(draftAt(result, line), expected)).toEqual(expected);
+    expectLine(strikeImporter, 'strike', 'fee-reading.csv', line);
   };
 
   it('reads a sale stated before its fee like Kassiber', () => {
     expectFeeReading(2);
   });
 
-  // Difference: `Amount EUR` -101 with `Fee EUR` 1 for 0.001 BTC at 100000 already includes
-  // the fee. Kassiber's cost is 101; the importer adds the fee again (102).
-  it.fails('reads a buy whose amount already includes its fee like Kassiber', () => {
+  // `Amount EUR` -101 with `Fee EUR` 1 for 0.001 BTC at 100000 already includes the fee.
+  it('reads a buy whose amount already includes its fee like Kassiber', () => {
     expectFeeReading(3);
   });
 
@@ -251,16 +239,14 @@ describe('Kassiber Bitvavo export', () => {
       expectLine(bitvavoImporter, 'bitvavo', 'export.csv', line);
     });
 
-  // Difference: Kassiber reads a withdrawal's `Amount` -0.0041 as including the 0.0001 fee
-  // (0.004 sent), as Bitvavo's API states the same withdrawal. The importer takes 0.0041 as
-  // sent and adds the fee, so the balance drops by 0.0042 instead of 0.0041.
-  it.fails('books the BTC withdrawal like Kassiber', () => {
+  // A withdrawal's `Amount` -0.0041 includes the 0.0001 fee (0.004 sent), as Bitvavo's API
+  // states the same withdrawal.
+  it('books the BTC withdrawal like Kassiber', () => {
     expectLine(bitvavoImporter, 'bitvavo', 'export.csv', 6);
   });
 
-  // Difference: `staking` rows are skipped ("Review Bitvavo entry type"); Kassiber books the
-  // 0.00001 BTC reward as income.
-  it.fails('books the staking reward like Kassiber', () => {
+  // The 0.00001 BTC staking reward is a BTC credit.
+  it('books the staking reward like Kassiber', () => {
     expectLine(bitvavoImporter, 'bitvavo', 'export.csv', 8);
   });
 
@@ -293,10 +279,9 @@ describe('Kassiber Bitcoin.de statements', () => {
     ]);
   });
 
-  // Difference: Partnerprogramm, Kickback and Welcome Btc credits are skipped ("Review
-  // Bitcoin.de entry type"); Kassiber books each as income.
+  // Partnerprogramm, Kickback and Welcome Btc are BTC credits.
   for (const line of [2, 6, 9])
-    it.fails(`books the bitcoin credit on line ${line} like Kassiber`, () => {
+    it(`books the bitcoin credit on line ${line} like Kassiber`, () => {
       expectLine(bitcoinDeImporter, 'bitcoinde', 'statement.csv', line);
     });
 

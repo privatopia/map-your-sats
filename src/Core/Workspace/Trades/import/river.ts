@@ -4,7 +4,8 @@
 //
 // Date, Sent Amount, Sent Currency, Received Amount, Received Currency, Fee Amount,
 // Fee Currency, Tag. The tag says Buy, Sell or Interest; an empty tag is a bitcoin deposit
-// (received) or withdrawal (sent). Dates have no zone and are read as UTC.
+// (received) or withdrawal (sent). Interest paid in bitcoin is a BTC credit, booked like an
+// affiliate credit. Dates have no zone and are read as UTC.
 
 import type { TradeImporter } from '../tradeDraft';
 import { parseCents, parseSats } from './amounts';
@@ -34,7 +35,22 @@ export const riverImporter: TradeImporter = {
         const received = row.get('received currency');
         const occurredAt = parseTimestamp(row.get('date')) ?? '';
         const fee = feeFields(row.get('fee amount'), row.get('fee currency') || sent);
-        if (tag === 'interest') return out.skip(row.line, 'Interest payment, not a trade');
+        if (tag === 'interest') {
+          if (!isBitcoin(received)) return out.skip(row.line, 'Interest payment, not a trade');
+          // Bitcoin credited as interest: acquired at its value on receipt, like other credits.
+          if (fee.feeAmount)
+            return out.skip(
+              row.line,
+              'Check whether the credited amount includes the separate fee before recording this credit',
+            );
+          out.add(row.line, {
+            kind: 'affiliate-credit',
+            occurredAt,
+            sats: Math.abs(parseSats(row.get('received amount')) ?? 0),
+            note: 'Interest',
+          });
+          return;
+        }
         if (tag === 'buy' && isBitcoin(received)) {
           out.add(row.line, {
             kind: 'buy',

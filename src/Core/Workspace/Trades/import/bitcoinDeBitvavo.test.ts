@@ -23,8 +23,14 @@ describe('Bitcoin.de and Bitvavo CSV import', () => {
       '2020-01-01 10:00:00;Registrierung;;;;;;;;;;;;;',
       '2020-01-01 10:00:00;Registrierung;BTC;;;;;;;;;;;0;0',
       '2024-03-22;Kickback;BTC;k1;;;;;;;;;;0,0001;0,0001',
+      '2024-03-23;Unbekannt;BTC;u1;;;;;;;;;;0,0001;0,0002',
     ].join('\n');
-    expect(detectImporter(de)!.parse(de).skipped).toEqual([
+    const deResult = detectImporter(de)!.parse(de);
+    // A bitcoin credit such as a Kickback is booked as a credit.
+    expect(deResult.drafts).toMatchObject([
+      { kind: 'rebate-credit', sats: 10_000, note: 'Kickback', externalRef: 'rebate-credit:k1' },
+    ]);
+    expect(deResult.skipped).toEqual([
       { line: 2, reason: 'Not Bitcoin: ETH', leftOut: { asset: 'ETH' } },
       { line: 3, reason: 'Not Bitcoin: BCH', leftOut: { asset: 'BCH' } },
       {
@@ -38,7 +44,7 @@ describe('Bitcoin.de and Bitvavo CSV import', () => {
         leftOut: { accountEntry: 'Registrierung' },
       },
       // An unknown entry that moves bitcoin still needs a decision.
-      { line: 6, reason: 'Review Bitcoin.de entry type: kickback' },
+      { line: 7, reason: 'Review Bitcoin.de entry type: unbekannt' },
     ]);
     const bv = [
       bitvavoHeader,
@@ -198,7 +204,8 @@ describe('Bitcoin.de and Bitvavo CSV import', () => {
         occurredAt: '2024-07-15T10:00:00.000Z',
       },
       { kind: 'buy', sats: 10000000, fiatAmount: 5000, feeAmount: 100000, feeCurrency: 'BTC' },
-      { kind: 'withdrawal', sats: 5000000, feeAmount: 10000, feeCurrency: 'BTC' },
+      // The 0.0001 BTC fee is part of the 0.05 BTC debit.
+      { kind: 'withdrawal', sats: 4990000, feeAmount: 10000, feeCurrency: 'BTC' },
     ]);
     expect(skipped.map((row) => row.line)).toEqual([5, 6]);
   });

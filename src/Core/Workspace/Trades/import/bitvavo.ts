@@ -43,6 +43,8 @@ const settled = new Set([
   'credited',
   'confirmed',
   'finished',
+  // Staking rewards are paid out as "Distributed".
+  'distributed',
 ]);
 const movementKinds = new Map<string, [TradeDraftKind, TradeDraftKind]>([
   ['withdrawal', ['withdrawal', 'fiat-withdrawal']],
@@ -61,6 +63,7 @@ function bookMovement(
   kind: TradeDraftKind,
   currency: string,
   confirmSettlement: boolean,
+  note?: string,
 ) {
   const cash = fiatCurrency(currency);
   const amount = row.get('Amount');
@@ -89,12 +92,18 @@ function bookMovement(
       row.line,
       'Check whether the credited amount includes the separate fee before recording this credit',
     );
+  // A bitcoin withdrawal's Amount is the whole debit with the fee in it: the bitcoin sent is the
+  // rest. Bitvavo's API states the same withdrawal that way.
+  const btcFee = feeUnits && feeCurrency === 'BTC' ? Math.abs(feeUnits) : 0;
+  const withdrawn = !cash && kind === 'withdrawal' ? btcFee : 0;
+  if (withdrawn && withdrawn >= Math.abs(units))
+    return out.skip(row.line, 'Review the fee amount and currency for this movement');
   const endpoint = row.get('Address');
   const compact = endpoint.replace(/\s/g, '').toUpperCase();
   const iban = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(compact);
   out.add(row.line, {
     kind,
-    sats: cash ? 0 : Math.abs(units),
+    sats: cash ? 0 : Math.abs(units) - withdrawn,
     ...(cash && { fiatCurrency: cash, fiatAmount: Math.abs(units) / 100 }),
     ...(feeUnits && feeCurrency === 'BTC'
       ? { feeCurrency: 'BTC', feeAmount: Math.abs(feeUnits) }
@@ -112,6 +121,7 @@ function bookMovement(
     externalRef: row.get('Transaction ID'),
     // Only rows that move bitcoin wait for a settlement check.
     confirmSettlement: confirmSettlement && !cash,
+    note,
   });
 }
 const touchesBtc = (row: CsvRow) =>
@@ -165,6 +175,16 @@ export const bitvavoImporter: TradeImporter = {
             movement[currencyCode === 'BTC' ? 0 : 1],
             currencyCode,
             !status,
+          );
+        // Bitcoin paid as a staking reward: acquired at its value on receipt, like other credits.
+        if (kind === 'staking' && currencyCode === 'BTC')
+          return bookMovement(
+            out,
+            row,
+            'affiliate-credit',
+            currencyCode,
+            !status,
+            'Staking reward',
           );
         if (currencyCode !== 'BTC')
           return out.skip(
