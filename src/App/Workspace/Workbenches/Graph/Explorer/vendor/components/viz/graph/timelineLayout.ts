@@ -335,9 +335,15 @@ export function placeTimeline(
     .map(({ lane }) => lane);
   for (const kind of ['in', 'in-unknown'] as const)
     if (used.has(kind)) order.push({ id: kind, kind, label: '' });
-  // Before any chain transactions are loaded the workspace lanes stand on their own.
+  // Before any chain transactions are loaded the workspace lanes stand on their own. A Liquid
+  // wallet always has its lane: its movements are on another chain, so only a peg or swap link
+  // would ever join one of them to a shown Bitcoin transaction.
   for (const lane of laneOrder)
-    if (!keys.size || lane.box?.events.some((event) => event.txid && visibleIds.has(event.txid)))
+    if (
+      !keys.size ||
+      lane.box?.kind === 'liquid' ||
+      lane.box?.events.some((event) => event.txid && visibleIds.has(event.txid))
+    )
       used.add(lane.id);
   for (const lane of laneOrder)
     if (used.has(lane.id) && !RESERVED.has(lane.id))

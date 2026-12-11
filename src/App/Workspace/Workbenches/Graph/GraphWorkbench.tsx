@@ -116,6 +116,7 @@ export function GraphWorkbench({
   const hasLanes = !!(
     activeWorkspace.trades?.venueAccounts?.length ||
     activeWorkspace.wallets.definitions.length ||
+    activeWorkspace.wallets.liquid?.length ||
     activeWorkspace.annotations.ownWallets?.some((w) => w.status === 'confirmed')
   );
   const hasStatements = !!(

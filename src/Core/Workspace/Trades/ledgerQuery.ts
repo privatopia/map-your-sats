@@ -2,6 +2,7 @@ import type { RampKind } from '../Counterparties/counterpartyRecords';
 import type { KycGroup, LedgerRow } from './ledger';
 import { germanDate } from './lots';
 import { linkedFeeBookings } from './pooledFifo';
+import { LIQUID_SWAP_SOURCE } from './liquidSwapTrades';
 
 /** Ledger filters; an absent or empty criterion matches everything. */
 export interface LedgerFilters {
@@ -117,6 +118,17 @@ export function sortLedger(
   });
 }
 
+/**
+ * The EUR value a Liquid swap trade without a recorded amount is counted with: the market
+ * price of its moment or day times its L-BTC, as German FIFO values it in the profit or loss.
+ * Undefined for any other row, and while the swap has no market price.
+ */
+export function swapMarketValue(row: LedgerRow): number | undefined {
+  if (row.trade.source !== LIQUID_SWAP_SOURCE || row.fiatAmount !== undefined) return undefined;
+  if (row.fiatCurrency !== 'EUR' || row.marketPrice === undefined || !row.sats) return undefined;
+  return Math.round(row.marketPrice * row.sats) / 1e8;
+}
+
 /** Sum that stays unknown while nothing contributed. */
 const add = (total: number | undefined, value: number | undefined) =>
   value === undefined ? total : (total ?? 0) + value;
@@ -150,6 +162,8 @@ export interface LedgerKpis {
   otherCurrencyRows: number;
   /** Buy and sell rows whose BTC amount is still unknown. */
   unknownAmountRows: number;
+  /** Liquid swap trades counted at their market value (`swapMarketValue`) in the fiat figures. */
+  marketValuedRows: number;
 }
 
 const P2P_KINDS = new Set(['p2p-cash', 'p2p-online', 'person']);
@@ -189,6 +203,7 @@ export function ledgerKpis(
   let premiumEarned: number | undefined;
   let otherCurrencyRows = 0;
   let unknownAmountRows = 0;
+  let marketValuedRows = 0;
   const boughtByClass: Record<KycGroup, number> = { kyc: 0, nokyc: 0, mixed: 0, unknown: 0 };
   for (const row of rows) {
     feesSats += row.feeSats ?? 0;
@@ -203,6 +218,9 @@ export function ledgerKpis(
       if (row.fiatAmount !== undefined || row.feeFiat !== undefined) otherCurrencyRows++;
       continue;
     }
+    const marketValue = swapMarketValue(row);
+    if (marketValue !== undefined) marketValuedRows++;
+    const fiatAmount = row.fiatAmount ?? marketValue;
     comparisons[row.kind].total++;
     if (row.premiumFiat !== undefined) comparisons[row.kind].known++;
     const linked = linkedEur.get(row.id);
@@ -212,20 +230,20 @@ export function ledgerKpis(
         : (row.feeFiat ?? 0) + (linked ?? 0);
     feesFiat = add(feesFiat, fee);
     if (row.kind === 'buy') {
-      spent = add(spent, row.fiatAmount);
+      spent = add(spent, fiatAmount);
       premiumPaid = add(premiumPaid, row.premiumFiat);
-      if (row.fiatAmount !== undefined && sats > 0) {
+      if (fiatAmount !== undefined && sats > 0) {
         pricedBuySats += sats;
-        pricedBuyFiat += row.fiatAmount;
+        pricedBuyFiat += fiatAmount;
         pricedBuyFees += fee ?? 0;
       }
     } else {
-      received = add(received, row.fiatAmount);
+      received = add(received, fiatAmount);
       sellPriceDifference = add(sellPriceDifference, row.premiumFiat);
       if (P2P_KINDS.has(row.rampKind ?? '')) premiumEarned = add(premiumEarned, row.premiumFiat);
-      if (row.fiatAmount !== undefined && sats > 0) {
+      if (fiatAmount !== undefined && sats > 0) {
         pricedSellSats += sats;
-        pricedSellFiat += row.fiatAmount;
+        pricedSellFiat += fiatAmount;
         pricedSellFees = add(pricedSellFees, fee);
       }
     }
@@ -254,6 +272,7 @@ export function ledgerKpis(
     boughtByClass,
     otherCurrencyRows,
     unknownAmountRows,
+    marketValuedRows,
   };
 }
 
@@ -290,11 +309,13 @@ export function ledgerCharts(
     net += row.kind === 'buy' ? row.sats : -row.sats;
     holdings.push({ time: row.time!, value: net / 1e8 });
   }
-  const trades = dated.flatMap((row) =>
-    row.price !== undefined && row.fiatCurrency === 'EUR'
-      ? [{ time: row.time!, value: row.price, kind: row.kind as 'buy' | 'sell', id: row.id }]
-      : [],
-  );
+  // A Liquid swap trade without a recorded amount sits at the market price it is valued at.
+  const trades = dated.flatMap((row) => {
+    const price = row.price ?? (swapMarketValue(row) !== undefined ? row.marketPrice : undefined);
+    return price !== undefined && row.fiatCurrency === 'EUR'
+      ? [{ time: row.time!, value: price, kind: row.kind as 'buy' | 'sell', id: row.id }]
+      : [];
+  });
   const premiums = dated.flatMap((row) =>
     row.premiumPercent !== undefined
       ? [

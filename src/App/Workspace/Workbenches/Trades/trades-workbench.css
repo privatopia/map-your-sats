@@ -477,12 +477,45 @@
   text-overflow: ellipsis;
 }
 .trade-ref {
-  max-width: 92px;
+  max-width: 84px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
+}
+
+/* The ledger fits beside Holdings on a desktop: headers, the date and the text columns wrap
+   instead of widening the table; amounts and prices stay on one line. Nothing is cut off. */
+.trade-table th,
+.trade-table td.trade-date {
+  white-space: normal;
+}
+.trade-table td.trade-date {
+  min-width: 5.5rem;
+}
+.trade-table td.trade-wrap,
+.trade-table td.trade-wrap .trade-holder,
+.trade-table td.trade-stacked > * {
+  max-width: 11rem;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+.trade-table td.trade-wrap {
+  min-width: 8rem;
+}
+.trade-table td.trade-fee {
+  white-space: normal;
+}
+.trade-table th,
+.trade-table td {
+  padding-inline: 5px;
+}
+.trade-table .provenance-status {
+  white-space: normal;
 }
 
 .trade-editor {

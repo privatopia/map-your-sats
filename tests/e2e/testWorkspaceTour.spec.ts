@@ -31,6 +31,8 @@ async function shot(page: Page, name: string) {
 
 for (const theme of ['light', 'dark'] as const) {
   test(`test workspace tour (${theme})`, async ({ page }) => {
+    // Every workbench, eight Provenance sections and two CSV imports: longer than one smoke test.
+    test.setTimeout(180_000);
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('console', (message) => {
@@ -51,6 +53,8 @@ for (const theme of ['light', 'dark'] as const) {
     await page.addInitScript((value) => {
       try {
         localStorage.setItem('map-your-sats.color-theme', value);
+        // Flow opens in Compact; the tour walks the Timeline's lanes, chips and black boxes.
+        localStorage.setItem('map-your-sats.flow-layout', 'timeline');
       } catch {
         // Storage may be unavailable; the default theme is then used.
       }
@@ -166,7 +170,10 @@ for (const theme of ['light', 'dark'] as const) {
 
     await workbench(page, 'Buys & sells');
     const trades = page.locator('#trades-workspace');
-    await expect(trades.getByRole('table')).toBeVisible();
+    // The trade ledger, not the tax tables above and below it
+    await expect(
+      trades.getByRole('region', { name: 'Trades', exact: true }).getByRole('table'),
+    ).toBeVisible();
     // A made-up daily EUR price file, imported as the alternative to a mempool refresh.
     const start = Date.UTC(2024, 10, 1);
     const prices = Array.from({ length: 730 }, (_, day) => {
@@ -223,12 +230,13 @@ for (const theme of ['light', 'dark'] as const) {
     await dialog.getByRole('table').last().scrollIntoViewIfNeeded();
     await shot(page, `${theme}-35-trades-import-preview`);
     await page.keyboard.press('Escape');
-    // The ledger fits the page: its last column is reachable at this width.
-    await expect(trades.getByRole('columnheader', { name: 'Reference' })).toBeInViewport();
+    // The ledger sits below the totals, charts and venue accounts: scroll to it, then it fits
+    // the page: its last column is in view at this width, without a horizontal scroll.
     const ledger = trades.locator('.trade-table-scroll').first();
     await trades
-      .getByRole('heading', { name: 'Trades' })
+      .getByRole('heading', { name: 'Trades', exact: true })
       .evaluate((heading) => heading.scrollIntoView({ block: 'start' }));
+    await expect(trades.getByRole('columnheader', { name: 'Reference' })).toBeInViewport();
     await shot(page, `${theme}-36-trades-ledger`);
     expect(
       await ledger.evaluate((wrap) => wrap.scrollWidth - wrap.clientWidth),

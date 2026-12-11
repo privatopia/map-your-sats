@@ -38,8 +38,11 @@ export function FlowLiquidPanel({
   const name = mask(lane.name);
   const asset = (id: string, amount: bigint) => {
     const known = classifyLiquidAsset(network, id);
-    const sign = amount < 0n ? '−' : '+';
-    const absolute = amount < 0n ? -amount : amount;
+    // No BigInt literal here: the React Compiler turns `0n` in a component into `undefined`,
+    // which made every outgoing amount read "+−". A bigint compares with the number 0 alike.
+    const negative = amount < 0;
+    const sign = negative ? '−' : '+';
+    const absolute = negative ? -amount : amount;
     return known.kind === 'known'
       ? `${sign}${formatLiquidAmount(absolute, known.asset.precision, locale)} ${known.asset.ticker}`
       : `${sign}${formatLiquidAmount(absolute, 0, locale, 0)} ${t('of another asset')}`;

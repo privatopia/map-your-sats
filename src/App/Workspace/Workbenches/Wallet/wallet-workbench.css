@@ -3018,3 +3018,7 @@ details[open] > summary > .wallet-section-toggle {
 .liquid-balance-table .numeric {
   text-align: end;
 }
+/* Beside listed Liquid wallets the Bitcoin review only offers to add a wallet. */
+.wallet-empty.is-compact {
+  margin: 16px auto;
+}

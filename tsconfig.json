@@ -21,6 +21,7 @@
     "vite.config.ts",
     "vitest.config.ts",
     "playwright.config.ts",
+    "playwright.liquid-lightning.config.ts",
     "scripts"
   ]
 }
