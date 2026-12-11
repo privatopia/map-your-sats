@@ -1029,6 +1029,16 @@ export function TradesWorkbenchView({
           </dd>
         </div>
       </dl>
+      {kpis.marketValuedRows > 0 && (
+        <p className="trades-notice small" data-testid="trades-market-valued">
+          {t(
+            kpis.marketValuedRows === 1
+              ? 'One Liquid swap without a recorded EUR amount counts at the market price of its time in these totals, as in the profit or loss.'
+              : '{count} Liquid swaps without a recorded EUR amount count at the market price of their time in these totals, as in the profit or loss.',
+            { count: kpis.marketValuedRows.toLocaleString(locale) },
+          )}
+        </p>
+      )}
       {kpis.otherCurrencyRows > 0 && (
         <p className="trades-notice small">
           {kpis.otherCurrencyRows.toLocaleString(locale)}
@@ -1321,7 +1331,7 @@ export function TradesWorkbenchView({
                           <StatusMarker row={row} />
                         </button>
                       </td>
-                      <td className="nowrap">
+                      <td className="trade-date">
                         {tradeDateText(row, locale) || <span className="muted">?</span>}
                       </td>
                       <td>
@@ -1356,15 +1366,20 @@ export function TradesWorkbenchView({
                           </small>
                         )}
                       </td>
-                      <td className="numeric nowrap">
-                        {row.feeSats !== undefined
-                          ? `${btc(row.feeSats, locale)} BTC`
-                          : fiat(
-                              fiatFee(row)?.amount,
-                              fiatFee(row)?.currency ?? row.fiatCurrency,
-                              undefined,
-                              locale,
-                            )}
+                      <td className="numeric trade-fee">
+                        {row.feeSats !== undefined ? (
+                          // The unit may go below the amount, so a BTC fee does not widen the ledger
+                          <>
+                            <span className="nowrap">{btc(row.feeSats, locale)}</span> BTC
+                          </>
+                        ) : (
+                          fiat(
+                            fiatFee(row)?.amount,
+                            fiatFee(row)?.currency ?? row.fiatCurrency,
+                            undefined,
+                            locale,
+                          )
+                        )}
                       </td>
                       <td className="numeric nowrap">
                         {fiat(row.price, row.fiatCurrency, 0, locale)}
@@ -1389,7 +1404,7 @@ export function TradesWorkbenchView({
                           </span>
                         )}
                       </td>
-                      <td>
+                      <td className="trade-wrap">
                         {row.kind === 'withdrawal' || row.kind === 'deposit' ? (
                           <div>
                             <div>

@@ -7,10 +7,17 @@
 //   node scripts/check-react-compiler.mjs            summary
 //   node scripts/check-react-compiler.mjs --verbose  every diagnostic
 //   node scripts/check-react-compiler.mjs --max 40   fail above a bailout budget
+//
+// It also fails when the compiled output has fewer BigInt literals than the
+// source: oxc-transform-react 0.152 compiles a literal such as `0n` inside a
+// memoized component to `undefined`, silently (an outgoing Liquid amount read
+// "+−" because `amount < 0n` became `amount < undefined`). Write BigInt(0) or
+// compare with a number there instead.
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { transformSync } from 'oxc-transform-react';
+import { lostBigintLiterals } from './reactCompilerBigints.mjs';
 
 const root = path.join(import.meta.dirname, '..', 'src');
 const verbose = process.argv.includes('--verbose');
@@ -31,6 +38,8 @@ function* sources(dir) {
   }
 }
 
+const lostBigints = [];
+
 const byReason = new Map();
 const observedBaseline = new Map();
 let files = 0;
@@ -44,6 +53,8 @@ for (const file of sources(root)) {
   if (!file.endsWith('.tsx') && !/\buse[A-Z]/.test(source)) continue;
   files++;
   const result = transformSync(file, source, {});
+  const lost = lostBigintLiterals(source, result.code);
+  if (lost > 0) lostBigints.push(`${path.relative(path.join(root, '..'), file)}: ${lost}`);
   const errors = result.errors ?? [];
   if (/compiler-runtime/.test(result.code)) compiled++;
   if (!errors.length) continue;
@@ -97,7 +108,12 @@ if (baselineMismatches.length) {
   for (const mismatch of baselineMismatches) console.error(`  ${mismatch}`);
 }
 
-let failed = baselineMismatches.length > 0;
+if (lostBigints.length) {
+  console.error('\nBigInt literals lost by the React Compiler (they become undefined):');
+  for (const entry of lostBigints) console.error(`  ${entry}`);
+}
+
+let failed = baselineMismatches.length > 0 || lostBigints.length > 0;
 if (budget !== undefined && bailouts > budget) {
   console.error(`\nBailout budget exceeded: ${bailouts} > ${budget}`);
   failed = true;

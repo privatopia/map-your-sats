@@ -11,6 +11,7 @@ on:
           - runtime
           - e2e-smoke
           - e2e-hosted
+          - liquid-lightning
 
 permissions:
   contents: read
@@ -31,7 +32,7 @@ jobs:
           QA_SCOPE: ${{ inputs.scope }}
         run: |
           case "$QA_SCOPE" in
-            runtime|e2e-smoke|e2e-hosted) ;;
+            runtime|e2e-smoke|e2e-hosted|liquid-lightning) ;;
             *) echo 'Unknown browser QA scope.' >&2; exit 1 ;;
           esac
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -75,6 +76,17 @@ jobs:
           path: artifacts/hosted-screenshots/
           if-no-files-found: ignore
           retention-days: 7
+      - name: Run Liquid and Lightning browser QA
+        if: inputs.scope == 'liquid-lightning'
+        run: npx playwright test --config playwright.liquid-lightning.config.ts
+      - name: Upload Liquid and Lightning screenshots
+        if: always() && inputs.scope == 'liquid-lightning'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: liquid-lightning-screenshots-${{ github.run_id }}
+          path: artifacts/ll-qa/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Retain failed browser diagnostics
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

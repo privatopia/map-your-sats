@@ -11,3 +11,32 @@ it('translates the Liquid and Lightning copy into German', () => {
   setLocale('en');
   expect(t('Add Liquid wallet')).toBe('Add Liquid wallet');
 });
+
+it('has German for every text of the black boxes in Provenance', async () => {
+  const { readFileSync } = await import('node:fs');
+  const maps = await Promise.all([
+    import('./germanTranslations'),
+    import('./taxTranslations'),
+    import('./workspaceTranslations'),
+    import('./liquidTranslations'),
+    import('./lightningTranslations'),
+  ]);
+  const known = new Set(maps.flatMap((map) => Object.values(map).flatMap((m) => Object.keys(m))));
+  const source = readFileSync(
+    'src/App/Workspace/Workbenches/Wallet/Provenance/BlackBoxes.tsx',
+    'utf8',
+  );
+  // Literals passed to t(), directly or as the branches of a condition (not what it compares
+  // with), and the issue texts
+  const texts = new Set<string>();
+  for (const call of source.matchAll(/\bt\(([^()]*?)(?:,\s*\{|\))/gs))
+    for (const literal of call[1].replace(/[!=]==\s*'[^']*'/g, '').matchAll(/'((?:[^'\\]|\\.)+)'/g))
+      texts.add(literal[1]);
+  const issues = source.slice(
+    source.indexOf('const ISSUE_TEXT'),
+    source.indexOf('function movementName'),
+  );
+  for (const literal of issues.matchAll(/^\s+'([^']{20,})',?$/gm)) texts.add(literal[1]);
+  expect(texts.size).toBeGreaterThan(50);
+  expect([...texts].filter((text) => !known.has(text))).toEqual([]);
+});

@@ -112,3 +112,13 @@
 .holdings-amount {
   font-variant-numeric: tabular-nums;
 }
+.holdings-liquid .holdings-balances > li {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.55rem 0.2rem;
+  border-block-end: 1px solid var(--color-rule);
+  overflow-wrap: anywhere;
+}
+.holdings-liquid .liquid-balance-table {
+  inline-size: 100%;
+}

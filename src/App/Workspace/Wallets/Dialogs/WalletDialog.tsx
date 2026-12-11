@@ -14,6 +14,7 @@ import { LiquidWalletImport } from './LiquidWalletImport';
 import type { LiquidWalletsController } from '../useLiquidWallets';
 import './wallet-dialog.css';
 import { Private } from '../../../Controls/Display/Private';
+import { useTranslation } from '../../../i18n';
 
 export function WalletDialog({
   network,
@@ -38,6 +39,7 @@ export function WalletDialog({
   onLiquidAdded?: () => void;
   onClose: () => void;
 }) {
+  const t = useTranslation();
   const [mode, setMode] = useState<'one' | 'several' | 'lnd' | 'liquid'>('one');
   const modes = [
     'one',
@@ -63,12 +65,12 @@ export function WalletDialog({
   }
   return (
     <Modal
-      title={mode === 'one' || mode === 'liquid' ? 'Add a wallet' : 'Add wallets'}
+      title={t(mode === 'one' || mode === 'liquid' ? 'Add a wallet' : 'Add wallets')}
       onClose={onClose}
       className={mode === 'one' || mode === 'liquid' ? undefined : 'wallet-dialog-bulk'}
     >
       {modes.length > 1 && (
-        <div className="wallet-dialog-modes" role="tablist" aria-label="Wallets to add">
+        <div className="wallet-dialog-modes" role="tablist" aria-label={t('Wallets to add')}>
           {modes.map((value) => (
             <button
               key={value}
@@ -79,9 +81,9 @@ export function WalletDialog({
               onClick={() => setMode(value)}
             >
               {value === 'one'
-                ? 'One wallet'
+                ? t('One wallet')
                 : value === 'several'
-                  ? 'Several wallets'
+                  ? t('Several wallets')
                   : value === 'lnd'
                     ? 'LND / Umbrel'
                     : 'Liquid'}

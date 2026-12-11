@@ -9,6 +9,7 @@ import {
   type ProvenanceStatusGroup,
 } from './provenanceStatus';
 import './provenance-status.css';
+import { useTranslation } from '../../i18n';
 
 /** Small shape in the current colour: filled for a single class, hollow for a partial one. */
 export function ProvenanceMark({ status }: { status: ProvenanceStatus | ProvenanceStatusGroup }) {
@@ -60,15 +61,16 @@ export function ProvenanceStatusBadge({
   /** Replaces the default explanation of the class. */
   title?: string;
 }) {
+  const t = useTranslation();
   const group = provenanceStatusGroup(status);
   return (
     <span
       className={`provenance-status${group === 'partial' ? ' is-partial' : ''}`}
-      title={title ?? PROVENANCE_GROUP_DESCRIPTIONS[group]}
+      title={title ?? t(PROVENANCE_GROUP_DESCRIPTIONS[group])}
       style={{ '--provenance-status-color': provenanceStatusCssColor(status) } as CSSProperties}
     >
       <ProvenanceMark status={status} />
-      {PROVENANCE_STATUS_LABELS[status]}
+      {t(PROVENANCE_STATUS_LABELS[status])}
     </span>
   );
 }

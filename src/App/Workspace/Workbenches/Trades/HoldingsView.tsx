@@ -8,7 +8,10 @@ import {
   holdingsByLocation,
   type HoldingLocation,
 } from '../../../../Core/Workspace/Trades/holdingsByLocation';
+import { liquidWalletBalances } from '../../../../Core/Workspace/Wallets/liquidBalances';
 import { useLocale, useTranslation } from '../../../i18n';
+import { usePrivacyMode } from '../../../privacyMode';
+import { LiquidBalanceTable } from '../../Wallets/LiquidBalanceTable';
 import { displayDay } from './tradesView';
 import { useTradesFormat } from './useTradesFormat';
 import './holdings-view.css';
@@ -149,10 +152,47 @@ function HoldingBalances({
             )}
           </>
         ) : (
-          <p>{t('Add a watch-only wallet in Wallet and refresh it to see its balance here.')}</p>
+          <p>
+            {t(
+              workspace.wallets.liquid?.length
+                ? 'Add a Bitcoin watch-only wallet in Wallet and refresh it to see its BTC balance here.'
+                : 'Add a watch-only wallet in Wallet and refresh it to see its balance here.',
+            )}
+          </p>
         )}
       </section>
+      <LiquidHoldings workspace={workspace} />
     </>
+  );
+}
+
+/** Each scanned Liquid wallet's balance per asset, as Wallet shows it. */
+function LiquidHoldings({ workspace }: { workspace: Workspace }) {
+  const t = useTranslation();
+  const hidden = usePrivacyMode();
+  const wallets = workspace.wallets.liquid;
+  const chain = workspace.chainData.liquid;
+  const balances = useMemo(() => liquidWalletBalances(wallets, chain), [wallets, chain]);
+  if (!wallets?.length) return null;
+  return (
+    <section aria-label={t('Liquid wallets')} className="holdings-liquid">
+      <h2>{t('Liquid wallets')}</h2>
+      <ul className="holdings-balances">
+        {wallets.map((wallet, index) => {
+          const name = hidden ? t('Liquid wallet {number}', { number: index + 1 }) : wallet.name;
+          return (
+            <li key={wallet.id}>
+              <strong>{name}</strong>
+              {wallet.scannedAt ? (
+                <LiquidBalanceTable balance={balances[index]} name={name} />
+              ) : (
+                <small>{t('Not scanned')}</small>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 

@@ -540,6 +540,40 @@ describe('black box lanes', () => {
     expect(lane.box?.kindName).toBe('Lightning wallet');
   });
 
+  it('keeps a Liquid wallet lane beside shown Bitcoin transactions, linked or not', () => {
+    const liquid: GraphLane = {
+      id: 'liquid:l',
+      label: 'Liquid savings',
+      color: '#17becf',
+      group: 'account',
+      box: {
+        ...box([
+          {
+            time: 1_700_000_000_000 + 102 * 600_000,
+            direction: 'in',
+            sats: 50_000,
+            balanceSats: 50_000,
+          },
+        ]),
+        kind: 'liquid' as const,
+        kindName: 'Liquid wallet',
+      },
+    };
+    const { timeline: t } = layout(
+      g,
+      lanesOf(
+        { A: 'w1', DEP: 'w1', B: 'w1', WD: 'w1' },
+        { A: { sources: [end()] } },
+        { lanes: [...lanes, liquid] },
+      ),
+    );
+    expect(t.bands.map((band) => band.id)).toEqual(['in', 'box:p', 'liquid:l', 'w1']);
+    // Its movement sits at its time, between the columns around it
+    const mark = t.boxes.find((entry) => entry.laneId === 'liquid:l')!;
+    expect(mark.events).toHaveLength(1);
+    expect(mark.edges).toEqual([]);
+  });
+
   it('joins deposits into the box and withdrawals out of it at their transactions', () => {
     const { timeline: t, nodePositions } = layoutWith();
     const mark = t.boxes.find((entry) => entry.laneId === 'box:p')!;

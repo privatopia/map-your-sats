@@ -3,6 +3,9 @@
 }
 .wallet-dialog-modes {
   display: inline-flex;
+  /* Four modes are wider than a phone: wrap them rather than widen the dialog. */
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 2px;
   margin-bottom: var(--space-md);
   border-bottom: 1px solid var(--color-rule);

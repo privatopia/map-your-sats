@@ -258,4 +258,95 @@ describe('ELIP-150 view keys', () => {
       descriptorRejection(() => blindingKeyFor(ranged, deriveScript(ranged, 0, 0).scriptPubKey)),
     ).toBe('invalid-derivation');
   });
+
+  /*
+   * elements-miniscript (github.com/ElementsProject/elements-miniscript, CC0-1.0) at 3fff570c,
+   * src/confidential/mod.rs, test `descriptor_wildcard`: ct(<xprv>/*,elwpkh(<xpub>/*)) at index
+   * 1 blinds with the view key's child 1. Our parser takes only `/<0;1>/*`, so the child is given
+   * as an unranged view key and the script is the vector's.
+   */
+  it('matches the elements-miniscript wildcard view key vector', () => {
+    const masterXpub =
+      'xpub661MyMwAqRbcEcT9W98HZP2kFzyzQQZkYnrRnrM8uD8kH8kSeFoQHq1x2iihLgC6PXGy5LrjCL66uSNhJ8pwjfx2rMUTLWuRMns2EG9xnjs';
+    const child = parseCtDescriptor(
+      `ct(${HDKey.fromExtendedKey(ELIP150_VIEW_KEY).deriveChild(1).privateExtendedKey},elwpkh(${ELIP150_XPUB}/<0;1>/*))`,
+      'liquid',
+    );
+    const program = ripemd160(sha256(HDKey.fromExtendedKey(masterXpub).deriveChild(1).publicKey!));
+    const script = bytesToHex(concatBytes(Uint8Array.of(0x00, 0x14), program));
+    expect(
+      witnessKeyHashAddresses('liquid', program, publicOf(blindingKeyFor(child, script))),
+    ).toEqual({
+      address:
+        'lq1qqf6690fpw2y00hv5a84zsydjgztg2089d5xnll4k4cstzn63uvgudd907qpvlvvwd5ym9gx7j0v46elf23kfxhmutc58z4k24',
+      unconfidentialAddress: 'ex1qkjhlqqk0kx8x6zdj5r0f8k2avl54gmynyjcw4v',
+    });
+  });
+
+  /*
+   * Neither LWK nor elements-miniscript derives addresses from ct(<xprv>/<0;1>/*,...) itself:
+   * LWK refuses it (lwk_wollet/src/descriptor.rs, BlindingViewMultiUnsupported) and
+   * elements-miniscript's at_derivation_index returns ConversionError::MultiKey. These
+   * addresses are its BIP 389 reading, ct(<xprv>/<b>/*,elwpkh(<xpub>/<b>/*)) for b = 0 and 1,
+   * as elements-miniscript 3fff570c derives them (`at_derivation_index` and `address`). Generated
+   * by a one-off GitHub Actions job, map-your-sats commit 44a2cecb (.github/elip150-vector),
+   * run 48758291647, with the ELIP-150 vector keys.
+   */
+  it('matches elements-miniscript addresses for a /<0;1>/* view key', () => {
+    const ranged = parseCtDescriptor(
+      `ct(${ELIP150_VIEW_KEY}/<0;1>/*,elwpkh(${ELIP150_XPUB}/<0;1>/*))`,
+      'liquid',
+    );
+    const vectors = [
+      [
+        0,
+        0,
+        'lq1qqtqxqarr6apvtp2duyj3rf2ukv3rh2fg0gfsefpcmsuv4q3cfkne265es462u0wesu26mzqy0j0zfh0xpx42g40ac82gt4c8n',
+        'ex1qd2vc2a9w8hvcw9dd3qz8e83ymhnqn24y9zaw28',
+        '02c0607463d742c5854de12511a55cb3223ba9287a130ca438dc38ca82384da795',
+      ],
+      [
+        0,
+        1,
+        'lq1qqt25rw3upx2vtkgjg8h06g6dun96pme50ld4a6zyf4yr93670gs5mn8jwn0xu32wng0rnpx62s5rkj5l7ypeclpq3mgqvec5v',
+        'ex1qene8fhnwg48f583esnd9g2pmf20lzquu5l4mwd',
+        '02d541ba3c0994c5d91241eefd234de4cba0ef347fdb5ee8444d4832c75e7a214d',
+      ],
+      [
+        0,
+        2,
+        'lq1qqdeu5hgzcqeffumjd44lv9dyunqr53rn4kmv55nkct4tm9rf8p9ae7uujva3feu29a280pydaqjw2vfjar6c69w7m4q5sulje',
+        'ex1qlwwfxwc5u79z74rhsjx7sf89xyew3avdjsgk9k',
+        '0373ca5d02c03294f3726d6bf615a4e4c03a4473adb6ca5276c2eabd9469384bdc',
+      ],
+      [
+        1,
+        0,
+        'lq1qqgdgget4awxlu7v8wf6yuavp5wl74m6vsn8hrfjzlnt4vk9cn0j4judnysrz2f6crt0z5v3ynl7wu075flfpz4njwftd7d4kg',
+        'ex1qwxejgp39yavp4h32xgjfll8w8l2yl5s39s909k',
+        '021a846575eb8dfe798772744e7581a3bfeaef4c84cf71a642fcd75658b89be559',
+      ],
+      [
+        1,
+        1,
+        'lq1qqvm8ckk34r7xr6q8up4ddwfdgzzxjfjcjs84j2fhhtnt8uwapey6jrpl4llnhssy9y2z4ksv5r2szxet670z7fnsg6hhucetm',
+        'ex1qpsl6llemcgzzj9p2mgx2p4gprv4a0830ztqzxg',
+        '03367c5ad1a8fc61e807e06ad6b92d4084692658940f592937bae6b3f1dd0e49a9',
+      ],
+      [
+        1,
+        2,
+        'lq1qqgh4c3kljhyx983msy8ksud9wm8lccjwp4e5mghvlat3cc8dr7l05w85jh4w42dmmfl68d50v52qkxs52v5fj5pj7fk493xrx',
+        'ex1q8r6ft6h24xaa5lark68k29qtrg29x2yemffvq7',
+        '022f5c46df95c8629e3b810f6871a576cffc624e0d734da2ecff571c60ed1fbefa',
+      ],
+    ] as const;
+    for (const [branch, index, address, unconfidentialAddress, blindingPublicKey] of vectors) {
+      const derived = deriveScript(ranged, branch, index);
+      expect(derived).toMatchObject({ address, unconfidentialAddress });
+      expect(
+        bytesToHex(publicOf(blindingKeyFor(ranged, derived.scriptPubKey, { branch, index }))),
+      ).toBe(blindingPublicKey);
+    }
+  });
 });
