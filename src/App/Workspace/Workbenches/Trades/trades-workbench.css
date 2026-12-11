@@ -477,7 +477,7 @@
   text-overflow: ellipsis;
 }
 .trade-ref {
-  max-width: 92px;
+  max-width: 84px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -504,7 +504,14 @@
   overflow-wrap: anywhere;
 }
 .trade-table td.trade-wrap {
-  min-width: 7rem;
+  min-width: 6rem;
+}
+.trade-table th,
+.trade-table td {
+  padding-inline: 5px;
+}
+.trade-table .provenance-status {
+  white-space: normal;
 }
 
 .trade-editor {

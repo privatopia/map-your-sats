@@ -71,7 +71,13 @@ test('Phoenix CSV and LND channel list fill the Lightning accounts', async ({ pa
   // The accounts as Flow lanes
   await workbench(page, 'graph');
   const flow = await fitFlow(page);
-  await expect(flow.locator('[data-testid="timeline-box-label"]')).toHaveCount(2);
+  // A phone's Flow canvas is short: fit again until the layout has settled with both lanes.
+  await expect(async () => {
+    await flow.getByRole('button', { name: 'Fit', exact: true }).click();
+    await expect(flow.locator('[data-testid="timeline-box-label"]')).toHaveCount(2, {
+      timeout: 2000,
+    });
+  }).toPass({ timeout: 20000 });
   await qa.shot('flow-lightning-lanes');
   await flow.locator('[data-testid="timeline-box-label"]', { hasText: 'Phoenix' }).press('Enter');
   await expect(page.getByTestId('flow-box-panel')).toBeVisible();
