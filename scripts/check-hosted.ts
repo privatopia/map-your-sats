@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
+import { buildModeFor } from '../src/buildMode';
 import { MAX_ENCRYPTED_FILE_BYTES } from '../src/Core/Workspace/Persistence';
+import { checkHostedCsp, checkHostedScripts, checkProviderTable } from './hostedBundleRules';
 import { HOSTED_CSP, HOSTED_DEMO_FILE, HOSTED_OUT_DIR, hostedHeadersFile } from './hostedSite';
 
 // Inspects the emitted hosted site only: no server, browser or network requests.
@@ -29,18 +31,10 @@ assert(
   html.includes('<meta name="referrer" content="no-referrer">'),
   'Referrer policy is missing.',
 );
-const directives = new Map(
-  HOSTED_CSP.split(';').map((directive) => {
-    const [name, ...values] = directive.trim().split(/\s+/);
-    return [name, values] as const;
-  }),
-);
-assert.deepEqual(directives.get('default-src'), ["'none'"], 'default-src must be none.');
-assert(
-  ["'self'", "'none'"].includes(directives.get('connect-src')?.join(' ') ?? ''),
-  "connect-src must be 'self' or 'none'.",
-);
-assert(!/unsafe-(?:inline|eval)|https?:|wss?:|\*/.test(HOSTED_CSP), 'CSP allows more than files.');
+// The exact expected policy: 'self' plus the provider origins for connections, WebAssembly
+// compilation for the Liquid library and nothing broader (see scripts/hostedBundleRules.ts).
+checkProviderTable();
+checkHostedCsp(csp);
 
 // Every referenced file is emitted and stays on this origin.
 const origin = 'https://hosted.invalid';
@@ -55,40 +49,15 @@ function checkReference(reference: string, from = 'index.html') {
 }
 for (const [, reference] of html.matchAll(/(?:src|href)="([^"#]+)"/g)) checkReference(reference);
 
-const linkHosts = new Set([
-  // Links the visitor may choose to open, and XML or schema identifiers that are never fetched.
-  'github.com',
-  'privatopia.de',
-  'opensource.org',
-  'react.dev',
-  'developer.bitcoin.org',
-  'cseweb.ucsd.edu',
-  'www.w3.org',
-  'json-schema.org',
-]);
-const forbidden = [
-  'XMLHttpRequest',
-  'WebSocket',
-  'EventSource',
-  'sendBeacon',
-  'RTCPeerConnection',
-  'importScripts',
-  'serviceWorker',
-];
+const js = new Map<string, string>();
 let workers = 0;
 let fonts = 0;
 for (const file of files) {
   const path = relative(file);
-  if (extname(file) === '.js' || extname(file) === '.html') {
-    const source = await readFile(file, 'utf8');
-    assert(!source.includes('/api'), `${path} contains a backend /api path.`);
-    for (const name of forbidden) assert(!source.includes(name), `${path} uses ${name}.`);
-    assert(!/fetch\(\s*["'`](?:https?:)?\/\//.test(source), `${path} fetches another origin.`);
-    for (const [, host] of source.matchAll(/\b(?:https?|wss?):\/\/([a-z0-9.-]+\.[a-z]{2,})/gi))
-      assert(linkHosts.has(host.toLowerCase()), `${path} names an unexpected host: ${host}`);
-  }
+  assert(extname(file) !== '.html' || path === 'index.html', `Unexpected HTML file: ${path}`);
   if (extname(file) === '.js') {
     const source = await readFile(file, 'utf8');
+    js.set(path, source);
     if (path.includes('.worker-')) workers++;
     for (const [, reference] of source.matchAll(/["'`](\/assets\/[^"'`\s]+)["'`]/g))
       checkReference(reference, path);
@@ -103,11 +72,32 @@ for (const file of files) {
   if (/\.woff2?$/.test(file)) fonts++;
 }
 assert(workers >= 3, 'Expected the workspace, label and scan workers.');
+
+// Network rules for every script; the Liquid library and Esplora chunks get narrow exceptions.
+const loadedScripts = [
+  ...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g),
+  ...html.matchAll(/<link\b[^>]*\brel="modulepreload"[^>]*\bhref="([^"]+)"/g),
+].map(([, reference]) => new URL(reference, `${origin}/`).pathname.slice(1));
+assert(loadedScripts.length > 0, 'index.html loads no script.');
+const chainAccess = buildModeFor(true).chainAccess;
+const { liquidLibrary, esplora } = checkHostedScripts({
+  js,
+  // The policy itself was checked above; its provider origins are not a host the page names.
+  html: html.replace(csp, ''),
+  entries: loadedScripts,
+  chainAccess,
+});
 assert(fonts >= 2, 'Expected bundled fonts.');
 
 // Cloudflare headers match the build policy.
 const headers = await readFile(resolve(root, '_headers'), 'utf8');
 assert.equal(headers, hostedHeadersFile(), '_headers differs from scripts/hostedSite.ts.');
+const headerPolicies = [...headers.matchAll(/Content-Security-Policy: (.+)/g)].map(([, v]) => v);
+assert.deepEqual(
+  headerPolicies,
+  [`${csp}; frame-ancestors 'none'`],
+  '_headers must carry the meta policy plus frame-ancestors, once.',
+);
 for (const header of [
   "frame-ancestors 'none'",
   'X-Content-Type-Options: nosniff',
@@ -128,5 +118,5 @@ assert(
 );
 
 console.log(
-  `Hosted site passed: ${files.length} files, ${references} references, ${workers} workers, ${fonts} fonts, demo ${Math.round(demoSize / 1024)} KiB. No /api paths or external connect targets.`,
+  `Hosted site passed: ${files.length} files, ${references} references, ${workers} workers, ${fonts} fonts, demo ${Math.round(demoSize / 1024)} KiB. Chain access ${chainAccess}; Liquid library ${liquidLibrary}; Esplora chunk ${esplora ?? 'none'}. No other outside hosts or /api paths.`,
 );

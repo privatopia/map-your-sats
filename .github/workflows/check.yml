@@ -29,3 +29,16 @@ jobs:
       - run: npm run check
       - name: Verify runtime license notices
         run: npm run licenses && git diff --exit-code -- THIRD_PARTY_NOTICES.md
+  hosted:
+    # The static site for map.privatopia.de: build it and check its policy, headers and bundle.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build:hosted
+      - run: npm run check:hosted

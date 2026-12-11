@@ -1,8 +1,15 @@
 import type { Plugin } from 'vite';
+import { PUBLIC_CHAIN_ORIGINS } from '../src/Core/ChainData/esplora/contract';
 
 /**
- * Policy of the static browser-only site (MAPYOURSATS_HOSTED=1). The page has no backend, so it
- * only ever loads its own files: scripts, styles, fonts, workers and the demo workspace.
+ * Policy of the static browser-only site (MAPYOURSATS_HOSTED=1). The page has no backend of its
+ * own: it loads its own files (scripts, styles, fonts, workers, the demo workspace) and may
+ * connect to exactly the public Esplora origins in `PUBLIC_CHAIN_ORIGINS`, which the app only
+ * does after the visitor's consent for the open workspace.
+ *
+ * `'wasm-unsafe-eval'` lets the lazily loaded Liquid library compile its WebAssembly; it allows
+ * no JavaScript eval. A policy cannot scope it to one file, so `scripts/check-hosted.ts` checks
+ * that only that library's chunk uses WebAssembly.
  *
  * The same policy is written into index.html as a meta tag (so it also holds on a plain static
  * server) and into `_headers` for Cloudflare, which adds the header-only directives.
@@ -14,11 +21,11 @@ export const HOSTED_DEMO_FILE = 'demo/test-workspace.chaingraph';
 
 const CSP_DIRECTIVES = [
   "default-src 'none'",
-  "script-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self'",
   "font-src 'self'",
   "img-src 'self' data: blob:",
-  "connect-src 'self'",
+  `connect-src ${["'self'", ...PUBLIC_CHAIN_ORIGINS].join(' ')}`,
   "worker-src 'self'",
   "manifest-src 'self'",
   "object-src 'none'",
@@ -76,30 +83,11 @@ export function hostedHeadersFile(): string {
   ].join('\n');
 }
 
-/**
- * Liquid support needs the user's own Liquid backend, which the hosted site never has. Its
- * WebAssembly library is therefore left out: the policy above keeps WebAssembly compilation
- * blocked, and the library's runtime names network APIs this site must not contain. Loading
- * Liquid support on the hosted site fails as unavailable.
- */
-const LIQUID_LIBRARY = '@vulpemventures/secp256k1-zkp';
-const LIQUID_LIBRARY_STUB = '\0hosted-liquid-library';
-
 /** Adds the meta policy to index.html and emits `_headers` next to it. */
 export function hostedPolicy(): Plugin {
   return {
     name: 'hosted-site-policy',
     apply: 'build',
-    // Before Vite's own resolver, which would otherwise resolve the library first.
-    enforce: 'pre',
-    resolveId(source) {
-      return source === LIQUID_LIBRARY ? LIQUID_LIBRARY_STUB : undefined;
-    },
-    load(id) {
-      return id === LIQUID_LIBRARY_STUB
-        ? "export default async function load() { throw new Error('Liquid support is not part of the hosted site.'); }"
-        : undefined;
-    },
     transformIndexHtml: {
       order: 'post',
       handler: () => [
