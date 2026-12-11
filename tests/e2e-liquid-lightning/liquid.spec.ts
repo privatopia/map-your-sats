@@ -1,0 +1,146 @@
+import { createWorkspace } from '../../src/Core/Workspace/createWorkspace';
+import type { Workspace } from '../../src/Core/Workspace/workspace';
+import { LBTC_ASSET_ID } from '../../src/Core/Liquid/assets';
+import { liquidPegSwapWorkspace, SWAP_TXID } from '../fixtures/liquidPegSwapWorkspace';
+import { LWK_MAINNET_DESCRIPTOR, lwkWalletChain, mockBackend } from '../fixtures/liquidBrowser';
+import { openFixtureWorkspace } from '../fixtures/open-workspace';
+import { expect, provenanceSection, test, workbench } from './qa';
+
+const PASSWORD = 'liquid-browser-qa';
+
+test('a Liquid wallet from a CT descriptor scans and shows its balances per asset', async ({
+  page,
+  qa,
+}) => {
+  const backend = await mockBackend(page, lwkWalletChain());
+  const workspace = createWorkspace('Liquid add wallet', 'mainnet');
+  workspace.demo = false;
+  await openFixtureWorkspace(page, workspace, PASSWORD);
+  await workbench(page, 'wallet');
+  await qa.shot('empty-wallets');
+
+  await page.getByRole('button', { name: 'Add a wallet', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a wallet' });
+  await dialog.getByRole('tab', { name: 'Liquid' }).click();
+  await expect(dialog.getByLabel('CT descriptor')).toBeVisible();
+  await qa.shot('liquid-dialog');
+  await dialog.getByLabel('Wallet name').fill('LWK test wallet');
+  await dialog.getByLabel('CT descriptor').fill(LWK_MAINNET_DESCRIPTOR);
+  await qa.shot('liquid-dialog-filled');
+  await dialog.getByRole('button', { name: 'Add Liquid wallet' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const section = page.locator('section.liquid-wallets');
+  await expect(section).toBeVisible();
+  const table = section.locator('table.liquid-balance-table');
+  await expect(table).toBeVisible({ timeout: 30000 });
+  await expect(section.getByRole('status')).toHaveCount(0, { timeout: 30000 });
+  for (const ticker of ['L-BTC', 'EURx', 'USDt'])
+    await expect(table.getByRole('rowheader', { name: ticker, exact: true })).toBeVisible();
+  await expect(table.getByRole('row', { name: /EURx/ })).toContainText('125.00');
+  await expect(table.getByRole('row', { name: /USDt/ })).toContainText('40.00');
+  // 5000 + 63290 sats from the LWK vector
+  await expect(table.getByRole('row', { name: /L-BTC/ })).toContainText('0.0006829');
+  // The output no key opens is counted, never shown as zero.
+  await expect(section).toContainText('1 output could not be unblinded');
+  await section.scrollIntoViewIfNeeded();
+  await qa.shot('liquid-balances');
+
+  await workbench(page, 'graph');
+  const flow = page.getByTestId('flow-view');
+  await expect(flow).toBeVisible();
+  const lane = flow.locator('[data-testid="timeline-box-label"]', { hasText: 'LWK test wallet' });
+  await expect(lane).toHaveCount(1);
+  await qa.shot('flow-liquid-lane');
+  await lane.press('Enter');
+  const panel = page.getByTestId('flow-liquid-panel');
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText('Amount unknown');
+  await expect(panel).toContainText('EURx');
+  await qa.shot('flow-liquid-panel');
+  expect(backend.unexpected, backend.unexpected.join('\n')).toEqual([]);
+  expect(backend.liquidCalls).toBeGreaterThan(0);
+});
+
+const REVERSE_TXID = '6'.repeat(64);
+
+/** The peg and swap fixture plus a swap of the EURx back into L-BTC (as in
+ * LiquidSwapSales.test.tsx). */
+function pegSwapWorkspace(): Workspace {
+  const workspace = liquidPegSwapWorkspace();
+  workspace.demo = false;
+  const liquid = workspace.chainData.liquid!;
+  const own = liquid.transactions[SWAP_TXID].vout[0].scriptPubKey!;
+  liquid.transactions[REVERSE_TXID] = {
+    txid: REVERSE_TXID,
+    vin: [
+      { txid: SWAP_TXID, vout: 0 },
+      { txid: '7'.repeat(64), vout: 1 },
+    ],
+    vout: [
+      {
+        n: 0,
+        kind: 'unblinded',
+        scriptPubKey: own,
+        asset: LBTC_ASSET_ID.liquid,
+        amount: 6_000_000,
+      },
+      { n: 1, kind: 'blinded', scriptPubKey: '0014' + 'ee'.repeat(20) },
+      { n: 2, kind: 'fee', asset: LBTC_ASSET_ID.liquid, amount: 30 },
+    ],
+    status: { kind: 'confirmed', blockHeight: 3_000_160, blocktime: 1_736_917_200 },
+  };
+  const scripthash = workspace.wallets.liquid![0].addresses.find(
+    (address) => address.scriptPubKey === own,
+  )!.scripthash;
+  liquid.histories![scripthash].history.push({ tx_hash: REVERSE_TXID, height: 3_000_160 });
+  return workspace;
+}
+
+test('Liquid lanes in Flow, a peg-in link in Provenance and swaps in Buys & sells', async ({
+  page,
+  qa,
+}) => {
+  const backend = await mockBackend(page);
+  await openFixtureWorkspace(page, pegSwapWorkspace(), PASSWORD);
+
+  await workbench(page, 'graph');
+  const flow = page.getByTestId('flow-view');
+  await expect(flow).toBeVisible();
+  const lane = flow.locator('[data-testid="timeline-box-label"]', { hasText: 'Liquid savings' });
+  await expect(lane).toHaveCount(1);
+  await qa.shot('flow-lanes');
+  await lane.press('Enter');
+  await expect(page.getByTestId('flow-liquid-panel')).toBeVisible();
+  await qa.shot('flow-liquid-panel');
+  await page.getByRole('button', { name: 'Close Liquid wallet details' }).click();
+
+  await workbench(page, 'provenance');
+  await provenanceSection(page, 'Inflows to label');
+  const pegins = page.locator('section.provenance-pegins');
+  await expect(pegins).toBeVisible();
+  await expect(pegins).toContainText('Peg-ins to link (1)');
+  await pegins.scrollIntoViewIfNeeded();
+  await qa.shot('provenance-pegins');
+  await pegins.getByRole('button', { name: /^Link peg-in/ }).click();
+  await expect(pegins).toHaveCount(0);
+  await qa.shot('provenance-pegin-linked');
+  await provenanceSection(page, 'Accounts and swaps');
+  await qa.shot('provenance-accounts-swaps');
+
+  await workbench(page, 'trades');
+  const sale = page.getByRole('button', { name: /^Record the swap of .* as a sale$/ });
+  const purchase = page.getByRole('button', { name: /^Record the swap of .* as a purchase$/ });
+  await expect(sale).toHaveCount(1);
+  await expect(purchase).toHaveCount(1);
+  await sale.scrollIntoViewIfNeeded();
+  await qa.shot('trades-swap-suggestions');
+  await sale.click();
+  await purchase.click();
+  await expect(sale).toHaveCount(0);
+  await expect(purchase).toHaveCount(0);
+  const ledger = page.locator('#trades-workspace');
+  await expect(ledger.getByRole('table').first()).toBeVisible();
+  await qa.shot('trades-swaps-recorded');
+  expect(backend.unexpected, backend.unexpected.join('\n')).toEqual([]);
+});
