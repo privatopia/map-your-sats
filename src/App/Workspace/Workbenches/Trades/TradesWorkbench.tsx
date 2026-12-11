@@ -1331,7 +1331,7 @@ export function TradesWorkbenchView({
                           <StatusMarker row={row} />
                         </button>
                       </td>
-                      <td className="nowrap">
+                      <td className="trade-date">
                         {tradeDateText(row, locale) || <span className="muted">?</span>}
                       </td>
                       <td>
@@ -1399,7 +1399,7 @@ export function TradesWorkbenchView({
                           </span>
                         )}
                       </td>
-                      <td>
+                      <td className="trade-wrap">
                         {row.kind === 'withdrawal' || row.kind === 'deposit' ? (
                           <div>
                             <div>

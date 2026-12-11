@@ -10,6 +10,9 @@ export interface Qa {
   note: (name: string, value: unknown) => void;
   /** Console errors and uncaught exceptions so far. */
   errors: string[];
+  /** Accept console errors matching `pattern` in this test (an offline workspace's failed
+   * /api requests, as in the e2e tour). */
+  ignoreConsole: (pattern: RegExp) => void;
 }
 
 const ROOT = 'artifacts/ll-qa';
@@ -44,8 +47,10 @@ export const test = base.extend<{ qa: Qa }>({
         .replace(/^-|-$/g, '')
         .slice(0, 40);
       let step = 0;
+      const ignored: RegExp[] = [];
       await use({
         errors,
+        ignoreConsole: (pattern) => ignored.push(pattern),
         shot: async (name) => {
           await page.waitForTimeout(350);
           await page.screenshot({
@@ -56,7 +61,8 @@ export const test = base.extend<{ qa: Qa }>({
         note: (name, value) =>
           writeFileSync(`${dir}/${prefix}-${name}.json`, JSON.stringify(value, null, 2)),
       });
-      expect(errors, errors.join('\n')).toEqual([]);
+      const kept = errors.filter((error) => !ignored.some((pattern) => pattern.test(error)));
+      expect(kept, kept.join('\n')).toEqual([]);
       expect([...outside], 'requests outside 127.0.0.1').toEqual([]);
     },
     { auto: true },
