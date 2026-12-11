@@ -1,0 +1,14 @@
+name: ELIP-150 vector (temporary)
+on:
+  push:
+    branches: [feature/liquid-lwk-check]
+    paths: ['.github/elip150-vector/**', '.github/workflows/elip150-vector.yml']
+permissions:
+  contents: read
+jobs:
+  vector:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - run: cargo run --quiet --manifest-path .github/elip150-vector/Cargo.toml

@@ -1,0 +1,8 @@
+[package]
+name = "elip150-vector"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+elements-miniscript = { git = "https://github.com/ElementsProject/elements-miniscript", rev = "3fff570c609b9081910d2c5e4e3251145b3b0276" }
