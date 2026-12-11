@@ -57,14 +57,16 @@ test('a Liquid wallet from a CT descriptor scans and shows its balances per asse
   // Holdings lists the Liquid balances and does not claim there is no wallet.
   await workbench(page, 'trades');
   const holdings = page.locator('aside.workspace-holdings');
-  if ((await holdings.locator('.holdings-content').getAttribute('hidden')) !== null)
-    await holdings.locator('button.holdings-toggle').click();
+  // Folded on a phone: open it here and fold it again, as it would stay open over Flow.
+  const folded = (await holdings.locator('.holdings-content').getAttribute('hidden')) !== null;
+  if (folded) await holdings.locator('button.holdings-toggle').click();
   const liquidHoldings = holdings.locator('section.holdings-liquid');
   await expect(liquidHoldings).toContainText('LWK test wallet');
   await expect(liquidHoldings.getByRole('row', { name: /EURx/ })).toContainText('125.00');
   await expect(holdings).not.toContainText('Add a watch-only wallet');
   await liquidHoldings.scrollIntoViewIfNeeded();
   await qa.shot('holdings-liquid');
+  if (folded) await holdings.locator('button.holdings-toggle').click();
 
   await workbench(page, 'graph');
   const flow = await fitFlow(page);

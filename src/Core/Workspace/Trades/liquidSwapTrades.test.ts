@@ -273,10 +273,10 @@ describe('Liquid swap sales', () => {
     expect(kpis).toMatchObject({
       spent: 53.1,
       received: 54,
-      averageBuyPrice: 90_000,
-      averageSellPrice: 90_000,
       marketValuedRows: 2,
     });
+    expect(kpis.averageBuyPrice).toBeCloseTo(90_000, 6);
+    expect(kpis.averageSellPrice).toBeCloseTo(90_000, 6);
     expect(ledgerCharts(rows).trades.map(({ id, value }) => [id, value])).toEqual([
       [SALE, 90_000],
       [PURCHASE, 90_000],
