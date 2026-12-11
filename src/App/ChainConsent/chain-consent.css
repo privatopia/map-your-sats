@@ -1,0 +1,16 @@
+/* Consent to ask a public block explorer, and the header chip while one is asked. */
+.chain-consent-dialog {
+  max-width: 560px;
+}
+.chain-consent-body {
+  line-height: 1.6;
+}
+.connection.public-server {
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+}
+/* A filled warning square, so the state does not depend on colour alone. */
+.connection.public-server .status-dot {
+  border-radius: 1px;
+  background: var(--color-warning);
+}

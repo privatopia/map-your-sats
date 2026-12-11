@@ -122,7 +122,11 @@ export function WorkspaceHome({
         <ul className="welcome-trust">
           <li>
             <Server size={15} aria-hidden="true" />
-            <span>{HOSTED_MODE ? t('No server, no account') : t('Runs on your own node')}</span>
+            <span>
+              {HOSTED_MODE
+                ? t('No account, nothing sent to Privatopia')
+                : t('Runs on your own node')}
+            </span>
           </li>
           <li>
             <LockKeyhole size={15} aria-hidden="true" />
@@ -240,10 +244,10 @@ export function WorkspaceHome({
           <ShieldCheck size={20} />
           {HOSTED_MODE ? (
             <p>
-              <strong>{t('Nothing you enter leaves this browser.')}</strong>
+              <strong>{t('Nothing you enter is sent to Privatopia.')}</strong>
               {' ' +
                 t(
-                  'Addresses are derived here, but this site loads no chain data. To load transactions from your own node,',
+                  'Addresses are derived in this browser. To load transactions, a workspace asks a public server only after you agree, and that server sees your addresses. For full privacy with your own node,',
                 )}{' '}
               <a href={SELF_HOSTING_URL} target="_blank" rel="noreferrer">
                 {t('host Map Your Sats yourself')}

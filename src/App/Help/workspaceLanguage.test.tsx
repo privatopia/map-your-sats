@@ -21,10 +21,10 @@ it('changes open browser-only help and its menu without closing either', () => {
       <AboutDialog browserOnly initialTab="connection" onClose={vi.fn()} onReconnect={vi.fn()} />
     </>,
   );
-  expect(screen.getByRole('heading', { name: 'Browser-only mode' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Not connected' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Help' }));
   act(() => setLocale('de'));
-  expect(screen.getByRole('heading', { name: 'Browsermodus' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Nicht verbunden' })).toBeTruthy();
   expect(screen.getByRole('menu', { name: 'Hilfe' })).toBeTruthy();
   expect(screen.getAllByRole('link', { name: 'Projektseite' }).length).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole('button', { name: 'Anleitung' }));

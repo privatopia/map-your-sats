@@ -9,6 +9,7 @@ import {
   type LabelProfile,
 } from '../Annotations/labels';
 import { PUBLIC_ZPUB } from '../../../../tests/fixtures/bitcoin';
+import { createPublicChainConsent } from '../../ChainData/esplora/consent';
 
 describe('captured workspace operations', () => {
   it.each<LabelProfile>(['generic', 'btcpay'])(
@@ -96,5 +97,59 @@ describe('captured workspace operations', () => {
     expect(persistence.save).toHaveBeenCalledOnce();
     current.undo();
     expect(store.getUnlocked(workspace.id)!.data.name).toBe(workspace.name);
+  });
+});
+
+describe('public chain consent', () => {
+  const persistence = () => ({
+    initialError: '',
+    list: () => [],
+    assertCurrent: () => {},
+    save: vi.fn(async () => []),
+    load: vi.fn(),
+    remove: vi.fn(),
+    readFile: vi.fn(),
+    exportFile: vi.fn(),
+  });
+  const consent = createPublicChainConsent('blockstream', new Date('2026-12-11T10:00:00Z'));
+  const setConsent = (store: WorkspaceStore, id: string, value: typeof consent | undefined) =>
+    store.getUnlocked(id)!.edit((data) => {
+      const { publicChainAccess: _previous, ...rest } = data;
+      return value ? { ...rest, publicChainAccess: value } : rest;
+    }, false);
+
+  it('never reconnects on Undo or Redo after Disconnect', () => {
+    const store = new WorkspaceStore(persistence());
+    const workspace = createWorkspace('Public consent fixture', 'testnet4');
+    store.open(workspace, 'public test password');
+    setConsent(store, workspace.id, consent);
+    store.getUnlocked(workspace.id)!.edit((data) => ({ ...data, name: 'Renamed while online' }));
+    setConsent(store, workspace.id, undefined);
+    expect(store.getUnlocked(workspace.id)!.data.publicChainAccess).toBeUndefined();
+
+    store.getUnlocked(workspace.id)!.undo();
+    expect(store.getUnlocked(workspace.id)!.data).toMatchObject({ name: workspace.name });
+    expect(store.getUnlocked(workspace.id)!.data.publicChainAccess).toBeUndefined();
+    store.getUnlocked(workspace.id)!.redo();
+    expect(store.getUnlocked(workspace.id)!.data).toMatchObject({ name: 'Renamed while online' });
+    expect(store.getUnlocked(workspace.id)!.data.publicChainAccess).toBeUndefined();
+  });
+
+  it('neither records consent as an undo step nor loses it on Undo', () => {
+    const store = new WorkspaceStore(persistence());
+    const workspace = createWorkspace('Public consent fixture', 'testnet4');
+    store.open(workspace, 'public test password');
+    store.getUnlocked(workspace.id)!.edit((data) => ({ ...data, name: 'Renamed offline' }));
+    setConsent(store, workspace.id, consent);
+    const connected = store.getUnlocked(workspace.id)!;
+    expect(connected.history).toHaveLength(1);
+    expect(connected.revision).not.toBe(connected.savedRevision);
+
+    connected.undo();
+    expect(store.getUnlocked(workspace.id)!.data).toMatchObject({
+      name: workspace.name,
+      publicChainAccess: consent,
+    });
+    expect(store.getUnlocked(workspace.id)!.history).toHaveLength(0);
   });
 });
