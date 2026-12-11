@@ -74,9 +74,12 @@ test.describe('desktop', () => {
 
     // The new wallet is scanned at once; its one synthetic payment is found and checked.
     const wallet = page.locator('#wallet-workspace');
-    await expect(wallet.getByLabel('Wallet balance at last coin check')).toContainText('0.0005', {
-      timeout: 30_000,
-    });
+    await expect(wallet.getByLabel('Wallet balance at last coin check')).toContainText(
+      /0\.00\s?050\s?000 BTC/,
+      {
+        timeout: 30_000,
+      },
+    );
     expect(guard.providerRequests).toContain(`/api/tx/${BITCOIN_PAYMENT.txid}/hex`);
     await shot(page, 'desktop-wallet-connected');
 
