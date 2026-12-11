@@ -1,47 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { TEST_WORKSPACE_NAME } from '../fixtures/test-workspace';
+import { guardRequests } from './blockstreamMock';
 
-// Consent to ask a public block explorer, per workspace. Provider hosts are mocked: the test never
-// reaches a real server. Any other outside request is aborted and fails the test.
-const STATIC_PATH =
-  /^\/(?:|index\.html|assets\/[\w.-]+|brand\/[\w.-]+|demo\/test-workspace\.chaingraph|favicon[\w.-]*|apple-touch-icon\.png|android-chrome-[\w.-]+|site\.webmanifest)$/;
-const PROVIDER_ORIGINS = new Set(['https://blockstream.info']);
+// Consent to ask a public block explorer, per workspace. Blockstream is mocked (blockstreamMock):
+// the test never reaches a real server. Any other outside request is aborted and fails the test.
 const PASSWORD = 'correct horse battery';
-
-function guardRequests(page: Page, baseURL: string) {
-  const origin = new URL(baseURL).origin;
-  const violations: string[] = [];
-  const problems: string[] = [];
-  const providerRequests: string[] = [];
-  void page.context().route('**/*', (route) => {
-    const request = route.request();
-    const url = new URL(request.url());
-    if (url.protocol === 'data:' || url.protocol === 'blob:') return route.continue();
-    if (PROVIDER_ORIGINS.has(url.origin) && request.method() === 'GET') {
-      providerRequests.push(url.pathname);
-      return route.fulfill({
-        status: 404,
-        headers: { 'access-control-allow-origin': '*' },
-        body: 'mocked provider',
-      });
-    }
-    if (url.origin !== origin || request.method() !== 'GET' || !STATIC_PATH.test(url.pathname)) {
-      violations.push(`${request.method()} ${request.url()}`);
-      return route.abort('blockedbyclient');
-    }
-    return route.continue();
-  });
-  page.on('response', (response) => {
-    if (response.status() >= 400 && !PROVIDER_ORIGINS.has(new URL(response.url()).origin))
-      problems.push(`${response.status()} ${response.url()}`);
-  });
-  page.on('pageerror', (error) => problems.push(error.message));
-  page.on('console', (message) => {
-    // A Content-Security-Policy violation is reported as a console error.
-    if (message.type() === 'error') problems.push(message.text());
-  });
-  return { violations, problems, providerRequests };
-}
 
 async function createWorkspace(page: Page, name: string) {
   await page.goto('/');
@@ -111,6 +74,7 @@ test('a workspace connects only after consent and keeps it encrypted', async ({
   await expect(providerIndicator(page)).toContainText('Blockstream');
 
   expect(guard.violations).toEqual([]);
+  expect(guard.unknown).toEqual([]);
   expect(guard.problems).toEqual([]);
 });
 
@@ -138,6 +102,7 @@ test('declining keeps the workspace offline and usable', async ({ page, baseURL 
 
   expect(guard.providerRequests).toEqual([]);
   expect(guard.violations).toEqual([]);
+  expect(guard.unknown).toEqual([]);
   expect(guard.problems).toEqual([]);
 });
 
@@ -183,6 +148,7 @@ test('Disconnect goes offline and Undo does not reconnect', async ({ page, baseU
 
   expect(guard.providerRequests).toHaveLength(providerRequestsAtDisconnect);
   expect(guard.violations).toEqual([]);
+  expect(guard.unknown).toEqual([]);
   expect(guard.problems).toEqual([]);
 });
 
@@ -208,5 +174,6 @@ test('the demo never asks and stays offline', async ({ page, baseURL }) => {
 
   expect(guard.providerRequests).toEqual([]);
   expect(guard.violations).toEqual([]);
+  expect(guard.unknown).toEqual([]);
   expect(guard.problems).toEqual([]);
 });

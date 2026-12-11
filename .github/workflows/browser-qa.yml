@@ -67,6 +67,14 @@ jobs:
       - name: Run hosted E2E suite
         if: inputs.scope == 'e2e-hosted'
         run: npm run test:e2e:hosted
+      - name: Retain hosted screenshots
+        if: always() && inputs.scope == 'e2e-hosted'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: browser-qa-hosted-screenshots-${{ github.run_id }}
+          path: artifacts/hosted-screenshots/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Retain failed browser diagnostics
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

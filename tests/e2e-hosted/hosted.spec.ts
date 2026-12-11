@@ -66,18 +66,21 @@ test('the demo opens without a password, shows its data and resets', async ({ pa
   await expect(tabs).toContainText(TEST_WORKSPACE_NAME);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  const workbench = page.getByRole('navigation', { name: 'Workbench' });
-  await workbench
-    .getByRole('combobox', { name: 'Investigation tools' })
-    .selectOption({ label: 'Provenance' });
+  // Graph, Analysis and Provenance are in the workspace menu.
+  const investigate = async (label: string) => {
+    await page.getByRole('button', { name: 'Workspace menu' }).click();
+    await page
+      .getByRole('group', { name: 'Workspace actions' })
+      .getByRole('combobox', { name: 'Investigation tools' })
+      .selectOption({ label });
+  };
+  await investigate('Provenance');
   // Nine wallets with labelled inflows: the overview lists every wallet.
   await expect(page.getByRole('table').first()).toContainText('Savings (Sparrow)');
-  await workbench
-    .getByRole('combobox', { name: 'Investigation tools' })
-    .selectOption({ label: 'Graph' });
+  await investigate('Graph');
   await expect(page.getByTestId('flow-view')).toBeVisible();
-  // Live lookups are off and say why.
-  await expect(page.locator('.connection-notice')).toContainText(/browser-only/i);
+  // Live lookups are off in the demo and say why; the demo never offers to connect.
+  await expect(page.locator('.connection-notice')).toContainText(/disabled in this demo/i);
 
   // An edit to the demo is saved in this browser; Reset restores the original.
   const unknowns = page.getByRole('group', { name: 'Transactions to label' });
@@ -96,9 +99,7 @@ test('the demo opens without a password, shows its data and resets', async ({ pa
   await tabs.getByRole('button', { name: 'Workspaces' }).click();
   await page.getByRole('button', { name: 'Reset demo' }).click();
   await expect(tabs).toContainText(TEST_WORKSPACE_NAME);
-  await workbench
-    .getByRole('combobox', { name: 'Investigation tools' })
-    .selectOption({ label: 'Graph' });
+  await investigate('Graph');
   await expect(unknowns).toContainText('11 to label');
 
   expect(guard.violations).toEqual([]);
@@ -136,11 +137,18 @@ test('an own workspace derives wallet addresses offline', async ({ page, baseURL
   await expect(dialog.locator('.preview-address')).toHaveText(first);
   await dialog.getByRole('button', { name: 'Add wallet', exact: true }).click();
   await expect(dialog).toBeHidden();
+  // Adding a wallet asks whether its chain data may be loaded; Stay offline sends nothing.
+  const consent = page.getByRole('dialog', { name: 'Connect to a public server?' });
+  await consent.getByRole('button', { name: 'Stay offline' }).click();
+  await expect(consent).toBeHidden();
 
-  // The wallet is in the workspace with its derived addresses; refreshing it is disabled.
+  // The wallet is in the workspace with its derived addresses. Refresh asks again.
   const wallet = page.locator('#wallet-workspace');
   await expect(wallet.getByRole('combobox').first()).toHaveValue(/.+/);
-  await expect(wallet.getByRole('button', { name: 'Refresh wallet' })).toBeDisabled();
+  await expect(wallet.getByText(/^Not connected: connect this workspace/).first()).toBeVisible();
+  await wallet.getByRole('button', { name: 'Refresh wallet' }).click();
+  await consent.getByRole('button', { name: 'Stay offline' }).click();
+  await expect(consent).toBeHidden();
   await wallet.getByRole('button', { name: 'Addresses', exact: true }).click();
   await expect(wallet.getByText(first.slice(0, 8)).first()).toBeVisible();
 
