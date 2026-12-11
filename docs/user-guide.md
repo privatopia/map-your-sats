@@ -34,7 +34,7 @@ Contents:
 - [Analysis](#analysis)
 - [Connection scans](#connection-scans)
 - [BIP-329 labels](#bip-329-labels)
-- [The browser-only version](#the-browser-only-version)
+- [The hosted version](#the-hosted-version)
 - [Freshness and limits](#freshness-and-limits)
 - [When something fails](#when-something-fails)
 
@@ -429,7 +429,7 @@ search** with the number of hops on each path and are scored the same way as
 the others. **This is mine** on such a suggestion also loads its path
 transactions into the workspace; **Undo** reverses both. Fetched transactions
 that can no longer change are kept, encrypted with the workspace, so a second
-search is faster. The browser-only version has no node, so the panel is
+search is faster. The hosted version has no node of its own, so the panel is
 disabled there.
 
 ![Possible own wallets with the Search deeper panel](screenshots/possible-own-wallets-deep-search.png)
@@ -1061,17 +1061,33 @@ Keeper export needs one selected wallet. BIP-329 files do not carry icons,
 bookmarks, tag colours, layout, findings or trades. The
 [BIP-329 notes](bip329-interoperability.md) describe each profile in detail.
 
-## The browser-only version
+## The hosted version
 
-At <https://map.privatopia.de> Map Your Sats runs with no server behind it.
+At <https://map.privatopia.de> Map Your Sats runs with no server of its own.
 **Open the demo workspace** on the start page opens made-up testnet4 data
 without asking for its password; your edits stay in this browser until **Reset
-demo** restores the original. Keep your own wallets in a new workspace. Wallets
-you add get their addresses derived in the browser, but lookups, wallet
-refreshes and price refreshes are off; import a price file instead. Everything
-you enter is encrypted in this browser and never sent anywhere. The banner can
-be dismissed; **Help > About Map Your Sats > Connection** explains the mode
-again. See [Privacy](privacy.md#the-browser-only-version).
+demo** restores the original. The demo never loads chain data.
+
+Keep your own wallets in a new workspace. Wallets you add get their addresses
+derived in the browser. The workspace stays offline until the first action
+that needs chain data, such as a wallet scan, a refresh, a lookup or adding a
+Liquid wallet. Then the site asks **Connect to a public server?** and explains
+what Blockstream will see. **Connect to Blockstream** loads chain data for
+Bitcoin and Liquid from Blockstream's public Esplora server, for this
+workspace only. **Stay offline** keeps the workspace offline. **Disconnect**
+turns it off again and stops running requests. The site asks again if the
+warning text changes.
+
+Some features stay off on the hosted site: the **Search deeper** panel of
+Possible own wallets, connection scans, the exact spender lookup and price
+refresh; import a price file instead. You cannot enter your own server there.
+For those features and for full privacy, run Map Your Sats yourself next to
+your own node.
+
+Everything you enter is encrypted in this browser and never sent to
+Privatopia. The banner can be dismissed; **Help > About Map Your Sats >
+Connection** explains the mode again. See
+[Privacy](privacy.md#the-hosted-version).
 
 ## Freshness and limits
 

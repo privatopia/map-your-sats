@@ -22,7 +22,8 @@ saved workspaces keeps its **name**, an ID and when it was last saved, so you
 can recognise it while it is locked. Pick a neutral name. A few display
 preferences are also stored unencrypted: colour theme and accent, whether you
 saw the guided tour, the Flow layout and legend state, and whether you
-dismissed the browser-only notice.
+dismissed the hosted-site notice. Whether a workspace may use a public server
+is stored inside the encrypted workspace, not here.
 
 **In files you export.**
 
@@ -76,18 +77,74 @@ at someone else's node or a public Electrum server, that operator learns which
 addresses belong together and roughly how you investigate them, though not your
 labels or trades.
 
-## The browser-only version
+## The hosted version
 
-<https://map.privatopia.de> is a static copy of the app with no server behind
-it. Its content security policy only allows connections to the same site, and
-the app makes none except to load the demo workspace file. Your workspaces,
-wallets, labels and trades are encrypted in your browser and are never sent to
-Privatopia or anyone else. Wallet addresses are derived locally, but no chain
-data, network status or prices are loaded.
+<https://map.privatopia.de> is a static copy of the app with no server of its
+own. Your workspaces, wallets, labels and trades are encrypted in your browser
+and are never sent to Privatopia.
 
-What remains visible: the hosting provider (Cloudflare) and Privatopia can see
-that your IP address loaded the site, when, and with which browser, as with any
-website. A VPN or Tor hides your IP address from them.
+**Offline until you agree.** A new workspace on the hosted site loads no chain
+data and makes no request except loading the site itself. The demo workspace
+stays offline for good. The first action that needs chain data (a wallet scan,
+a refresh, a lookup or adding a Liquid wallet) shows this text:
+
+> **Connect to a public server?** This site has no node of its own. To load
+> your transactions it asks a public block explorer, run by Blockstream.
+> Blockstream will see your IP address, that you use Map Your Sats, and every
+> address and transaction of the wallets in this workspace. From that it can
+> tell that these addresses belong to one person, including KYC and noKYC
+> wallets you keep here together. It does not see your keys, labels, trades or
+> Liquid amounts. A VPN or Tor Browser hides your IP address, not the link
+> between your addresses. For real privacy, run Map Your Sats with your own
+> node.
+
+**Connect to Blockstream** turns chain data on for this workspace only. The
+choice is saved inside the encrypted workspace. **Stay offline** keeps it off.
+If this text or the provider changes, the site asks again. **Disconnect**
+removes the choice and stops running requests; the workspace is offline again.
+
+**What is sent, and to whom.** After you agree, your browser asks
+Blockstream's public Esplora server directly, for Bitcoin and for Liquid.
+Privatopia is not in between and sees none of it.
+
+| Service                           | What it is asked                                                                                                                        |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| **Blockstream Esplora** (Bitcoin) | The history and unspent outputs of the script hashes of your addresses, transactions by ID and whether their outputs are spent, blocks  |
+| **Blockstream Esplora** (Liquid)  | The history of the script hashes of your Liquid addresses, transactions by ID, blocks                                                   |
+
+Addresses go out as script hashes, not in address form, so the blinding key
+in a confidential Liquid address never leaves your browser. Both chains are
+also asked for the current block height.
+
+**What Blockstream can learn.** Your IP address, the time and your browser,
+and that the requests come from Map Your Sats. It sees every address (as a
+script hash) and transaction it is asked about. A wallet scan asks about many
+addresses in a row, so Blockstream can link all wallets of the workspace to
+each other and to your IP address: Bitcoin and Liquid, KYC and noKYC wallets
+alike. It does not receive your extended public keys, descriptors, blinding
+keys, labels, trades or counterparties. Liquid amounts and assets are unblinded
+in your browser, so Blockstream does not see them.
+
+**A VPN or Tor Browser hides only your IP address.** The link between your
+addresses stays visible to Blockstream.
+
+**A public server can be wrong.** The app checks that each network is the one
+it claims to be and recomputes transaction IDs from the raw data, but it cannot
+check everything a public server says. Each loaded fact records that it came
+from Blockstream.
+
+**What stays off on the hosted site.** You cannot enter your own server
+address there. The **Search deeper** panel of Possible own wallets, connection
+scans and the exact spender lookup are off, because they would send many more
+requests about addresses that are not yours. Price refresh is off too; import a
+price file instead.
+
+**For full privacy, self-host.** Run Map Your Sats with your own node. Then no
+public server learns your addresses.
+
+What else remains visible: the hosting provider (Cloudflare) and Privatopia can
+see that your IP address loaded the site, when, and with which browser, as with
+any website. A VPN or Tor hides your IP address from them.
 
 You also trust the code that site serves at the moment you load it. A
 self-hosted install from a [verified release](deployment.md#use-a-verified-public-release)
@@ -102,7 +159,8 @@ removes that trust.
 - **Reach a remote install privately.** Keep the server on loopback and use an
   SSH tunnel, WireGuard, Tailscale or your own authenticated HTTPS reverse
   proxy. The server has no login of its own.
-- **Use a VPN or Tor** for the browser-only version if your IP address matters.
+- **Use a VPN or Tor Browser** for the hosted version if your IP address
+  matters. It does not stop Blockstream from linking your addresses.
 - **Use a separate browser profile** without extensions for Map Your Sats.
   Extensions with page access can read an unlocked workspace, and a separate
   profile also keeps its storage apart from everyday browsing.

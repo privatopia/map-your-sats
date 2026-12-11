@@ -68,10 +68,12 @@ The screenshots show the made-up [test workspace](docs/test-workspace.md).
   what you look up. Your node sees which addresses and transactions you ask
   about, just as it does for your wallet software.
 - **Public market prices are optional.** The laptop price package fetches the full BTC/EUR history from mempool.space. The provider sees the server IP and currency. Addresses, transaction IDs and trade dates stay out of price requests.
-- **The browser-only version** at <https://map.privatopia.de> has no server
-  behind it. Nothing you enter is sent anywhere, but it also cannot load chain
-  data. The site still sees your IP address when you open it, so use a VPN if
-  that matters to you.
+- **The hosted version** at <https://map.privatopia.de> has no server of its
+  own and sends nothing to Privatopia. A workspace stays offline until you
+  agree to load chain data from Blockstream's public server. Blockstream then
+  sees your IP address and every address of that workspace, and can link your
+  wallets, KYC and noKYC alike. A VPN or Tor Browser hides only your IP
+  address. The demo stays offline.
 - **Self-hosting is the gold standard.** Run Map Your Sats next to your own
   node, on your own machine, and nothing leaves your network.
 

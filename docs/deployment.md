@@ -22,7 +22,7 @@ Contents:
 - [Optional exact-output spender lookup](#optional-exact-output-spender-lookup)
 - [HTTP settings and reverse proxies](#http-settings-and-reverse-proxies)
 - [Use a verified public release](#use-a-verified-public-release)
-- [Hosted browser-only version](#hosted-browser-only-version)
+- [Hosted version](#hosted-version)
 - [Upgrading from chaingraph](#upgrading-from-chaingraph)
 - [Setting names](#setting-names)
 
@@ -426,23 +426,40 @@ previous verified digest; a future workspace format change may require
 restoring a compatible encrypted export. No server database migration or Docker
 volume backup is needed.
 
-## Hosted browser-only version
+## Hosted version
 
 <https://map.privatopia.de> serves a static build of Map Your Sats with no
-server behind it. Visitors can open the made-up testnet4 demo workspace or
+server of its own. Visitors can open the made-up testnet4 demo workspace or
 create their own workspaces, import watch-only wallets (addresses are derived
 in the browser), and record labels, trades, counterparties and CSV imports.
-Everything is encrypted and saved in the visitor's browser only. No chain data,
-network status or prices can be loaded, so lookups, wallet scans, refreshes and
-price refresh are disabled with a pointer to self-hosting. Price files still
-import.
+Everything is encrypted and saved in the visitor's browser only.
+
+**Chain data from a public server, after consent.** A workspace stays offline
+until the visitor agrees, on the first action that needs chain data, to use
+Blockstream's public Esplora server. The consent text is in
+[Privacy](privacy.md#the-hosted-version). After that, the browser asks
+`blockstream.info` directly for Bitcoin (mainnet, testnet4) and Liquid (liquid,
+liquidtestnet). Nothing goes through Privatopia. The consent is stored in the
+encrypted workspace; **Disconnect** removes it and aborts running requests.
+No request, not even a tip-height poll, is made before consent. The demo
+workspace never connects.
+
+**Limits of the hosted build.** Blockstream is the only provider, and there is
+no field for an own server URL: that would need `connect-src https:` and give up
+the protection that the site can only talk to fixed hosts. Possible own wallets
+**Search deeper**, connection scans, the exact spender lookup and price refresh
+are off. Price files still import. Visitors who want their own node, or full
+privacy, run the self-hosted version.
 
 ### What the build contains
 
 `MAPYOURSATS_HOSTED=1` switches the build mode at compile time
-(`src/buildMode.ts`). In that mode the app never requests `/api/networks`,
-`/api/status`, `/api/rpc` or `/api/prices`, and the bundle contains no `/api`
-path. `npm run build:hosted` writes `dist-hosted/` with:
+(`src/buildMode.ts`, chain access `public-esplora`). In that mode the app never
+requests `/api/networks`, `/api/status`, `/api/rpc` or `/api/prices` on its own
+site. Every chain request goes through one Esplora client, with URLs built from
+the fixed provider table in `src/Core/ChainData/esplora/contract.ts`, and only
+after `currentPublicChainConsent` allows it. `npm run build:hosted` writes
+`dist-hosted/` with:
 
 - `index.html` with a `Content-Security-Policy` meta tag and
   `<meta name="referrer" content="no-referrer">`;
@@ -456,18 +473,18 @@ The policy lives in `scripts/hostedSite.ts`:
 
 | Header                                                        | Value                                                                                                                                                                                                                                              |
 | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Content-Security-Policy`                                     | `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` |
+| `Content-Security-Policy`                                     | `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://blockstream.info; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` |
 | `X-Content-Type-Options`                                      | `nosniff`                                                                                                                                                                                                                                          |
 | `Referrer-Policy`                                             | `no-referrer`                                                                                                                                                                                                                                      |
 | `Permissions-Policy`                                          | camera, microphone, geolocation, payment, USB, serial and similar features disabled                                                                                                                                                                |
 | `X-Frame-Options`                                             | `DENY`                                                                                                                                                                                                                                             |
 | `Cross-Origin-Opener-Policy` / `Cross-Origin-Resource-Policy` | `same-origin`                                                                                                                                                                                                                                      |
 
-`connect-src 'self'` is needed only to load the demo file from the same site.
-Liquid support needs the user's own Liquid backend, so the hosted build leaves
-out its WebAssembly library and its policy keeps WebAssembly compilation
-blocked. The self-hosted server adds `'wasm-unsafe-eval'` to `script-src` so
-that library can load; JavaScript `eval` stays blocked in both.
+`connect-src` allows the same site, for the demo file, and exactly the origins
+in `PUBLIC_CHAIN_ORIGINS` (today only `https://blockstream.info`). No other host
+can be reached, even by injected code. `'wasm-unsafe-eval'` lets the Liquid
+WebAssembly library load, as on the self-hosted server; JavaScript `eval` stays
+blocked in both.
 `frame-ancestors` works only as a header, so the meta tag omits it.
 Content-hashed files under `/assets/` are cached for a year; everything else
 revalidates.
@@ -480,7 +497,7 @@ runs through `npx`.
 ```sh
 npm ci
 npm run build:hosted        # dist-hosted/
-npm run check:hosted        # CSP, headers, assets, demo, no /api or outside hosts
+npm run check:hosted        # CSP, headers, assets, demo, only allowlisted hosts
 npm run test:e2e:hosted     # optional: browser test against vite preview
 cd deploy/cloudflare
 npx wrangler login          # once, with the Cloudflare account that holds the zone
@@ -502,33 +519,8 @@ saved workspaces behind.
 After deploying, check the live headers with
 `curl -sI https://map.privatopia.de/ | grep -iE 'content-security|referrer|permissions|frame'`
 and open the site with the browser's network panel: only same-origin files
-should load.
-
-### Planned: optional chain data through a public Electrum proxy
-
-Not built yet. The build mode already separates "hosted" from "chain access"
-(`ChainAccess` in `src/buildMode.ts`), so a later build can add a
-`public-electrum` source without changing the places that only ask whether
-chain data is available. The planned design:
-
-- **Consent first.** Chain access stays off until the visitor reads a consent
-  screen and turns it on per workspace. It explains that the proxy and the
-  Electrum server see the script hashes and transaction IDs looked up, together
-  with the visitor's IP address, and that a VPN or self-hosting avoids that.
-  Turning it off again stops all requests.
-- **A hardened proxy.** A small Worker (or the existing Node server with a
-  public profile) forwards only the read-only Electrum methods the app uses
-  (`blockchain.scripthash.get_history`, `blockchain.transaction.get`, headers
-  and fee estimates) to a fixed public Fulcrum. No Core RPC, no `/api/prices`
-  unless explicitly added, request and response size limits and strict JSON
-  validation.
-- **Rate limits.** Per-IP and global limits with small bursts, batch caps and
-  timeouts, enforced at the edge so one visitor cannot exhaust the server.
-- **No logs.** No request logging, analytics or Logpush for the proxy route;
-  error responses carry no upstream detail. The CSP gains exactly one
-  `connect-src` entry for the proxy origin.
-- **Same browser boundaries.** Derivation, scanning, analysis and encryption
-  stay in the browser; the proxy keeps no state.
+should load until you agree to connect a workspace, and after that only
+requests to `blockstream.info`. The demo workspace must stay request-free.
 
 ## Upgrading from chaingraph
 
@@ -569,7 +561,7 @@ an empty value counts as unset.
 | `MAPYOURSATS_IMAGE`               | Compose            | Image to run, such as a verified release digest                             |
 | `MAPYOURSATS_SOURCE_URL`          | Build              | GitHub repository shown in **About** and used for help links                |
 | `MAPYOURSATS_REVISION`            | Build              | Source revision recorded in the image                                       |
-| `MAPYOURSATS_HOSTED`              | Build              | `1` builds the [browser-only version](#hosted-browser-only-version)         |
+| `MAPYOURSATS_HOSTED`              | Build              | `1` builds the [hosted version](#hosted-version)                            |
 | `MAPYOURSATS_PROXY_TARGET`        | Development        | Backend for a frontend-only Vite preview                                    |
 | `MAPYOURSATS_E2E_PORT`            | Tests              | Port of the browser test server (default `4173`)                            |
 | `MAPYOURSATS_E2E_HOSTED_PORT`     | Tests              | Port of the hosted browser test (default `4398`)                            |

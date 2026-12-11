@@ -10,12 +10,17 @@ tax advice.
 
 ## Do I need my own node?
 
-To load your real transactions, yes: Map Your Sats reads the chain from your
-own Bitcoin Core node and Electrum server (such as Fulcrum or electrs), which
-node systems like Umbrel and Start9 provide. Without a node you can still try
-it: the browser-only version at <https://map.privatopia.de> opens a made-up
-demo workspace, and you can record labels and trades there, but it cannot load
-chain data. See [Getting started](getting-started.md).
+No, but your own node is the private way. Self-hosted, Map Your Sats reads the
+chain from your own Bitcoin Core node and Electrum server (such as Fulcrum or
+electrs), which node systems like Umbrel and Start9 provide.
+
+Without a node, use the hosted version at <https://map.privatopia.de>. It opens
+a made-up demo workspace, which stays offline. A workspace of your own stays
+offline too until you agree to load chain data from Blockstream's public
+server, for Bitcoin and Liquid. Blockstream then sees your IP address and all
+addresses of that workspace, and can link them as one person's wallets. See
+[Privacy and threat model](privacy.md#the-hosted-version) and
+[Getting started](getting-started.md).
 
 ## Can it see Lightning or Liquid?
 
@@ -102,8 +107,16 @@ Server settings carry over too; see
 Only what your node needs to answer: the addresses (as script hashes) and
 transactions you look up go to your own Bitcoin Core and Electrum server, and
 market-price requests go to the configured price provider. The laptop price package requests the full EUR history from mempool.space, which sees the server IP and the currency. Your keys,
-labels and trades stay encrypted in your browser. The browser-only version
-sends nothing at all. See [Privacy and threat model](privacy.md).
+labels and trades stay encrypted in your browser.
+
+The hosted version sends nothing until you agree, per workspace, to use a
+public server. After that your browser asks Blockstream's public Esplora server
+about every address and transaction of the wallets in that workspace, for
+Bitcoin and Liquid. Blockstream sees your IP address and can tell that these
+addresses belong to one person, including KYC and noKYC wallets you keep there
+together. A VPN or Tor Browser hides only your IP address. **Disconnect** turns
+it off again. Nothing is sent to Privatopia. For full privacy, run Map Your
+Sats with your own node. See [Privacy and threat model](privacy.md).
 
 ## What happens if I forget my password?
 
