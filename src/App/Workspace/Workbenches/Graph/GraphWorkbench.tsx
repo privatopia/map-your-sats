@@ -1,4 +1,5 @@
 import { GlobalAddressSearch } from './GlobalAddressSearch';
+import { HOSTED_MODE } from '../../../../buildMode';
 import { scannedHopContext, type HopContext } from './Explorer/adapter/compactHopContext';
 import type { AddressNeighborhoods } from '../../../../Core/Workspace/ConnectionScan/addressNeighborhoods';
 import { TradeImportAction } from '../Trades/TradeImportAction';
@@ -265,7 +266,8 @@ export function GraphWorkbench({
                   <Plus size={16} />
                   {t('Add your first wallet')}
                 </button>
-                {!connected && (
+                {/* Hosted: the connection notice says why; there is no backend to be offline. */}
+                {!connected && !HOSTED_MODE && (
                   <p className="small">
                     {t('Backend offline. You can still work with saved data.')}
                   </p>
