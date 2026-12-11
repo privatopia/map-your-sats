@@ -232,7 +232,7 @@ for (const theme of ['light', 'dark'] as const) {
     // the page: its last column is in view at this width, without a horizontal scroll.
     const ledger = trades.locator('.trade-table-scroll').first();
     await trades
-      .getByRole('heading', { name: 'Trades' })
+      .getByRole('heading', { name: 'Trades', exact: true })
       .evaluate((heading) => heading.scrollIntoView({ block: 'start' }));
     await expect(trades.getByRole('columnheader', { name: 'Reference' })).toBeInViewport();
     await shot(page, `${theme}-36-trades-ledger`);
