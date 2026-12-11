@@ -16,6 +16,7 @@ import {
   liquidSwapSuggestions,
   unlinkRemovedLiquidTrades,
 } from './liquidSwapTrades';
+import { ledgerCharts, ledgerKpis } from './ledgerQuery';
 import { computePooledFifo, eurValueQuestions } from './pooledFifo';
 import { suggestTradeMatches } from './tradeMatching';
 import { withTradeRecords } from './tradeRecords';
@@ -257,6 +258,40 @@ describe('Liquid swap sales', () => {
       }),
     );
     expect(() => confirmLiquidSwapPurchase(workspace, REVERSE)).toThrow();
+  });
+
+  it('counts swap trades at the market value FIFO uses in the totals and price chart', () => {
+    const workspace = confirmLiquidSwapPurchase(
+      confirmLiquidSwapSale(swapWorkspace(), SWAP, SALE),
+      REVERSE,
+      PURCHASE,
+    );
+    // The two swaps without the imported purchase
+    const rows = ledgerOf(workspace).rows.filter((row) => row.id !== BUY);
+    const kpis = ledgerKpis(rows);
+    // 60,000 sats sold and 59,000 bought at 90,000 EUR per BTC, as German FIFO values them
+    expect(kpis).toMatchObject({
+      spent: 53.1,
+      received: 54,
+      averageBuyPrice: 90_000,
+      averageSellPrice: 90_000,
+      marketValuedRows: 2,
+    });
+    expect(ledgerCharts(rows).trades.map(({ id, value }) => [id, value])).toEqual([
+      [SALE, 90_000],
+      [PURCHASE, 90_000],
+    ]);
+    // An entered EUR amount wins over the market value.
+    const answered = withTradeRecords(workspace, {
+      ...workspace.trades!,
+      entries: workspace.trades!.entries.map((trade) =>
+        trade.id === SALE ? { ...trade, fiatAmount: 50, fiatCurrency: 'EUR' as const } : trade,
+      ),
+    });
+    expect(ledgerKpis(ledgerOf(answered).rows.filter((row) => row.id !== BUY))).toMatchObject({
+      received: 50,
+      marketValuedRows: 1,
+    });
   });
 
   it('records each swap only in its own direction', () => {

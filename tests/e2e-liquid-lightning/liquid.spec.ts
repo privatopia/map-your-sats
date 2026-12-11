@@ -48,8 +48,23 @@ test('a Liquid wallet from a CT descriptor scans and shows its balances per asse
   await expect(table.getByRole('row', { name: /L-BTC/ })).toContainText('0.00005000');
   // The output no key opens is counted, never shown as zero.
   await expect(section).toContainText('1 output could not be unblinded');
+  // With only a Liquid wallet, Wallet offers a Bitcoin wallet without the first-run review copy.
+  await expect(page.getByRole('heading', { name: 'Wallet review' })).toHaveCount(0);
+  await expect(page.locator('.wallet-empty.is-compact')).toContainText('Add a Bitcoin');
   await section.scrollIntoViewIfNeeded();
   await qa.shot('liquid-balances');
+
+  // Holdings lists the Liquid balances and does not claim there is no wallet.
+  await workbench(page, 'trades');
+  const holdings = page.locator('aside.workspace-holdings');
+  if ((await holdings.locator('.holdings-content').getAttribute('hidden')) !== null)
+    await holdings.locator('button.holdings-toggle').click();
+  const liquidHoldings = holdings.locator('section.holdings-liquid');
+  await expect(liquidHoldings).toContainText('LWK test wallet');
+  await expect(liquidHoldings.getByRole('row', { name: /EURx/ })).toContainText('125.00');
+  await expect(holdings).not.toContainText('Add a watch-only wallet');
+  await liquidHoldings.scrollIntoViewIfNeeded();
+  await qa.shot('holdings-liquid');
 
   await workbench(page, 'graph');
   const flow = await fitFlow(page);
@@ -108,11 +123,11 @@ test('Liquid lanes in Flow, a peg-in link in Provenance and swaps in Buys & sell
   const backend = await mockBackend(page);
   await openFixtureWorkspace(page, pegSwapWorkspace(), PASSWORD);
 
-  // A Liquid lane shows beside Bitcoin transactions only once a movement is linked to one.
+  // The Liquid wallet has its lane beside the Bitcoin transactions before any link, too.
   await workbench(page, 'graph');
   let flow = await fitFlow(page);
   const lane = flow.locator('[data-testid="timeline-box-label"]', { hasText: 'Liquid savings' });
-  await expect(lane).toHaveCount(0);
+  await expect(lane).toHaveCount(1);
   await qa.shot('flow-before-link');
 
   await workbench(page, 'provenance');
@@ -157,6 +172,16 @@ test('Liquid lanes in Flow, a peg-in link in Provenance and swaps in Buys & sell
   await expect(purchase).toHaveCount(0);
   const ledger = page.locator('#trades-workspace');
   await expect(ledger.getByRole('table').first()).toBeVisible();
+  // The swaps count at their market value in the totals and the price chart, as in the profit
+  // or loss, and the page says so.
+  for (const label of ['Gross spent', 'Average buy price', 'Average sell price']) {
+    const kpi = page.locator('.trade-kpi').filter({ hasText: label });
+    await expect(kpi.locator('dd strong')).toContainText('€');
+  }
+  await expect(page.getByTestId('trades-market-valued')).toContainText(
+    '2 Liquid swaps without a recorded EUR amount',
+  );
+  await expect(page.getByText('Appears once trades have a fiat and a BTC amount.')).toHaveCount(0);
   await qa.shot('trades-swaps-recorded');
   expect(backend.unexpected, backend.unexpected.join('\n')).toEqual([]);
 });

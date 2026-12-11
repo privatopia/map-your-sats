@@ -165,4 +165,12 @@ export const liquidTranslations: Record<string, string> = {
   'Liquid swap, paid {amount}': 'Liquid-Swap, bezahlt {amount}',
   'A Liquid swap records no EUR value, so these bookings have none yet.':
     'Ein Liquid-Swap enthält keinen Euro-Wert, deshalb haben diese Buchungen noch keinen.',
+  'Add a Bitcoin watch-only wallet to review its coins and their direct transaction relationships.':
+    'Füge eine Bitcoin-Wallet zum Beobachten hinzu, um ihre Coins und deren direkte Transaktionsbeziehungen zu prüfen.',
+  'Add a Bitcoin watch-only wallet in Wallet and refresh it to see its BTC balance here.':
+    'Füge unter Wallet eine Bitcoin-Wallet zum Beobachten hinzu und aktualisiere sie, um hier ihr BTC-Guthaben zu sehen.',
+  'One Liquid swap without a recorded EUR amount counts at the market price of its time in these totals, as in the profit or loss.':
+    'Ein Liquid-Swap ohne erfassten EUR-Betrag zählt in diesen Summen zum Marktpreis seines Zeitpunkts, wie im Gewinn oder Verlust.',
+  '{count} Liquid swaps without a recorded EUR amount count at the market price of their time in these totals, as in the profit or loss.':
+    '{count} Liquid-Swaps ohne erfassten EUR-Betrag zählen in diesen Summen zum Marktpreis ihres Zeitpunkts, wie im Gewinn oder Verlust.',
 };

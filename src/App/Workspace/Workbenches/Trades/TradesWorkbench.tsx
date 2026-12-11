@@ -1029,6 +1029,16 @@ export function TradesWorkbenchView({
           </dd>
         </div>
       </dl>
+      {kpis.marketValuedRows > 0 && (
+        <p className="trades-notice small" data-testid="trades-market-valued">
+          {t(
+            kpis.marketValuedRows === 1
+              ? 'One Liquid swap without a recorded EUR amount counts at the market price of its time in these totals, as in the profit or loss.'
+              : '{count} Liquid swaps without a recorded EUR amount count at the market price of their time in these totals, as in the profit or loss.',
+            { count: kpis.marketValuedRows.toLocaleString(locale) },
+          )}
+        </p>
+      )}
       {kpis.otherCurrencyRows > 0 && (
         <p className="trades-notice small">
           {kpis.otherCurrencyRows.toLocaleString(locale)}
