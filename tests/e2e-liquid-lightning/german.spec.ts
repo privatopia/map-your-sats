@@ -101,7 +101,40 @@ test('German Lightning import dialog', async ({ page, qa }) => {
       await expect(page.getByRole('dialog')).toHaveCount(0);
     },
   );
-  // The black boxes themselves, in German
+  // The black boxes themselves, with their movements and balance form open
+  const card = page.locator('li.black-box').filter({ hasText: 'Phoenix' });
+  const toggles = card.locator('.black-box-toggles > button.text-button');
+  await compare(
+    page,
+    qa,
+    'black-boxes',
+    async () => {
+      await toggles.nth(0).click();
+      await expect(card.locator('form.black-box-form')).toBeVisible();
+      return page.locator('section.black-boxes');
+    },
+    async () => {
+      await toggles.nth(0).click();
+      await expect(card.locator('form.black-box-form')).toHaveCount(0);
+    },
+  );
+  await compare(
+    page,
+    qa,
+    'black-box-balances',
+    async () => {
+      await toggles.nth(1).click();
+      await expect(card.locator('form.black-box-form')).toBeVisible();
+      return page.locator('section.black-boxes');
+    },
+    async () => {
+      await toggles.nth(1).click();
+      await expect(card.locator('form.black-box-form')).toHaveCount(0);
+    },
+  );
   await setLanguage(page, 'de');
+  const section = page.locator('section.black-boxes');
+  await expect(section.locator('h2')).toHaveText('Blackboxen');
+  await expect(card).toContainText('Ein- und Auszahlungen');
   await qa.shot('black-boxes-de');
 });

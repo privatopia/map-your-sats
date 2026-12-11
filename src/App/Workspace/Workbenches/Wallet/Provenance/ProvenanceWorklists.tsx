@@ -46,6 +46,7 @@ import {
 import { LinkToOutflow } from './ProvenanceLinkPicker';
 import { OwnWalletHint } from './OwnWalletHint';
 import { BlackBoxList } from './BlackBoxes';
+import { useTranslation } from '../../../../i18n';
 
 export type { ProvenanceEditing } from './provenanceView';
 
@@ -785,17 +786,19 @@ export function BridgedList({
   const ownAccounts = (workspace.counterparties?.definitions ?? []).filter(
     (party) => party.rampKind === 'own-account',
   );
+  const t = useTranslation();
   return (
-    <section aria-label="Accounts and swaps">
+    <section aria-label={t('Accounts and swaps')}>
       <BlackBoxList editing={editing} />
       <div className="provenance-section-heading">
-        <h2 id={headingId}>Coins that came back</h2>
+        <h2 id={headingId}>{t('Coins that came back')}</h2>
         {toolbar}
       </div>
       {!rows.length ? (
         <p className="provenance-empty">
-          No coins came back from an own account or a linked swap yet. Mark an exchange account or
-          Lightning wallet as Own account, or use Link to outflow on an incoming payment.
+          {t(
+            'No coins came back from an own account or a linked swap yet. Mark an exchange account or Lightning wallet as Own account, or use Link to outflow on an incoming payment.',
+          )}
         </p>
       ) : (
         <>

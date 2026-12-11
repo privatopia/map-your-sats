@@ -169,7 +169,7 @@ export function ProvenanceWorkbenchView({
       aria-pressed={newestFirst}
       onClick={() => setNewestFirst((current) => !current)}
     >
-      {newestFirst ? 'Newest first' : 'Oldest first'}
+      {t(newestFirst ? 'Newest first' : 'Oldest first')}
     </button>
   );
   const exportLabels = () => {

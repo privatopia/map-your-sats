@@ -56,38 +56,39 @@ const ISSUE_TEXT: Record<Exclude<BlackBoxIssue, 'inconsistent-balance'>, string>
   'unloaded-link': 'A linked payment is not loaded, so the balance is incomplete.',
 };
 
-function movementName(movement: AccountMovement): string {
+function movementName(movement: AccountMovement, t: Translate): string {
   if (movement.provider && (movement.kind === 'deposit' || movement.kind === 'withdrawal')) {
     const into = movement.kind === 'deposit';
-    if (movement.provider === 'peg') return into ? 'Peg-in' : 'Peg-out';
+    if (movement.provider === 'peg') return t(into ? 'Peg-in' : 'Peg-out');
     const provider =
       movement.provider === 'other' ? '' : `, ${BRIDGE_PROVIDER_NAMES[movement.provider]}`;
-    return `${into ? 'Swap in' : 'Swap out'}${provider}`;
+    return `${t(into ? 'Swap in' : 'Swap out')}${provider}`;
   }
   switch (movement.kind) {
     case 'deposit':
-      return 'Deposit';
+      return t('Deposit');
     case 'withdrawal':
-      return 'Withdrawal';
+      return t('Withdrawal');
     case 'affiliate-credit':
-      return 'BTC affiliate credit';
+      return t('BTC affiliate credit');
     case 'rebate-credit':
-      return 'BTC rebate';
+      return t('BTC rebate');
     case 'buy':
-      return 'Buy';
+      return t('Buy');
     case 'sell':
-      return 'Sell';
+      return t('Sell');
     case 'fee':
-      return 'Fee';
+      return t('Fee');
     case 'spent-inside':
-      return 'Spent inside';
+      return t('Spent inside');
     case 'received-inside':
-      return 'Received inside';
+      return t('Received inside');
   }
 }
 
-const dayOf = (time: number | undefined) =>
-  time === undefined ? 'Unconfirmed' : new Date(time).toISOString().slice(0, 10);
+type Translate = ReturnType<typeof useTranslation>;
+const dayOf = (time: number | undefined, t: Translate) =>
+  time === undefined ? t('Unconfirmed') : new Date(time).toISOString().slice(0, 10);
 
 /** A balance typed as BTC; zero is a valid balance. */
 function parseBalance(text: string): number {
@@ -140,6 +141,7 @@ export function assignableTransactions(
 /** Every own account with what went in and out on chain, its balance and recorded balances. */
 export function BlackBoxList({ editing }: { editing: ProvenanceEditing }) {
   const { workspace, result } = editing;
+  const t = useTranslation();
   const headingId = useId();
   const popoverId = useId();
   const [anchor, setAnchor] = useState<HTMLButtonElement>();
@@ -153,21 +155,21 @@ export function BlackBoxList({ editing }: { editing: ProvenanceEditing }) {
   return (
     <section className="black-boxes" aria-labelledby={headingId}>
       <div className="provenance-section-heading">
-        <h2 id={headingId}>Black boxes</h2>
+        <h2 id={headingId}>{t('Black boxes')}</h2>
         <button
           disabled={!editing.active || editing.busy}
           aria-haspopup="dialog"
           aria-expanded={!!anchor}
           onClick={(event) => setAnchor(event.currentTarget)}
         >
-          <Plus size={13} aria-hidden="true" /> Add account
+          <Plus size={13} aria-hidden="true" /> {t('Add account')}
         </button>
       </div>
       {anchor && (
         <AnchoredPopover
           id={popoverId}
           anchor={anchor}
-          title="Add account"
+          title={t('Add account')}
           width={340}
           className="compact-controls"
           onClose={() => setAnchor(undefined)}
@@ -184,7 +186,7 @@ export function BlackBoxList({ editing }: { editing: ProvenanceEditing }) {
                   PROVENANCE_CLASS_COLORS,
                 ),
               );
-              editing.onNotice(`${template.name} added.`);
+              editing.onNotice(t('{name} added.', { name: template.name }));
             }}
           />
         </AnchoredPopover>
@@ -202,8 +204,9 @@ export function BlackBoxList({ editing }: { editing: ProvenanceEditing }) {
         </ul>
       ) : (
         <p className="provenance-empty">
-          Add your exchange accounts and Lightning, Liquid or ecash wallets to follow what you sent
-          into them and what came back.
+          {t(
+            'Add your exchange accounts and Lightning, Liquid or ecash wallets to follow what you sent into them and what came back.',
+          )}
         </p>
       )}
     </section>
@@ -217,6 +220,7 @@ function AddBlackBox({
   taken: ReadonlySet<string>;
   onAdd: (template: RampTemplate) => void;
 }) {
+  const t = useTranslation();
   const [name, setName] = useState('');
   const [kind, setKind] = useState<BlackBoxKind>('custodial');
   const templates = OWN_ACCOUNT_TEMPLATES.filter(
@@ -225,13 +229,13 @@ function AddBlackBox({
   return (
     <div className="black-box-add">
       {templates.length > 0 && (
-        <ul className="black-box-templates" aria-label="Templates">
+        <ul className="black-box-templates" aria-label={t('Templates')}>
           {templates.map((template) => (
             <li key={template.name}>
               <button onClick={() => onAdd(template)}>
                 <BlackBoxKindIcon kind={template.boxKind!} />
                 <span>{template.name}</span>
-                <small className="muted">{template.summary}</small>
+                <small className="muted">{t(template.summary)}</small>
               </button>
             </li>
           ))}
@@ -251,18 +255,18 @@ function AddBlackBox({
         }}
       >
         <label>
-          <span>Other account</span>
+          <span>{t('Other account')}</span>
           <input
-            aria-label="Account name"
-            placeholder="Name"
+            aria-label={t('Account name')}
+            placeholder={t('Name')}
             maxLength={100}
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
         </label>
-        <KindSelect label="Kind of the new account" value={kind} onChange={setKind} />
+        <KindSelect label={t('Kind of the new account')} value={kind} onChange={setKind} />
         <button type="submit" className="primary" disabled={!name.trim()}>
-          Add
+          {t('Add')}
         </button>
       </form>
     </div>
@@ -280,6 +284,7 @@ function KindSelect({
   disabled?: boolean;
   onChange: (kind: BlackBoxKind) => void;
 }) {
+  const t = useTranslation();
   return (
     <select
       aria-label={label}
@@ -289,7 +294,7 @@ function KindSelect({
     >
       {BLACK_BOX_KINDS.map((kind) => (
         <option key={kind} value={kind}>
-          {BLACK_BOX_KIND_NAMES[kind]}
+          {t(BLACK_BOX_KIND_NAMES[kind])}
         </option>
       ))}
     </select>
@@ -337,6 +342,7 @@ function chartSeries<T extends { time: number; balanceSats: number }>(
 
 /** The balance over time as a step line, with the zero line when the balance crosses it. */
 function BalanceChart({ box }: { box: BlackBox }) {
+  const t = useTranslation();
   const points = useMemo(() => chartSeries(box.series), [box.series]);
   if (points.length < 2) return null;
   const t0 = points[0].time;
@@ -360,7 +366,7 @@ function BalanceChart({ box }: { box: BlackBox }) {
       className="black-box-chart"
       viewBox={`0 0 ${CHART.width} ${CHART.height}`}
       role="img"
-      aria-label={`Balance from ${dayOf(t0)} to ${dayOf(t1)}`}
+      aria-label={t('Balance from {from} to {to}', { from: dayOf(t0, t), to: dayOf(t1, t) })}
     >
       <line
         className="black-box-chart-zero"
@@ -385,9 +391,10 @@ function BalanceChart({ box }: { box: BlackBox }) {
 }
 
 function Figure({ label, value, signed }: { label: string; value: number; signed?: boolean }) {
+  const t = useTranslation();
   return (
     <div className="black-box-figure">
-      <dt>{label}</dt>
+      <dt>{t(label)}</dt>
       <Amount value={value} as="dd" signed={signed} />
     </div>
   );
@@ -425,20 +432,23 @@ function BlackBoxCard({
     >
       <div className="black-box-header">
         <span className="black-box-icon">
-          <BlackBoxKindIcon kind={box.kind} size={16} label={BLACK_BOX_KIND_NAMES[box.kind]} />
+          <BlackBoxKindIcon kind={box.kind} size={16} label={t(BLACK_BOX_KIND_NAMES[box.kind])} />
         </span>
         <h3>
           <Private>{box.name}</Private>
         </h3>
         <ProvenanceStatusBadge status={box.status} />
         {box.incomplete && (
-          <span className="provenance-badge warning" title="Some movements are missing or unknown">
-            Incomplete
+          <span
+            className="provenance-badge warning"
+            title={t('Some movements are missing or unknown')}
+          >
+            {t('Incomplete')}
           </span>
         )}
         <span className="black-box-header-actions">
           <KindSelect
-            label={`Kind of ${reveal(box.name)}`}
+            label={t('Kind of {name}', { name: reveal(box.name) })}
             value={box.kind}
             disabled={disabled}
             onChange={(kind) => {
@@ -447,8 +457,8 @@ function BlackBoxCard({
           />
           <button
             className="icon-button"
-            aria-label={`Open ${reveal(box.name)} in Flow`}
-            title="Open in Flow"
+            aria-label={t('Open {name} in Flow', { name: reveal(box.name) })}
+            title={t('Open in Flow')}
             disabled={!editing.active || !txids.length}
             onClick={() =>
               editing.onOpenRecord(
@@ -471,7 +481,7 @@ function BlackBoxCard({
             <Figure label="Received inside" value={box.receivedInsideSats} />
           )}
           <div className="black-box-figure is-balance">
-            <dt>Balance</dt>
+            <dt>{t('Balance')}</dt>
             <Amount value={box.balanceSats} as="dd" />
           </div>
         </dl>
@@ -479,7 +489,7 @@ function BlackBoxCard({
       </div>
       {issues.map((issue) => (
         <p key={issue} className="black-box-issue small">
-          {ISSUE_TEXT[issue]}
+          {t(ISSUE_TEXT[issue])}
         </p>
       ))}
       <LightningNotices box={box} editing={editing} suggestions={lightning} />
@@ -490,7 +500,7 @@ function BlackBoxCard({
           aria-controls={listId}
           onClick={() => setOpen(open === 'movements' ? undefined : 'movements')}
         >
-          Deposits and withdrawals ({onChain.length.toLocaleString()})
+          {t('Deposits and withdrawals ({count})', { count: onChain.length.toLocaleString() })}
         </button>
         <button
           className="text-button"
@@ -498,7 +508,7 @@ function BlackBoxCard({
           aria-controls={listId}
           onClick={() => setOpen(open === 'balances' ? undefined : 'balances')}
         >
-          Recorded balances ({box.checks.length.toLocaleString()})
+          {t('Recorded balances ({count})', { count: box.checks.length.toLocaleString() })}
         </button>
         {lightningFiles && (
           <>
@@ -524,6 +534,7 @@ function BlackBoxCard({
 }
 
 function Movements({ box, editing }: { box: BlackBox; editing: ProvenanceEditing }) {
+  const t = useTranslation();
   const reveal = usePrivate();
   const disabled = !editing.active || editing.busy;
   // What a Lightning history places inside is listed with that history.
@@ -538,18 +549,18 @@ function Movements({ box, editing }: { box: BlackBox; editing: ProvenanceEditing
               !entry.bridgeId &&
               entry.txid &&
               (entry.kind === 'deposit' || entry.kind === 'withdrawal');
-            const label = `${movementName(entry)} ${dayOf(entry.time)}`;
+            const label = `${movementName(entry, t)} ${dayOf(entry.time, t)}`;
             return (
               <li key={`${entry.id}:${entry.kind}`}>
-                <span className="provenance-date">{dayOf(entry.time)}</span>
-                <span className="black-box-movement-kind">{movementName(entry)}</span>
+                <span className="provenance-date">{dayOf(entry.time, t)}</span>
+                <span className="black-box-movement-kind">{movementName(entry, t)}</span>
                 <Amount value={entry.sats} signed />
                 <span className="provenance-actions">
                   {entry.txid && (
                     <button
                       className="icon-button"
-                      aria-label={`Inspect ${label}`}
-                      title="Inspect"
+                      aria-label={t('Inspect {label}', { label })}
+                      title={t('Inspect')}
                       disabled={!editing.active}
                       onClick={() => editing.onOpenRecord([`tx:${entry.txid}`], 'inspect')}
                     >
@@ -559,8 +570,11 @@ function Movements({ box, editing }: { box: BlackBox; editing: ProvenanceEditing
                   {assigned && (
                     <button
                       className="icon-button"
-                      aria-label={`Remove ${label} from ${reveal(box.name)}`}
-                      title={`Remove from ${reveal(box.name)}`}
+                      aria-label={t('Remove {label} from {name}', {
+                        label,
+                        name: reveal(box.name),
+                      })}
+                      title={t('Remove from {name}', { name: reveal(box.name) })}
                       disabled={disabled}
                       onClick={() => {
                         editing.onChange((current) =>
@@ -571,7 +585,7 @@ function Movements({ box, editing }: { box: BlackBox; editing: ProvenanceEditing
                             entry.kind === 'deposit' ? 'sent' : 'received',
                           ),
                         );
-                        editing.onNotice(`Removed from ${box.name}.`);
+                        editing.onNotice(t('Removed from {name}.', { name: box.name }));
                       }}
                     >
                       <Trash2 size={13} aria-hidden="true" />
@@ -583,7 +597,7 @@ function Movements({ box, editing }: { box: BlackBox; editing: ProvenanceEditing
           })}
         </ol>
       ) : (
-        <p className="small muted">Nothing went in or out on chain yet.</p>
+        <p className="small muted">{t('Nothing went in or out on chain yet.')}</p>
       )}
       <AssignTransaction box={box} editing={editing} />
     </>
@@ -603,7 +617,7 @@ function AssignTransaction({ box, editing }: { box: BlackBox; editing: Provenanc
   return (
     <form
       className="black-box-form"
-      aria-label={`Add a deposit or withdrawal to ${reveal(box.name)}`}
+      aria-label={t('Add a deposit or withdrawal to {name}', { name: reveal(box.name) })}
       onSubmit={(event) => {
         event.preventDefault();
         if (!txid) return;
@@ -611,15 +625,15 @@ function AssignTransaction({ box, editing }: { box: BlackBox; editing: Provenanc
           assignOwnAccountTransaction(current, box.counterpartyId, txid, direction),
         );
         editing.onNotice(
-          direction === 'sent'
-            ? `Deposit into ${box.name} added.`
-            : `Withdrawal from ${box.name} added.`,
+          t(direction === 'sent' ? 'Deposit into {name} added.' : 'Withdrawal from {name} added.', {
+            name: box.name,
+          }),
         );
         setTxid('');
       }}
     >
       <select
-        aria-label="Direction"
+        aria-label={t('Direction')}
         value={direction}
         disabled={disabled}
         onChange={(event) => {
@@ -627,23 +641,25 @@ function AssignTransaction({ box, editing }: { box: BlackBox; editing: Provenanc
           setTxid('');
         }}
       >
-        <option value="sent">Deposit</option>
-        <option value="received">Withdrawal</option>
+        <option value="sent">{t('Deposit')}</option>
+        <option value="received">{t('Withdrawal')}</option>
       </select>
       <select
-        aria-label={
-          direction === 'sent' ? 'Payment from your wallets' : 'Receipt into your wallets'
-        }
+        aria-label={t(
+          direction === 'sent' ? 'Payment from your wallets' : 'Receipt into your wallets',
+        )}
         value={txid}
         disabled={disabled || !candidates.length}
         onChange={(event) => setTxid(event.target.value)}
       >
         <option value="">
-          {candidates.length
-            ? direction === 'sent'
-              ? 'Choose a payment'
-              : 'Choose a receipt'
-            : 'No transaction to add'}
+          {t(
+            candidates.length
+              ? direction === 'sent'
+                ? 'Choose a payment'
+                : 'Choose a receipt'
+              : 'No transaction to add',
+          )}
         </option>
         {candidates.map((candidate) => (
           <option key={candidate.txid} value={candidate.txid}>
@@ -652,7 +668,7 @@ function AssignTransaction({ box, editing }: { box: BlackBox; editing: Provenanc
         ))}
       </select>
       <button type="submit" disabled={disabled || !txid}>
-        Add
+        {t('Add')}
       </button>
     </form>
   );
@@ -685,14 +701,14 @@ function Balances({ box, editing }: { box: BlackBox; editing: ProvenanceEditing 
                   t('Matches the Lightning history')
                 ) : result.spentInsideSats > 0 ? (
                   <>
-                    Spent inside <Amount value={result.spentInsideSats} />
+                    {t('Spent inside')} <Amount value={result.spentInsideSats} />
                   </>
                 ) : result.receivedInsideSats > 0 ? (
                   <>
-                    Received inside <Amount value={result.receivedInsideSats} />
+                    {t('Received inside')} <Amount value={result.receivedInsideSats} />
                   </>
                 ) : (
-                  'Matches the chain'
+                  t('Matches the chain')
                 )}
               </span>
               {result.check.note && (
@@ -702,20 +718,20 @@ function Balances({ box, editing }: { box: BlackBox; editing: ProvenanceEditing 
               )}
               {result.overdrawnAfter && (
                 <span className="black-box-issue small">
-                  More left afterwards than this balance and later deposits explain.
+                  {t('More left afterwards than this balance and later deposits explain.')}
                 </span>
               )}
               <span className="provenance-actions">
                 <button
                   className="icon-button"
-                  aria-label={`Remove the balance of ${result.check.date}`}
-                  title="Remove"
+                  aria-label={t('Remove the balance of {date}', { date: result.check.date })}
+                  title={t('Remove')}
                   disabled={disabled}
                   onClick={() => {
                     editing.onChange((current) =>
                       removeBalanceCheck(current, box.counterpartyId, result.check.date),
                     );
-                    editing.onNotice('Balance removed.');
+                    editing.onNotice(t('Balance removed.'));
                   }}
                 >
                   <Trash2 size={13} aria-hidden="true" />
@@ -727,7 +743,7 @@ function Balances({ box, editing }: { box: BlackBox; editing: ProvenanceEditing 
       )}
       <form
         className="black-box-form"
-        aria-label={`Record a balance of ${reveal(box.name)}`}
+        aria-label={t('Record a balance of {name}', { name: reveal(box.name) })}
         onSubmit={(event) => {
           event.preventDefault();
           let update;
@@ -737,26 +753,26 @@ function Balances({ box, editing }: { box: BlackBox; editing: ProvenanceEditing 
               recordBalanceCheck(current, box.counterpartyId, { date, sats, note });
             update(editing.workspace);
           } catch (cause) {
-            setError(cause instanceof Error ? cause.message : 'Could not record the balance.');
+            setError(t(cause instanceof Error ? cause.message : 'Could not record the balance.'));
             return;
           }
           setError(undefined);
           editing.onChange(update);
-          editing.onNotice('Balance recorded.');
+          editing.onNotice(t('Balance recorded.'));
           setAmount('');
           setNote('');
         }}
       >
         <input
           type="date"
-          aria-label="Date"
+          aria-label={t('Date')}
           value={date}
           disabled={disabled}
           onChange={(event) => setDate(event.target.value)}
         />
         <input
-          aria-label="Balance in BTC"
-          placeholder="Balance (BTC)"
+          aria-label={t('Balance in BTC')}
+          placeholder={t('Balance (BTC)')}
           inputMode="decimal"
           value={amount}
           disabled={disabled}
@@ -765,15 +781,15 @@ function Balances({ box, editing }: { box: BlackBox; editing: ProvenanceEditing 
           onChange={(event) => setAmount(event.target.value)}
         />
         <input
-          aria-label="Note"
-          placeholder="Note"
+          aria-label={t('Note')}
+          placeholder={t('Note')}
           maxLength={200}
           value={note}
           disabled={disabled}
           onChange={(event) => setNote(event.target.value)}
         />
         <button type="submit" disabled={disabled || !amount.trim() || !date}>
-          Record balance
+          {t('Record balance')}
         </button>
         {error && (
           <p id={errorId} className="black-box-issue small" role="alert">
