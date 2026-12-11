@@ -74,6 +74,7 @@ import { verifiedWalletAddresses } from '../../../../../Core/Workspace/Wallets/w
 import { indexAddressHistoryTransactions } from '../Address/addressHistory';
 import { addressBalanceSats } from '../../../../../Core/ChainData/observations';
 import { useTranslation } from '../../../../i18n';
+import { HOSTED_MODE } from '../../../../../buildMode';
 
 function boardScanSources(workspace: Workspace, refs: readonly string[]) {
   const addresses = new Set<string>();
@@ -1036,7 +1037,15 @@ export function ConnectionScanPanel(props: Props) {
             </details>
           </>
         )}
-        {!canLoadChainData && <p className="small muted">{t('Offline: loaded evidence only.')}</p>}
+        {!canLoadChainData && (
+          <p className="small muted">
+            {t(
+              HOSTED_MODE
+                ? 'On the hosted site connection scans use loaded evidence only.'
+                : 'Offline: loaded evidence only.',
+            )}
+          </p>
+        )}
         {error && (
           <p className="connection-scan-error" role="alert">
             {error}

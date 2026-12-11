@@ -7,6 +7,7 @@ import {
 import { useUtxoStatus } from './useUtxoStatus';
 import './utxo-status.css';
 import { useTranslation } from '../../../../i18n';
+import { HOSTED_MODE } from '../../../../../buildMode';
 import {
   TransactionBlockTime,
   TransactionFeeLabel,
@@ -521,6 +522,10 @@ export function NodeInspector({
       : !!tx?.vout.some((output) => loadedSpends.has(outpointReference(tx.txid, output.n)));
   const spendingReason =
     (hasSavedSpending && !busy ? undefined : unavailable) ||
+    // Spender lookups walk foreign addresses: the hosted site does not ask a public server.
+    (HOSTED_MODE && !hasSavedSpending
+      ? t('Finding spending transactions needs your own Map Your Sats installation.')
+      : undefined) ||
     (unspendable ? t('OP_RETURN outputs are unspendable.') : undefined) ||
     (selected.kind === 'address'
       ? t('Select a transaction or output to find spending transactions.')

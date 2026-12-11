@@ -72,17 +72,25 @@ export function createPublicChainConsent(
 }
 
 /**
+ * Id of the hosted demo workspace. The demo is a normal workspace (its `demo` flag is false), so
+ * the gate below recognises it by this id as well and never lets it ask a public server.
+ */
+export const HOSTED_DEMO_WORKSPACE_ID = '7e570000-0000-4000-8000-000000000001';
+
+/**
  * The single gate for public chain requests: the consent that allows them right now, or
  * undefined. Undefined unless this build reaches chain data through public servers, the
- * workspace is not the demo, and it holds a consent for a known provider and the current text.
- * A stale consent stays stored but asks again; a self-hosted build ignores it.
+ * workspace is not a demo (by flag or by the hosted demo's id), and it holds a consent for a
+ * known provider and the current text. A stale consent stays stored but asks again; a
+ * self-hosted build ignores it.
  */
 export function currentPublicChainConsent(
-  workspace: { demo: boolean; publicChainAccess?: PublicChainConsent },
+  workspace: { id?: string; demo: boolean; publicChainAccess?: PublicChainConsent },
   mode: BuildMode,
 ): (PublicChainConsent & { provider: PublicChainProviderId }) | undefined {
   const consent = workspace.publicChainAccess;
   if (mode.chainAccess !== 'public-esplora' || workspace.demo || !consent) return undefined;
+  if (workspace.id === HOSTED_DEMO_WORKSPACE_ID) return undefined;
   if (!isPublicChainProviderId(consent.provider)) return undefined;
   if (consent.textVersion !== PUBLIC_CHAIN_CONSENT_TEXT_VERSION) return undefined;
   return consent as PublicChainConsent & { provider: PublicChainProviderId };

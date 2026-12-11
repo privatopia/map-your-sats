@@ -56,7 +56,7 @@ export function ChainConsentDialog({
           onClick={() => {
             const current = getSession(prompt.workspaceId);
             if (current && offersPublicChainConsent(current.data, mode)) {
-              connectPublicChain(current, provider);
+              connectPublicChain(current, provider, mode);
               chainConsentPrompts.settle(true);
             } else chainConsentPrompts.settle(false);
           }}

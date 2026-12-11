@@ -1,8 +1,9 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 import type { LiquidNetwork } from '../../Liquid/network';
 import { isLiquidNetwork } from '../../Liquid/network';
-import type { HistoryEntry, RpcFailureKind } from '../api';
-import { LiquidRpcError } from '../liquidApi';
+import type { HistoryEntry, RpcFailureKind } from '../chainFailure';
+import { LiquidRpcError } from '../liquidRpcError';
+import type { EsploraClient } from './client';
 import type { PublicChainProviderId } from './consent';
 import {
   ESPLORA_CONFIRMED_PAGE_SIZE,
@@ -17,7 +18,6 @@ import {
   esploraScriptHashStatsSchema,
   esploraTransactionHexSchema,
   esploraTxStatusSchema,
-  esploraUrl,
   HOSTED_MAX_HISTORY_PER_SCRIPT,
   PUBLIC_CHAIN_GENESIS,
   type EsploraBitcoinTransaction,
@@ -44,71 +44,22 @@ import {
 
 /**
  * One GET to the provider and network a reader is bound to, returning the response body as
- * text. The Esplora client (throttle, retries, size caps) supplies this; `esploraTextGet` is a
- * plain fetch-based version for callers without one.
+ * text. `esploraClientTextGet` supplies it from the Esplora client, the one fetch transport
+ * (throttle, retries, size caps, timeouts); its failures are `PublicChainError`s.
  */
 export type EsploraTextGet = (route: EsploraRoute, signal?: AbortSignal) => Promise<string>;
 
-/** The subset of `fetch` the plain getter uses; tests pass a fake. */
-export type EsploraFetch = (
-  url: string,
-  init: RequestInit,
-) => Promise<Pick<Response, 'ok' | 'status' | 'text'>>;
+const anyText = z.string();
 
-/** Longest response body accepted, in characters (a raw transaction is capped at 8 MB of hex). */
-export const MAX_ESPLORA_RESPONSE_CHARS = 10_000_000;
+/** The text getter of an Esplora client; the reader validates every body itself. */
+export function esploraClientTextGet(client: EsploraClient): EsploraTextGet {
+  if (!isLiquidNetwork(client.network))
+    throw new Error('The Liquid reader serves Liquid networks only.');
+  return (route, signal) => client.getText(route, anyText, signal);
+}
 
 function failure(message: string, kind: RpcFailureKind, status?: number): LiquidRpcError {
   return new LiquidRpcError(message, undefined, status, kind);
-}
-
-function failureForStatus(status: number): RpcFailureKind {
-  if (status === 429) return 'rate-limited';
-  if (status === 408 || status === 504) return 'timeout';
-  if (status >= 500) return 'backend-unavailable';
-  return 'lookup-failed';
-}
-
-/**
- * A fetch-based `EsploraTextGet` for one provider and network: no cookies, no referrer, no
- * cache, no redirects. Fails with `LiquidRpcError` failure kinds and never repeats upstream
- * text or the URL in a message.
- */
-export function esploraTextGet(
-  provider: PublicChainProviderId,
-  network: LiquidNetwork,
-  fetchFn: EsploraFetch = (url, init) => fetch(url, init),
-): EsploraTextGet {
-  return async (route, signal) => {
-    const url = esploraUrl(provider, network, route);
-    signal?.throwIfAborted();
-    const response = await fetchFn(url, {
-      method: 'GET',
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-      cache: 'no-store',
-      redirect: 'error',
-      signal,
-    }).catch(() => {
-      signal?.throwIfAborted();
-      throw failure('The public server could not be reached.', 'backend-unavailable');
-    });
-    signal?.throwIfAborted();
-    if (!response.ok)
-      throw failure(
-        'The public server refused the request.',
-        failureForStatus(response.status),
-        response.status,
-      );
-    const text = await response.text().catch(() => {
-      signal?.throwIfAborted();
-      throw failure('The public server sent an unreadable reply.', 'invalid-response');
-    });
-    signal?.throwIfAborted();
-    if (text.length > MAX_ESPLORA_RESPONSE_CHARS)
-      throw failure('The public server sent an oversized reply.', 'invalid-response');
-    return text;
-  };
 }
 
 function invalid(): LiquidRpcError {

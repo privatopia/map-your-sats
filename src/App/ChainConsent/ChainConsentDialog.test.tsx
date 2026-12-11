@@ -8,6 +8,7 @@ import {
   PUBLIC_CHAIN_CONSENT_TEXT_VERSION,
   type PublicChainConsent,
 } from '../../Core/ChainData/esplora/consent';
+import { publicChainRoute } from '../../Core/ChainData/publicChainGate';
 import { createWorkspace } from '../../Core/Workspace/createWorkspace';
 import { WorkspaceStore } from '../../Core/Workspace/Session/WorkspaceStore';
 import { setLocale } from '../i18n';
@@ -114,10 +115,13 @@ it('disconnects without an undo step and aborts running public requests', () => 
   const consent = renderConsent(store);
   act(() => consent.current.connect());
   const signal = consent.current.signal()!;
+  // Connect opens the request gate at once, bound to this workspace's disconnect signal.
+  expect(publicChainRoute()).toMatchObject({ workspaceId: id, provider: 'blockstream', signal });
   act(() => store.getUnlocked(id)!.edit((data) => ({ ...data, name: 'Edited while online' })));
   act(() => consent.current.disconnect());
 
   expect(signal.aborted).toBe(true);
+  expect(publicChainRoute()).toBeUndefined();
   expect(consent.current.signal()!.aborted).toBe(false);
   expect(consent.current.connected).toBe(false);
   act(() => store.getUnlocked(id)!.undo());
@@ -169,7 +173,7 @@ it('asks again for a consent given to another text version', () => {
   expect(screen.getByRole('dialog', { name: TEXT.title })).toBeTruthy();
 });
 
-it('gives requests no consent until the hosted build reaches public servers', () => {
+it('gives requests a consent only in a build that reaches public servers', () => {
   const { store } = openStore({
     consent: {
       provider: 'blockstream',
@@ -177,14 +181,15 @@ it('gives requests no consent until the hosted build reaches public servers', ()
       textVersion: PUBLIC_CHAIN_CONSENT_TEXT_VERSION,
     },
   });
-  // `buildModeFor(true)` still reports `none`: the indicator shows the stored consent, but
-  // the request gate stays closed until the routing switches the build to public-esplora.
-  const consent = renderConsent(store);
-  expect(consent.current.connected).toBe(true);
-  expect(consent.current.consent).toBeUndefined();
-  cleanup();
-  const routed = renderConsent(store, { hosted: true, chainAccess: 'public-esplora' });
+  const routed = renderConsent(store);
+  expect(routed.current.connected).toBe(true);
   expect(routed.current.consent).toMatchObject({ provider: 'blockstream' });
+  cleanup();
+  // A hosted build without chain access neither shows nor uses the stored consent.
+  const offline = renderConsent(store, { hosted: true, chainAccess: 'none' });
+  expect(offline.current.offered).toBe(false);
+  expect(offline.current.connected).toBe(false);
+  expect(offline.current.consent).toBeUndefined();
 });
 
 it('shows the German consent text with the KYC and noKYC warning', () => {

@@ -14,6 +14,7 @@ import { LiquidImportSecretError } from '../../../Core/Workspace/Wallets/private
 import type { Workspace } from '../../../Core/Workspace/workspace';
 import type { WorkspaceCore } from '../workspaceCore';
 import { loadLiquidSupport } from './liquidPrimitives';
+import { chainConsentFor } from '../../ChainConsent/chainConsent';
 
 /** Colour of a new Liquid wallet: Liquid's teal, apart from Bitcoin's orange. */
 export const LIQUID_WALLET_COLOR = '#17becf';
@@ -92,6 +93,9 @@ export function useLiquidWallets({
   const network = workspace ? liquidNetworkFor(workspace.network) : undefined;
   const liquidWallets = workspace?.wallets.liquid;
   const demo = !!workspace?.demo;
+  // Hosted: the public server serves Liquid only while this workspace is connected, so the
+  // check runs again on Connect and Disconnect (it sends no request either way).
+  const publicProvider = chainConsentFor(workspace)?.provider;
   const [requested, setRequested] = useState(false);
   const wanted = requested || !!liquidWallets?.length;
   const [support, setSupport] = useState<{
@@ -143,7 +147,7 @@ export function useLiquidWallets({
       },
     );
     return () => controller.abort();
-  }, [wanted, network, bitcoinNetwork, demo]);
+  }, [wanted, network, bitcoinNetwork, demo, publicProvider]);
 
   // One scan at a time per session; a workspace switch or lock cancels the rest, and the
   // states of the previous session are not shown.

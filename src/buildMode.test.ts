@@ -21,16 +21,24 @@ describe('parseHostedFlag', () => {
 });
 
 describe('build mode', () => {
-  it('has no chain access in the hosted build and explains why', () => {
+  it('reaches public servers in the hosted build only for a connected workspace', () => {
     const hosted = buildModeFor(true);
-    expect(hosted.chainAccess).toBe('none');
-    expect(buildChainDataUnavailableReason(hosted)).toMatch(/browser-only/i);
+    expect(hosted.chainAccess).toBe('public-esplora');
+    expect(buildChainDataUnavailableReason(hosted)).toMatch(/not connected/i);
+    expect(buildChainDataUnavailableReason(hosted, true)).toBeUndefined();
+  });
+
+  it('explains a build without any chain access', () => {
+    const offline = { hosted: true, chainAccess: 'none' } as const;
+    expect(buildChainDataUnavailableReason(offline)).toMatch(/browser-only/i);
+    expect(buildChainDataUnavailableReason(offline, true)).toMatch(/browser-only/i);
   });
 
   it('keeps the self-hosted backend in the normal build', () => {
     const normal = buildModeFor(false);
     expect(normal.chainAccess).toBe('self-hosted-backend');
     expect(buildChainDataUnavailableReason(normal)).toBeUndefined();
+    expect(buildChainDataUnavailableReason(normal, false)).toBeUndefined();
   });
 
   it('follows the compile-time flag and defaults to the normal build', async () => {
@@ -39,6 +47,6 @@ describe('build mode', () => {
     vi.stubGlobal('__HOSTED_MODE__', true);
     const hosted = await import('./buildMode');
     expect(hosted.HOSTED_MODE).toBe(true);
-    expect(hosted.BUILD_MODE.chainAccess).toBe('none');
+    expect(hosted.BUILD_MODE.chainAccess).toBe('public-esplora');
   });
 });

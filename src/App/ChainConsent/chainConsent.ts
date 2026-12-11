@@ -13,19 +13,6 @@ export const PUBLIC_CHAIN_PROVIDER_NAMES = Object.freeze({
 } as const satisfies Record<PublicChainProviderId, string>);
 
 /**
- * The build mode the consent UI shows. The hosted build is the one that asks public servers,
- * so its consent dialog, indicator and Disconnect action treat it as `public-esplora` even
- * while `buildModeFor(true)` still says `none`. Requests never use this: they go through
- * `chainConsentFor(…, BUILD_MODE)`, which stays closed until the routing switches the hosted
- * build to `public-esplora`. Once it has, this equals `BUILD_MODE` for both builds.
- */
-export function consentUiMode(mode: BuildMode = BUILD_MODE): BuildMode {
-  return mode.hosted && mode.chainAccess === 'none'
-    ? { ...mode, chainAccess: 'public-esplora' }
-    : mode;
-}
-
-/**
  * The hosted demo is a normal workspace with a fixed id (its `demo` flag is false), and the
  * legacy synthetic workspace has the flag. Neither ever asks a public server.
  */
@@ -38,16 +25,12 @@ export function offersPublicChainConsent(
   workspace: Pick<Workspace, 'id' | 'demo'> | undefined,
   mode: BuildMode = BUILD_MODE,
 ): boolean {
-  return (
-    !!workspace &&
-    !isDemoWorkspace(workspace) &&
-    consentUiMode(mode).chainAccess === 'public-esplora'
-  );
+  return !!workspace && !isDemoWorkspace(workspace) && mode.chainAccess === 'public-esplora';
 }
 
 /**
- * The consent that allows public requests for this workspace now, or undefined. Use this
- * rather than `currentPublicChainConsent` directly: it also closes the gate for the hosted demo.
+ * The consent that allows public requests for this workspace now, or undefined. The same
+ * answer as the request gate (`currentPublicChainConsent`, which also knows the demo's id).
  */
 export function chainConsentFor(
   workspace: Pick<Workspace, 'id' | 'demo' | 'publicChainAccess'> | undefined,

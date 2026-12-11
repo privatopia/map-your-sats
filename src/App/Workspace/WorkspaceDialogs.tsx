@@ -14,6 +14,7 @@ import {
 } from '../../Core/Workspace/Wallets/walletDerivation';
 import type { Wallet } from '../../Core/Workspace/Wallets/wallets';
 import { BUILD_MODE } from '../../buildMode';
+import { chainConsentFor } from '../ChainConsent/chainConsent';
 import type { Workspace } from '../../Core/Workspace/workspace';
 import { LabelExchangeDialog } from './Annotations/LabelExchangeDialog';
 
@@ -122,9 +123,13 @@ export function WalletDialogs({ workspace }: Props) {
   const { activeWorkspace } = workspace;
   const { editingWallet } = workspace.dialogs;
   const { gapLimit } = workspace.wallet.discovery;
-  // Without chain access no scan derives addresses, so derive the first ones on import.
+  // Without chain access no scan derives addresses, so derive the first ones on import. On the
+  // hosted site that holds until the workspace is connected to a public server.
+  const chainAccess =
+    BUILD_MODE.chainAccess === 'self-hosted-backend' ||
+    (BUILD_MODE.chainAccess === 'public-esplora' && !!chainConsentFor(activeWorkspace));
   const prepare = (wallet: Wallet, network: Workspace['network']): Wallet =>
-    BUILD_MODE.chainAccess === 'none' && !wallet.addresses.length
+    !chainAccess && !wallet.addresses.length
       ? { ...wallet, addresses: deriveUncheckedWalletAddresses(wallet, network, gapLimit) }
       : wallet;
   return (

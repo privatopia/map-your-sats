@@ -18,6 +18,7 @@ import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import type { WorkspaceController } from '../../../useWorkspace';
 import { InspectorPanelDetail } from './InspectorPanelDetail';
 import { useTranslation } from '../../../../i18n';
+import { HOSTED_MODE } from '../../../../../buildMode';
 function withScanActionEvidence(
   workspace: Workspace,
   evidence?: Record<string, Transaction>,
@@ -166,7 +167,8 @@ export function InspectorPanel({
             loadedSpenders={loadedSpenders}
             neighbours={connectionScanNeighbours}
             active={shownRightTab === 'scan' && shownWorkbench === 'graph' && !lockingWorkspace}
-            canLoadChainData={canLoadChainData}
+            // The hosted site keeps connection scans on loaded evidence: no public server.
+            canLoadChainData={canLoadChainData && !HOSTED_MODE}
             scope={fetchScope}
             isCurrent={() =>
               activeWorkspaceRef.current?.id === activeWorkspace.id &&

@@ -4,6 +4,7 @@ import { buildModeFor, type BuildMode } from '../../../buildMode';
 import {
   createPublicChainConsent,
   currentPublicChainConsent,
+  HOSTED_DEMO_WORKSPACE_ID,
   DEFAULT_PUBLIC_CHAIN_PROVIDER,
   PUBLIC_CHAIN_CONSENT_TEXT,
   PUBLIC_CHAIN_CONSENT_TEXT_VERSION,
@@ -34,9 +35,28 @@ describe('public chain consent', () => {
     expect(currentPublicChainConsent({ demo: false }, publicMode)).toBeUndefined();
     // The demo stays offline even with a consent.
     expect(currentPublicChainConsent({ ...workspace, demo: true }, publicMode)).toBeUndefined();
-    // A self-hosted or offline build ignores the consent.
+    // A self-hosted or offline build ignores the consent; the hosted build honours it.
     expect(currentPublicChainConsent(workspace, buildModeFor(false))).toBeUndefined();
-    expect(currentPublicChainConsent(workspace, buildModeFor(true))).toBeUndefined();
+    expect(
+      currentPublicChainConsent(workspace, { hosted: true, chainAccess: 'none' }),
+    ).toBeUndefined();
+    expect(currentPublicChainConsent(workspace, buildModeFor(true))).toEqual(consent);
+  });
+
+  it('keeps the hosted demo offline by its id, whatever its demo flag says', () => {
+    const consent = createPublicChainConsent('blockstream', NOW);
+    expect(
+      currentPublicChainConsent(
+        { id: HOSTED_DEMO_WORKSPACE_ID, demo: false, publicChainAccess: consent },
+        publicMode,
+      ),
+    ).toBeUndefined();
+    expect(
+      currentPublicChainConsent(
+        { id: '7e570000-0000-4000-8000-000000000002', demo: false, publicChainAccess: consent },
+        publicMode,
+      ),
+    ).toEqual(consent);
   });
 
   it('asks again when the text version or the provider changed', () => {

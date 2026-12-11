@@ -6,11 +6,17 @@ import {
   LIQUID_NETWORKS,
   type LiquidNetwork,
 } from '../Liquid/network';
-import { buildChainDataUnavailableReason, HOSTED_MODE } from '../../buildMode';
-import type { HistoryEntry, RpcFailureKind } from './api';
+import { HOSTED_MODE } from '../../buildMode';
+import type { HistoryEntry, RpcFailureKind } from './chainFailure';
+import { publicChainFailure } from './esplora/client';
+import { esploraObservation, liquidSourceFor, openPublicChain } from './esplora/routing';
+import { LiquidRpcError } from './liquidRpcError';
+import { publicChainRoute } from './publicChainGate';
+import type { ChainObservation } from './transaction';
 
 /**
- * Liquid reads through the proxy's Liquid pair. Every request carries only a Liquid network
+ * Liquid reads through the proxy's Liquid pair, or on the hosted build through a public Esplora
+ * server once the open workspace holds a consent (`publicChainGate.ts`). Every request carries only a Liquid network
  * name, an Electrum method and parameters that are script hashes, txids or block heights.
  * Descriptors, addresses and blinding keys never leave the browser: callers pass script hashes,
  * and this module refuses any other parameter shape before a request is built.
@@ -28,17 +34,7 @@ export const MAX_LIQUID_HISTORY = 10_000;
 
 const HASH = /^[0-9a-f]{64}$/;
 
-export class LiquidRpcError extends Error {
-  constructor(
-    message: string,
-    readonly code?: string,
-    readonly status?: number,
-    readonly failure?: RpcFailureKind,
-  ) {
-    super(message);
-    this.name = 'LiquidRpcError';
-  }
-}
+export { LiquidRpcError };
 
 const UPSTREAM_FAILURES: Record<string, RpcFailureKind> = {
   upstream_tls_failed: 'backend-unavailable',
@@ -49,6 +45,8 @@ const UPSTREAM_FAILURES: Record<string, RpcFailureKind> = {
 
 /** Stable categories only, as for Bitcoin requests. Never reads upstream message text. */
 export function classifyLiquidRpcFailure(error: unknown): RpcFailureKind {
+  const publicFailure = publicChainFailure(error);
+  if (publicFailure) return publicFailure;
   if (error instanceof LiquidRpcError) {
     if (error.code === 'network_not_configured') return 'backend-unavailable';
     // An indexer-only Liquid pair has no Elements node: a node call is refused by configuration,
@@ -86,9 +84,10 @@ async function liquidRpc(
   params: readonly (string | number)[],
   signal?: AbortSignal,
 ): Promise<unknown> {
+  // The hosted build has no backend; its Liquid reads are routed before they get here.
   if (HOSTED_MODE)
     throw new LiquidRpcError(
-      buildChainDataUnavailableReason() ?? 'Live chain data is unavailable.',
+      'Live chain data is unavailable.',
       undefined,
       undefined,
       'backend-unavailable',
@@ -172,7 +171,14 @@ export async function backendLiquidNetworkModes(
   signal?: AbortSignal,
   bitcoinNetwork?: Network,
 ): Promise<BackendLiquidNetwork[]> {
-  if (HOSTED_MODE) return [];
+  // A public server serves the Liquid network paired with each Bitcoin network, indexer only.
+  if (HOSTED_MODE)
+    return publicChainRoute()
+      ? LIQUID_NETWORKS.filter(
+          (network) =>
+            bitcoinNetwork === undefined || bitcoinNetworkForLiquid(network) === bitcoinNetwork,
+        ).map((network) => ({ network, indexerOnly: true }))
+      : [];
   const response = await fetch('/api/networks', { signal });
   if (!response.ok) throw new Error('Could not discover configured Liquid networks.');
   const body: unknown = await response.json();
@@ -205,6 +211,12 @@ export async function fetchLiquidHistory(
   scripthash: string,
   signal?: AbortSignal,
 ): Promise<HistoryEntry[]> {
+  if (HOSTED_MODE) {
+    if (!isLiquidNetwork(network)) throw new Error('Choose a Liquid network for this request.');
+    assertLiquidParams([scripthash]);
+    const open = openPublicChain(signal);
+    return liquidSourceFor(open.route.provider, network).history(scripthash, open.signal);
+  }
   const data = await liquidRpc(network, 'blockchain.scripthash.get_history', [scripthash], signal);
   if (
     !Array.isArray(data) ||
@@ -235,6 +247,12 @@ export async function fetchLiquidTransactionHex(
   txid: string,
   signal?: AbortSignal,
 ): Promise<string> {
+  if (HOSTED_MODE) {
+    if (!isLiquidNetwork(network)) throw new Error('Choose a Liquid network for this request.');
+    assertLiquidParams([txid]);
+    const open = openPublicChain(signal);
+    return liquidSourceFor(open.route.provider, network).transactionHex(txid, open.signal);
+  }
   const data = await liquidRpc(network, 'blockchain.transaction.get', [txid], signal);
   if (
     typeof data !== 'string' ||
@@ -276,6 +294,13 @@ export async function fetchLiquidBlockTime(
   height: number,
   signal?: AbortSignal,
 ): Promise<number | undefined> {
+  if (HOSTED_MODE) {
+    if (!isLiquidNetwork(network)) throw new Error('Choose a Liquid network for this request.');
+    assertLiquidParams([height]);
+    const open = openPublicChain(signal);
+    // Optional metadata: the reader already turns failures other than cancellation into undefined.
+    return liquidSourceFor(open.route.provider, network).blockTime(height, open.signal);
+  }
   try {
     const data = await liquidRpc(network, 'blockchain.block.header', [height], signal);
     if (
@@ -293,4 +318,15 @@ export async function fetchLiquidBlockTime(
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     return undefined;
   }
+}
+
+/**
+ * Where a Liquid scan's placements come from right now: the public server (with its provider)
+ * on the hosted build, the user's Electrum-protocol indexer otherwise.
+ */
+export function liquidChainObservation(observedAt: string): ChainObservation {
+  const route = HOSTED_MODE ? publicChainRoute() : undefined;
+  return route
+    ? esploraObservation(route.provider, observedAt)
+    : { source: 'electrum', observedAt };
 }

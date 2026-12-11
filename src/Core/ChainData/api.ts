@@ -15,18 +15,20 @@ import {
   outputScriptAddress,
   addressToScriptHash,
 } from '../Bitcoin';
-import { buildChainDataUnavailableReason, HOSTED_MODE } from '../../buildMode';
+import { HOSTED_MODE, PUBLIC_CHAIN_NOT_CONNECTED_REASON } from '../../buildMode';
+import { publicChainFailure } from './esplora/client';
+import { esploraScriptHashFromElectrum } from './esplora/contract';
+import { bitcoinReaderFor, esploraObservation, openPublicChain } from './esplora/routing';
+import { publicChainRoute } from './publicChainGate';
 
 import { parseVerboseTransaction } from './verboseTransaction';
+import type { HistoryEntry, RpcFailureKind } from './chainFailure';
+export type { HistoryEntry, RpcFailureKind } from './chainFailure';
 export interface BackendStatus {
   network: Network;
   connected: boolean;
   height?: number;
   error?: string;
-}
-export interface HistoryEntry {
-  tx_hash: string;
-  height: number;
 }
 const MAX_MONEY_SATS = 2_100_000_000_000_000;
 const addressBalanceResponseSchema = z.object({
@@ -46,6 +48,9 @@ const addressUtxoResponseSchema = z
     }),
   )
   .max(10000);
+/** Lookups that need a node of one's own and are not routed to a public server. */
+export const HOSTED_NODE_ONLY_REASON =
+  'This lookup needs your own Map Your Sats installation with a Bitcoin node.';
 class RpcError extends Error {
   constructor(
     message: string,
@@ -57,14 +62,6 @@ class RpcError extends Error {
     super(message);
   }
 }
-export type RpcFailureKind =
-  | 'backend-unavailable'
-  | 'rate-limited'
-  | 'timeout'
-  | 'history-limit'
-  | 'invalid-response'
-  | 'lookup-failed'
-  | 'conflicting-evidence';
 /** Transport failures the backend reports by category, never with upstream text. */
 const UPSTREAM_FAILURES: Record<string, RpcFailureKind> = {
   upstream_tls_failed: 'backend-unavailable',
@@ -83,6 +80,9 @@ const ELECTRUM_CONNECTION_FAILURES: Record<string, string> = {
 };
 /** Stable categories only. Never infer status from or return upstream message text. */
 export function classifyRpcFailure(error: unknown): RpcFailureKind {
+  // Public Esplora servers (hosted build) report the same kinds through their own error type.
+  const publicFailure = publicChainFailure(error);
+  if (publicFailure) return publicFailure;
   if (error instanceof RpcError) {
     if (error.code === 'network_not_configured') return 'backend-unavailable';
     if (error.code && Object.hasOwn(UPSTREAM_FAILURES, error.code))
@@ -110,10 +110,11 @@ export async function rpc<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   // The hosted build has no backend. Refuse before any request is built, so the bundle keeps
-  // no reachable /api path.
+  // no reachable /api path. Its public reads are routed before they get here; whatever still
+  // arrives (node-only lookups) is not offered on the hosted site.
   if (HOSTED_MODE)
     throw new RpcError(
-      buildChainDataUnavailableReason() ?? 'Live chain data is unavailable.',
+      publicChainRoute() ? HOSTED_NODE_ONLY_REASON : PUBLIC_CHAIN_NOT_CONNECTED_REASON,
       undefined,
       undefined,
       'backend-unavailable',
@@ -188,7 +189,8 @@ function assertNetwork(network: Network): void {
 
 /** Configured capabilities remain available when one upstream pair is offline. */
 export async function backendNetworks(signal?: AbortSignal): Promise<Network[]> {
-  if (HOSTED_MODE) return [];
+  // Public servers serve both Bitcoin networks; nothing is asked to know that.
+  if (HOSTED_MODE) return publicChainRoute() ? ['mainnet', 'testnet4'] : [];
   const response = await fetch('/api/networks', { signal });
   if (!response.ok) throw new Error('Could not discover configured Bitcoin networks.');
   const parsed = capabilitiesSchema.safeParse(await response.json());
@@ -211,7 +213,7 @@ export async function backendStatus(
   network: Network,
   signal?: AbortSignal,
 ): Promise<BackendStatus> {
-  if (HOSTED_MODE) return { network, connected: false, error: buildChainDataUnavailableReason() };
+  if (HOSTED_MODE) return publicChainStatus(network, signal);
   assertNetwork(network);
   const response = await fetch(`/api/status?network=${network}`, { signal });
   if (!response.ok) throw new Error('Backend unavailable');
@@ -225,6 +227,65 @@ export async function backendStatus(
     ? { ...status, error: ELECTRUM_CONNECTION_FAILURES[code] }
     : status;
 }
+/** Tip height from the public server (after its genesis check), only with an open gate. */
+async function publicChainStatus(network: Network, signal?: AbortSignal): Promise<BackendStatus> {
+  assertNetwork(network);
+  if (!publicChainRoute())
+    return { network, connected: false, error: PUBLIC_CHAIN_NOT_CONNECTED_REASON };
+  const open = openPublicChain(signal);
+  try {
+    const height = await bitcoinReaderFor(open.route.provider, network).tipHeight(open.signal);
+    return { network, connected: true, height };
+  } catch (error) {
+    open.signal.throwIfAborted();
+    const failure = publicChainFailure(error);
+    if (!failure) throw error;
+    return { network, connected: false, error: (error as Error).message };
+  }
+}
+
+/** A transaction from the public server: bytes hashed locally, placement from its status. */
+async function fetchPublicTransaction(
+  network: Network,
+  txid: string,
+  signal: AbortSignal,
+): Promise<Transaction> {
+  const open = openPublicChain(signal);
+  return bitcoinReaderFor(open.route.provider, network).verifiedTransaction(
+    txid.toLowerCase(),
+    open.signal,
+  );
+}
+
+/** Electrum-shaped history from the public server: confirmed by height, then mempool at 0. */
+async function fetchPublicHistory(
+  network: Network,
+  scripthash: string,
+  signal?: AbortSignal,
+): Promise<HistoryEntry[]> {
+  const open = openPublicChain(signal);
+  const entries = await bitcoinReaderFor(open.route.provider, network).scriptHashHistory(
+    esploraScriptHashFromElectrum(scripthash),
+    open.signal,
+  );
+  const confirmed: HistoryEntry[] = [];
+  const mempool: HistoryEntry[] = [];
+  for (const entry of entries)
+    if (entry.status.confirmed)
+      confirmed.push({ tx_hash: entry.txid, height: entry.status.block_height });
+    else mempool.push({ tx_hash: entry.txid, height: 0 });
+  confirmed.sort((a, b) => a.height - b.height);
+  return [...confirmed, ...mempool];
+}
+
+/** The source recorded for history placements: the public server on the hosted build. */
+function historyObservationNow() {
+  const route = HOSTED_MODE ? publicChainRoute() : undefined;
+  return route
+    ? esploraObservation(route.provider)
+    : { source: 'electrum' as const, observedAt: new Date().toISOString() };
+}
+
 // A block hash fixes its height. Keep only bounded immutable coordinates in
 // browser memory, never cached active-chain status or backend workspace state.
 const blockHeights = new Map<string, number>();
@@ -326,6 +387,7 @@ async function fetchTransactionRequest(
   blockhash?: string,
 ): Promise<Transaction> {
   if (!/^[0-9a-f]{64}$/i.test(txid)) throw new Error('Enter a 64-character transaction ID.');
+  if (HOSTED_MODE) return fetchPublicTransaction(network, txid, signal);
   let data: unknown;
   let fromCore = true;
   try {
@@ -495,6 +557,7 @@ export async function fetchHistory(
   signal?: AbortSignal,
   address?: string,
 ): Promise<HistoryEntry[]> {
+  if (HOSTED_MODE) return fetchPublicHistory(network, scripthash, signal);
   const data = await rpc<HistoryEntry[]>(
     network,
     'electrum',
@@ -522,13 +585,15 @@ export async function fetchAddressBalance(
   address: string,
   signal?: AbortSignal,
 ): Promise<AddressBalanceObservation> {
-  const data = await rpc<unknown>(
-    network,
-    'electrum',
-    'blockchain.scripthash.get_balance',
-    [addressToScriptHash(address, network)],
-    signal,
-  );
+  const data = HOSTED_MODE
+    ? await fetchPublicBalance(network, addressToScriptHash(address, network), signal)
+    : await rpc<unknown>(
+        network,
+        'electrum',
+        'blockchain.scripthash.get_balance',
+        [addressToScriptHash(address, network)],
+        signal,
+      );
   const parsed = addressBalanceResponseSchema.safeParse(data);
   if (!parsed.success) throw new Error('Invalid address balance response.');
   return {
@@ -543,13 +608,15 @@ export async function fetchAddressUtxos(
   address: string,
   signal?: AbortSignal,
 ): Promise<AddressUtxoObservation> {
-  const data = await rpc<unknown>(
-    network,
-    'electrum',
-    'blockchain.scripthash.listunspent',
-    [addressToScriptHash(address, network)],
-    signal,
-  );
+  const data = HOSTED_MODE
+    ? await fetchPublicUtxos(network, addressToScriptHash(address, network), signal)
+    : await rpc<unknown>(
+        network,
+        'electrum',
+        'blockchain.scripthash.listunspent',
+        [addressToScriptHash(address, network)],
+        signal,
+      );
   const parsed = addressUtxoResponseSchema.safeParse(data);
   if (!parsed.success) throw new Error('Invalid address UTXO response.');
   return {
@@ -563,6 +630,34 @@ export async function fetchAddressUtxos(
     checkedAt: new Date().toISOString(),
   };
 }
+/** Electrum `get_balance` shape from the public server's script counters. */
+async function fetchPublicBalance(network: Network, scripthash: string, signal?: AbortSignal) {
+  const open = openPublicChain(signal);
+  const stats = await bitcoinReaderFor(open.route.provider, network).scriptHashStats(
+    esploraScriptHashFromElectrum(scripthash),
+    open.signal,
+  );
+  return {
+    confirmed: stats.chain_stats.funded_txo_sum - stats.chain_stats.spent_txo_sum,
+    unconfirmed: stats.mempool_stats.funded_txo_sum - stats.mempool_stats.spent_txo_sum,
+  };
+}
+
+/** Electrum `listunspent` shape from the public server (mempool outputs at height 0). */
+async function fetchPublicUtxos(network: Network, scripthash: string, signal?: AbortSignal) {
+  const open = openPublicChain(signal);
+  const utxos = await bitcoinReaderFor(open.route.provider, network).scriptHashUtxos(
+    esploraScriptHashFromElectrum(scripthash),
+    open.signal,
+  );
+  return utxos.map((utxo) => ({
+    tx_hash: utxo.txid,
+    tx_pos: utxo.vout,
+    height: utxo.status.confirmed ? utxo.status.block_height : 0,
+    value: utxo.value,
+  }));
+}
+
 export async function mapLimit<T, R>(
   values: T[],
   limit: number,
@@ -621,7 +716,7 @@ export async function loadAddress(
   const scope = fetchHints.scope ?? transactionScheduler.standalone;
   scope.beginObservation(fetchHints.observation!);
   const history = await fetchHistory(network, addressToScriptHash(address, network), signal);
-  const historyObservation = { source: 'electrum' as const, observedAt: new Date().toISOString() };
+  const historyObservation = historyObservationNow();
   const allIds = [...new Set(history.map((h) => h.tx_hash))];
   const heights = new Map(history.map((h) => [h.tx_hash, h.height]));
   const ids = [
@@ -973,6 +1068,9 @@ export async function loadSpending(
   if (!Number.isSafeInteger(offset) || offset < 0)
     throw new Error('Spending search offset must be a nonnegative safe integer.');
   signal = spendingSignal(w.network, hints, signal);
+  // Finding spenders walks foreign addresses; the hosted site does not ask a public server.
+  if (HOSTED_MODE)
+    throw new RpcError(HOSTED_NODE_ONLY_REASON, undefined, undefined, 'backend-unavailable');
   const fetchHints: TransactionFetchHints = {
     ...hints,
     priority: 'background',

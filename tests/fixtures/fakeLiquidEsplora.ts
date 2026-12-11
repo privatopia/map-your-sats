@@ -4,12 +4,10 @@ import {
   PUBLIC_CHAIN_GENESIS,
   PUBLIC_CHAIN_PROVIDERS,
 } from '../../src/Core/ChainData/esplora/contract';
-import {
-  esploraTextGet,
-  LiquidEsploraReader,
-  type EsploraFetch,
-} from '../../src/Core/ChainData/esplora/liquid';
+import { EsploraClient, type FetchLike } from '../../src/Core/ChainData/esplora/client';
+import { esploraClientTextGet, LiquidEsploraReader } from '../../src/Core/ChainData/esplora/liquid';
 import type { LiquidNetwork } from '../../src/Core/Liquid/network';
+import { instantThrottle } from './esploraServer';
 
 /** Synthetic Esplora replies for Liquid tests. No real network is ever contacted. */
 
@@ -46,22 +44,27 @@ export class FakeLiquidEsplora {
     this.routes.set(path, JSON.stringify(value));
   }
 
-  fetch: EsploraFetch = async (url, init) => {
+  fetch: FetchLike = async (url, init) => {
     this.requests.push({ url, init });
     if (!url.startsWith(this.base)) throw new Error('Unexpected host.');
     const reply = this.routes.get(url.slice(this.base.length));
     if (reply instanceof Error) throw reply;
-    if (reply === undefined) return { ok: false, status: 404, text: async () => 'not found' };
+    if (reply === undefined) return new Response('not found', { status: 404 });
     if (typeof reply !== 'string')
-      return { ok: false, status: reply.status, text: async () => 'upstream said no' };
-    return { ok: true, status: 200, text: async () => reply };
+      return new Response('upstream said no', { status: reply.status });
+    return new Response(reply, { status: 200 });
   };
 
+  /** A reader on the Esplora client (the one transport) with this server and no real waits. */
   reader() {
+    const client = new EsploraClient('blockstream', this.network, {
+      fetch: this.fetch,
+      throttle: instantThrottle(),
+    });
     return new LiquidEsploraReader({
       provider: 'blockstream',
       network: this.network,
-      get: esploraTextGet('blockstream', this.network, this.fetch),
+      get: esploraClientTextGet(client),
     });
   }
 

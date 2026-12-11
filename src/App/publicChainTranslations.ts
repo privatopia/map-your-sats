@@ -45,4 +45,27 @@ export const publicChainTranslations: Record<string, string> = {
   'Nothing you enter is sent to Privatopia.': 'Deine Eingaben gehen nie an Privatopia.',
   'Addresses are derived in this browser. To load transactions, a workspace asks a public server only after you agree, and that server sees your addresses. For full privacy with your own node,':
     'Adressen werden in diesem Browser abgeleitet. Um Transaktionen zu laden, fragt ein Arbeitsbereich erst nach deiner Zustimmung einen öffentlichen Server, und dieser sieht deine Adressen. Für volle Privatsphäre mit deinem eigenen Node',
+
+  // Routing: why a lookup does not run, and public server failures (fixed texts only).
+  'Not connected: connect this workspace to a public server to load chain data.':
+    'Nicht verbunden: Verbinde diesen Arbeitsbereich mit einem öffentlichen Server, um Blockchain-Daten zu laden.',
+  'This lookup needs your own Map Your Sats installation with a Bitcoin node.':
+    'Diese Abfrage braucht deine eigene Map-Your-Sats-Installation mit einem Bitcoin-Node.',
+  'Finding spending transactions needs your own Map Your Sats installation.':
+    'Ausgebende Transaktionen findest du nur mit deiner eigenen Map-Your-Sats-Installation.',
+  'On the hosted site connection scans use loaded evidence only.':
+    'Auf der gehosteten Seite nutzen Verbindungsscans nur bereits geladene Daten.',
+  "Couldn't reach the public server.": 'Der öffentliche Server war nicht erreichbar.',
+  'The public server asked to slow down. Try again later.':
+    'Der öffentliche Server bittet um weniger Anfragen. Versuche es später noch einmal.',
+  'The public server did not respond in time.':
+    'Der öffentliche Server hat nicht rechtzeitig geantwortet.',
+  'This address has more history than the hosted version loads.':
+    'Diese Adresse hat mehr Verlauf, als die gehostete Version lädt.',
+  'The public server sent a reply that could not be used.':
+    'Der öffentliche Server hat eine unbrauchbare Antwort gesendet.',
+  'The public server could not answer this lookup.':
+    'Der öffentliche Server konnte diese Abfrage nicht beantworten.',
+  'The public server sent data that does not match the request.':
+    'Der öffentliche Server hat Daten gesendet, die nicht zur Anfrage passen.',
 };

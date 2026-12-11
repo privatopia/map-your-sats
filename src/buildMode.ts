@@ -3,7 +3,8 @@
  *
  * A normal build talks to the user's own Map Your Sats server, which proxies their Bitcoin Core
  * and Electrum server. The hosted build is a static site without any backend: workspaces,
- * derivation and analysis stay in the browser and no chain data can be loaded.
+ * derivation and analysis stay in the browser, and chain data comes from a public Esplora
+ * server only for a workspace whose owner agreed to that.
  *
  * Chain access is a separate value so the hosted build can add another source without touching
  * the places that only ask whether this build has a backend:
@@ -35,7 +36,7 @@ export function parseHostedFlag(value: string | undefined): boolean {
 }
 
 export function buildModeFor(hosted: boolean): BuildMode {
-  return { hosted, chainAccess: hosted ? 'none' : 'self-hosted-backend' };
+  return { hosted, chainAccess: hosted ? 'public-esplora' : 'self-hosted-backend' };
 }
 
 /** True in the hosted build. Vite replaces the flag with a literal, so dead branches drop out. */
@@ -43,11 +44,24 @@ export const HOSTED_MODE: boolean = typeof __HOSTED_MODE__ !== 'undefined' && __
 
 export const BUILD_MODE: BuildMode = buildModeFor(HOSTED_MODE);
 
-/** Why live chain data is unavailable in this build, or undefined when a backend may serve it. */
-export function buildChainDataUnavailableReason(mode: BuildMode = BUILD_MODE): string | undefined {
-  return mode.chainAccess === 'none'
-    ? 'Browser-only mode: live chain data needs your own Map Your Sats installation.'
-    : undefined;
+/** Shown while a hosted workspace has no current consent to ask a public server. */
+export const PUBLIC_CHAIN_NOT_CONNECTED_REASON =
+  'Not connected: connect this workspace to a public server to load chain data.';
+
+/**
+ * Why live chain data is unavailable in this build, or undefined when it may be loaded. With
+ * public servers that depends on the open workspace: pass whether it holds a current consent
+ * (`currentPublicChainConsent`).
+ */
+export function buildChainDataUnavailableReason(
+  mode: BuildMode = BUILD_MODE,
+  publicChainConnected = false,
+): string | undefined {
+  if (mode.chainAccess === 'none')
+    return 'Browser-only mode: live chain data needs your own Map Your Sats installation.';
+  if (mode.chainAccess === 'public-esplora' && !publicChainConnected)
+    return PUBLIC_CHAIN_NOT_CONNECTED_REASON;
+  return undefined;
 }
 
 /** Self-hosting guide and project page linked from the hosted build. */

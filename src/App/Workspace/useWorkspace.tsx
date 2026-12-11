@@ -41,7 +41,6 @@ import { useAddressEvidence } from './Workbenches/Graph/Address/useAddressEviden
 import { useAddressNavigation } from './Workbenches/Graph/Address/useAddressNavigation';
 import { useGraphExpansion } from './Workbenches/Graph/Navigation/useGraphExpansion';
 import { useGraphLookup } from './Workbenches/Graph/Navigation/useGraphLookup';
-import { buildChainDataUnavailableReason } from '../../buildMode';
 import { useWorkspaceOperation } from './useWorkspaceOperation';
 import { useWalletActivity } from './Workbenches/Wallet/useWalletActivity';
 import { usePossibleOwnWalletsDeepSearch } from './usePossibleOwnWalletsDeepSearch';
@@ -380,7 +379,7 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     !!networks?.includes(activeWorkspace.network) &&
     !activeWorkspace.demo;
   const chainDataDisabledReason =
-    buildChainDataUnavailableReason() ??
+    app.chainDataUnavailableReason ??
     (activeWorkspace?.demo
       ? 'Legacy synthetic workspace. Live lookups are disabled.'
       : unsupportedNetwork
@@ -764,7 +763,7 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
       ...search,
       open: openStatementPath,
       offlineReason:
-        buildChainDataUnavailableReason() ??
+        app.chainDataUnavailableReason ??
         (activeWorkspace?.demo
           ? 'Live lookups are disabled in this demo.'
           : unsupportedNetwork
@@ -774,7 +773,7 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
                 ? 'Checking the connection…'
                 : status.error || chainDataDisabledReason)),
       recheck:
-        !buildChainDataUnavailableReason() &&
+        !app.chainDataUnavailableReason &&
         !activeWorkspace?.demo &&
         (discoveryError || status?.error)
           ? () => app.setConnectionCheck((n) => n + 1)

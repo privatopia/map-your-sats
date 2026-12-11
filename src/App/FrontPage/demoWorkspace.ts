@@ -3,13 +3,14 @@ import {
   type WorkspacePersistence,
 } from '../../Core/Workspace/Persistence';
 import type { Workspace } from '../../Core/Workspace/workspace';
+import { HOSTED_DEMO_WORKSPACE_ID } from '../../Core/ChainData/esplora/consent';
 
 /**
  * The public demo of the hosted build: the made-up testnet4 test workspace
  * (tests/fixtures/test-workspace.ts), generated into the build at `DEMO_WORKSPACE_PATH`.
  * Its password is published in the documentation, so the demo is unlocked without asking.
  */
-export const DEMO_WORKSPACE_ID = '7e570000-0000-4000-8000-000000000001';
+export const DEMO_WORKSPACE_ID = HOSTED_DEMO_WORKSPACE_ID;
 export const DEMO_WORKSPACE_PASSWORD = 'test-workspace';
 export const DEMO_WORKSPACE_PATH = 'demo/test-workspace.chaingraph';
 

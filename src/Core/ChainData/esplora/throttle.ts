@@ -256,3 +256,8 @@ export function throttleForOrigin(origin: string): Throttle {
   }
   return throttle;
 }
+
+/** Reset every provider throttle, for example when the visitor disconnects. */
+export function resetAllThrottles(): void {
+  for (const throttle of throttles.values()) throttle.reset();
+}

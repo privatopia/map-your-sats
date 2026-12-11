@@ -5,12 +5,12 @@ import {
   DEFAULT_PUBLIC_CHAIN_PROVIDER,
   type PublicChainProviderId,
 } from '../../Core/ChainData/esplora/consent';
+import { closePublicChainGate, syncPublicChainGate } from '../../Core/ChainData/publicChainGate';
 import type { UnlockedWorkspace } from '../../Core/Workspace/Session/WorkspaceStore';
 import {
   abortPublicChainRequests,
   chainConsentFor,
   chainConsentPrompts,
-  consentUiMode,
   offersPublicChainConsent,
   PUBLIC_CHAIN_PROVIDER_NAMES,
   publicChainSignal,
@@ -19,20 +19,31 @@ import {
 
 type ConsentSession = Pick<UnlockedWorkspace, 'data' | 'edit'>;
 
-/** Stores the visitor's consent outside the undo history. */
+/**
+ * Stores the visitor's consent outside the undo history and opens the request gate at once,
+ * so the action that asked can start without waiting for the next render.
+ */
 export function connectPublicChain(
   session: ConsentSession,
   provider: PublicChainProviderId = DEFAULT_PUBLIC_CHAIN_PROVIDER,
+  mode: BuildMode = BUILD_MODE,
 ) {
-  session.edit(
-    (workspace) => withPublicChainConsent(workspace, createPublicChainConsent(provider)),
-    false,
+  const consent = createPublicChainConsent(provider);
+  session.edit((workspace) => withPublicChainConsent(workspace, consent), false);
+  syncPublicChainGate(
+    { ...session.data, publicChainAccess: consent },
+    publicChainSignal(session.data.id),
+    mode,
   );
 }
 
-/** Removes the consent outside the undo history and aborts running public requests. */
+/**
+ * Removes the consent outside the undo history, aborts running public requests, closes the
+ * request gate and resets the provider throttles.
+ */
 export function disconnectPublicChain(session: ConsentSession) {
   abortPublicChainRequests(session.data.id);
+  closePublicChainGate(session.data.id);
   session.edit((workspace) => withPublicChainConsent(workspace, undefined), false);
 }
 
@@ -48,8 +59,8 @@ export function useChainConsent(session: ConsentSession | undefined, mode: Build
   const pending = useSyncExternalStore(chainConsentPrompts.subscribe, chainConsentPrompts.get);
   const workspace = session?.data;
   const offered = offersPublicChainConsent(workspace, mode);
-  const shown = chainConsentFor(workspace, consentUiMode(mode));
   const consent = chainConsentFor(workspace, mode);
+  const shown = consent;
   return {
     /** This build can ask public servers for this workspace (hosted and not the demo). */
     offered,
@@ -70,7 +81,7 @@ export function useChainConsent(session: ConsentSession | undefined, mode: Build
       return chainConsentPrompts.ask(workspace.id);
     },
     connect: () => {
-      if (session && offered) connectPublicChain(session);
+      if (session && offered) connectPublicChain(session, undefined, mode);
     },
     disconnect: () => {
       if (session) disconnectPublicChain(session);

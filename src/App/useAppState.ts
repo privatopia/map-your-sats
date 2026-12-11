@@ -1,8 +1,22 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { createChainDataAcquisition } from '../Core/Workspace/Session/chainDataAcquisition';
 import type { Workspace } from '../Core/Workspace/workspace';
 import { useBackendNetworks } from './useBackendNetworks';
-import { HOSTED_MODE } from '../buildMode';
+import { BUILD_MODE, buildChainDataUnavailableReason, HOSTED_MODE } from '../buildMode';
+import {
+  publicChainRoute,
+  subscribePublicChainGate,
+  syncPublicChainGate,
+} from '../Core/ChainData/publicChainGate';
+import { publicChainSignal } from './ChainConsent/chainConsent';
 import type { Network } from '../Core/Bitcoin';
 import { useWorkspaces } from './Workspace/useWorkspaces';
 import type { SavedWorkspace } from '../Core/Workspace/Persistence';
@@ -15,6 +29,8 @@ import {
   type FeedbackInput,
   type FeedbackOptions,
 } from './feedback';
+
+const NO_PUBLIC_ROUTE = () => undefined;
 
 /** Without a backend every network can hold an offline workspace. */
 const BROWSER_ONLY_NETWORKS: Network[] = ['mainnet', 'testnet4'];
@@ -29,8 +45,28 @@ export function useAppState() {
   const workspaceId = activeWorkspace?.id;
   const workspaceNetwork = activeWorkspace?.network;
   const workspaceDemo = activeWorkspace?.demo;
+  const publicChainAccess = activeWorkspace?.publicChainAccess;
+  // Hosted build: only the open workspace's current consent opens the public request gate.
+  // A layout effect runs before every passive effect, so no child effect sees a stale gate.
+  useLayoutEffect(() => {
+    if (!HOSTED_MODE) return;
+    syncPublicChainGate(
+      workspaceId ? { id: workspaceId, demo: !!workspaceDemo, publicChainAccess } : undefined,
+      workspaceId ? publicChainSignal(workspaceId) : undefined,
+    );
+  }, [workspaceId, workspaceDemo, publicChainAccess]);
+  const publicChain = useSyncExternalStore(
+    subscribePublicChainGate,
+    HOSTED_MODE ? publicChainRoute : NO_PUBLIC_ROUTE,
+  );
+  const publicRoute = publicChain?.workspaceId === workspaceId ? publicChain : undefined;
   const [connectionCheck, setConnectionCheck] = useState(0);
-  const { networks, statuses, discoveryError } = useBackendNetworks(connectionCheck);
+  const { networks, statuses, discoveryError, providerState } = useBackendNetworks(
+    connectionCheck,
+    publicRoute && workspaceNetwork ? { route: publicRoute, network: workspaceNetwork } : undefined,
+  );
+  /** Why this build cannot load chain data for the open workspace right now, if it cannot. */
+  const chainDataUnavailableReason = buildChainDataUnavailableReason(BUILD_MODE, !!publicRoute);
   const allowNetwork =
     !!workspaceNetwork &&
     !!networks?.includes(workspaceNetwork) &&
@@ -167,6 +203,11 @@ export function useAppState() {
   }, [getUnlockedWorkspace]);
   return {
     chainDataAcquisition,
+    /** Hosted: the open public route of the active workspace, if it is connected. */
+    publicChain: publicRoute,
+    /** Hosted: throttle state of the public provider (`unavailable` after repeated 429s). */
+    publicProviderState: providerState,
+    chainDataUnavailableReason,
     workspaces,
     activeWorkspace,
     fetchScope,

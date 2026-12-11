@@ -1,3 +1,4 @@
+import { HOSTED_MODE } from '../../../buildMode';
 import type { FetchPriority, TransactionFetchScope } from '../../ChainData/transactionScheduler';
 import {
   clearContextProvenance,
@@ -522,7 +523,8 @@ export function createChainDataAcquisition({
     read: {
       spending: async (transaction, vout, signal, offset, unavailableTxids) => {
         const session = requireSession(signal);
-        if (!allowNetwork || activeWorkspace?.demo) {
+        // The hosted site never looks for spenders on a public server: loaded evidence only.
+        if (!allowNetwork || activeWorkspace?.demo || HOSTED_MODE) {
           const wanted = new Set(
             transaction.vout
               .filter((output) => vout === undefined || output.n === vout)
@@ -562,7 +564,8 @@ export function createChainDataAcquisition({
       addressHistory: getAddressHistory,
       indexedSpenders: async (points, signal, wanted) => {
         const session = requireSession(signal);
-        if (!allowNetwork || activeWorkspace?.demo) return { available: false, transactions: [] };
+        if (!allowNetwork || activeWorkspace?.demo || HOSTED_MODE)
+          return { available: false, transactions: [] };
         // The index answered when a spender was offered or every point was resolved.
         let answered = false;
         const result = await fetchIndexedSpenders(

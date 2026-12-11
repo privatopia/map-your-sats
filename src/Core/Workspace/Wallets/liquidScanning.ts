@@ -8,12 +8,13 @@ import {
   type LiquidTransaction,
   type LiquidTxOutput,
 } from '../../ChainData/liquidTransaction';
-import type { TransactionStatus } from '../../ChainData/transaction';
+import type { ChainObservation, TransactionStatus } from '../../ChainData/transaction';
 import {
   classifyLiquidRpcFailure,
   fetchLiquidBlockTime,
   fetchLiquidHistory,
   fetchLiquidTransactionHex,
+  liquidChainObservation,
   LiquidRpcError,
 } from '../../ChainData/liquidApi';
 import { LiquidDescriptorError, type CtDescriptor } from '../../Liquid/descriptor';
@@ -94,13 +95,17 @@ function safeScanError(error: unknown): unknown {
   return new Error('The Liquid wallet scan failed.');
 }
 
-/** Electrum history placement as a Liquid transaction status. */
+/**
+ * History placement as a Liquid transaction status. `observed` is the time of an Electrum
+ * observation, or the full observation (for example a public Esplora server with its provider).
+ */
 export function liquidStatusFromHeight(
   height: number,
-  observedAt: string,
+  observed: string | ChainObservation,
   blocktime?: number,
 ): TransactionStatus {
-  const observation = { source: 'electrum' as const, observedAt };
+  const observation: ChainObservation =
+    typeof observed === 'string' ? { source: 'electrum', observedAt: observed } : observed;
   return height > 0
     ? {
         kind: 'confirmed',
@@ -285,6 +290,8 @@ async function scan(
   const historyLimitScripts = new Set<string>();
   const histories: Record<string, AddressHistoryObservation> = {};
   const observedAt = new Date().toISOString();
+  // The source is fixed for the whole scan: the indexer it started with.
+  const observation = liquidChainObservation(observedAt);
   let checked = 0;
   const seenIds = new Set<string>();
 
@@ -459,7 +466,7 @@ async function scan(
     const height = heights.get(txid)!;
     return mergeLiquidTransaction(savedTransactions[txid], {
       ...observed,
-      status: liquidStatusFromHeight(height, observedAt, await blockTime(height)),
+      status: liquidStatusFromHeight(height, observation, await blockTime(height)),
     });
   });
   const transactions = fetched.filter((tx): tx is LiquidTransaction => tx !== undefined);
@@ -471,7 +478,7 @@ async function scan(
       height > 0 && saved.status?.blockHeight === height && saved.status.blocktime !== undefined
         ? saved.status.blocktime
         : await blockTime(height);
-    transactions.push({ ...saved, status: liquidStatusFromHeight(height, observedAt, time) });
+    transactions.push({ ...saved, status: liquidStatusFromHeight(height, observation, time) });
   }
   signal.throwIfAborted();
 
