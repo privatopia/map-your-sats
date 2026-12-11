@@ -168,7 +168,10 @@ for (const theme of ['light', 'dark'] as const) {
 
     await workbench(page, 'Buys & sells');
     const trades = page.locator('#trades-workspace');
-    await expect(trades.getByRole('table')).toBeVisible();
+    // The trade ledger, not the tax tables above and below it
+    await expect(
+      trades.getByRole('region', { name: 'Trades', exact: true }).getByRole('table'),
+    ).toBeVisible();
     // A made-up daily EUR price file, imported as the alternative to a mempool refresh.
     const start = Date.UTC(2024, 10, 1);
     const prices = Array.from({ length: 730 }, (_, day) => {
