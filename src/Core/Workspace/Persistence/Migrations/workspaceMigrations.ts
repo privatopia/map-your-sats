@@ -27,8 +27,9 @@ export function migrateWorkspace(data: unknown): unknown {
     ![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(raw.version as number)
   )
     throw new WorkspaceSchemaVersionError();
-  // Version 10 only adds optional Liquid and Lightning data. The bump makes older builds
-  // refuse a version 10 file instead of dropping that data when they save it.
+  // Version 10 only adds optional data: Liquid, Lightning, the hosted build's public server
+  // consent and `esplora` observations. The bump makes older builds refuse a version 10 file
+  // instead of dropping that data when they save it.
   if (raw.version === 9) return { ...raw, version: CURRENT_WORKSPACE_VERSION };
   // Version 8 moves its per-transaction fiat records into trades; nothing else changed.
   if (raw.version === 8) return migrateFiatRecordsToTrades(raw, CURRENT_WORKSPACE_VERSION);

@@ -1,5 +1,5 @@
 // Models, validity and pure queries only. Live queries/scheduling use named-file imports.
-export { type Transaction, type TransactionStatus } from './transaction';
+export { type ChainObservation, type Transaction, type TransactionStatus } from './transaction';
 export {
   type AddressHistoryObservation,
   type AddressBalanceObservation,

@@ -4,6 +4,7 @@ import {
   LIQUID_TEST_BLINDING_KEY,
   liquidLightningWorkspace,
 } from '../../../tests/fixtures/liquidLightningWorkspace';
+import { createPublicChainConsent } from '../ChainData/esplora/consent';
 import { validateWorkspace, type Workspace } from './workspace';
 
 const change = (edit: (workspace: Workspace) => void) => {
@@ -96,5 +97,59 @@ describe('version 10 document', () => {
         });
       }),
     ).toThrow('at most one trade');
+  });
+});
+
+describe('public chain access (version 10)', () => {
+  const observedAt = '2026-12-11T09:00:00.000Z';
+  const withPublicChainAccess = () => {
+    const workspace = liquidLightningWorkspace();
+    workspace.publicChainAccess = createPublicChainConsent(
+      'blockstream',
+      new Date('2026-12-11T08:00:00.000Z'),
+    );
+    const transaction = workspace.chainData.liquid!.transactions['1'.repeat(64)];
+    transaction.status = {
+      ...transaction.status!,
+      kind: 'confirmed',
+      observation: { source: 'esplora', provider: 'blockstream', observedAt },
+    };
+    return workspace;
+  };
+
+  it('keeps the consent and esplora observations', () => {
+    const workspace = withPublicChainAccess();
+    expect(validateWorkspace(structuredClone(workspace))).toEqual(workspace);
+  });
+
+  it('opens a workspace without consent as offline', () => {
+    const workspace = liquidLightningWorkspace();
+    expect(validateWorkspace(structuredClone(workspace)).publicChainAccess).toBeUndefined();
+  });
+
+  it('rejects a malformed consent or an esplora observation without its provider', () => {
+    const invalid = (edit: (workspace: Workspace) => void) => {
+      const workspace = withPublicChainAccess();
+      edit(workspace);
+      return () => validateWorkspace(workspace);
+    };
+    expect(
+      invalid((workspace) => {
+        workspace.publicChainAccess!.acceptedAt = 'today';
+      }),
+    ).toThrow();
+    expect(
+      invalid((workspace) => {
+        workspace.publicChainAccess!.provider = 'https://example.org';
+      }),
+    ).toThrow();
+    expect(
+      invalid((workspace) => {
+        workspace.chainData.liquid!.transactions['1'.repeat(64)].status!.observation = {
+          source: 'esplora',
+          observedAt,
+        } as never;
+      }),
+    ).toThrow();
   });
 });

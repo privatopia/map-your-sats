@@ -6,6 +6,7 @@ import {
   buildTestWorkspace,
   TEST_WORKSPACE_PASSWORD,
 } from '../../../../../tests/fixtures/test-workspace';
+import { createPublicChainConsent } from '../../../ChainData/esplora/consent';
 import { CURRENT_WORKSPACE_VERSION, type Workspace } from '../../workspace';
 import { decryptWorkspace } from '../Codec/encryptedEnvelope';
 import { createWorkspacePersistence } from '../workspacePersistence';
@@ -54,6 +55,8 @@ describe('workspaces saved before version 10', () => {
     expect(opened.wallets.liquid).toBeUndefined();
     expect(opened.chainData.liquid).toBeUndefined();
     expect(opened.lightning).toBeUndefined();
+    // Nothing connects after the update by itself: a saved workspace has no consent.
+    expect(opened.publicChainAccess).toBeUndefined();
   });
 
   it('saves a version 9 workspace as version 10 and opens it again unchanged', async () => {
@@ -90,5 +93,27 @@ describe('version 10 workspaces', () => {
     expect(reopened.lightning?.ledgers[0].entries).toHaveLength(2);
     expect(reopened.annotations.bridges?.[0].outflowChain).toBe('liquid');
     expect(reopened.trades?.entries[0].liquidTxid).toBe('2'.repeat(64));
+    expect(reopened.publicChainAccess).toBeUndefined();
+  });
+
+  it('keep the public server consent and esplora observations through save and load', async () => {
+    const workspace = liquidLightningWorkspace();
+    workspace.publicChainAccess = createPublicChainConsent(
+      'blockstream',
+      new Date('2026-12-11T08:00:00.000Z'),
+    );
+    const transaction = workspace.chainData.liquid!.transactions['1'.repeat(64)];
+    transaction.status = {
+      ...transaction.status!,
+      kind: 'confirmed',
+      observation: {
+        source: 'esplora',
+        provider: 'blockstream',
+        observedAt: '2026-12-11T09:00:00.000Z',
+      },
+    };
+    const reopened = await saveAndOpen(workspace, 'public-chain-fixture');
+    expect(reopened).toEqual(workspace);
+    expect(reopened.version).toBe(10);
   });
 });

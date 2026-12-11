@@ -7,6 +7,7 @@ import {
   type Network,
 } from '../Bitcoin';
 import type { Transaction } from './transaction';
+import { storedProviderIdSchema } from './esplora/consent';
 
 const MAX_MONEY = 21_000_000;
 
@@ -75,10 +76,17 @@ export const transactionStatusSchema = z
     time: uint32.optional(),
     blockhash: txid.optional(),
     observation: z
-      .object({
-        source: z.enum(['core', 'electrum']),
-        observedAt: z.iso.datetime({ offset: true }),
-      })
+      .discriminatedUnion('source', [
+        z.object({
+          source: z.enum(['core', 'electrum']),
+          observedAt: z.iso.datetime({ offset: true }),
+        }),
+        z.object({
+          source: z.literal('esplora'),
+          provider: storedProviderIdSchema,
+          observedAt: z.iso.datetime({ offset: true }),
+        }),
+      ])
       .optional(),
   })
   .superRefine((transaction, context) => {

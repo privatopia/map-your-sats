@@ -5,11 +5,15 @@
  * and Electrum server. The hosted build is a static site without any backend: workspaces,
  * derivation and analysis stay in the browser and no chain data can be loaded.
  *
- * Chain access is a separate value so a later hosted build can add another source (for example
- * a public Electrum server reached only after the visitor consents) without touching the
- * places that only ask whether this build has a backend.
+ * Chain access is a separate value so the hosted build can add another source without touching
+ * the places that only ask whether this build has a backend:
+ * - `self-hosted-backend`: the user's own server at `/api/rpc`.
+ * - `public-esplora`: public Esplora servers from the fixed provider table, asked from the
+ *   browser only while the open workspace holds a current consent
+ *   (`currentPublicChainConsent` in `Core/ChainData/esplora/consent.ts`).
+ * - `none`: no chain data at all.
  */
-export type ChainAccess = 'self-hosted-backend' | 'none';
+export type ChainAccess = 'self-hosted-backend' | 'public-esplora' | 'none';
 
 export interface BuildMode {
   /** Static, backend-free build served to the public. */

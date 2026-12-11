@@ -54,6 +54,7 @@ import {
   type LightningRecords,
 } from './Lightning/lightningRecords';
 import { liquidNetworkFor } from '../Liquid/network';
+import { publicChainConsentSchema, type PublicChainConsent } from '../ChainData/esplora/consent';
 
 import { analysisSchema, type AnalysisFinding } from './Analysis/finding';
 import {
@@ -103,6 +104,10 @@ export interface WorkspaceDocument {
   /** Possible own wallets deep search: kept transactions, last run and checkpoint. Not
    * workspace evidence; separate from `chainData` and bounded on its own. */
   deepSearch?: DeepSearchRecords;
+  /** Hosted build only (version 10): the visitor's consent to ask a public block explorer for
+   * this workspace's Bitcoin and Liquid networks. Absent means offline. Only
+   * `currentPublicChainConsent` decides whether it allows requests; other builds ignore it. */
+  publicChainAccess?: PublicChainConsent;
   demo: boolean;
   view: {
     /** Automatically fetched input parents show only these outputs until explicitly opened. */
@@ -140,6 +145,7 @@ const workspaceSchema: z.ZodType<Workspace> = z.object({
   demo: z.boolean(),
   connectionScans: connectionScansSchema.optional(),
   deepSearch: deepSearchRecordsSchema.optional(),
+  publicChainAccess: publicChainConsentSchema.optional(),
   view: viewSchema,
   chainData: chainDataSchema,
   wallets: walletsSchema,
