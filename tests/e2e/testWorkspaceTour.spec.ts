@@ -51,6 +51,8 @@ for (const theme of ['light', 'dark'] as const) {
     await page.addInitScript((value) => {
       try {
         localStorage.setItem('map-your-sats.color-theme', value);
+        // Flow opens in Compact; the tour walks the Timeline's lanes, chips and black boxes.
+        localStorage.setItem('map-your-sats.flow-layout', 'timeline');
       } catch {
         // Storage may be unavailable; the default theme is then used.
       }
