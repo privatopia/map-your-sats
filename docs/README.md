@@ -18,7 +18,7 @@ how to install it.
 ## For operators
 
 - [Deployment](deployment.md): Docker, native, network files, mempool prices,
-  the spender index, the browser-only build and upgrading from chaingraph
+  the spender index, the hosted build and upgrading from chaingraph
 - [Reproducing a container release](../REPRODUCIBILITY.md)
 - [Security policy](../SECURITY.md)
 - [Release notes](../CHANGELOG.md)

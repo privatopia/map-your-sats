@@ -224,7 +224,11 @@ documents go through the same step. Version 10 adds optional Liquid wallets
 (`wallets.liquid`), Liquid observations (`chainData.liquid`), Lightning ledgers
 (`lightning`), Liquid sides of links and Liquid swap trades; its migration only
 raises the version, so an older build refuses the file instead of dropping that
-data on save. Only versionless/v1 documents may have graph membership seeded
+data on save. Two optional additions stay within version 10 and need no
+migration: `publicChainAccess` (`{ provider, acceptedAt, textVersion }`, the
+hosted site's consent to use a public Esplora server, see below) and the
+observation source `esplora`, which must name its `provider`, so a fact shows
+which public server reported it. A self-hosted build ignores a stored consent. Only versionless/v1 documents may have graph membership seeded
 after validation; v2-v10 require explicit membership. Migration never invents observation timestamps or sources, mutates
 the input, or guesses at null, zero or unknown versions. Unlock never writes a
 migration back by itself; the next edited save or export uses the current
@@ -310,26 +314,45 @@ API responses use `no-store`. Asset recognition follows Vite's default
 eight-character filename hash and uses the served file rather than the request
 path, preventing an HTML fallback from inheriting immutable caching.
 
-### Decision: a hosted browser-only build
+### Decision: a hosted build with consented public chain data
 
 `MAPYOURSATS_HOSTED=1` produces a static site (`dist-hosted/`) for the public at
 `map.privatopia.de`. It is a compile-time mode in `src/buildMode.ts`, not a
-workspace setting, so nothing about it is saved or exported. Vite replaces
-`__HOSTED_MODE__` with a literal; the guards in `Core/ChainData/api.ts` and the
-price API then drop every `/api` request from the bundle, which
-`npm run check:hosted` verifies. Network discovery never polls, every network
-can hold an offline workspace, and `chainDataDisabledReason` reports the
-browser-only reason instead of an offline backend. Because no scan runs, adding
-a wallet derives the gap limit of each branch up front
+workspace setting. Vite replaces `__HOSTED_MODE__` with a literal; the guards in
+`Core/ChainData/api.ts` and the price API then drop every same-origin `/api`
+request from the bundle, which `npm run check:hosted` verifies. Before consent,
+network discovery never polls, every network can hold an offline workspace, and
+`chainDataDisabledReason` reports a "not connected" reason instead of an
+offline backend. Adding a wallet derives the gap limit of each branch up front
 (`deriveUncheckedWalletAddresses`); those addresses carry no history, so the
-wallet stays unchecked. The demo is the generated test workspace, served as a
-same-origin file and unlocked with its public password.
+wallet stays unchecked until its first scan. The demo is the generated test
+workspace, served as a same-origin file and unlocked with its public password;
+it never connects.
 
-`BuildMode.chainAccess` (`self-hosted-backend` or `none`) is kept apart from
-`hosted` so a later build can add consented access to a public Electrum proxy
-without revisiting the callers that only need to know whether chain data can
-load. Deployment, headers and the stage 2 plan are in
-[deployment.md](deployment.md#hosted-browser-only-version).
+`BuildMode.chainAccess` is `self-hosted-backend`, `public-esplora` or `none`;
+the hosted build uses `public-esplora`. Chain data then comes from Blockstream's
+public Esplora server, directly from the browser, for Bitcoin and Liquid. The
+one gate is `currentPublicChainConsent(workspace, BUILD_MODE)` in
+`Core/ChainData/esplora/consent.ts`: it allows requests only for a non-demo
+workspace whose encrypted `publicChainAccess` names a known provider and the
+current `PUBLIC_CHAIN_CONSENT_TEXT_VERSION`. Changing the consent text or the
+provider table raises that version, so every visitor is asked again. Disconnect
+removes the field outside the undo history and aborts running requests.
+
+Request URLs come only from the fixed provider table in `esplora/contract.ts`
+(`esploraUrl`); there is no user-supplied URL, because that would need
+`connect-src https:` and give up the CSP's exfiltration protection. Only
+script-hash, transaction, block and height routes are used, never address
+routes, so no confidential Liquid address leaves the browser. A public server
+is not trusted: the client checks each network's genesis block, recomputes
+Bitcoin txids from the raw hex and takes only `prevout` and `status` from the
+JSON, and Liquid transactions are decoded and hash-checked locally as before.
+Facts are recorded with the observation source `esplora` and the provider.
+Possible own wallets deep search, connection scans, the exact spender lookup
+and price refresh stay off on hosted: they would multiply requests and ask
+about addresses that are not the visitor's. Deployment and headers are in
+[deployment.md](deployment.md#hosted-version); what the provider learns is in
+[privacy.md](privacy.md#the-hosted-version).
 
 ### Optional exact-output spender lookup
 
@@ -1315,8 +1338,9 @@ the last run summary and the checkpoint. `assertWorkspaceBudget` checks the
 counts on every edit. The field is optional within schema version 9 and needs
 no migration. History carries it through Undo like scan results. The session
 also keeps up to 10,000 immutable transactions in memory, since the transaction
-scheduler deliberately has no resolved cache. The hosted build has no backend,
-so the panel is disabled with a self-hosting hint.
+scheduler deliberately has no resolved cache. The hosted build has no node of
+its own and keeps the search off, so the panel is disabled with a self-hosting
+hint.
 
 **Measured cost.** On the synthetic chain of 1,000 hidden three-transaction
 transfers (3,000 fetches, all found at depth 3 plus the free check), the search

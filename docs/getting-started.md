@@ -9,10 +9,15 @@ explains every step in more detail.
 
 **Just looking?** Open <https://map.privatopia.de> and choose **Open the demo
 workspace**. It holds nine made-up testnet4 wallets with a two-year story, so
-every screen below has something to show. Nothing you do there leaves your
-browser, but the browser-only version cannot load real chain data. You can
+every screen below has something to show. The demo stays offline. You can
 also open the same demo on your own install without a node: see
 [Test workspace](test-workspace.md).
+
+**No node?** On the hosted site, create a workspace and add your wallets. When
+you first load chain data, the site asks whether it may use Blockstream's
+public server. Blockstream then sees your IP address and all addresses of that
+workspace. Read [the hosted version](privacy.md#the-hosted-version) before you
+agree.
 
 **For your own coins**, run Map Your Sats next to your node. You need Bitcoin
 Core and an Electrum server such as Fulcrum or electrs; Umbrel, Start9 and
