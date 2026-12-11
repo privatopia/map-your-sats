@@ -172,9 +172,13 @@ export async function mockBackend(page: Page, chain?: LiquidChain): Promise<Back
   await page.route('**/api/status?*', (route) =>
     route.fulfill({ json: { network: 'mainnet', connected: true, height: 900_000 } }),
   );
-  await page.route('**/api/prices?*', (route) =>
-    route.fulfill({ status: 503, json: { error: 'Prices are not part of this test.' } }),
-  );
+  // Made-up daily EUR prices, 2024 to 2026, in the shape of mempool's historical-price body.
+  const start = Date.UTC(2024, 0, 1) / 1000;
+  const prices = Array.from({ length: 3 * 366 }, (_, day) => ({
+    time: start + day * 86_400,
+    EUR: Math.round(60_000 + 25_000 * Math.sin(day / 90) + day * 20),
+  }));
+  await page.route('**/api/prices?*', (route) => route.fulfill({ json: { prices } }));
   await page.route('**/api/rpc', (route) => {
     const call = route.request().postDataJSON() as {
       network: string;
