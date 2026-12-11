@@ -171,8 +171,6 @@ export const germanTranslations: Record<string, string> = {
   'Unsaved changes': 'Ungesicherte Änderungen',
   'New workspace': 'Neuer Arbeitsbereich',
   'Browser-only mode details': 'Details zum Browserbetrieb',
-  'Everything stays in this browser. No chain data is loaded.':
-    'Alles bleibt in diesem Browser. Es werden keine Blockchain-Daten geladen.',
   'Browser-only': 'Nur im Browser',
   'Connection details': 'Verbindungsdetails',
   'Connection details: online': 'Verbindungsdetails: online',
@@ -205,7 +203,6 @@ export const germanTranslations: Record<string, string> = {
   'Resetting…': 'Wird zurückgesetzt…',
   'Reset demo': 'Demo zurücksetzen',
   'Open file': 'Datei öffnen',
-  'No server, no account': 'Ohne Server und Konto',
   'Runs on your own node': 'Läuft auf deinem eigenen Node',
   'Encrypted in your browser': 'In deinem Browser verschlüsselt',
   'Trace coins to their source': 'Coin-Herkunft verfolgen',
@@ -225,9 +222,6 @@ export const germanTranslations: Record<string, string> = {
   'Delete saved browser copy': 'Gespeicherte Browserkopie löschen',
   'No saved workspaces match this name.':
     'Kein gespeicherter Arbeitsbereich mit diesem Namen gefunden.',
-  'Nothing you enter leaves this browser.': 'Deine Eingaben bleiben in diesem Browser.',
-  'Addresses are derived here, but this site loads no chain data. To load transactions from your own node,':
-    'Die Adressen werden hier abgeleitet. Diese Website lädt keine Blockchain-Daten. Um Transaktionen von deinem eigenen Node zu laden,',
   'host Map Your Sats yourself': 'hoste Map Your Sats selbst',
   'Make sure to connect to your own back-end and Bitcoin/Electrum node.':
     'Verbinde dich mit deinem eigenen Backend und Bitcoin-/Electrum-Node.',

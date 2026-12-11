@@ -13,10 +13,13 @@ import {
   Undo2,
   Redo2,
   ArrowLeftRight,
+  Globe,
+  Unplug,
 } from 'lucide-react';
 import { WORKBENCH_LABELS } from './workbenchTypes';
 import type { WorkspaceController } from './useWorkspace';
 import { usePrivateText } from '../Controls/Display/usePrivateText';
+import { useChainConsent } from '../ChainConsent/useChainConsent';
 
 export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController }) {
   const t = useTranslation();
@@ -40,6 +43,7 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
     setError,
   } = workspace;
   const operation = workspaceOperation.status;
+  const chainConsent = useChainConsent(workspaces.active);
   // The undo and redo descriptions can name values that only their own states still hold.
   const reveal = usePrivateText(activeWorkspace, workspaces.active);
   const undoLabel = reveal(history.undoLabel);
@@ -297,6 +301,30 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
                 <Download size={15} />
                 {t('Export BIP329 labels')}
               </button>
+              {chainConsent.offered &&
+                (chainConsent.connected ? (
+                  <button
+                    onClick={() => {
+                      setMenu(false);
+                      chainConsent.disconnect();
+                    }}
+                  >
+                    <Unplug size={15} />
+                    {t('Disconnect from {provider}', {
+                      provider: chainConsent.providerName ?? '',
+                    })}
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => {
+                      setMenu(false);
+                      void chainConsent.request();
+                    }}
+                  >
+                    <Globe size={15} />
+                    {t('Connect to a public server…')}
+                  </button>
+                ))}
               <button
                 onClick={() => {
                   setMenu(false);

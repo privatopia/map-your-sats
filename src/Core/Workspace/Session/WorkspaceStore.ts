@@ -53,6 +53,15 @@ function scanRecordsForUndo(snapshot: Workspace, current: Workspace): Workspace[
   return { runs: records.runs, evidence };
 }
 
+function withPublicChainAccess(
+  workspace: Workspace,
+  consent: Workspace['publicChainAccess'],
+): Workspace {
+  if (consent) return { ...workspace, publicChainAccess: consent };
+  const { publicChainAccess: _removed, ...rest } = workspace;
+  return rest;
+}
+
 /** Quiet period before an ordinary autosave. */
 export const AUTOSAVE_DEBOUNCE_MS = 900;
 /** Minimum spacing between automatic saves while bulk work holds the throttle. */
@@ -290,10 +299,16 @@ export class WorkspaceStore {
         current.data,
         data,
       );
+      // Consent to ask a public server is a privacy decision, not an undoable edit:
+      // Undo after Disconnect must never reconnect, and Undo must never disconnect.
+      const consented =
+        data.publicChainAccess === current.data.publicChainAccess
+          ? carried
+          : withPublicChainAccess(carried, data.publicChainAccess);
       return {
         ...entry,
         workspace: {
-          ...carried,
+          ...consented,
           // Latest scan results are not an undoable archive. Preserve
           // pre-path evidence on camera writes, but carry explicit
           // result replacement/clearing through both history stacks.

@@ -1,6 +1,15 @@
 import { useTranslation } from '../i18n';
 import { useState } from 'react';
-import { BookOpen, ExternalLink, Info, Keyboard, RefreshCw, ShieldCheck } from 'lucide-react';
+import {
+  BookOpen,
+  ExternalLink,
+  Globe,
+  Info,
+  Keyboard,
+  RefreshCw,
+  ShieldCheck,
+  Unplug,
+} from 'lucide-react';
 import { Modal } from '../Dialogs';
 import type { BackendStatus } from '../../Core/ChainData/api';
 import type { Network } from '../../Core/Bitcoin';
@@ -9,6 +18,7 @@ import './product.css';
 import { BrandMark } from '../Brand/BrandMark';
 import { Private } from '../Controls/Display/Private';
 import { usePrivate } from '../privacyMode';
+import type { ChainConsentState } from '../ChainConsent/useChainConsent';
 
 function GitHubMark() {
   return (
@@ -28,6 +38,7 @@ export function AboutDialog({
   statuses = {},
   onReconnect,
   browserOnly = false,
+  publicChain,
 }: {
   initialTab?: 'guide' | 'about' | 'connection';
   onClose: () => void;
@@ -37,8 +48,13 @@ export function AboutDialog({
   networks?: Network[];
   statuses?: Partial<Record<Network, BackendStatus>>;
   onReconnect: () => void;
-  /** The hosted static build: no backend, nothing leaves the browser. */
+  /** The hosted static build: no backend of its own; chain data only from a public server. */
   browserOnly?: boolean;
+  /** Hosted build: consent state of the open workspace for public chain servers. */
+  publicChain?: Pick<
+    ChainConsentState,
+    'offered' | 'connected' | 'providerName' | 'request' | 'disconnect'
+  >;
 }) {
   const t = useTranslation();
   const reveal = usePrivate();
@@ -150,22 +166,66 @@ export function AboutDialog({
             )}
           </p>
         </div>
-      ) : tab === 'connection' && browserOnly ? (
+      ) : tab === 'connection' && browserOnly && publicChain?.connected ? (
         <div className="help-content">
-          <h3>{t('Browser-only mode')}</h3>
+          <h3>{t('Connected to {provider}', { provider: publicChain.providerName ?? '' })}</h3>
           <p>
             {t(
-              'This site has no backend. Workspaces, derived addresses, labels, trades and imports stay encrypted in this browser and are never sent to Privatopia. Export an encrypted backup before clearing browser data.',
+              'This workspace loads chain data from a public block explorer run by {provider}. {provider} sees your IP address, that you use Map Your Sats, and every address and transaction of the wallets in this workspace. It does not see your keys, labels, trades or Liquid amounts.',
+              { provider: publicChain.providerName ?? '' },
             )}
           </p>
           <p>
             {t(
-              'Chain data is not loaded here: lookups, wallet scans and price refreshes are off. Imported wallets still derive their addresses, and price files still import.',
+              'Your workspace itself stays encrypted in this browser and is never sent to Privatopia.',
             )}
           </p>
+          <button type="button" className="danger" onClick={publicChain.disconnect}>
+            <Unplug size={15} aria-hidden="true" />
+            {t('Disconnect from {provider}', { provider: publicChain.providerName ?? '' })}
+          </button>
           <p className="small muted">
             {t(
-              'The site itself still sees your IP address when you load it. For more privacy use a VPN. For full privacy and live chain data from your own node, host Map Your Sats yourself.',
+              'Disconnect stops every request to the public server for this workspace. Chain data already loaded stays in the workspace for offline analysis.',
+            )}
+          </p>
+          <div className="about-links">
+            <a href={SELF_HOSTING_URL} target="_blank" rel="noreferrer">
+              {t('Self-hosting guide')} <ExternalLink size={13} />
+            </a>
+            <a href={PROJECT_PAGE_URL} target="_blank" rel="noreferrer">
+              {t('Project page')} <ExternalLink size={13} />
+            </a>
+          </div>
+        </div>
+      ) : tab === 'connection' && browserOnly ? (
+        <div className="help-content">
+          <h3>{t('Not connected')}</h3>
+          <p>
+            {t(
+              'This site has no node of its own. Workspaces, derived addresses, labels, trades and imports stay encrypted in this browser and are never sent to Privatopia. Export an encrypted backup before clearing browser data.',
+            )}
+          </p>
+          <p>
+            {t(
+              'To load transactions, a workspace can ask a public block explorer. It does so only after you agree, separately for each workspace, and the server then sees your addresses. Until then lookups and wallet scans stay off. The demo workspace always stays offline, and price refreshes are off on this site.',
+            )}
+          </p>
+          {publicChain?.offered && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                void publicChain.request();
+              }}
+            >
+              <Globe size={15} aria-hidden="true" />
+              {t('Connect to a public server…')}
+            </button>
+          )}
+          <p className="small muted">
+            {t(
+              'The site itself still sees your IP address when you load it. For full privacy and live chain data from your own node, host Map Your Sats yourself.',
             )}
           </p>
           <div className="about-links">
@@ -266,9 +326,9 @@ export function AboutDialog({
           </p>
           {browserOnly && (
             <p>
-              <strong>{t('This is the browser-only version.')}</strong>{' '}
+              <strong>{t('This is the hosted version.')}</strong>{' '}
               {t(
-                'Everything you enter stays encrypted in this browser and no chain data is loaded. Host Map Your Sats yourself for live data from your own node.',
+                'Everything you enter stays encrypted in this browser and is never sent to Privatopia. Chain data comes from a public server, and only for workspaces where you agreed to that. Host Map Your Sats yourself for full privacy with your own node.',
               )}
             </p>
           )}

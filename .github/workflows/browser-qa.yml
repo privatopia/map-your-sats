@@ -10,6 +10,7 @@ on:
         options:
           - runtime
           - e2e-smoke
+          - e2e-hosted
 
 permissions:
   contents: read
@@ -30,7 +31,7 @@ jobs:
           QA_SCOPE: ${{ inputs.scope }}
         run: |
           case "$QA_SCOPE" in
-            runtime|e2e-smoke) ;;
+            runtime|e2e-smoke|e2e-hosted) ;;
             *) echo 'Unknown browser QA scope.' >&2; exit 1 ;;
           esac
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -39,6 +40,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        if: inputs.scope != 'e2e-hosted'
+      - run: npm run build:hosted
+        if: inputs.scope == 'e2e-hosted'
       - run: npx playwright install --with-deps chromium
       - name: Check production runtime
         if: inputs.scope == 'runtime'
@@ -60,6 +64,9 @@ jobs:
       - name: Run E2E smoke suite
         if: inputs.scope == 'e2e-smoke'
         run: npm run test:e2e -- --output=artifacts/browser-qa
+      - name: Run hosted E2E suite
+        if: inputs.scope == 'e2e-hosted'
+        run: npm run test:e2e:hosted
       - name: Retain failed browser diagnostics
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

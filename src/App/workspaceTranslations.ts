@@ -2,13 +2,8 @@ export const workspaceTranslations: Record<string, string> = {
   'Wallet {number}': 'Wallet {number}',
   'BTC deposits and withdrawals': 'BTC-Einzahlungen und -Auszahlungen',
   'Fiat deposits and withdrawals': 'Fiat-Einzahlungen und -Auszahlungen',
-  'Browser-only mode': 'Browsermodus',
-  'Browser-only mode:': 'Browsermodus:',
-  'everything you enter stays encrypted in this browser and is never sent to Privatopia. For more privacy use a VPN. For full privacy and live chain data, host Map Your Sats yourself.':
-    'Deine Eingaben bleiben verschlüsselt in diesem Browser und werden nicht an Privatopia gesendet. Für mehr Privatsphäre kannst du ein VPN nutzen. Für volle Kontrolle und aktuelle Blockchain-Daten betreibe Map Your Sats selbst.',
   'Self-hosting guide': 'Anleitung zum Selbsthosting',
   'Project page': 'Projektseite',
-  'Dismiss browser-only notice': 'Hinweis zum Browsermodus schließen',
   Dismiss: 'Schließen',
   'Linked lookup': 'Verknüpfte Suche',
   'Dismiss linked lookup': 'Verknüpfte Suche schließen',
@@ -49,12 +44,6 @@ export const workspaceTranslations: Record<string, string> = {
   'Wallet matches and tags': 'Wallet-Zuordnungen und Tags',
   'Wallet highlights match loaded scripts to addresses derived from your imported wallets. A related transaction can include other participants. Manual tags group your observations independently from analysis findings. Use Tags to group imported labels or apply a counterparty to an address and its outputs.':
     'Hervorhebungen zeigen Übereinstimmungen zwischen geladenen Skripten und abgeleiteten Adressen deiner Wallets. Eine Transaktion kann weitere Beteiligte enthalten. Mit Tags kannst du eigene Beobachtungen unabhängig von Analysebefunden gruppieren, importierte Beschriftungen ordnen oder einer Adresse und ihren Outputs eine Gegenpartei zuweisen.',
-  'This site has no backend. Workspaces, derived addresses, labels, trades and imports stay encrypted in this browser and are never sent to Privatopia. Export an encrypted backup before clearing browser data.':
-    'Diese Seite hat kein Backend. Arbeitsbereiche, abgeleitete Adressen, Beschriftungen, Handelsdaten und Importe bleiben verschlüsselt in diesem Browser und werden nicht an Privatopia gesendet. Exportiere vor dem Löschen der Browserdaten eine verschlüsselte Sicherung.',
-  'Chain data is not loaded here: lookups, wallet scans and price refreshes are off. Imported wallets still derive their addresses, and price files still import.':
-    'Dieser Browsermodus lädt keine Blockchain-Daten. Abfragen, Wallet-Scans und Kursaktualisierungen sind deaktiviert. Adressen lassen sich weiterhin aus importierten Wallets ableiten und Kursdateien importieren.',
-  'The site itself still sees your IP address when you load it. For more privacy use a VPN. For full privacy and live chain data from your own node, host Map Your Sats yourself.':
-    'Beim Aufruf der Seite sieht der Server deine IP-Adresse. Ein VPN kann deine Privatsphäre verbessern. Für volle Kontrolle und aktuelle Daten von deinem eigenen Node betreibe Map Your Sats selbst.',
   Network: 'Netzwerk',
   'Reported height': 'Gemeldete Blockhöhe',
   'Configured backend networks': 'Konfigurierte Backend-Netzwerke',
@@ -69,9 +58,6 @@ export const workspaceTranslations: Record<string, string> = {
   VERSION: 'VERSION',
   'A watch-only Bitcoin workbench for your own wallets: see where your coins came from, which ones carry KYC history, and how they moved. Built for mainnet and testnet4, with client-owned encrypted workspaces.':
     'Mit Map Your Sats untersuchst du deine Bitcoin-Wallets im Lesemodus. Du kannst die Herkunft deiner Coins, ihre KYC-Historie und ihre Bewegungen nachvollziehen. Arbeitsbereiche für Mainnet und Testnet4 werden lokal verschlüsselt.',
-  'This is the browser-only version.': 'Dies ist die Browserversion.',
-  'Everything you enter stays encrypted in this browser and no chain data is loaded. Host Map Your Sats yourself for live data from your own node.':
-    'Deine Eingaben bleiben verschlüsselt in diesem Browser. Blockchain-Daten werden hier nicht geladen. Betreibe Map Your Sats selbst, um aktuelle Daten deines eigenen Nodes zu verwenden.',
   'Report an issue': 'Problem melden',
   Releases: 'Versionen',
   'GitHub source and release links are not configured for this build yet.':

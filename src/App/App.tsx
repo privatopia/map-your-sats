@@ -34,6 +34,8 @@ import {
 } from './Workspace/WorkspaceDialogs';
 import { WorkspaceTour } from './Help/WorkspaceTour';
 import { BrandMark } from './Brand/BrandMark';
+import { ChainConsentDialog } from './ChainConsent/ChainConsentDialog';
+import { useChainConsent } from './ChainConsent/useChainConsent';
 
 const narrowQuery = '(max-width: 480px)';
 function subscribeNarrow(onChange: () => void) {
@@ -79,6 +81,7 @@ export default function App() {
   const workspace = useWorkspace(app);
   const demo = useDemoWorkspace(app);
   const { activeWorkspace, workspaces, fileInput, workspaceTabs } = app;
+  const chainConsent = useChainConsent(workspaces.active);
   return (
     <div className="app-shell">
       <a
@@ -150,12 +153,33 @@ export default function App() {
             <Plus size={16} />
           </button>
         </nav>
-        {HOSTED_MODE ? (
+        {HOSTED_MODE && chainConsent.connected ? (
+          <button
+            onClick={() => app.setAboutOpen('connection')}
+            aria-label={t('Connected to {provider}: details', {
+              provider: chainConsent.providerName ?? '',
+            })}
+            className="connection connection-action public-server"
+            title={t(
+              'This workspace asks {provider} for chain data. {provider} sees its addresses.',
+              {
+                provider: chainConsent.providerName ?? '',
+              },
+            )}
+            data-testid="public-chain-indicator"
+          >
+            <span className="status-dot" />
+            <span className="connection-text">
+              {t('Public server: {provider}', { provider: chainConsent.providerName ?? '' })}
+            </span>
+            <span className="connection-network">{app.displayNetwork ?? t('Local')}</span>
+          </button>
+        ) : HOSTED_MODE ? (
           <button
             onClick={() => app.setAboutOpen('connection')}
             aria-label={t('Browser-only mode details')}
             className="connection connection-action browser-only"
-            title={t('Everything stays in this browser. No chain data is loaded.')}
+            title={t('Not connected to a public server. No chain data is loaded.')}
           >
             <span className="status-dot" />
             <span className="connection-text">{t('Browser-only')}</span>
@@ -253,6 +277,7 @@ export default function App() {
           onClose={() => app.setAboutOpen(false)}
           onTour={activeWorkspace ? () => workspace.tour.start() : undefined}
           browserOnly={HOSTED_MODE}
+          publicChain={HOSTED_MODE ? chainConsent : undefined}
           status={app.status}
           networks={app.networks}
           statuses={app.statuses}
@@ -364,6 +389,7 @@ export default function App() {
         />
       )}
       <WorkspaceTour workspace={workspace} />
+      {HOSTED_MODE && <ChainConsentDialog getSession={workspaces.getUnlocked} />}
     </div>
   );
 }
