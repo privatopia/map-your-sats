@@ -228,12 +228,13 @@ for (const theme of ['light', 'dark'] as const) {
     await dialog.getByRole('table').last().scrollIntoViewIfNeeded();
     await shot(page, `${theme}-35-trades-import-preview`);
     await page.keyboard.press('Escape');
-    // The ledger fits the page: its last column is reachable at this width.
-    await expect(trades.getByRole('columnheader', { name: 'Reference' })).toBeInViewport();
+    // The ledger sits below the totals, charts and venue accounts: scroll to it, then it fits
+    // the page: its last column is in view at this width, without a horizontal scroll.
     const ledger = trades.locator('.trade-table-scroll').first();
     await trades
       .getByRole('heading', { name: 'Trades' })
       .evaluate((heading) => heading.scrollIntoView({ block: 'start' }));
+    await expect(trades.getByRole('columnheader', { name: 'Reference' })).toBeInViewport();
     await shot(page, `${theme}-36-trades-ledger`);
     expect(
       await ledger.evaluate((wrap) => wrap.scrollWidth - wrap.clientWidth),
