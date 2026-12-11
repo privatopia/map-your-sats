@@ -7,6 +7,7 @@ import {
   classifyRpcFailure,
   fetchHistory,
   fetchTransaction,
+  historyObservationNow,
   mapLimit,
   MAX_SCAN_TRANSACTIONS,
   type ScanProgress,
@@ -219,7 +220,7 @@ export async function scanWallet(
   }
   const skipped = new Set(historyLimitAddresses);
   const addresses = branchResults.flatMap((result) => result.addresses);
-  const historyObservation = { source: 'electrum' as const, observedAt: new Date().toISOString() };
+  const historyObservation = historyObservationNow();
   const complete = branchResults.every((result) => result.complete);
   const historyIds = new Set<string>();
   const heights = new Map<string, number>();

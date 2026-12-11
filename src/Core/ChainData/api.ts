@@ -5,7 +5,7 @@ import {
   type TransactionFetchHints,
 } from './transactionScheduler';
 import type { AddressBalanceObservation, AddressUtxoObservation } from './observations';
-import type { Transaction } from './transaction';
+import type { ChainObservation, Transaction } from './transaction';
 import type { TransactionObservations } from './prevouts';
 import { validateTransactionAddresses } from './transactionValidation';
 import { withHistoryHeight } from './transactionStatus';
@@ -279,7 +279,7 @@ async function fetchPublicHistory(
 }
 
 /** The source recorded for history placements: the public server on the hosted build. */
-function historyObservationNow() {
+export function historyObservationNow(): ChainObservation {
   const route = HOSTED_MODE ? publicChainRoute() : undefined;
   return route
     ? esploraObservation(route.provider)
@@ -1138,7 +1138,7 @@ export async function loadSpending(
   const heights = new Map(
     histories.flatMap((history) => history.map((entry) => [entry.tx_hash, entry.height] as const)),
   );
-  const historyObservation = { source: 'electrum' as const, observedAt: new Date().toISOString() };
+  const historyObservation = historyObservationNow();
   const ids = [...new Set(histories.flatMap((h) => h.map((e) => e.tx_hash)))]
     .filter((id) => id !== tx.txid)
     .sort();

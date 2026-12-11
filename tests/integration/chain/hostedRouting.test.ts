@@ -388,8 +388,27 @@ describe('a wallet added on the hosted site before it could connect', () => {
       source: 'esplora',
       provider: 'blockstream',
     });
+
+    // A later scan keeps the loaded transaction and records its placement from the same source.
+    const before = server.calls.length;
+    const again = await scanWallet(
+      updated.wallets.definitions[0],
+      'mainnet',
+      updated.chainData.transactions,
+      { gap: 20, maxIndex: 40, activeOnly: true },
+    );
+    expect(
+      server
+        .paths()
+        .slice(before)
+        .some((path) => path.startsWith('/tx/')),
+    ).toBe(false);
+    expect(again.transactions.find((t) => t.txid === txid)?.status?.observation).toMatchObject({
+      source: 'esplora',
+      provider: 'blockstream',
+    });
     expectOnlyPlainGets(server.calls, MAINNET);
-  });
+  }, 60_000);
 });
 
 describe('hosted Liquid reads after consent', () => {
