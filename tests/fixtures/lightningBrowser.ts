@@ -128,10 +128,10 @@ export function lightningWorkspace(): Workspace {
 /** Phoenix CSV export (columns as Phoenix writes them), synthetic rows. */
 export const PHOENIX_CSV = [
   'date,id,type,amount_msat,amount_fiat,fee_credit_msat,mining_fee_sat,mining_fee_fiat,service_fee_msat,service_fee_fiat,payment_hash,tx_id,confirmed_at,destination,description,payment_preimage',
-  `2025-11-24T03:00:00Z,i1,swap_in,29800000000,,0,1000,,1000000,,,${SWAP_IN_TXID},,,,`,
+  `2025-11-24T18:00:00Z,i1,swap_in,29800000000,,0,1000,,1000000,,,${SWAP_IN_TXID},,,,`,
   `2025-11-25T10:00:00Z,r1,lightning_received,50000000,30.00 EUR,0,0,,0,,${hash('b1')},,,,Invoice,${hash('e1')}`,
   `2025-11-25T12:00:00Z,s1,lightning_sent,-2001000,,0,0,,1000,,${hash('b2')},,,lnbc1fakeinvoice,Coffee,${hash('e2')}`,
-  `2025-11-26T00:00:00Z,c1,channel_close,-10020000000,,0,200,,0,,,${CLOSE_TXID},,,,`,
+  `2025-11-26T17:00:00Z,c1,channel_close,-10020000000,,0,200,,0,,,${CLOSE_TXID},,,,`,
 ].join('\n');
 
 /** `lncli listchannels` output with one channel the wallet funded; synthetic. */

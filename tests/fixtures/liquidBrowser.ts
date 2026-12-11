@@ -3,6 +3,7 @@ import path from 'node:path';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import type { Page } from '@playwright/test';
 import { address as bitcoinAddress } from 'bitcoinjs-lib';
+import { buildGraph } from '../../src/App/Workspace/GraphState/graphEvidence';
 import { deriveAddresses } from '../../src/Core/Workspace/Wallets/walletDerivation';
 import type { Workspace } from '../../src/Core/Workspace/workspace';
 import { PUBLIC_ZPUB } from './bitcoin';
@@ -229,6 +230,10 @@ export function withPublicTestKey(workspace: Workspace): Workspace {
     );
     wallet.key = PUBLIC_ZPUB;
     wallet.scriptType = 'p2wpkh';
+    // Scanned already: opening the workspace does not refresh it against the mocked backend.
+    wallet.scannedAt = wallet.refreshedAt = '2026-12-01T10:00:00.000Z';
+    wallet.scanComplete = true;
+    wallet.scanGap = 20;
     wallet.addresses = wallet.addresses.map((entry, index) => {
       const next = derived[index];
       scripts.set(
@@ -253,5 +258,7 @@ export function withPublicTestKey(workspace: Workspace): Workspace {
         };
     }
   }
+  workspace.view.automaticWalletRefresh = false;
+  workspace.view.graphNodeIds = buildGraph(workspace).nodes.map((node) => node.id);
   return workspace;
 }

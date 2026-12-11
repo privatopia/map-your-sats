@@ -22,6 +22,8 @@ export const test = base.extend<{ qa: Qa }>({
   qa: [
     async ({ page }, use, testInfo) => {
       const errors: string[] = [];
+      // Flow's timeline shows wallets and accounts as lanes; Compact has none.
+      await page.addInitScript(() => localStorage.setItem('map-your-sats.flow-layout', 'timeline'));
       page.on('pageerror', (error) => errors.push(`uncaught: ${error.message}`));
       page.on('console', (message) => {
         if (message.type() === 'error')
