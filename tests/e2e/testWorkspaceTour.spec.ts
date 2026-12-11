@@ -31,6 +31,8 @@ async function shot(page: Page, name: string) {
 
 for (const theme of ['light', 'dark'] as const) {
   test(`test workspace tour (${theme})`, async ({ page }) => {
+    // Every workbench, eight Provenance sections and two CSV imports: longer than one smoke test.
+    test.setTimeout(180_000);
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('console', (message) => {
