@@ -104,7 +104,7 @@ test('a workspace connects only after consent and keeps it encrypted', async ({
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toMatch(
     /blockstream|publicChainAccess/i,
   );
-  await page.getByRole('button', { name: /Consent workspace/ }).click();
+  await page.locator('.saved-row', { hasText: 'Consent workspace' }).click();
   const unlock = page.getByRole('dialog', { name: 'Unlock workspace' });
   await unlock.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await unlock.getByRole('button', { name: 'Unlock workspace', exact: true }).click();

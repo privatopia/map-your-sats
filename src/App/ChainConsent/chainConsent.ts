@@ -5,6 +5,7 @@ import {
   type PublicChainProviderId,
 } from '../../Core/ChainData/esplora/consent';
 import type { Workspace } from '../../Core/Workspace/workspace';
+import { DEMO_WORKSPACE_ID } from '../FrontPage/demoWorkspace';
 
 /** Names shown for each provider id. The consent text in `consent.ts` names them too. */
 export const PUBLIC_CHAIN_PROVIDER_NAMES = Object.freeze({
@@ -24,20 +25,37 @@ export function consentUiMode(mode: BuildMode = BUILD_MODE): BuildMode {
     : mode;
 }
 
-/** Whether this build may ask for consent in this workspace: hosted, and never the demo. */
-export function offersPublicChainConsent(
-  workspace: Pick<Workspace, 'demo'> | undefined,
-  mode: BuildMode = BUILD_MODE,
-): boolean {
-  return !!workspace && !workspace.demo && consentUiMode(mode).chainAccess === 'public-esplora';
+/**
+ * The hosted demo is a normal workspace with a fixed id (its `demo` flag is false), and the
+ * legacy synthetic workspace has the flag. Neither ever asks a public server.
+ */
+export function isDemoWorkspace(workspace: Pick<Workspace, 'id' | 'demo'>): boolean {
+  return workspace.demo || workspace.id === DEMO_WORKSPACE_ID;
 }
 
-/** The consent that allows public requests for this workspace now, or undefined. */
+/** Whether this build may ask for consent in this workspace: hosted, and never the demo. */
+export function offersPublicChainConsent(
+  workspace: Pick<Workspace, 'id' | 'demo'> | undefined,
+  mode: BuildMode = BUILD_MODE,
+): boolean {
+  return (
+    !!workspace &&
+    !isDemoWorkspace(workspace) &&
+    consentUiMode(mode).chainAccess === 'public-esplora'
+  );
+}
+
+/**
+ * The consent that allows public requests for this workspace now, or undefined. Use this
+ * rather than `currentPublicChainConsent` directly: it also closes the gate for the hosted demo.
+ */
 export function chainConsentFor(
-  workspace: Pick<Workspace, 'demo' | 'publicChainAccess'> | undefined,
+  workspace: Pick<Workspace, 'id' | 'demo' | 'publicChainAccess'> | undefined,
   mode: BuildMode = BUILD_MODE,
 ) {
-  return workspace ? currentPublicChainConsent(workspace, mode) : undefined;
+  return workspace && !isDemoWorkspace(workspace)
+    ? currentPublicChainConsent(workspace, mode)
+    : undefined;
 }
 
 /** The workspace with this consent stored, or without any consent when `consent` is undefined. */

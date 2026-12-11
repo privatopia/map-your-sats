@@ -11,6 +11,7 @@ import {
 import { createWorkspace } from '../../Core/Workspace/createWorkspace';
 import { WorkspaceStore } from '../../Core/Workspace/Session/WorkspaceStore';
 import { setLocale } from '../i18n';
+import { DEMO_WORKSPACE_ID } from '../FrontPage/demoWorkspace';
 import { chainConsentPrompts } from './chainConsent';
 import { ChainConsentDialog } from './ChainConsentDialog';
 import { useChainConsent, type ChainConsentState } from './useChainConsent';
@@ -25,7 +26,7 @@ afterEach(() => {
   setLocale('en');
 });
 
-function openStore(options: { demo?: boolean; consent?: PublicChainConsent } = {}) {
+function openStore(options: { demo?: boolean; id?: string; consent?: PublicChainConsent } = {}) {
   const store = new WorkspaceStore({
     initialError: '',
     list: () => [],
@@ -39,6 +40,7 @@ function openStore(options: { demo?: boolean; consent?: PublicChainConsent } = {
   const workspace = {
     ...createWorkspace('Consent fixture', 'testnet4'),
     demo: options.demo ?? false,
+    ...(options.id && { id: options.id }),
     ...(options.consent && { publicChainAccess: options.consent }),
   };
   store.open(workspace, 'public test password');
@@ -127,6 +129,8 @@ it('disconnects without an undo step and aborts running public requests', () => 
 it('never asks in the demo or in a self-hosted build', async () => {
   for (const [options, mode] of [
     [{ demo: true }, HOSTED],
+    // The hosted demo is identified by its id; its demo flag is false.
+    [{ id: DEMO_WORKSPACE_ID }, HOSTED],
     [{}, SELF_HOSTED],
   ] as const) {
     const { store, id } = openStore(options);
