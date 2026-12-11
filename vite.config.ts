@@ -3,6 +3,10 @@ import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
 import { productEnv } from './server/environmentNames.ts';
 import { hostedPolicy } from './scripts/hostedSite.ts';
+import {
+  liquidWasmWithoutFetch,
+  liquidWasmWithoutFetchForDeps,
+} from './scripts/liquidWasmLoader.ts';
 import { parseHostedFlag } from './src/buildMode.ts';
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const defaultSource = 'https://github.com/privatopia/map-your-sats';
@@ -24,6 +28,8 @@ const apiProxy = hosted
 export default defineConfig({
   base: '/',
   plugins: [
+    // The Liquid library loads its embedded WebAssembly without fetch(), so no CSP violation.
+    liquidWasmWithoutFetch(),
     ...(hosted ? [hostedPolicy()] : []),
     react({
       // React Compiler memoizes components and hooks automatically, which is the
@@ -43,6 +49,7 @@ export default defineConfig({
       compiler: { reportDiagnostics: true },
     }),
   ],
+  optimizeDeps: { rolldownOptions: { plugins: [liquidWasmWithoutFetchForDeps()] } },
   envDir: false,
   worker: { format: 'es' },
   define: {

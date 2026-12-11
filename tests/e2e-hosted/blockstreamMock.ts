@@ -178,7 +178,6 @@ export function guardRequests(page: Page, baseURL: string) {
   const problems: string[] = [];
   const providerRequests: string[] = [];
   const unknown: string[] = [];
-  const wasmDataFetches: string[] = [];
   void page.context().route('**/*', (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -214,18 +213,8 @@ export function guardRequests(page: Page, baseURL: string) {
   });
   page.on('pageerror', (error) => problems.push(error.message));
   page.on('console', (message) => {
-    if (message.type() !== 'error') return;
-    const text = message.text();
-    // Known and tracked separately: the Liquid library's loader first tries fetch() on its own
-    // embedded WebAssembly data: URI, which connect-src refuses, then decodes it directly. The
-    // load still succeeds. Only that exact attempt is tolerated; any other error fails.
-    if (
-      /^(?:Connecting to |Fetch API cannot load )'?data:application\/octet-stream;base64,AGFzbQ/.test(
-        text,
-      )
-    )
-      return void wasmDataFetches.push(text.slice(0, 40));
-    problems.push(text);
+    // A Content-Security-Policy violation is reported as a console error.
+    if (message.type() === 'error') problems.push(message.text());
   });
-  return { violations, problems, providerRequests, unknown, wasmDataFetches };
+  return { violations, problems, providerRequests, unknown };
 }
