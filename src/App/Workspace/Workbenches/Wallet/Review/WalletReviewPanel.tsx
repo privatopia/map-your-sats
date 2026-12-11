@@ -272,18 +272,40 @@ export const WalletWorkbenchView = memo(
       return (
         <section className="wallet-workbench" aria-label={t('Wallet review workbench')}>
           <YourWalletsSection {...props} />
-          <div className="wallet-empty" data-tour="wallet-empty">
-            <WalletIcon size={30} />
-            <h1>{t('Wallet review')}</h1>
-            <p>
-              {t(
-                'Import a watch-only extended public key to review coins and their direct transaction relationships.',
-              )}
-            </p>
-            <button className="primary" onClick={props.onAddWallet} disabled={props.workspace.demo}>
-              {t('Add a wallet')}
-            </button>
-          </div>
+          {props.workspace.wallets.liquid?.length ? (
+            // Liquid wallets are listed above; the review below is for Bitcoin wallets only.
+            <div className="wallet-empty is-compact" data-tour="wallet-empty">
+              <p>
+                {t(
+                  'Add a Bitcoin watch-only wallet to review its coins and their direct transaction relationships.',
+                )}
+              </p>
+              <button
+                className="primary"
+                onClick={props.onAddWallet}
+                disabled={props.workspace.demo}
+              >
+                {t('Add a wallet')}
+              </button>
+            </div>
+          ) : (
+            <div className="wallet-empty" data-tour="wallet-empty">
+              <WalletIcon size={30} />
+              <h1>{t('Wallet review')}</h1>
+              <p>
+                {t(
+                  'Import a watch-only extended public key to review coins and their direct transaction relationships.',
+                )}
+              </p>
+              <button
+                className="primary"
+                onClick={props.onAddWallet}
+                disabled={props.workspace.demo}
+              >
+                {t('Add a wallet')}
+              </button>
+            </div>
+          )}
         </section>
       );
     return (
