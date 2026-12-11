@@ -52,9 +52,13 @@ export function manualClock(start = 1_000_000): ThrottleClock & { advance(ms: nu
     advance(ms) {
       now += ms;
     },
+    // Time moves when the sleep ends, after already queued work ran, like a real timer.
     sleep: async (ms, signal) => {
       signal?.throwIfAborted();
-      now += Math.max(0, ms);
+      const until = now + Math.max(0, ms);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      signal?.throwIfAborted();
+      now = Math.max(now, until);
     },
   };
 }
