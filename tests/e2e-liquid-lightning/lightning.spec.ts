@@ -1,7 +1,7 @@
 import { mockBackend } from '../fixtures/liquidBrowser';
 import { LND_CHANNELS_JSON, PHOENIX_CSV, lightningWorkspace } from '../fixtures/lightningBrowser';
 import { openFixtureWorkspace } from '../fixtures/open-workspace';
-import { expect, provenanceSection, test, workbench } from './qa';
+import { expect, provenanceSection, fitFlow, test, workbench } from './qa';
 import type { Page } from '@playwright/test';
 
 async function importInto(page: Page, account: string, name: string, contents: string) {
@@ -70,7 +70,7 @@ test('Phoenix CSV and LND channel list fill the Lightning accounts', async ({ pa
 
   // The accounts as Flow lanes
   await workbench(page, 'graph');
-  const flow = page.getByTestId('flow-view');
+  const flow = await fitFlow(page);
   await expect(flow.locator('[data-testid="timeline-box-label"]')).toHaveCount(2);
   await qa.shot('flow-lightning-lanes');
   await flow.locator('[data-testid="timeline-box-label"]', { hasText: 'Phoenix' }).press('Enter');

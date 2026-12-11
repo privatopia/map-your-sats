@@ -131,3 +131,13 @@ export async function provenanceSection(page: Page, name: string) {
     : page.getByRole('tab', { name, exact: false }).first();
   await control.click();
 }
+
+/** Fold the legend away and fit Flow's timeline, so every lane is on screen. */
+export async function fitFlow(page: Page) {
+  const flow = page.getByTestId('flow-view');
+  await expect(flow).toBeVisible();
+  const legend = flow.locator('button[aria-expanded="true"]', { hasText: 'Legend' });
+  if (await legend.count()) await legend.click();
+  await flow.getByRole('button', { name: 'Fit', exact: true }).click();
+  return flow;
+}

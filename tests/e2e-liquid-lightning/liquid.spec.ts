@@ -9,7 +9,7 @@ import {
   withPublicTestKey,
 } from '../fixtures/liquidBrowser';
 import { openFixtureWorkspace } from '../fixtures/open-workspace';
-import { expect, provenanceSection, test, workbench } from './qa';
+import { expect, provenanceSection, fitFlow, test, workbench } from './qa';
 
 const PASSWORD = 'liquid-browser-qa';
 
@@ -52,8 +52,7 @@ test('a Liquid wallet from a CT descriptor scans and shows its balances per asse
   await qa.shot('liquid-balances');
 
   await workbench(page, 'graph');
-  const flow = page.getByTestId('flow-view');
-  await expect(flow).toBeVisible();
+  const flow = await fitFlow(page);
   const lane = flow.locator('[data-testid="timeline-box-label"]', { hasText: 'LWK test wallet' });
   await expect(lane).toHaveCount(1);
   await qa.shot('flow-liquid-lane');
@@ -110,8 +109,7 @@ test('Liquid lanes in Flow, a peg-in link in Provenance and swaps in Buys & sell
   await openFixtureWorkspace(page, pegSwapWorkspace(), PASSWORD);
 
   await workbench(page, 'graph');
-  const flow = page.getByTestId('flow-view');
-  await expect(flow).toBeVisible();
+  const flow = await fitFlow(page);
   const lane = flow.locator('[data-testid="timeline-box-label"]', { hasText: 'Liquid savings' });
   await expect(lane).toHaveCount(1);
   await qa.shot('flow-lanes');
