@@ -138,6 +138,9 @@ test('Liquid lanes in Flow, a peg-in link in Provenance and swaps in Buys & sell
   await expect(panel.getByRole('button', { name: /^Show linked Bitcoin transaction/ })).toHaveCount(
     1,
   );
+  // The swap back into L-BTC paid the EURx: an outgoing amount, signed once.
+  await expect(panel).toContainText('−5,400.00 EURx');
+  await expect(panel).not.toContainText('+−');
   await qa.shot('flow-liquid-panel');
   await page.getByRole('button', { name: 'Close Liquid wallet details' }).click();
 
