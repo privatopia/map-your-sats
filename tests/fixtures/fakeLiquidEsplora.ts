@@ -15,7 +15,7 @@ import type { LiquidNetwork } from '../../src/Core/Liquid/network';
 
 export const h = (digit: string) => digit.repeat(64);
 /** Synthetic distinct txid number `n`. */
-export const txidOf = (n: number) => n.toString(16).padStart(64, 'c');
+export const txidOf = (n: number) => 'c' + n.toString(16).padStart(63, '0');
 /** Esplora script hash of an output script: plain SHA256, not the Electrum order. */
 export const esploraHash = (scriptPubKey: string) => bytesToHex(sha256(hexToBytes(scriptPubKey)));
 export const confirmedAt = (height: number, time = 1_700_000_000 + height) => ({
