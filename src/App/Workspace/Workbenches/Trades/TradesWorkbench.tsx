@@ -1366,15 +1366,20 @@ export function TradesWorkbenchView({
                           </small>
                         )}
                       </td>
-                      <td className="numeric nowrap">
-                        {row.feeSats !== undefined
-                          ? `${btc(row.feeSats, locale)} BTC`
-                          : fiat(
-                              fiatFee(row)?.amount,
-                              fiatFee(row)?.currency ?? row.fiatCurrency,
-                              undefined,
-                              locale,
-                            )}
+                      <td className="numeric trade-fee">
+                        {row.feeSats !== undefined ? (
+                          // The unit may go below the amount, so a BTC fee does not widen the ledger
+                          <>
+                            <span className="nowrap">{btc(row.feeSats, locale)}</span> BTC
+                          </>
+                        ) : (
+                          fiat(
+                            fiatFee(row)?.amount,
+                            fiatFee(row)?.currency ?? row.fiatCurrency,
+                            undefined,
+                            locale,
+                          )
+                        )}
                       </td>
                       <td className="numeric nowrap">
                         {fiat(row.price, row.fiatCurrency, 0, locale)}
