@@ -108,15 +108,12 @@ test('Liquid lanes in Flow, a peg-in link in Provenance and swaps in Buys & sell
   const backend = await mockBackend(page);
   await openFixtureWorkspace(page, pegSwapWorkspace(), PASSWORD);
 
+  // A Liquid lane shows beside Bitcoin transactions only once a movement is linked to one.
   await workbench(page, 'graph');
-  const flow = await fitFlow(page);
+  let flow = await fitFlow(page);
   const lane = flow.locator('[data-testid="timeline-box-label"]', { hasText: 'Liquid savings' });
-  await expect(lane).toHaveCount(1);
-  await qa.shot('flow-lanes');
-  await lane.press('Enter');
-  await expect(page.getByTestId('flow-liquid-panel')).toBeVisible();
-  await qa.shot('flow-liquid-panel');
-  await page.getByRole('button', { name: 'Close Liquid wallet details' }).click();
+  await expect(lane).toHaveCount(0);
+  await qa.shot('flow-before-link');
 
   await workbench(page, 'provenance');
   await provenanceSection(page, 'Inflows to label');
@@ -130,6 +127,19 @@ test('Liquid lanes in Flow, a peg-in link in Provenance and swaps in Buys & sell
   await qa.shot('provenance-pegin-linked');
   await provenanceSection(page, 'Accounts and swaps');
   await qa.shot('provenance-accounts-swaps');
+
+  await workbench(page, 'graph');
+  flow = await fitFlow(page);
+  await expect(lane).toHaveCount(1);
+  await qa.shot('flow-liquid-lane');
+  await lane.press('Enter');
+  const panel = page.getByTestId('flow-liquid-panel');
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('button', { name: /^Show linked Bitcoin transaction/ })).toHaveCount(
+    1,
+  );
+  await qa.shot('flow-liquid-panel');
+  await page.getByRole('button', { name: 'Close Liquid wallet details' }).click();
 
   await workbench(page, 'trades');
   const sale = page.getByRole('button', { name: /^Record the swap of .* as a sale$/ });
