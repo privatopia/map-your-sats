@@ -45,6 +45,9 @@ import { useWorkspaceOperation } from './useWorkspaceOperation';
 import { useWalletActivity } from './Workbenches/Wallet/useWalletActivity';
 import { usePossibleOwnWalletsDeepSearch } from './usePossibleOwnWalletsDeepSearch';
 import { useLiquidWallets } from './Wallets/useLiquidWallets';
+import { useChainConsent } from '../ChainConsent/useChainConsent';
+import { useChainConsentActions, type ConsentedChainAction } from './useChainConsentActions';
+import { HOSTED_MODE } from '../../buildMode';
 import {
   useWalletNavigationSessions,
   walletNavigationFor,
@@ -414,6 +417,36 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     gap: walletDiscovery.gapLimit,
     maxIndex: walletDiscovery.addressesPerBranch,
   });
+  // Hosted: a chain action in a workspace that is not connected asks for consent first.
+  const chainConsent = useChainConsent(workspaces.active);
+  const chainActions = useChainConsentActions({
+    consent: chainConsent,
+    workspaceId,
+    canLoadChainData,
+    liquidReady: liquid.canScan,
+    connectionFailed:
+      HOSTED_MODE &&
+      !!app.publicChain &&
+      ((!!status && !connected) || app.publicProviderState.kind === 'unavailable'),
+    run: runConsentedChainAction,
+  });
+  function runConsentedChainAction(action: ConsentedChainAction) {
+    if (action.kind === 'liquid-refresh') return liquid.refresh(action.walletId);
+    if (action.kind === 'lookup') return void submitGraphLookup(action.text);
+    const target = activeWorkspace?.wallets.definitions.find(
+      (entry) => entry.id === action.walletId,
+    );
+    if (target) void walletDiscovery.run(target);
+  }
+  /** Hosted, not connected: the Liquid controls ask for consent instead of staying disabled. */
+  const liquidWallets = chainActions.needed
+    ? {
+        ...liquid,
+        notConnected: true,
+        refresh: (walletId: string) =>
+          void chainActions.request({ kind: 'liquid-refresh', walletId }),
+      }
+    : liquid;
   const possibleOwnWalletSearch = usePossibleOwnWalletsDeepSearch({
     core,
     transactions: transactionEvidence,
@@ -625,6 +658,9 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
       changeWorkbench(next, options, capturedOrigin);
   }
   async function submitGraphLookup(text: string) {
+    // Not loaded here and not connected yet: ask first; after Connect the lookup runs again.
+    if (chainActions.needed && !lookup.resolveLoaded(text.trim()))
+      if (await chainActions.request({ kind: 'lookup', text })) return false;
     const showGraph = workbenchActionSwitch(workbench);
     const completed = await graphLookup.submit(text);
     if (completed)
@@ -799,7 +835,12 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
       discovery: walletDiscovery,
       sectionRef: walletWorkspaceRef,
       actions: walletActions,
-      liquid,
+      liquid: liquidWallets,
+      /** Refresh one wallet now, or ask for consent first on a hosted workspace not connected. */
+      refresh: (target: Wallet) => {
+        if (canLoadChainData) void walletDiscovery.run(target);
+        else void chainActions.request({ kind: 'wallet-refresh', walletId: target.id });
+      },
     },
     analysis: {
       sessions: analysis.sessions,
@@ -840,6 +881,12 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     selectedTransaction: tx,
     canTraceAncestry,
     chainDataDisabledReason,
+    /** Hosted: this workspace may connect and is not connected; chain actions ask first. */
+    chainConsentNeeded: chainActions.needed,
+    /** Hosted: ask for consent after a wallet was added, so its first scan can run. */
+    askChainConsent: () => void chainActions.request(),
+    /** Offline by design (hosted and not connected, or the demo), not because of a failure. */
+    chainDataOffline: HOSTED_MODE && !chainConsent.connected,
     edit,
     canLoadChainData,
     fetchScope,

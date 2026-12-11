@@ -136,7 +136,7 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
         <GraphLookupForm
           inputRef={lookup.inputRef}
           network={activeWorkspace.network}
-          canLoadChainData={canLoadChainData}
+          canLoadChainData={canLoadChainData || workspace.chainConsentNeeded}
           busy={!!operation}
           resetToken={lookup.resetToken}
           queryError={lookup.error}

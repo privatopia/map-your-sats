@@ -11,6 +11,7 @@ import { useTranslation } from '../../../i18n';
 import { usePrivacyMode } from '../../../privacyMode';
 import { LiquidBalanceTable } from '../../Wallets/LiquidBalanceTable';
 import type { LiquidScanState, LiquidWalletsController } from '../../Wallets/useLiquidWallets';
+import { PUBLIC_CHAIN_NOT_CONNECTED_REASON } from '../../../../buildMode';
 
 /** What keeps the Liquid wallets from being scanned, if anything. */
 function blocker(liquid: LiquidWalletsController): string | undefined {
@@ -18,6 +19,7 @@ function blocker(liquid: LiquidWalletsController): string | undefined {
     return 'Liquid support is not installed in this version yet, so Liquid wallets are not scanned and their balances are unknown.';
   if (liquid.support === 'failed')
     return 'Liquid support could not be loaded, so Liquid wallets are not scanned. Reload the page to try again.';
+  if (liquid.notConnected) return PUBLIC_CHAIN_NOT_CONNECTED_REASON;
   if (liquid.backend === 'unavailable')
     return 'This server has no Liquid network for this workspace, so Liquid wallets are not scanned.';
   if (liquid.backend === 'failed')
@@ -62,7 +64,7 @@ export function LiquidWallets({
             number={index + 1}
             balance={balances[index]}
             scan={liquid.scans[wallet.id]}
-            canScan={liquid.canScan}
+            canScan={liquid.canScan || (!!liquid.notConnected && liquid.support === 'ready')}
             editable={editable}
             onRefresh={() => liquid.refresh(wallet.id)}
             onCancel={() => liquid.cancel(wallet.id)}

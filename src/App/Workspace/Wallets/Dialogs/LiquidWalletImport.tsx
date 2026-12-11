@@ -98,12 +98,20 @@ export function LiquidWalletImport({
           'The descriptor holds the wallet’s blinding key, which reveals amounts but cannot spend. It stays in this browser and in the encrypted workspace, and is never sent to the server or written to an export. Recognised spending keys are refused.',
         )}
       </p>
-      {liquid.backend === 'unavailable' && (
+      {liquid.notConnected ? (
         <p className="muted small" role="status">
           {t(
-            'This server has no Liquid network for this workspace. The wallet is scanned once one is set up.',
+            'This workspace is not connected to a public server yet. After you add the wallet, the site asks whether it may load its chain data.',
           )}
         </p>
+      ) : (
+        liquid.backend === 'unavailable' && (
+          <p className="muted small" role="status">
+            {t(
+              'This server has no Liquid network for this workspace. The wallet is scanned once one is set up.',
+            )}
+          </p>
+        )
       )}
       {liquid.backend === 'failed' && (
         <p className="muted small" role="status">

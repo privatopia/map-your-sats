@@ -16,7 +16,7 @@ import {
   subscribePublicChainGate,
   syncPublicChainGate,
 } from '../Core/ChainData/publicChainGate';
-import { publicChainSignal } from './ChainConsent/chainConsent';
+import { isDemoWorkspace, publicChainSignal } from './ChainConsent/chainConsent';
 import type { Network } from '../Core/Bitcoin';
 import { useWorkspaces } from './Workspace/useWorkspaces';
 import type { SavedWorkspace } from '../Core/Workspace/Persistence';
@@ -31,6 +31,7 @@ import {
 } from './feedback';
 
 const NO_PUBLIC_ROUTE = () => undefined;
+const HOSTED_DEMO_OFFLINE_REASON = 'Live lookups are disabled in this demo.';
 
 /** Without a backend every network can hold an offline workspace. */
 const BROWSER_ONLY_NETWORKS: Network[] = ['mainnet', 'testnet4'];
@@ -66,7 +67,11 @@ export function useAppState() {
     publicRoute && workspaceNetwork ? { route: publicRoute, network: workspaceNetwork } : undefined,
   );
   /** Why this build cannot load chain data for the open workspace right now, if it cannot. */
-  const chainDataUnavailableReason = buildChainDataUnavailableReason(BUILD_MODE, !!publicRoute);
+  // The hosted demo can never connect, so it must not suggest connecting.
+  const chainDataUnavailableReason =
+    HOSTED_MODE && activeWorkspace && isDemoWorkspace(activeWorkspace)
+      ? HOSTED_DEMO_OFFLINE_REASON
+      : buildChainDataUnavailableReason(BUILD_MODE, !!publicRoute);
   const allowNetwork =
     !!workspaceNetwork &&
     !!networks?.includes(workspaceNetwork) &&

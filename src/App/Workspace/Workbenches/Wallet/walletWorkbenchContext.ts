@@ -26,6 +26,10 @@ export interface WalletWorkbenchContext {
   canLoadChainData: boolean;
   busy: boolean;
   chainDataDisabledReason?: string;
+  /** Hosted, not connected: Refresh asks for consent instead of staying disabled. */
+  chainConsentNeeded?: boolean;
+  /** Missing chain data is expected (hosted and not connected, or the demo), not a failure. */
+  chainDataOffline?: boolean;
   updateEvidence: (id: string, update: (current: Workspace) => Workspace, undo?: boolean) => void;
   onSelectWallet: (id: string) => void;
   onAddWallet: () => void;

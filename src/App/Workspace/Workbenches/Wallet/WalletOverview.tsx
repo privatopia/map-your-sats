@@ -30,6 +30,8 @@ export function WalletOverview({
   canLoadChainData,
   busy,
   chainDataDisabledReason,
+  chainConsentNeeded,
+  chainDataOffline,
   onSelectWallet,
   onEditWallet,
   onExchangeLabels,
@@ -45,6 +47,8 @@ export function WalletOverview({
   | 'canLoadChainData'
   | 'busy'
   | 'chainDataDisabledReason'
+  | 'chainConsentNeeded'
+  | 'chainDataOffline'
   | 'onSelectWallet'
   | 'onEditWallet'
   | 'onExchangeLabels'
@@ -103,8 +107,15 @@ export function WalletOverview({
   const skippedNote = skipped
     ? `${skipped} ${skipped === 1 ? 'address' : 'addresses'} skipped: history exceeds the server limit`
     : '';
-  // Without a backend, missing chain data is the expected state rather than a problem.
-  const browserOnlyNotice = HOSTED_MODE && !coinIssues && !(!loading && issue) && !skippedNote;
+  // Offline by design (hosted and not connected, or the demo), missing chain data is the
+  // expected state rather than a problem. Once connected, a failure keeps its warning style.
+  const browserOnlyNotice =
+    HOSTED_MODE &&
+    !!chainDataOffline &&
+    !canLoadChainData &&
+    !coinIssues &&
+    !(!loading && issue) &&
+    !skippedNote;
   useEffect(() => {
     if (!menu) return;
     const items = () => [
@@ -187,7 +198,7 @@ export function WalletOverview({
             className="primary"
             aria-label={t('Refresh wallet')}
             aria-busy={!!loading}
-            disabled={!canLoadChainData || busy}
+            disabled={(!canLoadChainData && !chainConsentNeeded) || busy}
             title={chainDataDisabledReason ?? 'Update wallet history, coins and analysis'}
             onClick={onRefresh}
           >

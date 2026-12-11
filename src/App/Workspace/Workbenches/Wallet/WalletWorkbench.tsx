@@ -15,6 +15,8 @@ export function WalletWorkbench({ workspace }: { workspace: WorkspaceController 
     canLoadChainData,
     operation: workspaceOperation,
     chainDataDisabledReason,
+    chainConsentNeeded,
+    chainDataOffline,
     dialogs,
     edit,
     shownWorkbench,
@@ -67,6 +69,8 @@ export function WalletWorkbench({ workspace }: { workspace: WorkspaceController 
         canLoadChainData={canLoadChainData}
         busy={!!operation}
         chainDataDisabledReason={chainDataDisabledReason}
+        chainConsentNeeded={chainConsentNeeded}
+        chainDataOffline={chainDataOffline}
         onSelectWallet={(id) => {
           invalidateSelection();
           workspaceOperation.cancel();
@@ -99,7 +103,7 @@ export function WalletWorkbench({ workspace }: { workspace: WorkspaceController 
                 };
           }, false);
         }}
-        onRefresh={() => void walletDiscovery.run(wallet ?? activeWorkspace.wallets.definitions[0])}
+        onRefresh={() => workspace.wallet.refresh(wallet ?? activeWorkspace.wallets.definitions[0])}
         onRefreshAddressBalance={workspace.graph.address.actions.refreshBalance}
         onShowInGraph={(nodeId, utxo) => openWalletRecord(nodeId, utxo, 'show')}
         onShowAddress={(address) => void workspace.graph.lookup.submit(address)}

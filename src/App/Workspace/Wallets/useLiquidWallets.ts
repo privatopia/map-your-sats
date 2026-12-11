@@ -39,6 +39,11 @@ export interface LiquidWalletsController {
   scans: Readonly<Record<string, LiquidScanState>>;
   /** Scans can run: the library is loaded, the backend serves Liquid and edits are allowed. */
   canScan: boolean;
+  /**
+   * Hosted: the workspace is not connected to a public server yet. Refresh then asks for consent
+   * and scans after Connect.
+   */
+  notConnected?: boolean;
   /** Load the library and check the backend, for a dialog that is about to add a wallet. */
   prepare: () => void;
   /** Add a Liquid wallet from a CT descriptor and scan it. Returns an error message for the

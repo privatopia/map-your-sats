@@ -206,6 +206,7 @@ export function WalletDialogs({ workspace }: Props) {
             workspace.selection.setSelectedWallet(first.id);
             workspace.selection.setSelectedId(undefined);
             workspace.switchWorkbench('wallet', { focus: 'workbench' });
+            workspace.askChainConsent();
           }}
           onAdd={(newWallet) => {
             if (
@@ -231,9 +232,13 @@ export function WalletDialogs({ workspace }: Props) {
               mobile: 'right',
             }));
             workspace.switchWorkbench('wallet', { focus: 'workbench' });
+            workspace.askChainConsent();
           }}
           liquid={activeWorkspace.demo ? undefined : workspace.wallet.liquid}
-          onLiquidAdded={() => workspace.switchWorkbench('wallet', { focus: 'workbench' })}
+          onLiquidAdded={() => {
+            workspace.switchWorkbench('wallet', { focus: 'workbench' });
+            workspace.askChainConsent();
+          }}
           onClose={() => workspace.dialogs.closeAddWallet()}
         />
       )}

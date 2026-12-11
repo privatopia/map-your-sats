@@ -68,4 +68,6 @@ export const publicChainTranslations: Record<string, string> = {
     'Der öffentliche Server konnte diese Abfrage nicht beantworten.',
   'The public server sent data that does not match the request.':
     'Der öffentliche Server hat Daten gesendet, die nicht zur Anfrage passen.',
+  'This workspace is not connected to a public server yet. After you add the wallet, the site asks whether it may load its chain data.':
+    'Dieser Arbeitsbereich ist noch nicht mit einem öffentlichen Server verbunden. Nachdem du die Wallet hinzugefügt hast, fragt die Seite, ob sie ihre Blockchain-Daten laden darf.',
 };
