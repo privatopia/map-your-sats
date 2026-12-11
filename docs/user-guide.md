@@ -1070,17 +1070,22 @@ demo** restores the original. The demo never loads chain data.
 
 Keep your own wallets in a new workspace. Wallets you add get their addresses
 derived in the browser. The workspace stays offline until the first action
-that needs chain data, such as a wallet scan, a refresh, a lookup or adding a
-Liquid wallet. Then the site asks **Connect to a public server?** and explains
+that needs chain data: adding a Bitcoin or Liquid wallet (for its first
+scan), **Refresh** on a wallet, or a lookup of a transaction or address that is
+not loaded yet. Then the site asks **Connect to a public server?** and explains
 what Blockstream will see. **Connect to Blockstream** loads chain data for
 Bitcoin and Liquid from Blockstream's public Esplora server, for this
-workspace only. **Stay offline** keeps the workspace offline. **Disconnect**
-turns it off again and stops running requests. The site asks again if the
-warning text changes.
+workspace only, and the action you started continues. **Stay offline** keeps
+the workspace offline; the next such action asks again. The header then shows
+**Public server: Blockstream**; click it for details. **Disconnect from
+Blockstream** in the workspace **…** menu or in that dialog turns it off again
+and stops running requests. **Connect to a public server…** in the same menu
+asks again at any time. The site also asks again if the warning text changes.
 
 Some features stay off on the hosted site: the **Search deeper** panel of
-Possible own wallets, connection scans, the exact spender lookup and price
-refresh; import a price file instead. You cannot enter your own server there.
+Possible own wallets, **Find spending txs** and **Refresh prices**; import a
+price file instead. Connection scans use only transactions that are already
+loaded. You cannot enter your own server there.
 For those features and for full privacy, run Map Your Sats yourself next to
 your own node.
 

@@ -348,9 +348,10 @@ is not trusted: the client checks each network's genesis block, recomputes
 Bitcoin txids from the raw hex and takes only `prevout` and `status` from the
 JSON, and Liquid transactions are decoded and hash-checked locally as before.
 Facts are recorded with the observation source `esplora` and the provider.
-Possible own wallets deep search, connection scans, the exact spender lookup
-and price refresh stay off on hosted: they would multiply requests and ask
-about addresses that are not the visitor's. Deployment and headers are in
+Possible own wallets deep search, the exact spender lookup (**Find spending
+txs**) and price refresh stay off on hosted, and connection scans use loaded
+evidence only: otherwise they would multiply requests and ask about addresses
+that are not the visitor's. Deployment and headers are in
 [deployment.md](deployment.md#hosted-version); what the provider learns is in
 [privacy.md](privacy.md#the-hosted-version).
 

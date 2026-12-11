@@ -65,9 +65,10 @@ turns them into a tool for tracing where your own coins came from.
   stays offline. A workspace of your own stays offline until you agree to load
   chain data for Bitcoin and Liquid from Blockstream's public Esplora server.
   Blockstream then sees your IP address and every address of that workspace,
-  and can link them as one person's wallets. **Disconnect** turns it off. No
-  own server URL, deep search, connection scan, exact spender lookup or price
-  refresh there; self-host with your own node for those and for full privacy.
+  and can link them as one person's wallets. **Disconnect from Blockstream**
+  turns it off. No own server URL, deep search, exact spender lookup or price
+  refresh there, and connection scans use loaded data only; self-host with
+  your own node for those and for full privacy.
 - **New names.** The Compose project, image and settings are now called Map
   Your Sats (`MAPYOURSATS_*`); `CHAINGRAPH_*` settings and existing network
   files keep working. Stop the old `chaingraph` Compose project once before

@@ -85,8 +85,9 @@ and are never sent to Privatopia.
 
 **Offline until you agree.** A new workspace on the hosted site loads no chain
 data and makes no request except loading the site itself. The demo workspace
-stays offline for good. The first action that needs chain data (a wallet scan,
-a refresh, a lookup or adding a Liquid wallet) shows this text:
+stays offline for good. The first action that needs chain data (adding a
+Bitcoin or Liquid wallet, refreshing a wallet, or looking up a transaction or
+address that is not loaded yet) shows this text:
 
 > **Connect to a public server?** This site has no node of its own. To load
 > your transactions it asks a public block explorer, run by Blockstream.
@@ -98,10 +99,14 @@ a refresh, a lookup or adding a Liquid wallet) shows this text:
 > between your addresses. For real privacy, run Map Your Sats with your own
 > node.
 
-**Connect to Blockstream** turns chain data on for this workspace only. The
-choice is saved inside the encrypted workspace. **Stay offline** keeps it off.
-If this text or the provider changes, the site asks again. **Disconnect**
-removes the choice and stops running requests; the workspace is offline again.
+**Connect to Blockstream** turns chain data on for this workspace only, and the
+action that asked continues. The choice is saved inside the encrypted
+workspace. **Stay offline** keeps it off; the next such action asks again. If
+this text or the provider changes, the site asks again. While connected, the
+header shows **Public server: Blockstream**. **Disconnect from Blockstream**
+(in the workspace **…** menu, or under **Help > About Map Your Sats >
+Connection**) removes the choice and stops running requests; the workspace is
+offline again.
 
 **What is sent, and to whom.** After you agree, your browser asks
 Blockstream's public Esplora server directly, for Bitcoin and for Liquid.
@@ -134,10 +139,11 @@ check everything a public server says. Each loaded fact records that it came
 from Blockstream.
 
 **What stays off on the hosted site.** You cannot enter your own server
-address there. The **Search deeper** panel of Possible own wallets, connection
-scans and the exact spender lookup are off, because they would send many more
-requests about addresses that are not yours. Price refresh is off too; import a
-price file instead.
+address there. The **Search deeper** panel of Possible own wallets and **Find
+spending txs** are off, and connection scans use only transactions that are
+already loaded, because otherwise they would send many more requests about
+addresses that are not yours. **Refresh prices** is off too; import a price
+file instead.
 
 **For full privacy, self-host.** Run Map Your Sats with your own node. Then no
 public server learns your addresses.

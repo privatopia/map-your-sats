@@ -24,11 +24,16 @@ addresses of that workspace, and can link them as one person's wallets. See
 
 ## Can it see Lightning or Liquid?
 
-Not yet; both are planned. Today Map Your Sats follows on-chain bitcoin only.
-You can still keep their history intact: treat a Lightning wallet such as
-Phoenix as an **Own account**, so coins you withdraw inherit what you paid in,
-and link swaps and pegs (Boltz, SideSwap, Liquid) with **Link to outflow…**.
-The on-chain wallet of an Umbrel or LND node can be imported directly.
+Liquid, yes: add a Liquid wallet from its CT descriptor under **Add wallet** >
+**Liquid**. Its amounts are unblinded in your browser, and its balance is shown per asset
+(L-BTC, EURx, USDt and others). The blinding key stays in the encrypted
+workspace and is never sent anywhere. On the hosted site, Liquid wallets load
+from Blockstream's public server after the same consent as Bitcoin.
+
+Lightning channels are not followed. The on-chain wallet of an Umbrel or LND
+node can be imported directly, and a Lightning wallet such as Phoenix can be
+treated as an **Own account**, so coins you withdraw inherit what you paid in.
+Link swaps and pegs (Boltz, SideSwap) with **Link to outflow…**.
 
 ## What do KYC, noKYC and Mixed mean?
 
@@ -114,8 +119,8 @@ public server. After that your browser asks Blockstream's public Esplora server
 about every address and transaction of the wallets in that workspace, for
 Bitcoin and Liquid. Blockstream sees your IP address and can tell that these
 addresses belong to one person, including KYC and noKYC wallets you keep there
-together. A VPN or Tor Browser hides only your IP address. **Disconnect** turns
-it off again. Nothing is sent to Privatopia. For full privacy, run Map Your
+together. A VPN or Tor Browser hides only your IP address. **Disconnect from
+Blockstream** turns it off again. Nothing is sent to Privatopia. For full privacy, run Map Your
 Sats with your own node. See [Privacy and threat model](privacy.md).
 
 ## What happens if I forget my password?

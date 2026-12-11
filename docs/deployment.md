@@ -440,15 +440,17 @@ Blockstream's public Esplora server. The consent text is in
 [Privacy](privacy.md#the-hosted-version). After that, the browser asks
 `blockstream.info` directly for Bitcoin (mainnet, testnet4) and Liquid (liquid,
 liquidtestnet). Nothing goes through Privatopia. The consent is stored in the
-encrypted workspace; **Disconnect** removes it and aborts running requests.
+encrypted workspace; **Disconnect from Blockstream** removes it and aborts
+running requests.
 No request, not even a tip-height poll, is made before consent. The demo
 workspace never connects.
 
 **Limits of the hosted build.** Blockstream is the only provider, and there is
 no field for an own server URL: that would need `connect-src https:` and give up
 the protection that the site can only talk to fixed hosts. Possible own wallets
-**Search deeper**, connection scans, the exact spender lookup and price refresh
-are off. Price files still import. Visitors who want their own node, or full
+**Search deeper**, **Find spending txs** (the exact spender lookup) and
+**Refresh prices** are off, and connection scans use only transactions already
+loaded. Price files still import. Visitors who want their own node, or full
 privacy, run the self-hosted version.
 
 ### What the build contains
