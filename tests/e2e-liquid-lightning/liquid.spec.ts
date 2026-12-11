@@ -2,7 +2,12 @@ import { createWorkspace } from '../../src/Core/Workspace/createWorkspace';
 import type { Workspace } from '../../src/Core/Workspace/workspace';
 import { LBTC_ASSET_ID } from '../../src/Core/Liquid/assets';
 import { liquidPegSwapWorkspace, SWAP_TXID } from '../fixtures/liquidPegSwapWorkspace';
-import { LWK_MAINNET_DESCRIPTOR, lwkWalletChain, mockBackend } from '../fixtures/liquidBrowser';
+import {
+  LWK_MAINNET_DESCRIPTOR,
+  lwkWalletChain,
+  mockBackend,
+  withPublicTestKey,
+} from '../fixtures/liquidBrowser';
 import { openFixtureWorkspace } from '../fixtures/open-workspace';
 import { expect, provenanceSection, test, workbench } from './qa';
 
@@ -39,8 +44,8 @@ test('a Liquid wallet from a CT descriptor scans and shows its balances per asse
     await expect(table.getByRole('rowheader', { name: ticker, exact: true })).toBeVisible();
   await expect(table.getByRole('row', { name: /EURx/ })).toContainText('125.00');
   await expect(table.getByRole('row', { name: /USDt/ })).toContainText('40.00');
-  // 5000 + 63290 sats from the LWK vector
-  await expect(table.getByRole('row', { name: /L-BTC/ })).toContainText('0.0006829');
+  // The 5000 sats the LWK vector pays the wallet
+  await expect(table.getByRole('row', { name: /L-BTC/ })).toContainText('0.00005000');
   // The output no key opens is counted, never shown as zero.
   await expect(section).toContainText('1 output could not be unblinded');
   await section.scrollIntoViewIfNeeded();
@@ -67,7 +72,7 @@ const REVERSE_TXID = '6'.repeat(64);
 /** The peg and swap fixture plus a swap of the EURx back into L-BTC (as in
  * LiquidSwapSales.test.tsx). */
 function pegSwapWorkspace(): Workspace {
-  const workspace = liquidPegSwapWorkspace();
+  const workspace = withPublicTestKey(liquidPegSwapWorkspace());
   workspace.demo = false;
   const liquid = workspace.chainData.liquid!;
   const own = liquid.transactions[SWAP_TXID].vout[0].scriptPubKey!;

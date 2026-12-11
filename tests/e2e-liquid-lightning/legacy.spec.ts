@@ -32,8 +32,8 @@ test('a schema version 9 workspace without Liquid data opens unchanged', async (
   await qa.shot('opened');
 
   await workbench(page, 'wallet');
-  await expect(page.getByText('Hot wallet').first()).toBeVisible();
-  await expect(page.getByText('Cold storage').first()).toBeVisible();
+  await expect(page.getByText('Hot wallet').filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByText('Cold storage').filter({ visible: true }).first()).toBeVisible();
   await expect(page.locator('section.liquid-wallets')).toHaveCount(0);
   await qa.shot('wallets');
 

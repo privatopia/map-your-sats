@@ -2,6 +2,10 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import type { Page } from '@playwright/test';
+import { address as bitcoinAddress } from 'bitcoinjs-lib';
+import { deriveAddresses } from '../../src/Core/Workspace/Wallets/walletDerivation';
+import type { Workspace } from '../../src/Core/Workspace/workspace';
+import { PUBLIC_ZPUB } from './bitcoin';
 import { EURX_ASSET_ID, LBTC_ASSET_ID, USDT_ASSET_ID } from '../../src/Core/Liquid/assets';
 import { deriveScript, parseCtDescriptor } from '../../src/Core/Liquid/ctDescriptor';
 import { decodeElementsTransaction } from '../../src/Core/Liquid/elementsTransaction';
@@ -203,4 +207,51 @@ export async function mockBackend(page: Page, chain?: LiquidChain): Promise<Back
     });
   });
   return record;
+}
+
+/**
+ * Give the keyless Bitcoin wallets of a unit-test fixture the public BIP84 test key (see
+ * bitcoin.ts), so the workspace passes the export validation the browser runs before saving.
+ * Each address moves to the derived receive address of the same index, and every output paying
+ * an old address pays the new one.
+ */
+export function withPublicTestKey(workspace: Workspace): Workspace {
+  const scripts = new Map<string, string>();
+  for (const wallet of workspace.wallets.definitions) {
+    if (wallet.key) continue;
+    const derived = deriveAddresses(
+      PUBLIC_ZPUB,
+      'mainnet',
+      'p2wpkh',
+      0,
+      0,
+      wallet.addresses.length,
+    );
+    wallet.key = PUBLIC_ZPUB;
+    wallet.scriptType = 'p2wpkh';
+    wallet.addresses = wallet.addresses.map((entry, index) => {
+      const next = derived[index];
+      scripts.set(
+        bytesToHex(bitcoinAddress.toOutputScript(entry.address)),
+        bytesToHex(bitcoinAddress.toOutputScript(next.address)),
+      );
+      return { ...entry, ...next, branch: 0, index };
+    });
+  }
+  for (const transaction of Object.values(workspace.chainData.transactions)) {
+    for (const output of transaction.vout) {
+      const hex = output.scriptPubKey?.hex;
+      if (hex && scripts.has(hex))
+        output.scriptPubKey = { ...output.scriptPubKey, hex: scripts.get(hex)! };
+    }
+    for (const input of transaction.vin) {
+      const hex = input.prevout?.scriptPubKey?.hex;
+      if (input.prevout && hex && scripts.has(hex))
+        input.prevout = {
+          ...input.prevout,
+          scriptPubKey: { ...input.prevout.scriptPubKey, hex: scripts.get(hex)! },
+        };
+    }
+  }
+  return workspace;
 }

@@ -1,6 +1,10 @@
 /** German copy of the Liquid wallet, Flow, Provenance and Buys & sells surfaces. */
 export const liquidTranslations: Record<string, string> = {
   // Adding a Liquid wallet
+  'Add wallets': 'Wallets hinzufügen',
+  'Wallets to add': 'Hinzuzufügende Wallets',
+  'One wallet': 'Eine Wallet',
+  'Several wallets': 'Mehrere Wallets',
   'Add Liquid wallet': 'Liquid-Wallet hinzufügen',
   'Wallet name': 'Name der Wallet',
   'Enter a wallet name.': 'Gib einen Namen für die Wallet ein.',

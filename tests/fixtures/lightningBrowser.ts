@@ -4,6 +4,7 @@ import { addressToScriptHash } from '../../src/Core/Bitcoin';
 import type { Transaction } from '../../src/Core/ChainData';
 import { createWorkspace } from '../../src/Core/Workspace/createWorkspace';
 import type { Workspace } from '../../src/Core/Workspace/workspace';
+import { withPublicTestKey } from './liquidBrowser';
 
 export const PHOENIX_ACCOUNT_ID = '74000000-0000-4000-8000-000000000001';
 export const LND_ACCOUNT_ID = '74000000-0000-4000-8000-000000000002';
@@ -121,7 +122,7 @@ export function lightningWorkspace(): Workspace {
       icon: '',
       bookmarked: false,
     };
-  return workspace;
+  return withPublicTestKey(workspace);
 }
 
 /** Phoenix CSV export (columns as Phoenix writes them), synthetic rows. */
