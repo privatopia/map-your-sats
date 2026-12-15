@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createWorkspace } from '../createWorkspace';
 import { saveCounterparty } from '../Counterparties/counterparties';
-import type { Workspace } from '../workspace';
+import { validateWorkspace, type Workspace } from '../workspace';
 import {
   importLightningEntries,
   lightningEntryDirection,
@@ -216,6 +216,51 @@ describe('Lightning ledger edits', () => {
       },
     };
     expect(() => importLightningEntries(full, PHOENIX, first)).toThrow('at most');
+  });
+
+  it('drops kept answers and decisions when a reused entry ID comes back the other way', () => {
+    let workspace = importLightningEntries(accounts(), PHOENIX, [
+      entry('alby:101', '2026-07-01T10:00:00Z', 5_000_000),
+      entry('alby:102', '2026-07-02T10:00:00Z', -1_000_000),
+    ]).workspace;
+    workspace = importLightningEntries(workspace, NODE, [
+      entry('node:1', '2026-07-02T10:00:01Z', 1_000_000),
+    ]).workspace;
+    workspace = {
+      ...workspace,
+      lightning: {
+        ...workspace.lightning!,
+        explanations: [{ counterpartyId: PHOENIX, entryId: 'alby:101', senderId: NODE }],
+        transfers: [
+          {
+            id: uuid(20),
+            from: { counterpartyId: PHOENIX, entryId: 'alby:102' },
+            to: { counterpartyId: NODE, entryId: 'node:1' },
+            basis: 'manual',
+            status: 'confirmed',
+          },
+        ],
+      },
+    };
+    validateWorkspace(workspace);
+    const removed = removeLightningLedger(workspace, PHOENIX);
+    expect(removed.lightning!.explanations).toHaveLength(1);
+    expect(removed.lightning!.transfers).toHaveLength(1);
+    // Another hub's export: the same row numbers, the other direction.
+    const reimported = importLightningEntries(removed, PHOENIX, [
+      entry('alby:101', '2026-08-01T10:00:00Z', -2_000_000),
+      entry('alby:102', '2026-08-02T10:00:00Z', 3_000_000),
+    ]).workspace;
+    expect(() => validateWorkspace(reimported)).not.toThrow();
+    expect(reimported.lightning).not.toHaveProperty('explanations');
+    expect(reimported.lightning).not.toHaveProperty('transfers');
+    // The same file again: what was kept applies again.
+    const same = importLightningEntries(removed, PHOENIX, [
+      entry('alby:101', '2026-07-01T10:00:00Z', 5_000_000),
+      entry('alby:102', '2026-07-02T10:00:00Z', -1_000_000),
+    ]).workspace;
+    expect(same.lightning!.explanations).toEqual(removed.lightning!.explanations);
+    expect(same.lightning!.transfers).toEqual(removed.lightning!.transfers);
   });
 
   it('removes a ledger and drops the empty record', () => {
