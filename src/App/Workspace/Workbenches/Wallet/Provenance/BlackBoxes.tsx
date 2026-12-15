@@ -42,6 +42,7 @@ import {
   type LightningSuggestions,
 } from './LightningLedger';
 import { lightningLedger } from '../../../../../Core/Workspace/Lightning/ledger';
+import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { useTranslation } from '../../../../i18n';
 
 const OWN_ACCOUNT_TEMPLATES = RAMP_TEMPLATES.filter(
@@ -108,6 +109,8 @@ export function assignableTransactions(
   // `sats` is undefined when a confidential Liquid output hides part of the amount.
   const rows: { txid: string; sats?: number; label: string }[] = [];
   for (const transaction of result.transactions.values()) {
+    // Assigning works on Bitcoin wallet transactions only; a Liquid one would change nothing.
+    if (transaction.chain === 'liquid') continue;
     if (direction === 'sent') {
       if (transaction.kind !== 'outflow' && transaction.kind !== 'mixed') continue;
       const payable = transaction.externalOutputs.filter((output) => output.payable);
@@ -136,6 +139,18 @@ export function assignableTransactions(
     }
   }
   return rows.reverse();
+}
+
+/** The workspace with the transaction assigned, or undefined when that changes nothing (no
+ * wallet took part in it, or it is assigned already). */
+export function assignedTransaction(
+  workspace: Workspace,
+  counterpartyId: string,
+  txid: string,
+  direction: 'sent' | 'received',
+): Workspace | undefined {
+  const next = assignOwnAccountTransaction(workspace, counterpartyId, txid, direction);
+  return next === workspace ? undefined : next;
 }
 
 /** Every own account with what went in and out on chain, its balance and recorded balances. */
@@ -621,6 +636,10 @@ function AssignTransaction({ box, editing }: { box: BlackBox; editing: Provenanc
       onSubmit={(event) => {
         event.preventDefault();
         if (!txid) return;
+        if (!assignedTransaction(editing.workspace, box.counterpartyId, txid, direction)) {
+          editing.onNotice(t('Nothing was added: none of your wallets took part in it.'));
+          return;
+        }
         editing.onChange((current) =>
           assignOwnAccountTransaction(current, box.counterpartyId, txid, direction),
         );

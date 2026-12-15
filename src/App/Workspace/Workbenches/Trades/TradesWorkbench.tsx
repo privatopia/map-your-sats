@@ -1049,6 +1049,7 @@ export function TradesWorkbenchView({
         workspace={workspace}
         active={active}
         onOpenBlackBoxes={onOpenBlackBoxes}
+        onImportCsv={() => setImportRequest((count) => count + 1)}
       />
       {onPrices && (
         <TradePrices

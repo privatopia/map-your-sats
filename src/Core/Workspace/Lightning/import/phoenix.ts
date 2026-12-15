@@ -18,12 +18,14 @@ import { hasHeaders, readCsvTable, type CsvTable } from '../../Trades/import/csv
 import {
   hex32,
   isoTime,
+  LIGHTNING_CSV_LIMITS,
   LightningImportCollector,
   LightningRowProblem,
   MAX_LIGHTNING_IMPORT_BYTES,
   noteOf,
   parseInteger,
   satToMsat,
+  TOO_MANY_ROWS,
   type LightningImporter,
 } from './importer';
 
@@ -75,9 +77,9 @@ export const phoenixImporter: LightningImporter = {
     }
     let table: CsvTable | undefined;
     try {
-      table = readCsvTable(text, REQUIRED);
+      table = readCsvTable(text, REQUIRED, ',', LIGHTNING_CSV_LIMITS);
     } catch {
-      out.problem(0, 'The file is too large');
+      out.problem(0, TOO_MANY_ROWS);
       return out.result();
     }
     if (!table) {

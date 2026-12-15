@@ -143,6 +143,10 @@ export interface BlackBox {
   issues: BlackBoxIssue[];
   /** Some movement is missing or unknown, so the balance may be wrong. */
   incomplete: boolean;
+  /** Change of channel opens from coins in the account, kept in it because the node's
+   * on-chain wallet is not a wallet of the workspace. The balance is right; adding that wallet
+   * tracks the change on its own. */
+  nodeWalletChangeSats?: number;
 }
 
 type BoxWorkspace = Pick<Workspace, 'annotations' | 'counterparties' | 'trades' | 'chainData'> &
@@ -310,13 +314,20 @@ function ledgerMovements(
   entries: readonly LightningEntry[],
   chain: readonly AccountMovement[],
   depositedOutputs: ReadonlyMap<string, number>,
-): { movements: AccountMovement[]; coverage?: LedgerCoverage } {
+  walletOutputs?: ReadonlyMap<string, unknown>,
+): { movements: AccountMovement[]; coverage?: LedgerCoverage; nodeWalletChangeSats?: number } {
   const steps = lightningSteps(entries);
   if (!steps.length) return { movements: [] };
   const crossed = new Map<string, number>();
   for (const entry of chain)
     if (entry.txid) crossed.set(entry.txid, (crossed.get(entry.txid) ?? 0) + entry.sats);
-  const internal = internalChannelOpens(workspace, steps, depositedOutputs, crossed);
+  const { internal, changeSats } = internalChannelOpens(
+    workspace,
+    steps,
+    depositedOutputs,
+    crossed,
+    walletOutputs,
+  );
   const inside = (
     id: string,
     time: number,
@@ -336,7 +347,14 @@ function ledgerMovements(
   const movements: AccountMovement[] = [];
   const matched = new Map<
     string,
-    { time: number; sats: number; feeSats: number; entryIds: string[]; kind: LightningEntryKind }
+    {
+      time: number;
+      sats: number;
+      feeSats: number;
+      entryIds: string[];
+      kind: LightningEntryKind;
+      principal: boolean;
+    }
   >();
   for (const { entry, time, sats, feeSats } of steps) {
     if (entry.kind === 'channel-open' && entry.txid && internal.has(entry.txid)) {
@@ -350,27 +368,44 @@ function ledgerMovements(
       continue;
     }
     if (entry.txid && crossed.has(entry.txid)) {
+      // A fee-only entry (a Core Lightning `onchain_fee` row, a Phoenix fee bump) names the
+      // transaction but carries none of its amount.
+      const principal = entry.kind !== 'fee' || entry.msat !== 0;
       const group = matched.get(entry.txid);
       if (group) {
         group.time = time;
         group.sats += sats;
         group.feeSats += feeSats;
         group.entryIds.push(entry.id);
+        group.principal ||= principal;
       } else
-        matched.set(entry.txid, { time, sats, feeSats, entryIds: [entry.id], kind: entry.kind });
+        matched.set(entry.txid, {
+          time,
+          sats,
+          feeSats,
+          entryIds: [entry.id],
+          kind: entry.kind,
+          principal,
+        });
       continue;
     }
     if (sats)
       movements.push(inside(`lightning:${entry.id}`, time, sats, feeSats, [entry.id], entry.kind));
   }
   for (const [txid, group] of matched) {
-    const rest = group.sats - crossed.get(txid)!;
+    // Only entries that carry the transaction's amount stand in for the on-chain movement;
+    // without one the ledger shows just the fee, which is all that is added inside.
+    const rest = group.principal ? group.sats - crossed.get(txid)! : group.sats;
     if (rest)
       movements.push(
         inside(`lightning-tx:${txid}`, group.time, rest, group.feeSats, group.entryIds, group.kind),
       );
   }
-  return { movements, coverage: { from: steps[0].time, until: steps.at(-1)!.time } };
+  return {
+    movements,
+    coverage: { from: steps[0].time, until: steps.at(-1)!.time },
+    ...(changeSats > 0 ? { nodeWalletChangeSats: changeSats } : {}),
+  };
 }
 
 /**
@@ -384,9 +419,11 @@ function internalChannelOpens(
   steps: readonly { entry: LightningEntry }[],
   depositedOutputs: ReadonlyMap<string, number>,
   crossed: ReadonlyMap<string, number>,
-): Map<string, number> {
+  walletOutputs?: ReadonlyMap<string, unknown>,
+): { internal: Map<string, number>; changeSats: number } {
   const coins = new Map(depositedOutputs);
   const internal = new Map<string, number>();
+  const spent = new Set<string>();
   const candidates = new Set(
     steps
       .filter(
@@ -406,6 +443,9 @@ function internalChannelOpens(
           : coins.get(outpointReference(input.txid, input.vout)),
       );
       if (!inputs.some((value) => value !== undefined)) continue;
+      for (const input of transaction.vin)
+        if (input.txid !== undefined && input.vout !== undefined)
+          spent.add(outpointReference(input.txid, input.vout));
       candidates.delete(txid);
       found = true;
       let outputs = 0;
@@ -420,7 +460,37 @@ function internalChannelOpens(
       internal.set(txid, Math.max(0, fee));
     }
   }
-  return internal;
+  return { internal, changeSats: keptChange(workspace, steps, internal, spent, walletOutputs) };
+}
+
+/**
+ * Change of the channel opens above that no later open spends: outputs beyond the channels,
+ * by capacity, at addresses no wallet of the workspace holds. It stays in the account, as the
+ * node's on-chain wallet is not tracked on its own.
+ */
+function keptChange(
+  workspace: BoxWorkspace,
+  steps: readonly { entry: LightningEntry }[],
+  internal: ReadonlyMap<string, number>,
+  spent: ReadonlySet<string>,
+  walletOutputs?: ReadonlyMap<string, unknown>,
+): number {
+  let change = 0;
+  for (const txid of internal.keys()) {
+    const capacities = steps
+      .filter(({ entry }) => entry.kind === 'channel-open' && entry.txid === txid)
+      .map(({ entry }) => Math.round(entry.msat / 1000));
+    for (const output of workspace.chainData.transactions[txid]?.vout ?? []) {
+      const value = Number.isFinite(output.value) ? sats(output.value) : 0;
+      const channel = capacities.indexOf(value);
+      if (channel >= 0) capacities.splice(channel, 1);
+      else {
+        const id = outpointReference(txid, output.n);
+        if (!spent.has(id) && !walletOutputs?.has(id)) change += value;
+      }
+    }
+  }
+  return change;
 }
 
 /**
@@ -559,8 +629,14 @@ function blackBox(
   );
   const ledger = lightningLedger(workspace, counterpartyId);
   const lightning = ledger
-    ? ledgerMovements(workspace, ledger.entries, raw.movements, raw.depositedOutputs)
-    : { movements: [], coverage: undefined };
+    ? ledgerMovements(
+        workspace,
+        ledger.entries,
+        raw.movements,
+        raw.depositedOutputs,
+        provenance?.outputs,
+      )
+    : { movements: [], coverage: undefined, nodeWalletChangeSats: undefined };
   const reconciled = reconcile(
     [...raw.movements, ...lightning.movements],
     party?.balanceChecks ?? [],
@@ -627,6 +703,9 @@ function blackBox(
     unknownAmounts: raw.unknownAmounts,
     issues,
     incomplete: issues.length > 0,
+    ...(lightning.nodeWalletChangeSats
+      ? { nodeWalletChangeSats: lightning.nodeWalletChangeSats }
+      : {}),
   };
 }
 

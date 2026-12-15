@@ -1,7 +1,15 @@
+import { outputScriptHash, sats } from '../../Bitcoin';
 import { counterpartyReference } from '../annotationReferences';
 import type { WalletTransactionSubject } from '../Counterparties/counterpartyRecords';
 import { hasOwnAccountTransaction } from '../Counterparties/ownAccounts';
-import { walletTransactionCounterpartySubject } from '../Counterparties/walletCounterpartySubjects';
+import {
+  walletTransactionCounterpartySubject,
+  type CounterpartySubjectContext,
+} from '../Counterparties/walletCounterpartySubjects';
+import { indexPreviousOutputs, type PreviousOutputIndex } from '../../ChainData';
+import type { Wallet } from '../Wallets/wallets';
+import { outpointReference } from '../entityReferences';
+import { verifiedWalletAddresses } from '../Wallets/walletRecords';
 import type { Workspace } from '../workspace';
 import { findDuplicateEntries } from './duplicateEntries';
 import {
@@ -95,6 +103,12 @@ export interface LightningTransactionSuggestion {
   kind: LightningEntryKind;
   /** Time of the first entry, in milliseconds. */
   time: number;
+  /** For a deposit whose transaction also pays others: the channel funding outputs, to pass
+   * to `assignOwnAccountTransaction` so only they go into the account. */
+  outputIds?: string[];
+  /** The transaction pays several others and the ledger does not tell which output is the
+   * account's: the user chooses the outputs on the transaction itself. */
+  ambiguous?: true;
 }
 
 const CHAIN_KINDS: ReadonlySet<LightningEntryKind> = new Set([
@@ -115,11 +129,43 @@ const CHAIN_KINDS: ReadonlySet<LightningEntryKind> = new Set([
  * An amount pushed to the other side at a channel open is a payment on the funding transaction,
  * but the funding transaction still moves coins into the account.
  */
+export type SuggestionWorkspace = Pick<
+  Workspace,
+  'lightning' | 'counterparties' | 'wallets' | 'chainData' | 'network'
+>;
+
 export function lightningTransactionSuggestions(
-  workspace: Workspace,
+  workspace: SuggestionWorkspace,
 ): LightningTransactionSuggestion[] {
   const parties = new Set(workspace.counterparties?.definitions.map((party) => party.id));
   const suggestions: LightningTransactionSuggestion[] = [];
+  // Built once per call, and only when a named transaction is loaded: a node with many
+  // channels would otherwise index every loaded transaction and verify every wallet address
+  // again for each of them.
+  let prevouts: PreviousOutputIndex | undefined;
+  const contexts = new Map<string, CounterpartySubjectContext>();
+  const context = (wallet: Wallet): CounterpartySubjectContext => {
+    let found = contexts.get(wallet.id);
+    if (!found) {
+      prevouts ??= indexPreviousOutputs({
+        network: workspace.network,
+        transactions: workspace.chainData.transactions,
+      });
+      found = {
+        prevouts,
+        scripthashes: new Set(
+          verifiedWalletAddresses(wallet, workspace.network).map((entry) => entry.scripthash),
+        ),
+      };
+      contexts.set(wallet.id, found);
+    }
+    return found;
+  };
+  let scripts: ReadonlySet<string> | undefined;
+  const ownScripts = () =>
+    (scripts ??= new Set(
+      workspace.wallets.definitions.flatMap((wallet) => [...context(wallet).scripthashes]),
+    ));
   for (const ledger of workspace.lightning?.ledgers ?? []) {
     if (!parties.has(ledger.counterpartyId)) continue;
     const groups = new Map<string, { entries: LightningEntry[]; time: number }>();
@@ -139,9 +185,17 @@ export function lightningTransactionSuggestions(
       );
       if (!direction) continue;
       const counterpartyId = ledger.counterpartyId;
+      if (!workspace.chainData.transactions[txid]) continue;
       if (hasOwnAccountTransaction(workspace, counterpartyId, txid, direction)) continue;
       const involved = workspace.wallets.definitions.some(
-        (wallet) => !!walletTransactionCounterpartySubject(workspace, wallet, txid, direction),
+        (wallet) =>
+          !!walletTransactionCounterpartySubject(
+            workspace,
+            wallet,
+            txid,
+            direction,
+            context(wallet),
+          ),
       );
       if (involved)
         suggestions.push({
@@ -151,6 +205,7 @@ export function lightningTransactionSuggestions(
           entryIds: entries.map((entry) => entry.id),
           kind: (chain ?? entries[0]).kind,
           time,
+          ...(direction === 'sent' ? depositOutputs(workspace, txid, entries, ownScripts()) : {}),
         });
     }
   }
@@ -160,6 +215,43 @@ export function lightningTransactionSuggestions(
       a.counterpartyId.localeCompare(b.counterpartyId) ||
       a.txid.localeCompare(b.txid),
   );
+}
+
+/**
+ * Which outputs of a deposit's transaction go into the account. With one output beyond the
+ * wallets' own it is that one, and the whole transaction is assigned as before. With several,
+ * a channel open names its funding output by capacity: each open must match exactly one
+ * output of that value. Otherwise the transaction also pays others and the ledger cannot tell
+ * which output is the account's, so the suggestion is ambiguous.
+ */
+function depositOutputs(
+  workspace: Pick<Workspace, 'chainData' | 'network'>,
+  txid: string,
+  entries: readonly LightningEntry[],
+  ownScripts: ReadonlySet<string>,
+): Pick<LightningTransactionSuggestion, 'outputIds' | 'ambiguous'> {
+  const transaction = workspace.chainData.transactions[txid];
+  if (!transaction) return {};
+  const external = transaction.vout.filter(
+    (output) => !ownScripts.has(outputScriptHash(output, workspace.network) ?? ''),
+  );
+  if (external.length <= 1) return {};
+  const opens = entries.filter((entry) => entry.kind === 'channel-open' && entry.msat > 0);
+  if (!opens.length) return { ambiguous: true };
+  const taken = new Set<number>();
+  for (const open of opens) {
+    const matches = external.filter(
+      (output) =>
+        !taken.has(output.n) &&
+        Number.isFinite(output.value) &&
+        sats(output.value) * 1000 === open.msat,
+    );
+    if (matches.length !== 1) return { ambiguous: true };
+    taken.add(matches[0].n);
+  }
+  return {
+    outputIds: [...taken].sort((a, b) => a - b).map((n) => outpointReference(txid, n)),
+  };
 }
 
 export interface LightningTransferSide {

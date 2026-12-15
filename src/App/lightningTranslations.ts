@@ -103,6 +103,7 @@ export const lightningTranslations: Record<string, string> = {
     'Die Datei stammt aus einem anderen Netzwerk als dieser Arbeitsbereich',
   'The file is not valid JSON': 'Die Datei ist kein gültiges JSON',
   'The file is too large': 'Die Datei ist zu groß',
+  'The file has more than 500,000 rows': 'Die Datei hat mehr als 500.000 Zeilen',
   'Who opened this channel is not stated': 'Wer diesen Kanal eröffnet hat, ist nicht angegeben',
   'Transaction ID not recognised': 'Transaktions-ID nicht erkannt',
 
@@ -137,6 +138,14 @@ export const lightningTranslations: Record<string, string> = {
   'Add {label} as a withdrawal from {name}': '{label} als Auszahlung aus {name} hinzufügen',
   'Deposit into {name} added.': 'Einzahlung in {name} hinzugefügt.',
   'Withdrawal from {name} added.': 'Auszahlung aus {name} hinzugefügt.',
+  'of channel-opening change stays in this account.':
+    'Wechselgeld aus Kanaleröffnungen bleibt in diesem Konto.',
+  "Add your node's on-chain wallet as a Bitcoin wallet to track this change separately.":
+    'Füge die On-Chain-Wallet deines Nodes als Bitcoin-Wallet hinzu, um dieses Wechselgeld getrennt zu verfolgen.',
+  'Nothing was added: none of your wallets took part in it.':
+    'Nichts hinzugefügt: Keine deiner Wallets war daran beteiligt.',
+  'This transaction also pays others. Inspect it and choose the outputs that went into the account.':
+    'Diese Transaktion zahlt auch an andere. Öffne sie und wähle die Outputs, die in das Konto gingen.',
   'Payments between your own accounts': 'Zahlungen zwischen deinen eigenen Konten',
   'Paid to': 'Bezahlt an',
   'Received from': 'Erhalten von',
@@ -152,6 +161,7 @@ export const lightningTranslations: Record<string, string> = {
     '1 Lightning-Zahlung an andere, {from} bis {until}:',
   '{count} Lightning payments to others, {from} to {until}:':
     '{count} Lightning-Zahlungen an andere, {from} bis {until}:',
-  'Only recorded sales count in the tax calculation. Add a sale for any payment that was one.':
-    'In die Steuerberechnung fließen nur erfasste Verkäufe ein. Erfasse einen Verkauf für jede Zahlung, die einer war.',
+  'They are not counted in the tax calculation: only sales imported from a CSV file count there, and a sale added by hand shows in the overview only. Import any payment that was a sale from a CSV file.':
+    'Sie fließen nicht in die Steuerberechnung ein: Dort zählen nur aus einer CSV-Datei importierte Verkäufe, ein von Hand erfasster Verkauf erscheint nur in der Übersicht. Importiere jede Zahlung, die ein Verkauf war, aus einer CSV-Datei.',
+  'Import sales from CSV': 'Verkäufe aus CSV importieren',
 };

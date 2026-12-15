@@ -13,7 +13,7 @@ export interface CounterpartySubjectContext {
 
 /** Build explicit receipt/payment anchors from verified wallet scripts and loaded prevouts. */
 export function walletTransactionCounterpartySubject(
-  workspace: Workspace,
+  workspace: Pick<Workspace, 'chainData' | 'network'>,
   wallet: Wallet,
   transactionId: string,
   direction: WalletTransactionSubject['direction'],

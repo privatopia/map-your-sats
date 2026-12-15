@@ -35,16 +35,27 @@ export interface LightningSuggestions {
 }
 
 export function useLightningSuggestions(workspace: Workspace): LightningSuggestions {
-  return useMemo(
+  // Keyed on what the suggestions read, not the whole workspace: a label or note edit on a
+  // node with many channels does not recompute them.
+  const { lightning, counterparties, wallets, chainData, network } = workspace;
+  const transactions = useMemo(
     () =>
-      workspace.lightning
-        ? {
-            transactions: lightningTransactionSuggestions(workspace),
-            transfers: lightningOwnTransfers(workspace),
-          }
-        : { transactions: [], transfers: [] },
-    [workspace],
+      lightning
+        ? lightningTransactionSuggestions({
+            lightning,
+            counterparties,
+            wallets,
+            chainData,
+            network,
+          })
+        : [],
+    [lightning, counterparties, wallets, chainData, network],
   );
+  const transfers = useMemo(
+    () => (lightning ? lightningOwnTransfers({ lightning }) : []),
+    [lightning],
+  );
+  return useMemo(() => ({ transactions, transfers }), [transactions, transfers]);
 }
 
 /** Whether a box takes Lightning files: a Lightning wallet, or any account with a ledger. */
@@ -146,9 +157,20 @@ export function LightningNotices({
         .reduce((sum, entry) => sum + entry.msat, 0),
     );
   };
-  if (!mismatches.length && !transactions.length && !transfers.length) return null;
+  const nodeWalletChange = !!box.nodeWalletChangeSats;
+  if (!mismatches.length && !transactions.length && !transfers.length && !nodeWalletChange)
+    return null;
   return (
     <div className="lightning-notices">
+      {nodeWalletChange && (
+        <p className="small muted">
+          <Amount value={box.nodeWalletChangeSats!} />{' '}
+          {t('of channel-opening change stays in this account.')}{' '}
+          {t(
+            "Add your node's on-chain wallet as a Bitcoin wallet to track this change separately.",
+          )}
+        </p>
+      )}
       {mismatches.map((check) => (
         <p key={check.check.date} className="black-box-issue small">
           {t('The balance recorded on {date} differs from the Lightning history by', {
@@ -184,7 +206,14 @@ export function LightningNotices({
                       <ArrowUpRight size={14} aria-hidden="true" />
                     </button>
                     <button
-                      disabled={disabled}
+                      disabled={disabled || suggestion.ambiguous}
+                      title={
+                        suggestion.ambiguous
+                          ? t(
+                              'This transaction also pays others. Inspect it and choose the outputs that went into the account.',
+                            )
+                          : undefined
+                      }
                       aria-label={t(
                         deposit
                           ? 'Add {label} as a deposit into {name}'
@@ -198,6 +227,7 @@ export function LightningNotices({
                             suggestion.counterpartyId,
                             suggestion.txid,
                             suggestion.direction,
+                            suggestion.outputIds,
                           ),
                         );
                         editing.onNotice(
@@ -213,6 +243,13 @@ export function LightningNotices({
                       {deposit ? t('Add as deposit') : t('Add as withdrawal')}
                     </button>
                   </span>
+                  {suggestion.ambiguous && (
+                    <p className="small muted">
+                      {t(
+                        'This transaction also pays others. Inspect it and choose the outputs that went into the account.',
+                      )}
+                    </p>
+                  )}
                 </li>
               );
             })}

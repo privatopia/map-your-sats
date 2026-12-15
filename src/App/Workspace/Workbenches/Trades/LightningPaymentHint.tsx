@@ -7,18 +7,21 @@ import { useTranslation } from '../../../i18n';
 const dayOf = (time: number) => new Date(time).toISOString().slice(0, 10);
 
 /**
- * Lightning payments to others from imported histories, beside Buys & sells. Only recorded
- * buys and sells enter the tax calculation, so these payments are not counted as sales; the
- * hint says so and leads to the accounts, where the user can see them.
+ * Lightning payments to others from imported histories, beside Buys & sells. Only sales
+ * imported from a CSV file enter the tax calculation (a sale added by hand stays in the
+ * overview), so these payments are not counted as sales. The hint says so and leads to the
+ * CSV import, which does count, and to the accounts, where the user can see the payments.
  */
 export function LightningPaymentHint({
   workspace,
   active,
   onOpenBlackBoxes,
+  onImportCsv,
 }: {
   workspace: Pick<Workspace, 'lightning'>;
   active: boolean;
   onOpenBlackBoxes?: () => void;
+  onImportCsv?: () => void;
 }) {
   const t = useTranslation();
   const hints = useMemo(() => lightningPaymentHints(workspace), [workspace]);
@@ -37,7 +40,15 @@ export function LightningPaymentHint({
       )}{' '}
       <Amount value={spent} />.{' '}
       {t(
-        'Only recorded sales count in the tax calculation. Add a sale for any payment that was one.',
+        'They are not counted in the tax calculation: only sales imported from a CSV file count there, and a sale added by hand shows in the overview only. Import any payment that was a sale from a CSV file.',
+      )}
+      {onImportCsv && (
+        <>
+          {' '}
+          <button type="button" className="text-button" disabled={!active} onClick={onImportCsv}>
+            {t('Import sales from CSV')}
+          </button>
+        </>
       )}
       {onOpenBlackBoxes && (
         <>

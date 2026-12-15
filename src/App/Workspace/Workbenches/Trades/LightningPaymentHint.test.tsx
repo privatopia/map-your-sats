@@ -71,6 +71,12 @@ describe('Lightning payments beside Buys & sells', () => {
     expect(hint.textContent).toMatch(/0\.00\s150\s001/);
     fireEvent.click(within(hint).getByRole('button', { name: 'Open in Black boxes' }));
     expect(onOpenBlackBoxes).toHaveBeenCalled();
+    // A sale added by hand never reaches the tax report, so the hint leads to the CSV import.
+    expect(hint.textContent).not.toMatch(/Add a sale/);
+    expect(hint.textContent).toMatch(/only sales imported from a CSV file count/);
+    expect(screen.queryByRole('dialog', { name: 'Import CSV' })).toBeNull();
+    fireEvent.click(within(hint).getByRole('button', { name: 'Import sales from CSV' }));
+    expect(screen.getByRole('dialog', { name: 'Import CSV' })).toBeTruthy();
     // Only recorded buys and sells enter the ledger.
     expect(buildTradeLedger(workspace, undefined).rows).toEqual([]);
   });
