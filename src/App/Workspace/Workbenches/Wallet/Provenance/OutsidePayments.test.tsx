@@ -204,6 +204,27 @@ describe('Outside payments in Provenance', () => {
     expect(fiatPaymentsOf(updates[0](workspace))).toHaveLength(2);
   });
 
+  it('shows every row of a long paste page by page and ticks only the rows shown', () => {
+    const workspace = outsidePaymentsWorkspace([]);
+    const { updates } = renderSection(workspace);
+    fireEvent.click(screen.getByRole('button', { name: /Paste rows/ }));
+    const dialog = screen.getByRole('dialog');
+    const lines = Array.from({ length: 501 }, (_, index) => `2024-03-15\t-${index + 1}.00\tEUR`);
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Rows from online banking/ }), {
+      target: { value: lines.join('\n') },
+    });
+    expect(within(dialog).getByText('Rows 1 to 500 of 501')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tick the 500 rows shown' }));
+    expect(within(dialog).getByText('501 rows · 500 ticked')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Next rows' }));
+    expect(within(dialog).getByText('Rows 501 to 501 of 501')).toBeTruthy();
+    const last = within(dialog).getByRole('checkbox', { name: /Paid €501.00 on 2024-03-15/ });
+    expect((last as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(last);
+    fireEvent.click(within(dialog).getByRole('button', { name: /Save 501 ticked/ }));
+    expect(fiatPaymentsOf(updates[0](workspace))).toHaveLength(501);
+  });
+
   it('keeps the statement text as note when asked', () => {
     const workspace = outsidePaymentsWorkspace([]);
     const { updates } = renderSection(workspace);

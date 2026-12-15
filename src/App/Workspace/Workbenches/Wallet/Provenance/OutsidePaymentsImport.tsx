@@ -37,7 +37,7 @@ import { fiat } from '../../Trades/tradesView';
 import { counterpartyOptions, PLATFORM_SUGGESTIONS } from './OutsidePaymentsForm';
 import { paymentDateText, readerMessage } from './OutsidePaymentsText';
 
-/** Rows and skipped lines the preview lists; the counts cover all of them. */
+/** Rows the preview lists per page, and skipped lines it lists; the counts cover all of them. */
 const SHOWN_ROWS = 500;
 const SHOWN_SKIPPED = 100;
 
@@ -111,6 +111,7 @@ export function OutsidePaymentsImport({
   const [timeZone, setTimeZone] = useState(deviceTimeZone);
   const [mapping, setMapping] = useState<BankCsvMapping>();
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
+  const [page, setPage] = useState(0);
   const [notes, setNotes] = useState<ReadonlySet<number>>(new Set());
   const [platform, setPlatform] = useState('');
   const [counterpartyId, setCounterpartyId] = useState('');
@@ -150,6 +151,11 @@ export function OutsidePaymentsImport({
     [existing, result],
   );
   const chosen = rows.filter((row) => ticked.has(row.line) && !saved.has(row.line));
+  // Every row can be seen and ticked: long statements are shown page by page, and "Tick all"
+  // ticks only the rows on the page.
+  const pages = Math.max(1, Math.ceil(rows.length / SHOWN_ROWS));
+  const shownPage = Math.min(page, pages - 1);
+  const shown = rows.slice(shownPage * SHOWN_ROWS, (shownPage + 1) * SHOWN_ROWS);
   const headers = useMemo(
     () => (source && (mapping || !source.format) ? bankCsvHeaders(source.text) : []),
     [source, mapping],
@@ -176,6 +182,7 @@ export function OutsidePaymentsImport({
   function resetPicks() {
     setTicked(new Set());
     setNotes(new Set());
+    setPage(0);
   }
 
   const toggle = (set: ReadonlySet<number>, line: number) => {
@@ -417,11 +424,15 @@ export function OutsidePaymentsImport({
                   setTicked(
                     chosen.length
                       ? new Set()
-                      : new Set(rows.filter((row) => !saved.has(row.line)).map((row) => row.line)),
+                      : new Set(shown.filter((row) => !saved.has(row.line)).map((row) => row.line)),
                   )
                 }
               >
-                {chosen.length ? t('Untick all') : t('Tick all')}
+                {chosen.length
+                  ? t('Untick all')
+                  : pages > 1
+                    ? t('Tick the {count} rows shown', { count: shown.length.toLocaleString() })
+                    : t('Tick all')}
               </button>
             </div>
             {rows.length > 0 && (
@@ -437,7 +448,7 @@ export function OutsidePaymentsImport({
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.slice(0, SHOWN_ROWS).map((row) => (
+                    {shown.map((row) => (
                       <PreviewRow
                         key={row.line}
                         row={row}
@@ -452,12 +463,32 @@ export function OutsidePaymentsImport({
                     ))}
                   </tbody>
                 </table>
-                {rows.length > SHOWN_ROWS && (
-                  <p className="small muted">
-                    {t('{count} more not shown.', {
-                      count: (rows.length - SHOWN_ROWS).toLocaleString(),
-                    })}
-                  </p>
+                {pages > 1 && (
+                  <div className="outside-payments-options">
+                    <button
+                      type="button"
+                      className="text-button"
+                      disabled={shownPage === 0}
+                      onClick={() => setPage(shownPage - 1)}
+                    >
+                      {t('Previous rows')}
+                    </button>
+                    <span className="small muted" aria-live="polite">
+                      {t('Rows {from} to {to} of {count}', {
+                        from: (shownPage * SHOWN_ROWS + 1).toLocaleString(),
+                        to: (shownPage * SHOWN_ROWS + shown.length).toLocaleString(),
+                        count: rows.length.toLocaleString(),
+                      })}
+                    </span>
+                    <button
+                      type="button"
+                      className="text-button"
+                      disabled={shownPage === pages - 1}
+                      onClick={() => setPage(shownPage + 1)}
+                    >
+                      {t('Next rows')}
+                    </button>
+                  </div>
                 )}
               </div>
             )}
