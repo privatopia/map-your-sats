@@ -6,7 +6,7 @@ import { address as bitcoinAddress } from 'bitcoinjs-lib';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { addressToScriptHash, type TxInput, type TxOutput } from '../../../../../Core/Bitcoin';
 import type { Transaction } from '../../../../../Core/ChainData';
-import { formatBitcoinAmount } from '../../../../../Core/Formatting';
+import { formatBitcoinAmount, short } from '../../../../../Core/Formatting';
 import { createWorkspace } from '../../../../../Core/Workspace/createWorkspace';
 import { setProvenanceClass } from '../../../../../Core/Workspace/Provenance/provenanceTags';
 import { saveCounterparty } from '../../../../../Core/Workspace/Counterparties/counterparties';
@@ -687,7 +687,7 @@ function swapFixture() {
 }
 
 describe('Provenance links to outflows', () => {
-  it('shows the Bisq purchase and returned deposit after linking without a Lightning ledger', () => {
+  function bisqWorkspace() {
     const party = '30000000-0000-4000-8000-000000000001';
     const workspace = saveCounterparty(classified(), { id: party, name: 'Bisq' });
     workspace.chainData.transactions[id(3)] = tx(
@@ -713,6 +713,11 @@ describe('Provenance links to outflows', () => {
         },
       ],
     };
+    return workspace;
+  }
+
+  it('shows the Bisq purchase and returned deposit after linking without a Lightning ledger', () => {
+    const workspace = bisqWorkspace();
     render(createElement(Harness, { initial: workspace }));
     section('Inflows to label');
     fireEvent.click(screen.getByRole('button', { name: /^Link Bisq payout/ }));
@@ -726,6 +731,27 @@ describe('Provenance links to outflows', () => {
     const bisq = within(screen.getByRole('listitem', { name: 'Bisq' }));
     expect(bisq.getByText(formatBitcoinAmount(50_000_000), exact)).toBeDefined();
     expect(bisq.queryByText(formatBitcoinAmount(65_000_000), exact)).toBeNull();
+  });
+
+  it('keeps known holdings and their sort order when a deposit share is unknown', () => {
+    const workspace = bisqWorkspace();
+    const [buy] = workspace.trades!.entries;
+    buy.txid = id(4);
+    delete buy.sats;
+    render(createElement(Harness, { initial: workspace }));
+    section('Inflows to label');
+    fireEvent.click(screen.getByRole('button', { name: /^Link Bisq payout/ }));
+    section('Sources');
+    const funding = `Unlabelled inflow ${short(id(1))}:0`;
+    const smaller = `Unlabelled inflow ${short(id(2))}:0`;
+    const source = within(screen.getByRole('listitem', { name: funding }));
+    expect(
+      source.getByText(formatBitcoinAmount(84_000_000), { collapseWhitespace: false }),
+    ).toBeDefined();
+    expect(source.getByText(/at least/i)).toBeDefined();
+    expect(rows().indexOf(funding)).toBeLessThan(rows().indexOf(smaller));
+    const bisq = within(screen.getByRole('listitem', { name: 'Bisq' }));
+    expect(bisq.getByText(/unknown value/i)).toBeDefined();
   });
 
   it('offers only matching outflows, links the confirmed one and explains the inflow', () => {

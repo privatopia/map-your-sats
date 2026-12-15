@@ -392,7 +392,13 @@ describe('Bisq escrow links', () => {
     ['above the payout', 1_200_000],
   ] as const)('leaves a %s purchase amount unresolved without inheriting the seller', (_, sats) => {
     const buy = { ...trade(1, 'buy', id(3)), txid: id(3), sats };
-    const workspace = escrowWorkspace([buy]);
+    const workspace = setProvenanceClass(
+      escrowWorkspace([buy]),
+      [outpointReference(id(1), 0)],
+      'kyc',
+      { kyc: '#5d83d4', noKyc: '#a4c977' },
+    );
+    workspace.chainData.transactions[id(6)] = chainTx(6, [spend(3)], [output(0, 3, 0.01149)], 105);
     const linked = linkBisqEscrows(
       workspace,
       suggest(workspace),
@@ -404,6 +410,8 @@ describe('Bisq escrow links', () => {
     expect(result.transactions.get(id(3))?.incomplete).toBe(true);
     const payout = result.outputs.get(outpointReference(id(3), 0))!;
     expect(payout.incomplete).toBe(true);
+    expect(payout.status).toBe('mixed');
+    expect(result.contaminationEvents.map((event) => event.transactionId)).toEqual([id(3)]);
     expect(payout.sourceIds).not.toContain(`outside:${id(2)}`);
   });
 

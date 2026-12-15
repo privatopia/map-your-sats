@@ -14,6 +14,7 @@ export const bisqTranslations: Record<string, string> = {
     'Das ist {file} von {venue}. Wähle zuerst den Handelsverlauf und füge dann diese Datei hinzu.',
   'This file is not {file} of {venue}.': 'Diese Datei ist nicht {file} von {venue}.',
   // Provenance
+  'At least': 'Mindestens',
   'Some Bisq payouts have no clear split. Check Accounts and swaps.':
     'Bei einigen Bisq-Auszahlungen ist die Aufteilung unklar. Prüfe Konten und Swaps.',
   'Bisq purchase (noKYC)': 'Bisq-Kauf (noKYC)',

@@ -154,10 +154,9 @@ export function sharePercent(part: number, total: number): string {
   return `${Math.round(percent)}%`;
 }
 
-interface SourceHolding {
-  count: number;
-  /** Absent when a Bisq payout's split is unknown. */
-  valueSats?: number;
+interface SourceHolding extends ProvenanceTotals {
+  /** An unknown payout share makes the sum of known holdings a lower bound. */
+  incomplete?: boolean;
 }
 
 /** Only an unspent Bisq payout has exact shares. Later spends carry the union as usual. */
@@ -172,13 +171,11 @@ export function heldBySource(
     for (const id of coin.sourceIds) {
       const total = held.get(id) ?? { count: 0, valueSats: 0 };
       total.count++;
-      if (split === 'unknown') total.valueSats = undefined;
-      else if (total.valueSats !== undefined) {
-        if (!split) total.valueSats += coin.valueSats;
-        else {
-          if (split.purchaseSourceId === id) total.valueSats += split.purchaseSats;
-          if (depositSources?.has(id)) total.valueSats += split.depositSats;
-        }
+      if (split === 'unknown') total.incomplete = true;
+      else if (!split) total.valueSats += coin.valueSats;
+      else {
+        if (split.purchaseSourceId === id) total.valueSats += split.purchaseSats;
+        if (depositSources?.has(id)) total.valueSats += split.depositSats;
       }
       held.set(id, total);
     }

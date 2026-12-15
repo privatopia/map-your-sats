@@ -1368,8 +1368,10 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
             const tag = inherited.tagId && tagNames.get(inherited.tagId);
             inherited.parts = [deposit, union([purchase], tag ? [tag] : EMPTY)];
             inherited.incomplete ||= deposit.incomplete || split === 'unknown';
+            // The sources meet even if their exact shares are unknown. Record the
+            // merge once per payout, including a payout with several wallet outputs.
             inherited.merge =
-              deposit.kyc && !deposit.noKyc && split !== 'unknown'
+              deposit.kyc && !deposit.noKyc && !bridged
                 ? {
                     kycInputIds: inherited.fundingOutputIds,
                     noKycInputIds: EMPTY,
