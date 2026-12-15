@@ -569,7 +569,7 @@ describe('collectMatchCandidates', () => {
             vout: 0,
             valueSats: 700_000,
             payable: true,
-            recipientIds: [],
+            recipientIds: [uuid(70)],
           },
           // Into an own account: stays the user's.
           {
