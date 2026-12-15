@@ -169,6 +169,35 @@ describe('complete wallet refresh', () => {
     await f.acquisition.observe.walletRefresh(second.wallet, { gap: 20, maxIndex: 200 });
     expect(scan).toHaveBeenCalledTimes(2);
   });
+  it('analyses again after a refresh whose findings did not fit the workspace limit', async () => {
+    const f = fixture();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ result: [] }))),
+    );
+    const scan = vi.spyOn(analysis, 'scanAnalysis');
+    const merge = analysis.mergeScanFindingsWithLimit;
+    vi.spyOn(analysis, 'mergeScanFindingsWithLimit').mockImplementationOnce((...args) => ({
+      ...merge(...args),
+      dropped: 3,
+    }));
+    const first = await f.acquisition.observe.walletRefresh(f.wallet, { gap: 20, maxIndex: 200 });
+    expect(scan).toHaveBeenCalledOnce();
+    expect(first.analysis?.droppedFindings).toBe(3);
+    // Unchanged evidence, but the truncated result was not cached as complete.
+    const second = await f.acquisition.observe.walletRefresh(first.wallet, {
+      gap: 20,
+      maxIndex: 200,
+    });
+    expect(scan).toHaveBeenCalledTimes(2);
+    expect(second.analysis?.droppedFindings).toBe(0);
+    const third = await f.acquisition.observe.walletRefresh(second.wallet, {
+      gap: 20,
+      maxIndex: 200,
+    });
+    expect(third.analysis).toBeUndefined();
+    expect(scan).toHaveBeenCalledTimes(2);
+  });
   it('keeps a completed first batch when cancellation interrupts a later batch', async () => {
     const f = fixture();
     const controller = new AbortController();

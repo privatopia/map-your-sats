@@ -24,6 +24,9 @@ export interface AnalysisFinding {
   reviewRule?: ReviewRule;
 }
 
+/** Saved findings per workspace. Merging enforces it so a large scan cannot block saving. */
+export const MAX_ANALYSIS_FINDINGS = 10_000;
+
 export const analysisSchema = z.object({
   findings: z
     .array(
@@ -52,5 +55,5 @@ export const analysisSchema = z.object({
           .optional(),
       }),
     )
-    .max(10000),
+    .max(MAX_ANALYSIS_FINDINGS),
 });

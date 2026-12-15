@@ -24,7 +24,8 @@ import {
 } from '../../../../Core/Workspace/Analysis/toolRegistry';
 import {
   analysisScopeChoice,
-  mergeScanFindings,
+  mergeScanFindingsWithLimit,
+  reviewLinkedFindingIds,
   scanAnalysis,
   analysisInputFingerprint,
   analysisScanMatches,
@@ -40,7 +41,10 @@ import {
   addressReference,
   transactionReference,
 } from '../../../../Core/Workspace/entityReferences';
-import type { AnalysisFinding } from '../../../../Core/Workspace/Analysis/finding';
+import {
+  MAX_ANALYSIS_FINDINGS,
+  type AnalysisFinding,
+} from '../../../../Core/Workspace/Analysis/finding';
 import type { Wallet } from '../../../../Core/Workspace/Wallets/wallets';
 import type { Workspace } from '../../../../Core/Workspace/workspace';
 import { sats, outputAddress } from '../../../../Core/Bitcoin';
@@ -526,24 +530,26 @@ function AnalysisWorkbenchView({
         finishRun();
         return;
       }
-      if (snapshot.chainData.transactions !== workspace.chainData.transactions) {
+      const recovered = snapshot.chainData.transactions !== workspace.chainData.transactions;
+      const merged = mergeScanFindingsWithLimit(
+        recovered
+          ? invalidateFindings(workspace, { ...snapshot, analysis: latest.current.analysis })
+              .analysis.findings
+          : latest.current.analysis.findings,
+        next,
+        reviewLinkedFindingIds(latest.current),
+      );
+      if (recovered)
         onRecovered(workspace, {
           ...snapshot,
-          analysis: {
-            ...snapshot.analysis,
-            findings: mergeScanFindings(
-              invalidateFindings(workspace, { ...snapshot, analysis: latest.current.analysis })
-                .analysis.findings,
-              next,
-            ),
-          },
+          analysis: { ...snapshot.analysis, findings: merged.findings },
         });
-      } else onFindings(mergeScanFindings(latest.current.analysis.findings, next));
+      else onFindings(merged.findings);
       if (enriched?.remaining)
         setNotice(
           `${enriched.remaining} input details still unavailable.${enriched.timedOut ? ' Automatic loading timed out.' : ''}${enriched.conflicts ? ' Conflicting evidence retained.' : ''}`,
         );
-      setScan(next);
+      setScan({ ...next, droppedFindings: merged.dropped });
       setSelectedId(undefined);
       setLimit(40);
     } catch {
@@ -610,7 +616,7 @@ function AnalysisWorkbenchView({
         finishRecovery();
         return;
       }
-      const merged = mergeScanFindings(
+      const merged = mergeScanFindingsWithLimit(
         result.workspace.chainData.transactions === workspace.chainData.transactions
           ? latest.current.analysis.findings
           : invalidateFindings(workspace, {
@@ -618,12 +624,13 @@ function AnalysisWorkbenchView({
               analysis: latest.current.analysis,
             }).analysis.findings,
         next,
+        reviewLinkedFindingIds(latest.current),
       );
       onRecovered(workspace, {
         ...result.workspace,
-        analysis: { ...result.workspace.analysis, findings: merged },
+        analysis: { ...result.workspace.analysis, findings: merged.findings },
       });
-      setScan(next);
+      setScan({ ...next, droppedFindings: merged.dropped });
       setNotice(
         `${result.resolved} input details resolved. ${result.remaining ? `${result.remaining} still unavailable. ${result.budgetReached ? 'Request limit reached. Retry for more.' : 'Retry when node data is available.'}` : 'Findings current.'} ${result.conflicts ? 'Conflicting observations were rejected; existing evidence retained. ' : ''}Reran the last scope with its scan settings.`,
       );
@@ -936,6 +943,17 @@ function AnalysisWorkbenchView({
         </div>
         <div aria-live="polite">
           {notice && <p className="scan-notice">{revealText(notice)}</p>}
+          {!!scan?.droppedFindings && (
+            <p className="scan-notice" role="status">
+              {t(
+                'Finding limit reached: {count} findings were not saved. A workspace keeps at most {limit} findings; wallet review decisions, exclusions and higher-priority findings are kept first. Clear results you no longer need and scan again.',
+                {
+                  count: scan.droppedFindings.toLocaleString('en-US'),
+                  limit: MAX_ANALYSIS_FINDINGS.toLocaleString('en-US'),
+                },
+              )}
+            </p>
+          )}
           {changed && (
             <p className="scan-notice">
               {t('Scope, data or settings changed. Scan again to update.')}

@@ -203,6 +203,8 @@ export const workspaceTranslations: Record<string, string> = {
   'transactions ·': 'Transaktionen ·',
   'Scope, data or settings changed. Scan again to update.':
     'Umfang, Daten oder Einstellungen haben sich geändert. Bitte erneut prüfen.',
+  'Finding limit reached: {count} findings were not saved. A workspace keeps at most {limit} findings; wallet review decisions, exclusions and higher-priority findings are kept first. Clear results you no longer need and scan again.':
+    'Befundgrenze erreicht: {count} Befunde wurden nicht gespeichert. Ein Arbeitsbereich speichert höchstens {limit} Befunde; Entscheidungen aus der Wallet-Prüfung, Ausschlüsse und Befunde mit höherer Priorität bleiben zuerst erhalten. Lösche nicht mehr benötigte Ergebnisse und prüfe erneut.',
   'input details unavailable in': 'fehlende Input-Details in',
   scope: 'Umfang',
   'Load scope data and rerun': 'Daten für diesen Bereich laden und erneut prüfen',

@@ -4,7 +4,7 @@ import {
   type AnalysisOptions,
   type AnalysisRunReport,
 } from './analysis';
-import type { AnalysisFinding } from './finding';
+import { MAX_ANALYSIS_FINDINGS, type AnalysisFinding } from './finding';
 import type { Wallet } from '../Wallets/wallets';
 import type { Workspace } from '../workspace';
 
@@ -50,6 +50,8 @@ export interface AnalysisScan {
   runAt: string;
   evidenceTransactions?: Workspace['chainData']['transactions'];
   inputFingerprint?: string;
+  /** Findings not saved because the workspace finding limit was reached; set when merged. */
+  droppedFindings?: number;
 }
 
 /** Content dependencies of the completed scan, independent of refresh timestamps. */
@@ -270,11 +272,37 @@ export async function scanAnalysis(
   };
 }
 
+/** Findings merged into a workspace, and how many did not fit its saved limit. */
+export interface MergedFindings {
+  findings: AnalysisFinding[];
+  dropped: number;
+}
+
+/** Finding IDs a wallet review decision (reviewed or review later) refers to. */
+export function reviewLinkedFindingIds(workspace: Pick<Workspace, 'wallets'>): Set<string> {
+  const ids = new Set<string>();
+  for (const key of Object.keys(workspace.wallets.reviews ?? {})) {
+    const match = /^[^|]+\|link\|(.+)$/.exec(key);
+    if (match) ids.add(match[1]);
+  }
+  return ids;
+}
+
 /** Preserve unrelated results and explicit exclusions only for unchanged evidence. */
 export function mergeScanFindings(
   previous: AnalysisFinding[],
   scan: AnalysisScan,
+  protectedIds: ReadonlySet<string> = new Set(),
 ): AnalysisFinding[] {
+  return mergeScanFindingsWithLimit(previous, scan, protectedIds).findings;
+}
+
+/** As `mergeScanFindings`, and reports findings dropped at the saved limit. */
+export function mergeScanFindingsWithLimit(
+  previous: AnalysisFinding[],
+  scan: AnalysisScan,
+  protectedIds: ReadonlySet<string> = new Set(),
+): MergedFindings {
   const scope = new Set(scan.scope.txids);
   const completed = scan.reports
     .filter((report) => report.status !== 'error')
@@ -282,31 +310,69 @@ export function mergeScanFindings(
   const freshIds = new Set(scan.findings.map((finding) => finding.id));
   const sameIds = (a: string[], b: string[]) =>
     JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
-  return [
-    ...previous.filter(
-      (finding) =>
-        !freshIds.has(finding.id) &&
-        !(
-          completed.some((id) => finding.algorithm.startsWith(`${id}-`)) &&
-          (finding.scopeTxids ?? finding.txids).some((id) => scope.has(id))
-        ),
-    ),
-    ...scan.findings.map((finding) => {
-      const old = previous.find(
-        (item) => item.id === finding.id && item.algorithm === finding.algorithm,
-      );
-      return old &&
-        old.kind === finding.kind &&
-        old.reviewRule === finding.reviewRule &&
-        old.title === finding.title &&
-        old.description === finding.description &&
-        old.details === finding.details &&
-        old.guidance?.kind === finding.guidance?.kind &&
-        old.guidance?.text === finding.guidance?.text &&
-        sameIds(old.nodeIds, finding.nodeIds) &&
-        sameIds(old.txids, finding.txids)
-        ? { ...finding, excluded: old.excluded }
-        : finding;
-    }),
-  ];
+  const retained = previous.filter(
+    (finding) =>
+      !freshIds.has(finding.id) &&
+      !(
+        completed.some((id) => finding.algorithm.startsWith(`${id}-`)) &&
+        (finding.scopeTxids ?? finding.txids).some((id) => scope.has(id))
+      ),
+  );
+  const fresh = scan.findings.map((finding) => {
+    const old = previous.find(
+      (item) => item.id === finding.id && item.algorithm === finding.algorithm,
+    );
+    return old &&
+      old.kind === finding.kind &&
+      old.reviewRule === finding.reviewRule &&
+      old.title === finding.title &&
+      old.description === finding.description &&
+      old.details === finding.details &&
+      old.guidance?.kind === finding.guidance?.kind &&
+      old.guidance?.text === finding.guidance?.text &&
+      sameIds(old.nodeIds, finding.nodeIds) &&
+      sameIds(old.txids, finding.txids)
+      ? { ...finding, excluded: old.excluded }
+      : finding;
+  });
+  const findings = [...retained, ...fresh];
+  if (findings.length <= MAX_ANALYSIS_FINDINGS) return { findings, dropped: 0 };
+  const kept = new Set(
+    findings
+      .map((finding, index) => ({
+        rank: findingRank(finding, protectedIds),
+        // Results of the scan just run first, then retained current ones, then stale ones.
+        age: index >= retained.length ? 0 : finding.stale ? 2 : 1,
+        index,
+      }))
+      .sort((a, b) => a.rank - b.rank || a.age - b.age || a.index - b.index)
+      .slice(0, MAX_ANALYSIS_FINDINGS)
+      .map(({ index }) => index),
+  );
+  return {
+    findings: findings.filter((_, index) => kept.has(index)),
+    dropped: findings.length - kept.size,
+  };
+}
+
+/**
+ * Keep order at the saved limit (MAX_ANALYSIS_FINDINGS), lower first:
+ * 0 findings the user excluded or decided on in wallet review; then the Analysis review
+ * priority (analysisReview.ts): 1 high (fee-threshold alerts), 2 medium (hypotheses, findings
+ * without a kind, repeated addresses, distinct wallet inputs), 3 other observations,
+ * 4 incomplete-data notes. Within a rank, fresh results beat retained ones and stale come last;
+ * kept findings stay in their original order.
+ */
+function findingRank(finding: AnalysisFinding, protectedIds: ReadonlySet<string>): number {
+  if (finding.excluded || protectedIds.has(finding.id)) return 0;
+  if (finding.kind === 'incomplete') return 4;
+  if (finding.reviewRule === 'fee-threshold') return 1;
+  if (
+    finding.reviewRule === 'repeated-address' ||
+    finding.reviewRule === 'distinct-wallet-inputs' ||
+    finding.kind === 'hypothesis' ||
+    !finding.kind
+  )
+    return 2;
+  return 3;
 }

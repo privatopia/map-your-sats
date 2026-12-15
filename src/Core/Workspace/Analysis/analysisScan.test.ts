@@ -4,9 +4,13 @@ import {
   analysisScanScope,
   analysisScopeChoice,
   mergeScanFindings,
+  mergeScanFindingsWithLimit,
+  reviewLinkedFindingIds,
   scanAnalysis,
   scanDefaults,
 } from './analysisScan';
+import { MAX_ANALYSIS_FINDINGS, type AnalysisFinding } from './finding';
+import { parseWorkspace } from '../Persistence';
 import { createWorkspace } from '../createWorkspace';
 import { addressToScriptHash } from '../../Bitcoin';
 import type { Transaction } from '../../ChainData';
@@ -320,5 +324,97 @@ describe('scan-all registry orchestration', () => {
       expect(
         mergeScanFindings([changed], scan).find((finding) => finding.id === existing.id)?.excluded,
       ).toBeUndefined();
+  });
+
+  it('caps merged findings of a large wallet refresh so the workspace still saves', async () => {
+    const workspace = createWorkspace('Large wallet fixture', 'mainnet');
+    // Every transaction spends an unloaded parent, so its input data is incomplete.
+    workspace.chainData.transactions = Object.fromEntries(
+      Array.from({ length: 5001 }, (_, n) => tx(n + 1, 100_000 + n)).map((item) => [
+        item.txid,
+        item,
+      ]),
+    );
+    const scan = await scanAnalysis(
+      workspace,
+      analysisScanScope(workspace, undefined, wallet()),
+      scanDefaults(),
+    );
+    expect(scan.findings.length).toBeGreaterThan(MAX_ANALYSIS_FINDINGS);
+    const exclusion: AnalysisFinding = {
+      ...scan.findings[0],
+      id: 'retained-exclusion',
+      kind: 'incomplete',
+      excluded: true,
+      txids: [id(999_999)],
+      scopeTxids: [id(999_999)],
+    };
+    const merged = mergeScanFindings([exclusion], scan);
+    expect(merged).toHaveLength(MAX_ANALYSIS_FINDINGS);
+    expect(merged).toContainEqual(exclusion);
+    const rank = (finding: AnalysisFinding) =>
+      finding.kind === 'hypothesis' ? 1 : finding.kind === 'incomplete' ? 3 : 2;
+    const kept = new Set(merged.map((finding) => finding.id));
+    const dropped = scan.findings.filter((finding) => !kept.has(finding.id));
+    expect(dropped.length).toBeGreaterThan(0);
+    const keptRanks = merged.filter((finding) => !finding.excluded).map(rank);
+    expect(Math.max(...keptRanks)).toBeLessThanOrEqual(Math.min(...dropped.map(rank)));
+    const saved = parseWorkspace(
+      JSON.parse(JSON.stringify({ ...workspace, analysis: { findings: merged } })),
+    );
+    expect(saved.analysis.findings).toHaveLength(MAX_ANALYSIS_FINDINGS);
+  }, 120_000);
+  it('keeps review decisions, fee alerts, kind-less and fresh findings over old or stale ones at the limit', () => {
+    const finding = (key: string, extra: Partial<AnalysisFinding> = {}): AnalysisFinding => ({
+      id: key,
+      algorithm: 'value-flow-v1',
+      title: 'Synthetic finding',
+      description: 'Synthetic evidence',
+      nodeIds: [],
+      txids: [id(1)],
+      scopeTxids: [id(1)],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      kind: 'observation',
+      ...extra,
+    });
+    const previous = [
+      finding('kindless', { kind: undefined }),
+      finding('stale', { stale: true }),
+      ...Array.from({ length: MAX_ANALYSIS_FINDINGS - 3 }, (_, n) => finding(`old-${n}`)),
+      finding('linked'),
+    ];
+    const scan = {
+      scope: { kind: 'wallet' as const, label: 'Other wallet', explanation: '', txids: [id(2)] },
+      options: {},
+      reports: [],
+      findings: [
+        finding('alert', { reviewRule: 'fee-threshold', txids: [id(2)], scopeTxids: [id(2)] }),
+        finding('fresh', { txids: [id(2)], scopeTxids: [id(2)] }),
+      ],
+      runAt: '2026-01-02T00:00:00.000Z',
+    };
+    const workspace = createWorkspace('Review links', 'mainnet');
+    workspace.wallets.reviews = {
+      '30000000-0000-4000-8000-000000000001|link|linked': {
+        kind: 'finding',
+        status: 'later',
+        at: '2026-01-01T00:00:00.000Z',
+        evidence: 'synthetic',
+      },
+    };
+    const linked = reviewLinkedFindingIds(workspace);
+    expect([...linked]).toEqual(['linked']);
+    const merged = mergeScanFindingsWithLimit(previous, scan, linked);
+    expect(merged.dropped).toBe(2);
+    expect(merged.findings).toHaveLength(MAX_ANALYSIS_FINDINGS);
+    const kept = new Set(merged.findings.map((item) => item.id));
+    for (const key of ['linked', 'kindless', 'alert', 'fresh', 'old-0'])
+      expect(kept).toContain(key);
+    expect(kept).not.toContain('stale');
+    expect(kept).not.toContain(`old-${MAX_ANALYSIS_FINDINGS - 4}`);
+    // Without the review link, the decision competes as an ordinary retained observation.
+    const unlinked = mergeScanFindingsWithLimit(previous, scan);
+    expect(unlinked.findings.map((item) => item.id)).not.toContain('linked');
+    expect(mergeScanFindingsWithLimit(previous.slice(0, 100), scan).dropped).toBe(0);
   });
 });
