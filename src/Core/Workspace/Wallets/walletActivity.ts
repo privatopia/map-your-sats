@@ -4,6 +4,7 @@ import type { Workspace } from '../workspace';
 
 import { clearContextProvenance } from '../transactionContext';
 import { sameWalletDerivation } from './walletDerivation';
+import { findWalletKind, sameWalletKindBinding } from './walletViews';
 
 /** Immutable wallet evidence used by analyses, excluding refresh/UI bookkeeping. */
 export function walletEvidenceChanged(previous: Wallet[], next: Wallet[]): boolean {
@@ -165,9 +166,62 @@ export function carryScanMetadata(snapshot: Workspace, latest: Workspace): Works
       historyLimitAddresses: current.historyLimitAddresses,
     };
   });
-  return changed
-    ? { ...snapshot, wallets: { ...snapshot.wallets, definitions: wallets } }
-    : snapshot;
+  const multisig = carryKindScanMetadata(snapshot, latest, 'multisig');
+  const addressSets = carryKindScanMetadata(snapshot, latest, 'addressSets');
+  if (
+    !changed &&
+    multisig === snapshot.wallets.multisig &&
+    addressSets === snapshot.wallets.addressSets
+  )
+    return snapshot;
+  return {
+    ...snapshot,
+    wallets: {
+      ...snapshot.wallets,
+      definitions: changed ? wallets : snapshot.wallets.definitions,
+      ...(multisig && { multisig }),
+      ...(addressSets && { addressSets }),
+    },
+  };
+}
+
+const KIND_SCAN_FIELDS = [
+  'scannedAt',
+  'refreshedAt',
+  'scanComplete',
+  'scanLimit',
+  'scanGap',
+  'pendingTransactionIds',
+  'lastActivity',
+  'historyLimitAddresses',
+] as const;
+
+/** The same scan-owned fields for multisig and address-list wallets the snapshot still holds
+ * with the same keys or list. */
+function carryKindScanMetadata<K extends 'multisig' | 'addressSets'>(
+  snapshot: Workspace,
+  latest: Workspace,
+  key: K,
+): Workspace['wallets'][K] {
+  const list = snapshot.wallets[key];
+  if (!list || snapshot.wallets[key] === latest.wallets[key]) return list;
+  let changed = false;
+  const next = list.map((wallet) => {
+    const own = findWalletKind(snapshot.wallets, wallet.id);
+    const current = findWalletKind(latest.wallets, wallet.id);
+    if (!own || !current || !sameWalletKindBinding(current, own)) return wallet;
+    const from = current.wallet as unknown as Record<string, unknown>;
+    const to = wallet as unknown as Record<string, unknown>;
+    if (KIND_SCAN_FIELDS.every((field) => to[field] === from[field])) return wallet;
+    changed = true;
+    const result: Record<string, unknown> = { ...wallet };
+    for (const field of KIND_SCAN_FIELDS) {
+      if (from[field] === undefined) delete result[field];
+      else result[field] = from[field];
+    }
+    return result as unknown as typeof wallet;
+  });
+  return (changed ? next : list) as Workspace['wallets'][K];
 }
 
 export function walletCheckAge(scannedAt?: string, now = Date.now()): string {
