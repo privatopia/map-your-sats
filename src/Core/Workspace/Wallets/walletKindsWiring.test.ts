@@ -7,6 +7,7 @@ import { validateWorkspace, type Workspace } from '../workspace';
 import { computeProvenance } from '../Provenance/provenance';
 import { allWalletScripthashes } from '../Provenance/inheritance';
 import { carryAcceptedObservations } from '../Session/observationHistory';
+import { carryScanMetadata } from './walletActivity';
 import { deriveMultisigAddresses, type MultisigPolicy } from './multisig';
 import { parseAddressList } from './addressList';
 import { buildWalletMatches } from './walletMatches';
@@ -163,6 +164,65 @@ describe('scans and ownership of multisig and address-list wallets', () => {
     // An Undo snapshot taken before the scan keeps the scanned addresses.
     const snapshot = carryAcceptedObservations(before, before, after);
     expect(snapshot.wallets.multisig![0].addresses).toBe(after.wallets.multisig![0].addresses);
+  });
+
+  it('carries scan state past an Undo snapshot, also when the scanned addresses are unchanged', () => {
+    // An Undo snapshot taken while both wallets were partly scanned, with queued transactions.
+    const snapshot = withKinds();
+    const partial = {
+      scannedAt: '2026-12-14T00:00:00.000Z',
+      scanComplete: false,
+      pendingTransactionIds: [INFLOW],
+      historyLimitAddresses: [P2WPKH],
+    };
+    snapshot.wallets.multisig = [{ ...snapshot.wallets.multisig![0], ...partial }];
+    snapshot.wallets.addressSets = [{ ...snapshot.wallets.addressSets![0], ...partial }];
+    // A later refresh completes both without new addresses or transactions.
+    const before = { ...snapshot, view: { ...snapshot.view } };
+    const done = { scannedAt: '2026-12-15T00:00:00.000Z', scanComplete: true };
+    const {
+      pendingTransactionIds: _p,
+      historyLimitAddresses: _h,
+      ...vault
+    } = snapshot.wallets.multisig[0];
+    const {
+      pendingTransactionIds: _q,
+      historyLimitAddresses: _i,
+      ...list
+    } = snapshot.wallets.addressSets[0];
+    const after = {
+      ...before,
+      wallets: {
+        ...before.wallets,
+        multisig: [{ ...vault, ...done, refreshedAt: done.scannedAt }],
+        addressSets: [{ ...list, ...done }],
+      },
+    };
+    const carried = carryScanMetadata(carryAcceptedObservations(snapshot, before, after), after);
+    for (const wallet of [carried.wallets.multisig![0], carried.wallets.addressSets![0]]) {
+      expect(wallet).toMatchObject(done);
+      expect(wallet).not.toHaveProperty('pendingTransactionIds');
+      expect(wallet).not.toHaveProperty('historyLimitAddresses');
+    }
+    expect(carried.wallets.multisig![0].refreshedAt).toBe(done.scannedAt);
+    expect(carried.wallets.multisig![0].addresses).toBe(snapshot.wallets.multisig[0].addresses);
+    expect(carryScanMetadata(carried, after)).toBe(carried);
+    // A list that now holds other addresses is another wallet: its state stays with the snapshot.
+    const replaced = {
+      ...after,
+      wallets: {
+        ...after.wallets,
+        addressSets: [
+          {
+            ...after.wallets.addressSets[0],
+            addresses: parseAddressList(PAYER, 'mainnet').addresses,
+          },
+        ],
+      },
+    };
+    expect(carryScanMetadata(snapshot, replaced).wallets.addressSets![0]).toBe(
+      snapshot.wallets.addressSets[0],
+    );
   });
 
   it('owns their outputs in wallet matches and provenance like a single-key wallet', () => {

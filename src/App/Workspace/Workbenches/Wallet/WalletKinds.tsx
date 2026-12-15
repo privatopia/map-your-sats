@@ -111,7 +111,15 @@ function WalletKindRow({
         ? t('Not scanned')
         : !wallet.scanComplete
           ? t('Scan incomplete')
-          : undefined;
+          : scan?.status === 'partial'
+            ? t('Coin check incomplete')
+            : wallet.historyLimitAddresses?.length === 1
+              ? t('1 address skipped: history exceeds the server limit')
+              : wallet.historyLimitAddresses?.length
+                ? t('{count} addresses skipped: history exceeds the server limit', {
+                    count: wallet.historyLimitAddresses.length,
+                  })
+                : undefined;
   return (
     <li className="liquid-wallet" data-wallet-kind={'cosigners' in wallet ? 'multisig' : 'list'}>
       <span className="liquid-wallet-name">

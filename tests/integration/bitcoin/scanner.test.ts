@@ -11,6 +11,11 @@ import {
   MAX_SCAN_TRANSACTIONS,
 } from '../../../src/Core/ChainData/api';
 import { scanWallet } from '../../../src/Core/Workspace/Wallets/scanning';
+import {
+  createAddressSetWallet,
+  scanAddressSetWallet,
+} from '../../../src/Core/Workspace/Wallets/walletKinds';
+import { parseAddressList } from '../../../src/Core/Workspace/Wallets/addressList';
 import { deriveAddresses } from '../../../src/Core/Workspace/Wallets/walletDerivation';
 import type { Wallet } from '../../../src/Core/Workspace/Wallets/wallets';
 import { createWorkspace } from '../../../src/Core/Workspace/createWorkspace';
@@ -459,6 +464,52 @@ describe('browser-side wallet scanner', () => {
     expect(result.wallet.scanGap).toBe(10);
     expect(existing[txid(3)]).toEqual(transaction(txid(3), 2));
     expect(imported.addresses[0].history).toHaveLength(3);
+  });
+
+  it('keeps a refreshed address-list wallet with more loaded transactions than one download batch saveable', async () => {
+    const first = deriveAddresses(zpub, 'mainnet', 'p2wpkh', 0, 0, 1)[0];
+    const ids = Array.from({ length: MAX_SCAN_TRANSACTIONS + 1 }, (_, n) => txid(n + 1));
+    const listed = createAddressSetWallet(parseAddressList(first.address, 'mainnet').addresses, {
+      id: '53000000-0000-4000-8000-000000000002',
+      name: 'Busy list',
+      color: '#7f7f7f',
+    });
+    const set = {
+      ...listed,
+      addresses: listed.addresses.map((entry) => ({
+        ...entry,
+        history: ids.map((id) => ({ tx_hash: id, height: 100 })),
+      })),
+    };
+    const existing = Object.fromEntries(ids.map((id) => [id, transaction(id, 3)]));
+    const fetched: string[] = [];
+    mockRpc((request) => {
+      if (request.method === 'blockchain.scripthash.get_history')
+        return request.params[0] === first.scripthash
+          ? ids.map((id) => ({ tx_hash: id, height: 100 }))
+          : [];
+      fetched.push(request.params[0] as string);
+      return transaction(request.params[0] as string, 3);
+    });
+    const result = await scanAddressSetWallet(set, 'mainnet', existing, { gap: 10, maxIndex: 30 });
+    expect(fetched).toEqual([]);
+    // Every unchanged transaction still carries the fresh observation.
+    expect(result.transactions).toHaveLength(MAX_SCAN_TRANSACTIONS + 1);
+    expect(result.wallet.lastActivity).toEqual({
+      addedTransactionCount: 0,
+      refreshedTransactionCount: 0,
+      missingTransactionCount: 0,
+    });
+    const workspace = createWorkspace('Busy address list', 'mainnet');
+    const saved = parseWorkspace(
+      JSON.parse(
+        JSON.stringify({
+          ...workspace,
+          wallets: { ...workspace.wallets, addressSets: [result.wallet] },
+        }),
+      ),
+    );
+    expect(saved.wallets.addressSets![0].lastActivity).toEqual(result.wallet.lastActivity);
   });
 
   it('does not commit a completed download batch after cancellation', async () => {

@@ -9,6 +9,7 @@ import {
   MultisigImportError,
   multisigPreview,
   parseMultisigImport,
+  startingIndexScanFloor,
   type MultisigImportErrorCode,
 } from './multisigImport';
 
@@ -215,10 +216,35 @@ describe('multisig wallet files', () => {
       () => fixture('multisig-coldcard-p2wsh.txt').replace('Policy: 2 of 2', 'Policy: 2 of 3'),
       'quorum-mismatch',
     ],
+    ...[-1, 1.5, '100', 4_001].map((start): [string, () => string, MultisigImportErrorCode] => [
+      `a Caravan starting index of ${JSON.stringify(start)}`,
+      () =>
+        fixture('multisig-caravan-p2wsh.json').replace(
+          '"startingAddressIndex": 0',
+          `"startingAddressIndex": ${JSON.stringify(start)}`,
+        ),
+      'starting-index-unsupported',
+    ]),
     ['plain prose', () => 'my vault, keys are on the shelf', 'unrecognized'],
     ['nothing', () => '   \n ', 'empty'],
   ])('refuses %s', (_label, text, code) => {
     expect(codeOf(() => parseMultisigImport(text(), 'mainnet'))).toBe(code);
+  });
+
+  it('keeps a Caravan starting address index for the scan floor', () => {
+    const later = parseMultisigImport(
+      fixture('multisig-caravan-p2wsh.json').replace(
+        '"startingAddressIndex": 0',
+        '"startingAddressIndex": 100',
+      ),
+      'mainnet',
+    );
+    expect(later).toMatchObject({ startingIndex: 100, notes: ['starting-index'] });
+    expect(later.policy).toEqual(EXPECTED_POLICY);
+    expect(startingIndexScanFloor(later.startingIndex, 20)).toEqual({ receive: 121, change: 121 });
+    const first = parseMultisigImport(fixture('multisig-caravan-p2wsh.json'), 'mainnet');
+    expect(first.startingIndex).toBeUndefined();
+    expect(startingIndexScanFloor(first.startingIndex, 20)).toBeUndefined();
   });
 
   it('refuses mainnet keys in a testnet workspace', () => {

@@ -114,6 +114,7 @@ it('has German for every text of both forms and the parser messages', async () =
     'script-type-mixed',
     'network-mismatch',
     'quorum-mismatch',
+    'starting-index-unsupported',
   ] as const)
     texts.add(new MultisigImportError(code).message);
   for (const code of [

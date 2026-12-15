@@ -14,6 +14,7 @@ import * as reviewEvidence from '../../Wallets/walletReviewEvidence';
 import * as walletReview from '../../Wallets/walletReview';
 import { saveCounterparty } from '../../Counterparties/counterparties';
 import { walletTransactionCounterpartySubject } from '../../Counterparties/walletCounterpartySubjects';
+import { addressToScriptHash } from '../../../Bitcoin/scripts';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -123,6 +124,36 @@ describe('session wallet preparation', () => {
     expect(after.review.items.find((item) => item.kind === 'finding')?.evidence).not.toBe(
       before.review.items.find((item) => item.kind === 'finding')?.evidence,
     );
+  });
+
+  it('treats a payment to a newly added address list as an own move with transactions unchanged', () => {
+    const workspace = largeWalletFixture(2, 2);
+    const wallet = workspace.wallets.definitions[0];
+    const txid = wallet.addresses[0].history![1].tx_hash;
+    const paid = workspace.chainData.transactions[txid].vout[1].scriptPubKey.address!;
+    const asksForRecipient = (value: ReturnType<WalletPreparationCache['prepare']>) =>
+      value.review.items.some((item) => item.goal === 'counterparty-context' && item.txid === txid);
+    const cache = new WalletPreparationCache();
+    expect(asksForRecipient(cache.prepare(workspace, wallet))).toBe(true);
+    const withList = {
+      ...workspace,
+      wallets: {
+        ...workspace.wallets,
+        addressSets: [
+          {
+            id: '40000000-0000-4000-8000-000000000004',
+            name: 'Public watched list',
+            color: '#336699',
+            addresses: [{ address: paid, scripthash: addressToScriptHash(paid, 'mainnet') }],
+          },
+        ],
+      },
+    };
+    expect(withList.chainData.transactions).toBe(workspace.chainData.transactions);
+    expect(cache.peek(withList, wallet)).toBeUndefined();
+    expect(asksForRecipient(cache.prepare(withList, wallet))).toBe(false);
+    // Stop watching: the outflow asks for its recipient again.
+    expect(asksForRecipient(cache.prepare(workspace, wallet))).toBe(true);
   });
 
   it('prepares only the checked projection when the first render already has a coin check', () => {
