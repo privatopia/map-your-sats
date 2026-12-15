@@ -282,7 +282,11 @@ attach and remove a ledger; removing the account removes its ledger.
 `lightningTransactionSuggestions` lists channel opens, closes and swaps a ledger
 names that a wallet took part in and the account does not have yet, one per
 transaction, in the direction of its channel or swap entry (the sign decides
-only without one); accepting one is `assignOwnAccountTransaction`. A re-import
+only without one); accepting one is `assignOwnAccountTransaction`. A deposit
+already assigned for some channel outputs is offered again for channel outputs a
+later import names (an LND batch open imported from `listchannels`, then
+`closedchannels`), matched by the channel point; accepting adds them to the
+assigned outputs. A re-import
 skips entries with a known ID or a known kind and payment hash. `lightningOwnTransfers` pairs a payment
 hash that leaves one own ledger and arrives in another. `lightningPaymentHints`
 counts payments to others for a hint beside Buys & sells; they never enter the

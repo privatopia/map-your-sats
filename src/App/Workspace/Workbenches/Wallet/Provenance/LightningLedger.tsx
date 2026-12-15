@@ -135,13 +135,15 @@ export function LightningNotices({
   const mismatches = box.checks.filter((check) => check.mismatchSats !== undefined);
   // A transaction that already moves the account in or out is settled: once one suggestion
   // for it is accepted, other directions suggested for the same transaction are not offered.
+  // Channel outputs a later import added to an accepted deposit are still offered.
   const moved = new Set(
     box.movements.flatMap((entry) =>
       entry.txid && (entry.kind === 'deposit' || entry.kind === 'withdrawal') ? [entry.txid] : [],
     ),
   );
   const transactions = suggestions.transactions.filter(
-    (entry) => entry.counterpartyId === box.counterpartyId && !moved.has(entry.txid),
+    (entry) =>
+      entry.counterpartyId === box.counterpartyId && (!moved.has(entry.txid) || !!entry.additional),
   );
   const transfers = suggestions.transfers.filter(
     (entry) =>
