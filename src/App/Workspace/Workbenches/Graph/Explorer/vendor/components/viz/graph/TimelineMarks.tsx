@@ -468,6 +468,37 @@ export function TimelineBoxLanes({
           </g>
         );
       })}
+      {timeline.laneTransfers?.map((transfer, i) => (
+        <g
+          key={`${transfer.fromLaneId}>${transfer.toLaneId}:${i}`}
+          data-testid="timeline-lane-transfer"
+          data-from={transfer.fromLaneId}
+          data-to={transfer.toLaneId}
+        >
+          <title>
+            {transfer.sats !== undefined
+              ? t('graph.box.transfer', {
+                  amount: formatAmount(transfer.sats),
+                  defaultValue: 'Paid to your other account {{amount}}',
+                })
+              : t('graph.box.transferUnknown', {
+                  defaultValue: 'Paid to your other account',
+                })}
+          </title>
+          <path
+            d={cubic(transfer.from, transfer.to, true)}
+            fill="none"
+            stroke={transfer.color}
+            strokeWidth={1.8}
+            strokeOpacity={0.85}
+            strokeDasharray="2 3"
+            markerEnd={`url(#cgx-box-arrow-${Math.max(
+              0,
+              timeline.boxes.findIndex((box) => box.laneId === transfer.fromLaneId),
+            )})`}
+          />
+        </g>
+      ))}
     </g>
   );
 }

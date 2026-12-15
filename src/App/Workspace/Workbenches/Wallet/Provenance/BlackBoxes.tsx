@@ -42,6 +42,16 @@ import {
   type LightningSuggestions,
 } from './LightningLedger';
 import { lightningLedger } from '../../../../../Core/Workspace/Lightning/ledger';
+import type { LightningExplainWorklist } from '../../../../../Core/Workspace/Provenance/lightningPools';
+import {
+  LightningExplainList,
+  SmallPaymentThreshold,
+  SmallPaymentsLine,
+  useLightningWorklist,
+} from './LightningExplain';
+import { LightningTransferReview, useLightningTransfers } from './LightningTransfers';
+import { RoundTrips } from './RoundTrips';
+import './lightning-round-trips.css';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { useTranslation } from '../../../../i18n';
 
@@ -166,6 +176,8 @@ export function BlackBoxList({ editing }: { editing: ProvenanceEditing }) {
     [workspace, result],
   );
   const lightning = useLightningSuggestions(workspace);
+  const worklist = useLightningWorklist(workspace);
+  const transfers = useLightningTransfers(workspace);
   const taken = new Set(boxes.map((box) => box.name.toLowerCase()));
   return (
     <section className="black-boxes" aria-labelledby={headingId}>
@@ -206,6 +218,7 @@ export function BlackBoxList({ editing }: { editing: ProvenanceEditing }) {
           />
         </AnchoredPopover>
       )}
+      {worklist && <SmallPaymentThreshold editing={editing} worklist={worklist} />}
       {boxes.length ? (
         <ul className="black-box-list">
           {boxes.map((box) => (
@@ -214,6 +227,7 @@ export function BlackBoxList({ editing }: { editing: ProvenanceEditing }) {
               box={box}
               editing={editing}
               lightning={lightning}
+              worklist={worklist}
             />
           ))}
         </ul>
@@ -224,6 +238,8 @@ export function BlackBoxList({ editing }: { editing: ProvenanceEditing }) {
           )}
         </p>
       )}
+      {transfers && <LightningTransferReview editing={editing} state={transfers} />}
+      <RoundTrips editing={editing} />
     </section>
   );
 }
@@ -419,13 +435,22 @@ function BlackBoxCard({
   box,
   editing,
   lightning,
+  worklist,
 }: {
   box: BlackBox;
   editing: ProvenanceEditing;
   lightning: LightningSuggestions;
+  worklist?: LightningExplainWorklist;
 }) {
   const t = useTranslation();
-  const [open, setOpen] = useState<'movements' | 'balances' | 'ledger' | undefined>();
+  const [open, setOpen] = useState<'movements' | 'balances' | 'ledger' | 'explain' | undefined>();
+  const toExplain = worklist?.entries.get(box.counterpartyId) ?? [];
+  const answeredIgnored = (editing.workspace.lightning?.explanations ?? []).some(
+    (answer) =>
+      answer.counterpartyId === box.counterpartyId &&
+      answer.sentToSomeoneElse === false &&
+      answer.recipientId === undefined,
+  );
   const lightningFiles = takesLightningFiles(editing.workspace, box);
   const ledgerEntries = lightningLedger(editing.workspace, box.counterpartyId)?.entries.length ?? 0;
   const reveal = usePrivate();
@@ -507,6 +532,7 @@ function BlackBoxCard({
           {t(ISSUE_TEXT[issue])}
         </p>
       ))}
+      <SmallPaymentsLine summary={box.smallPayments} />
       <LightningNotices box={box} editing={editing} suggestions={lightning} />
       <div className="black-box-toggles">
         <button
@@ -538,11 +564,29 @@ function BlackBoxCard({
             <LightningImportAction box={box} editing={editing} />
           </>
         )}
+        {(toExplain.length > 0 || answeredIgnored) && (
+          <button
+            className="text-button"
+            aria-expanded={open === 'explain'}
+            aria-controls={listId}
+            onClick={() => setOpen(open === 'explain' ? undefined : 'explain')}
+          >
+            {t('To explain ({count})', { count: toExplain.length.toLocaleString() })}
+          </button>
+        )}
       </div>
       <div id={listId}>
         {open === 'movements' && <Movements box={box} editing={editing} />}
         {open === 'balances' && <Balances box={box} editing={editing} />}
         {open === 'ledger' && <LightningLedgerPanel box={box} editing={editing} />}
+        {open === 'explain' && (
+          <LightningExplainList
+            accountId={box.counterpartyId}
+            accountName={box.name}
+            editing={editing}
+            entries={toExplain}
+          />
+        )}
       </div>
     </li>
   );

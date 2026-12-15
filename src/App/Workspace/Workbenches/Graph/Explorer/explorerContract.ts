@@ -213,6 +213,19 @@ export interface GraphBox {
   incomplete: boolean;
   /** In time order; unplaced ones last. */
   events: readonly GraphBoxEvent[];
+  /** Payments from this account to another own account's lane (version 11: confirmed
+   * Lightning transfers), drawn as an edge between the two lanes when both are shown. */
+  transfers?: readonly GraphBoxTransfer[];
+}
+
+/** A payment from one black box lane to another. */
+export interface GraphBoxTransfer {
+  /** The receiving lane's id. */
+  toLaneId: string;
+  /** Milliseconds since the epoch. */
+  time: number;
+  /** Amount moved, when known. */
+  sats?: number;
 }
 
 /**

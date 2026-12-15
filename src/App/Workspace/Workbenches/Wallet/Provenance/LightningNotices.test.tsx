@@ -31,7 +31,7 @@ const notices = (sats?: number) =>
     createElement(LightningNotices, {
       box: box(sats),
       editing,
-      suggestions: { transactions: [], transfers: [] },
+      suggestions: { transactions: [] },
     }),
   ).container.textContent ?? '';
 

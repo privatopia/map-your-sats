@@ -164,6 +164,16 @@ export interface TimelineBoxMark {
   }[];
 }
 
+/** A payment between two black box lanes (a Lightning transfer between own accounts). */
+export interface TimelineLaneTransfer {
+  fromLaneId: string;
+  toLaneId: string;
+  sats?: number;
+  color: string;
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+}
+
 export interface TimelineLayout {
   columns: TimelineColumn[];
   gaps: TimelineGap[];
@@ -177,6 +187,8 @@ export interface TimelineLayout {
   edgeAmounts: TimelineEdgeAmount[];
   /** Filled in by `placeBoxLanes`. */
   boxes: TimelineBoxMark[];
+  /** Filled in by `placeBoxLanes`: payments between two shown black box lanes. */
+  laneTransfers?: TimelineLaneTransfer[];
   /** Everything drawn: lanes, columns and markers. Fit frames this. */
   bounds: { x: number; y: number; w: number; h: number };
 }
@@ -345,6 +357,15 @@ export function placeTimeline(
       lane.box?.events.some((event) => event.txid && visibleIds.has(event.txid))
     )
       used.add(lane.id);
+  // A lane paid by or paying a shown lane over Lightning is shown with it, so the transfer
+  // between the two accounts is drawn.
+  if (keys.size)
+    for (const lane of laneOrder)
+      for (const transfer of lane.box?.transfers ?? [])
+        if (used.has(lane.id) !== used.has(transfer.toLaneId)) {
+          used.add(lane.id);
+          used.add(transfer.toLaneId);
+        }
   for (const lane of laneOrder)
     if (used.has(lane.id) && !RESERVED.has(lane.id))
       order.push({
@@ -1033,4 +1054,24 @@ export function placeBoxLanes(timeline: TimelineLayout, positions: ReadonlyMap<s
       edges,
     });
   }
+  // Transfers between two shown box lanes: from the paying lane's nearer edge to the receiving
+  // lane's, at the payment's time.
+  const bands = new Map(timeline.bands.map((band) => [band.id, band]));
+  const transfers: TimelineLaneTransfer[] = [];
+  for (const band of timeline.bands)
+    for (const transfer of band.box?.transfers ?? []) {
+      const target = bands.get(transfer.toLaneId);
+      if (!target?.box || target === band) continue;
+      const x = Math.min(right, Math.max(left, timeX(transfer.time)));
+      const down = target.y > band.y;
+      transfers.push({
+        fromLaneId: band.id,
+        toLaneId: target.id,
+        ...(transfer.sats !== undefined ? { sats: transfer.sats } : {}),
+        color: band.color ?? '#888888',
+        from: { x, y: down ? band.y + band.height : band.y },
+        to: { x, y: down ? target.y : target.y + target.height },
+      });
+    }
+  timeline.laneTransfers = transfers;
 }
