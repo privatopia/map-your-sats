@@ -1,0 +1,204 @@
+.outside-payments-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.outside-payments-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 2fr) minmax(320px, 3fr);
+  align-items: start;
+  gap: 16px;
+}
+@media (max-width: 900px) {
+  .outside-payments-layout {
+    grid-template-columns: 1fr;
+  }
+}
+.outside-payments-list .provenance-row {
+  padding: 0;
+}
+.provenance-workbench button.outside-payment-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  width: 100%;
+  min-height: 0;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-ink);
+  text-align: left;
+}
+.provenance-workbench button.outside-payment-row[aria-pressed='true'] {
+  background: var(--color-tint);
+}
+.outside-payment-amount {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.outside-payment-status {
+  margin-left: auto;
+}
+.outside-payment-status.is-matched {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+.outside-payment-status.is-dismissed {
+  background: transparent;
+  border-color: var(--color-rule);
+}
+.outside-payment-detail {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+}
+.outside-payment-detail header {
+  display: grid;
+  gap: 6px;
+}
+.outside-payment-detail h3,
+.outside-payment-detail h4 {
+  margin: 0;
+}
+.outside-payment-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.outside-payment-facts div {
+  display: inline-flex;
+  gap: 6px;
+  min-width: 0;
+}
+.outside-payment-facts dt {
+  color: var(--color-faint);
+}
+.outside-payment-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.outside-payment-match {
+  display: grid;
+  gap: 8px;
+}
+.outside-payment-candidates {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.outside-payment-candidate {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+  font-size: var(--text-sm);
+}
+.outside-payment-score {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.outside-payment-score meter {
+  width: 160px;
+  height: 8px;
+}
+.outside-payment-reasons {
+  margin: 0;
+  padding-left: 18px;
+}
+.outside-payment-reasons .is-against {
+  color: var(--color-warning);
+}
+.outside-payment-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px 14px;
+}
+.outside-payment-fields label,
+.outside-payments-options label,
+.outside-payments-mapping label,
+.outside-payments-paste label,
+.outside-payments-zone {
+  display: grid;
+  gap: 4px;
+  font-size: var(--text-sm);
+}
+.outside-payment-direction {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.outside-payment-direction label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.outside-payment-note {
+  grid-column: 1 / -1;
+}
+.outside-payments-import {
+  width: min(960px, calc(100vw - 32px));
+}
+.outside-payments-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 14px;
+}
+.outside-payments-mapping {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px 14px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+}
+.outside-payments-mapping p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.outside-payments-preview {
+  max-height: 50vh;
+  overflow: auto;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+}
+.outside-payments-preview table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+.outside-payments-preview th,
+.outside-payments-preview td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--color-rule);
+  text-align: left;
+  vertical-align: top;
+}
+.outside-payments-preview thead th {
+  position: sticky;
+  top: 0;
+  background: var(--color-surface);
+}
+.outside-payments-preview .provenance-badge {
+  margin-left: 6px;
+}
+.outside-payment-text {
+  overflow-wrap: anywhere;
+}

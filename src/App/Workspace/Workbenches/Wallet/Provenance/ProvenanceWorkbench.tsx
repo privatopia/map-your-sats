@@ -20,6 +20,7 @@ import { CoinList, CombinedList, SourceList } from './ProvenanceLists';
 import { ProvenanceOverview } from './ProvenanceOverview';
 import { LiquidPegIns } from './LiquidPegIns';
 import { BisqEscrowLinks } from './BisqEscrowLinks';
+import { OutsidePayments, openFiatPaymentCount } from './OutsidePayments';
 import {
   BridgedList,
   InflowWorklist,
@@ -44,6 +45,12 @@ const SECTIONS: { id: ProvenanceSection; label: string; description: string }[] 
     id: 'outflows',
     label: 'Outflows to label',
     description: 'Payments you sent that still need a recipient.',
+  },
+  {
+    id: 'payments',
+    label: 'Outside payments',
+    description:
+      'Fiat you paid or received for bitcoin outside an exchange, matched with the bitcoin that arrived or left.',
   },
   {
     id: 'coins',
@@ -157,6 +164,7 @@ export function ProvenanceWorkbenchView({
   const counts: Record<Exclude<ProvenanceSection, 'overview'>, number> = {
     inflows: result.worklists.inflows.length,
     outflows: result.worklists.outflows.length,
+    payments: openFiatPaymentCount(workspace),
     accounts: result.bridges.size,
     possible: possible.clusters.length,
     coins: result.coins.length,
@@ -301,6 +309,8 @@ export function ProvenanceWorkbenchView({
           walletScripthashes={walletScripthashes}
           toolbar={order}
         />
+      ) : section === 'payments' ? (
+        <OutsidePayments editing={editing} />
       ) : section === 'accounts' ? (
         <BridgedList editing={editing} newestFirst={newestFirst} toolbar={order} />
       ) : section === 'possible' ? (

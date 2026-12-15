@@ -22,7 +22,15 @@ import { transactionStatus } from '../../../../Controls/Display/transactionStatu
 
 /** The sections of the Provenance workbench. */
 export type ProvenanceSection =
-  'overview' | 'inflows' | 'outflows' | 'coins' | 'combined' | 'sources' | 'accounts' | 'possible';
+  | 'overview'
+  | 'inflows'
+  | 'outflows'
+  | 'payments'
+  | 'coins'
+  | 'combined'
+  | 'sources'
+  | 'accounts'
+  | 'possible';
 
 /** What Provenance rows read and how they hand edits to the workspace owner. */
 export interface ProvenanceEditing {
