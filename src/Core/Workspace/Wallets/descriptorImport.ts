@@ -7,6 +7,7 @@ import {
 } from '../../Bitcoin/index';
 import { descriptorChecksum } from '../../Liquid/descriptorChecksum';
 import { findPrivateMaterial } from './privateMaterial';
+import type { Wallet } from './wallets';
 
 /**
  * Single-signature Bitcoin output descriptors (BIP-380 to BIP-386, BIP-389 multipath) as a way
@@ -20,7 +21,7 @@ import { findPrivateMaterial } from './privateMaterial';
  * never repeat any part of the input.
  */
 
-/** Longest descriptor text a wallet stores. A key of 111 characters, an origin of 16 steps and
+/** Longest canonical descriptor accepted. A key of 111 characters, an origin of 16 steps and
  * 8 unhardened steps stay far below it. */
 export const MAX_WALLET_DESCRIPTOR_LENGTH = 400;
 /** Longest pasted text inspected as descriptors: a pair with labels and comments. */
@@ -91,6 +92,8 @@ export interface ParsedWalletDescriptor {
   walletKey: string;
   /** Depth of `walletKey`. */
   depth: number;
+  /** The written key's own child number is hardened. */
+  hardenedKey: boolean;
   /** Full derivation path of `walletKey` when the origin is known, e.g. `m/84h/0h/0h/7`. */
   path?: string;
   /** Canonical single descriptor with `/<0;1>/*` and checksum. */
@@ -288,6 +291,7 @@ export function parseWalletDescriptor(text: string, network: Network): ParsedWal
     steps: single.steps,
     walletKey: single.steps.length ? branchParent.publicExtendedKey : single.key,
     depth: branchParent.depth,
+    hardenedKey: node.index >= HARDENED_OFFSET,
     ...(originPath ? { path: originPath } : {}),
     text: canonical,
   };
@@ -297,30 +301,32 @@ function hex(value: number): string {
   return (value >>> 0).toString(16).padStart(8, '0');
 }
 
-/**
- * The descriptor that a key whose receive and change branches sit directly under it stands for,
- * written when the user confirms that choice for a key without an account-level shape (a master
- * key or an unhardened key). The wallet then carries it like an imported descriptor.
- */
-export function directBranchDescriptor(
-  key: string,
-  scriptType: ScriptType,
-  network: Network,
-): ParsedWalletDescriptor {
-  const { bip32Key } = parseExtendedPublicKey(key, network);
-  const wrapper = WRAPPERS.find((item) => item.scriptType === scriptType);
-  if (!wrapper) throw new WalletDescriptorError('unsupported-script');
-  const parsed = parseWalletDescriptor(
-    `${wrapper.open}${bip32Key}/<0;1>/*${wrapper.close}`,
-    network,
-  );
-  return { ...parsed, walletKey: key };
-}
-
-/** A wallet with its descriptor, for the optional `descriptor` field of schema v11. */
-export function walletWithDescriptor<T extends object>(
-  wallet: T,
-  descriptor: string | undefined,
-): T & { descriptor?: string } {
-  return descriptor === undefined ? wallet : { ...wallet, descriptor };
+/** The fields a descriptor sets on a single-key wallet (schema v11): the key branches are
+ * derived under, its script type, its origin in `84'/0'/0'` form when the descriptor gives one,
+ * extended by the unhardened steps, and the non-standard key marker for a key that is not an
+ * account-level key. */
+export function descriptorWalletFields(
+  parsed: ParsedWalletDescriptor,
+): Pick<Wallet, 'key' | 'scriptType' | 'origin' | 'nonStandardKey'> {
+  // Account-level as `walletDerivation` requires: depth 3 or 1 with a hardened child number.
+  const accountLevel =
+    parsed.steps.length === 0 && parsed.hardenedKey && [1, 3].includes(parsed.depth);
+  return {
+    key: parsed.walletKey,
+    scriptType: parsed.scriptType,
+    ...(parsed.origin
+      ? {
+          origin: {
+            fingerprint: parsed.origin.fingerprint,
+            path: [
+              ...(parsed.origin.path ? parsed.origin.path.split('/') : []),
+              ...parsed.steps.map(String),
+            ]
+              .map((step) => step.replace(/h$/, "'"))
+              .join('/'),
+          },
+        }
+      : {}),
+    ...(accountLevel ? {} : { nonStandardKey: true as const }),
+  };
 }

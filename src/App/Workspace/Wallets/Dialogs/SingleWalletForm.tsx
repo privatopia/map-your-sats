@@ -7,10 +7,9 @@ import {
   isAccountLevelKey,
 } from '../../../../Core/Workspace/Wallets/walletDerivation';
 import {
-  directBranchDescriptor,
+  descriptorWalletFields,
   looksLikeDescriptor,
   parseWalletDescriptor,
-  walletWithDescriptor,
   type ParsedWalletDescriptor,
 } from '../../../../Core/Workspace/Wallets/descriptorImport';
 import {
@@ -114,10 +113,15 @@ export function SingleWalletForm({
     if (pasted.kind === 'invalid') return { error: pasted.message };
     if (presetMismatch) return { error: presetMismatch };
     let walletKey: string;
-    let descriptor: string | undefined;
+    let fields: Pick<Wallet, 'origin' | 'nonStandardKey'> = {};
     if (pasted.kind === 'descriptor') {
-      walletKey = pasted.descriptor.walletKey;
-      descriptor = pasted.descriptor.text;
+      const {
+        key: descriptorKey,
+        scriptType: _scriptType,
+        ...rest
+      } = descriptorWalletFields(pasted.descriptor);
+      walletKey = descriptorKey;
+      fields = rest;
     } else if (!pasted.accountLevel) {
       if (!direct)
         return {
@@ -125,11 +129,7 @@ export function SingleWalletForm({
             'This key is not an account-level key. Confirm that it derives receive and change addresses directly, or paste a descriptor.',
         };
       walletKey = pasted.key;
-      try {
-        descriptor = directBranchDescriptor(pasted.key, script, network).text;
-      } catch (cause) {
-        return { error: cause instanceof Error ? cause.message : 'Could not import wallet.' };
-      }
+      fields = { nonStandardKey: true };
     } else {
       walletKey = pasted.key;
       try {
@@ -147,14 +147,14 @@ export function SingleWalletForm({
       color: '#f7931a',
       addresses: [],
     };
-    const wallet: Wallet = walletWithDescriptor(base, descriptor);
+    const wallet: Wallet = { ...base, ...fields };
     try {
       deriveWalletAddresses(wallet, network, 0, 0, 1);
     } catch (cause) {
       return { error: cause instanceof Error ? cause.message : 'Could not import wallet.' };
     }
     const extras: Wallet[] =
-      alsoTypes && account?.alsoScriptTypes && !descriptor
+      alsoTypes && account?.alsoScriptTypes && pasted.kind === 'key'
         ? account.alsoScriptTypes.map((scriptType) => ({
             ...base,
             id: crypto.randomUUID(),

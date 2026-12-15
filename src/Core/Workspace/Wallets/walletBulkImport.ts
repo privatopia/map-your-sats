@@ -11,6 +11,7 @@ import {
 import { containsPrivateMaterial, containsRawHexKey } from './privateMaterial';
 import { MAX_WALLET_NAME_LENGTH, type Wallet } from './wallets';
 import {
+  descriptorWalletFields,
   looksLikeDescriptor,
   parseWalletDescriptor,
   WalletDescriptorError,
@@ -25,8 +26,11 @@ export interface BulkWalletEntry {
   scriptType?: ScriptType;
   /** Set only for a hybrid policy such as LND's m/49' account. */
   changeScriptType?: ScriptType;
-  /** Canonical descriptor when the line held one; `key` is then the descriptor's wallet key. */
-  descriptor?: string;
+  /** Set when the line held a descriptor: `key` is then the descriptor's wallet key, `origin`
+   * its origin, and `nonStandardKey` marks a master or unhardened key. */
+  fromDescriptor?: boolean;
+  origin?: Wallet['origin'];
+  nonStandardKey?: true;
   privateKey?: boolean;
   error?: string;
 }
@@ -221,13 +225,13 @@ function inspectDescriptorEntry(entry: BulkWalletEntry, network: Network): BulkW
       entry.changeScriptType !== undefined
     )
       return { ...entry, key: '', error: 'The descriptor sets its own script type.' };
+    const fields = descriptorWalletFields(parsed);
     return {
       ...entry,
-      key: parsed.walletKey,
-      descriptor: parsed.text,
-      bip32Key: parseExtendedPublicKey(parsed.walletKey, network).bip32Key,
-      fixedType: parsed.scriptType,
-      scriptType: parsed.scriptType,
+      ...fields,
+      fromDescriptor: true,
+      bip32Key: parseExtendedPublicKey(fields.key, network).bip32Key,
+      fixedType: fields.scriptType,
     };
   } catch (cause) {
     if (cause instanceof WalletDescriptorError && cause.code === 'private-key')
@@ -264,10 +268,10 @@ export function firstReceiveAddress(
   key: string,
   network: Network,
   scriptType: ScriptType,
-  descriptor?: string,
+  nonStandardKey?: true,
 ): string | undefined {
   try {
-    return deriveWalletAddresses({ key, scriptType, descriptor }, network, 0, 0, 1)[0].address;
+    return deriveWalletAddresses({ key, scriptType, nonStandardKey }, network, 0, 0, 1)[0].address;
   } catch {
     return undefined;
   }

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import vectors from './testVectors/walletPresetVectors.json';
 import {
-  assertWalletDescriptor,
   deriveUncheckedWalletAddresses,
   deriveWalletAddresses,
   inspectExtendedPublicKey,
@@ -10,7 +9,9 @@ import {
   verifyDerivedAddresses,
   type WalletDerivationSource,
 } from './walletDerivation';
-import { directBranchDescriptor, parseWalletDescriptor } from './descriptorImport';
+import { descriptorWalletFields, parseWalletDescriptor } from './descriptorImport';
+import { nextFeaturesWorkspace } from '../../../../tests/fixtures/nextFeaturesWorkspace';
+import { validateWorkspace } from '../workspace';
 import {
   presetKeyShape,
   presetKeyWarning,
@@ -34,8 +35,7 @@ const network = (item: Vector) => item.network as Network;
 function walletFor(item: Vector): WalletDerivationSource {
   if (isAccountLevelKey(item.key, network(item)) && !item.extra.length)
     return { key: item.key, scriptType: item.scriptType as ScriptType };
-  const parsed = parseWalletDescriptor(item.descriptor, network(item));
-  return { key: parsed.walletKey, scriptType: parsed.scriptType, descriptor: parsed.text };
+  return descriptorWalletFields(parseWalletDescriptor(item.descriptor, network(item)));
 }
 
 const derive = (wallet: WalletDerivationSource, net: Network, branch: 0 | 1) =>
@@ -47,12 +47,9 @@ describe('wallet preset derivations against an independent implementation', () =
     expect(derive(wallet, network(item), 0)).toEqual(item.receive);
     expect(derive(wallet, network(item), 1)).toEqual(item.change);
     // The descriptor form derives the same addresses.
-    const parsed = parseWalletDescriptor(item.descriptor, network(item));
-    const fromDescriptor = {
-      key: parsed.walletKey,
-      scriptType: parsed.scriptType,
-      descriptor: parsed.text,
-    };
+    const fromDescriptor = descriptorWalletFields(
+      parseWalletDescriptor(item.descriptor, network(item)),
+    );
     expect(derive(fromDescriptor, network(item), 0)).toEqual(item.receive);
     expect(derive(fromDescriptor, network(item), 1)).toEqual(item.change);
   });
@@ -166,11 +163,11 @@ describe('wallet presets', () => {
   });
 });
 
-describe('free key depth through a descriptor', () => {
+describe('free key depth with the non-standard key marker', () => {
   const standard = byName('electrum-standard');
   const steps = byName('unhardened-steps');
 
-  it('refuses a master or unhardened key without a descriptor', () => {
+  it('refuses a master or unhardened key without the marker', () => {
     expect(isAccountLevelKey(standard.key, 'mainnet')).toBe(false);
     expect(isAccountLevelKey(steps.branchKey, 'mainnet')).toBe(false);
     expect(() =>
@@ -181,9 +178,12 @@ describe('free key depth through a descriptor', () => {
     ).toThrow('account-level');
   });
 
-  it('accepts them with a matching descriptor, for derivation and stored-wallet checks', () => {
-    const direct = directBranchDescriptor(standard.key, 'p2pkh', 'mainnet');
-    const wallet = { key: standard.key, scriptType: 'p2pkh' as const, descriptor: direct.text };
+  it('accepts them with the marker, for derivation and stored-wallet checks', () => {
+    const wallet = {
+      key: standard.key,
+      scriptType: 'p2pkh' as const,
+      nonStandardKey: true as const,
+    };
     expect(inspectWalletKey(wallet, 'mainnet')).toEqual({
       prefix: 'xpub',
       account: undefined,
@@ -204,51 +204,43 @@ describe('free key depth through a descriptor', () => {
     expect(unchecked.filter((item) => item.branch === 1).map((item) => item.address)).toEqual(
       standard.change.slice(0, 2),
     );
-    // Account-level keys keep working with or without a descriptor.
-    const zpub = byName('bisq-segwit');
-    const parsed = parseWalletDescriptor(zpub.descriptor, 'mainnet');
     expect(
-      inspectWalletKey({ key: zpub.key, scriptType: 'p2wpkh', descriptor: parsed.text }, 'mainnet')
+      inspectWalletKey(
+        { key: steps.branchKey, scriptType: 'p2wpkh', nonStandardKey: true },
+        'mainnet',
+      ),
+    ).toMatchObject({ depth: 4, account: undefined });
+    // Account-level keys keep working with or without the marker.
+    const bisq = byName('bisq-segwit');
+    expect(
+      inspectWalletKey({ key: bisq.key, scriptType: 'p2wpkh', nonStandardKey: true }, 'mainnet')
         .account,
     ).toBe(1);
   });
 
-  it('refuses a descriptor that does not match the wallet', () => {
-    const direct = directBranchDescriptor(standard.key, 'p2pkh', 'mainnet').text;
-    const base = { key: standard.key, scriptType: 'p2pkh' as const, descriptor: direct };
-    expect(() => assertWalletDescriptor(base, 'mainnet')).not.toThrow();
-    expect(() => assertWalletDescriptor({ ...base, scriptType: 'p2wpkh' }, 'mainnet')).toThrow(
-      'does not match',
-    );
-    expect(() =>
-      assertWalletDescriptor({ ...base, changeScriptType: 'p2wpkh' }, 'mainnet'),
-    ).toThrow('does not match');
-    expect(() =>
-      assertWalletDescriptor({ ...base, key: byName('bisq-legacy').key }, 'mainnet'),
-    ).toThrow('does not match');
-    // Saved text must be canonical: the same descriptor without its checksum is refused.
-    expect(() =>
-      assertWalletDescriptor({ ...base, descriptor: direct.split('#')[0] }, 'mainnet'),
-    ).toThrow('does not match');
-    expect(() =>
-      assertWalletDescriptor({ ...base, descriptor: 'wsh(multi(1,xpub))' }, 'mainnet'),
-    ).toThrow('Wallet descriptor is invalid.');
-    expect(() =>
-      deriveWalletAddresses({ ...base, scriptType: 'p2tr' }, 'mainnet', 0, 0, 1),
-    ).toThrow('does not match');
-  });
-
-  it('derives the descriptor wallet key from unhardened steps', () => {
-    const parsed = parseWalletDescriptor(steps.descriptor, 'mainnet');
+  it('lets a workspace hold a master key only on a marked wallet', () => {
+    const fields = descriptorWalletFields(parseWalletDescriptor(standard.descriptor, 'mainnet'));
+    expect(fields.nonStandardKey).toBe(true);
     const wallet = {
-      key: parsed.walletKey,
-      scriptType: parsed.scriptType,
-      descriptor: parsed.text,
+      id: '71000000-0000-4000-8000-0000000000a1',
+      name: 'Electrum standard',
+      ...fields,
+      color: '#f7931a',
+      addresses: [
+        ...deriveWalletAddresses(fields, 'mainnet', 0, 0, 2),
+        ...deriveWalletAddresses(fields, 'mainnet', 1, 0, 1),
+      ],
     };
-    expect(inspectWalletKey(wallet, 'mainnet')).toMatchObject({ depth: 4, account: undefined });
-    // The account key with the same descriptor is not the wallet's key.
-    expect(() => assertWalletDescriptor({ ...wallet, key: parsed.key }, 'mainnet')).toThrow(
-      'does not match',
-    );
+    const workspace = nextFeaturesWorkspace();
+    workspace.wallets.definitions.push(wallet);
+    const validated = validateWorkspace(structuredClone(workspace));
+    expect(validated.wallets.definitions.at(-1)).toMatchObject({
+      key: standard.key,
+      nonStandardKey: true,
+      origin: { fingerprint: vectors.fingerprint, path: '' },
+    });
+    const unmarked = nextFeaturesWorkspace();
+    unmarked.wallets.definitions.push({ ...wallet, nonStandardKey: undefined });
+    expect(() => validateWorkspace(structuredClone(unmarked))).toThrow('master public key');
   });
 });

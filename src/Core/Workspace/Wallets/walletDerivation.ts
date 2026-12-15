@@ -9,20 +9,19 @@ import {
   type ScriptType,
 } from '../../Bitcoin/index';
 import type { DerivedAddress, Wallet } from './wallets';
-import { parseWalletDescriptor } from './descriptorImport';
 
 const SCRIPT_TYPES: readonly ScriptType[] = ['p2pkh', 'p2sh-p2wpkh', 'p2wpkh', 'p2tr'];
 
 /** The script types a wallet derives: receive branch 0 and, when it differs, change branch 1. */
 export type WalletScriptPolicy = Pick<Wallet, 'scriptType' | 'changeScriptType'>;
 
-/** The fields that fix a wallet's addresses. `descriptor` is the canonical single-signature
- * descriptor a wallet was added from (schema v11); a wallet whose key is not an account-level
- * key (a master key or an unhardened key) must carry one that resolves to its key and script
- * type. */
-export type WalletDerivationSource = Pick<Wallet, 'key' | 'scriptType' | 'changeScriptType'> & {
-  descriptor?: string;
-};
+/** The fields that fix a wallet's addresses. A key that is not an account-level key (a master
+ * key or an unhardened key) is accepted only with the `nonStandardKey` marker (schema v11),
+ * written when it was imported through a descriptor or the explicit direct-branches choice. */
+export type WalletDerivationSource = Pick<
+  Wallet,
+  'key' | 'scriptType' | 'changeScriptType' | 'nonStandardKey'
+>;
 
 /** LND's BIP0049Plus account (HYBRID_NESTED_WITNESS_PUBKEY_HASH): nested SegWit receive
  * addresses and native SegWit change addresses under one m/49' account key. */
@@ -82,7 +81,7 @@ export function assertWalletScriptPolicy(
 
 /** Account keys sit at depth 3 (BIP44/49/84/86, e.g. m/84'/0'/0') or, for Electrum
  * SegWit wallets, at depth 1 (m/0'). Either way, receive branch 0 and change branch 1
- * are derived directly under the supplied key. Any other key needs a descriptor. */
+ * are derived directly under the supplied key. Any other key needs the `nonStandardKey` marker. */
 function parseAccountKey(key: string, network: Network) {
   const parsed = parseExtendedPublicKey(key, network);
   if (parsed.node.depth === 0)
@@ -102,34 +101,15 @@ export function isAccountLevelKey(key: string, network: Network): boolean {
   return [1, 3].includes(node.depth) && node.index >= HARDENED_OFFSET;
 }
 
-/** Check a wallet's descriptor against its key and script policy. */
-export function assertWalletDescriptor(wallet: WalletDerivationSource, network: Network): void {
-  if (wallet.descriptor === undefined) return;
-  let parsed;
-  try {
-    parsed = parseWalletDescriptor(wallet.descriptor, network);
-  } catch {
-    throw new Error('Wallet descriptor is invalid.');
-  }
-  if (
-    parsed.text !== wallet.descriptor ||
-    parsed.scriptType !== wallet.scriptType ||
-    wallet.changeScriptType !== undefined ||
-    parseExtendedPublicKey(parsed.walletKey, network).bip32Key !==
-      parseExtendedPublicKey(wallet.key, network).bip32Key
-  )
-    throw new Error('Wallet descriptor does not match its key and script type.');
-}
-
-/** The wallet's key, account-level unless the wallet carries a matching descriptor. */
+/** The wallet's key: account-level unless the wallet carries the non-standard key marker. */
 function parseWalletKey(wallet: WalletDerivationSource, network: Network) {
-  if (wallet.descriptor === undefined) return parseAccountKey(wallet.key, network);
-  assertWalletDescriptor(wallet, network);
-  return parseExtendedPublicKey(wallet.key, network);
+  return wallet.nonStandardKey === true
+    ? parseExtendedPublicKey(wallet.key, network)
+    : parseAccountKey(wallet.key, network);
 }
 
 /** What a stored wallet's key is: the account-level checks of `inspectExtendedPublicKey`, or
- * for a wallet with a descriptor any depth. `account` is the hardened account number when the
+ * for a wallet marked `nonStandardKey` any depth. `account` is the hardened account number when the
  * key's own index is hardened. For workspace validation. */
 export function inspectWalletKey(
   wallet: WalletDerivationSource,
@@ -242,7 +222,7 @@ function deriveRange(
 export function verifyDerivedAddresses(
   key: string,
   network: Network,
-  scripts: WalletScriptPolicy & { descriptor?: string },
+  scripts: WalletScriptPolicy & Pick<Wallet, 'nonStandardKey'>,
   addresses: readonly DerivedAddress[],
 ): void {
   if (!Array.isArray(addresses) || addresses.length > 10000)
@@ -252,7 +232,7 @@ export function verifyDerivedAddresses(
       key,
       scriptType: scripts.scriptType,
       changeScriptType: scripts.changeScriptType,
-      descriptor: scripts.descriptor,
+      nonStandardKey: scripts.nonStandardKey,
     },
     network,
   );

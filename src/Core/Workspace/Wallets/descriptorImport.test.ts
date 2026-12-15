@@ -4,7 +4,7 @@ import { payments } from 'bitcoinjs-lib';
 import plans from '../../../../tests/fixtures/kassiber/descriptors/plans.json';
 import vectors from './testVectors/walletPresetVectors.json';
 import {
-  directBranchDescriptor,
+  descriptorWalletFields,
   looksLikeDescriptor,
   MAX_WALLET_DESCRIPTOR_LENGTH,
   parseWalletDescriptor,
@@ -12,6 +12,7 @@ import {
   type WalletDescriptorErrorCode,
 } from './descriptorImport';
 import { deriveWalletAddresses } from './walletDerivation';
+import { assertKeyOrigin } from './wallets';
 import type { Network } from '../../Bitcoin';
 
 // Synthetic keys only: Kassiber's published descriptor vectors (tests/fixtures/kassiber) and
@@ -36,13 +37,9 @@ function errorCode(text: string, network: Network = 'mainnet'): WalletDescriptor
 
 function addresses(text: string, network: Network, branch: 0 | 1, count: number): string[] {
   const parsed = parseWalletDescriptor(text, network);
-  return deriveWalletAddresses(
-    { key: parsed.walletKey, scriptType: parsed.scriptType, descriptor: parsed.text },
-    network,
-    branch,
-    0,
-    count,
-  ).map((item) => item.address);
+  return deriveWalletAddresses(descriptorWalletFields(parsed), network, branch, 0, count).map(
+    (item) => item.address,
+  );
 }
 
 describe('Kassiber single-signature descriptor vectors', () => {
@@ -194,18 +191,40 @@ describe('descriptor parsing', () => {
     );
   });
 
-  it('writes the descriptor of a key that derives receive and change directly', () => {
+  it('sets wallet fields: key, origin in W0 form and the marker for non-account keys', () => {
+    const account = byName('bisq-segwit');
+    expect(descriptorWalletFields(parseWalletDescriptor(account.descriptor, 'mainnet'))).toEqual({
+      key: parseWalletDescriptor(account.descriptor, 'mainnet').key,
+      scriptType: 'p2wpkh',
+      origin: { fingerprint: vectors.fingerprint, path: "44'/0'/1'" },
+    });
+    const steps = byName('unhardened-steps');
+    const stepFields = descriptorWalletFields(parseWalletDescriptor(steps.descriptor, 'mainnet'));
+    expect(stepFields).toEqual({
+      key: steps.branchKey,
+      scriptType: 'p2wpkh',
+      origin: { fingerprint: vectors.fingerprint, path: "84'/0'/0'/7" },
+      nonStandardKey: true,
+    });
+    expect(() => assertKeyOrigin(stepFields.origin!, stepFields.key, 'mainnet')).not.toThrow();
+    const root = byName('unhardened-steps-root');
+    const rootFields = descriptorWalletFields(parseWalletDescriptor(root.descriptor, 'testnet4'));
+    expect(rootFields.origin).toEqual({ fingerprint: vectors.fingerprint, path: '0/5' });
+    expect(() => assertKeyOrigin(rootFields.origin!, rootFields.key, 'testnet4')).not.toThrow();
     const item = byName('electrum-standard');
-    const direct = directBranchDescriptor(item.key, 'p2pkh', 'mainnet');
-    expect(direct.walletKey).toBe(item.key);
-    expect(direct.text).toMatch(/^pkh\(xpub[^/]+\/<0;1>\/\*\)#[a-z0-9]{8}$/);
+    const master = descriptorWalletFields(parseWalletDescriptor(item.descriptor, 'mainnet'));
+    expect(master).toMatchObject({ key: item.key, nonStandardKey: true });
+    expect(() => assertKeyOrigin(master.origin!, master.key, 'mainnet')).not.toThrow();
+    expect(
+      descriptorWalletFields(parseWalletDescriptor(`pkh(${item.key}/<0;1>/*)`, 'mainnet')).origin,
+    ).toBeUndefined();
     // The same addresses as bitcoinjs-lib derives from the master key directly.
-    const root = HDKey.fromExtendedKey(item.key);
+    const node = HDKey.fromExtendedKey(item.key);
     const expected = [0, 1, 2].map(
       (index) =>
-        payments.p2pkh({ pubkey: root.deriveChild(0).deriveChild(index).publicKey! }).address,
+        payments.p2pkh({ pubkey: node.deriveChild(0).deriveChild(index).publicKey! }).address,
     );
-    expect(addresses(direct.text, 'mainnet', 0, 3)).toEqual(expected);
+    expect(addresses(item.descriptor, 'mainnet', 0, 3)).toEqual(expected);
     expect(expected).toEqual(item.receive);
   });
 });

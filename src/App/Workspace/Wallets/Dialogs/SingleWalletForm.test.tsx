@@ -53,7 +53,7 @@ it('adds a Bisq 1 segwit key with its script type and scan floor', () => {
     scanFloor: { receive: 200, change: 200 },
     addresses: [],
   });
-  expect(onAdd.mock.calls[0][0].descriptor).toBeUndefined();
+  expect(onAdd.mock.calls[0][0].nonStandardKey).toBeUndefined();
   expect(onClose).toHaveBeenCalled();
 });
 
@@ -74,7 +74,7 @@ it('refuses a key whose encoding contradicts the preset account', () => {
   expect(screen.getByRole('alert').textContent).toContain('uses Legacy');
 });
 
-it('previews three addresses of a descriptor and stores the canonical descriptor', () => {
+it('previews three addresses of a descriptor and stores its key, origin and marker', () => {
   const item = vector('unhardened-steps');
   const { onAdd } = open();
   paste(item.descriptor.split('#')[0]);
@@ -86,11 +86,12 @@ it('previews three addresses of a descriptor and stores the canonical descriptor
   expect(onAdd.mock.calls[0][0]).toMatchObject({
     key: item.branchKey,
     scriptType: 'p2wpkh',
-    descriptor: item.descriptor,
+    origin: { fingerprint: vectors.fingerprint, path: "84'/0'/0'/7" },
+    nonStandardKey: true,
   });
 });
 
-it('adds a master key only after the direct-branches choice, with a written descriptor', () => {
+it('adds a master key only after the direct-branches choice, with the marker', () => {
   const item = vector('electrum-standard');
   const { onAdd } = open();
   fireEvent.change(field('Where is this wallet from?'), { target: { value: 'electrum' } });
@@ -103,8 +104,8 @@ it('adds a master key only after the direct-branches choice, with a written desc
   expect(previewed()).toEqual(item.receive);
   add();
   const wallet = onAdd.mock.calls[0][0];
-  expect(wallet).toMatchObject({ key: item.key, scriptType: 'p2pkh' });
-  expect(wallet.descriptor).toMatch(/^pkh\(xpub[^/]+\/<0;1>\/\*\)#[a-z0-9]{8}$/);
+  expect(wallet).toMatchObject({ key: item.key, scriptType: 'p2pkh', nonStandardKey: true });
+  expect(wallet.origin).toBeUndefined();
 });
 
 it('adds the Samourai postmix key with nested and legacy change wallets on request', () => {

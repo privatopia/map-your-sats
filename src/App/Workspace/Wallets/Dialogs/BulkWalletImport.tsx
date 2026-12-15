@@ -23,7 +23,6 @@ import {
 } from '../../../../Core/Workspace/Wallets/walletBulkImport';
 import { containsPrivateMaterial } from '../../../../Core/Workspace/Wallets/privateMaterial';
 import { MAX_WALLET_NAME_LENGTH, type Wallet } from '../../../../Core/Workspace/Wallets/wallets';
-import { walletWithDescriptor } from '../../../../Core/Workspace/Wallets/descriptorImport';
 import {
   LND_HYBRID_NESTED,
   walletScriptPolicyKey,
@@ -50,7 +49,7 @@ function typeChoices(row: Row): { value: string; label: string; policy: WalletSc
     policy: { scriptType: type } as WalletScriptPolicy,
   }));
   // A descriptor fixes one script type for both branches.
-  if (row.descriptor || (row.fixedType && row.fixedType !== LND_HYBRID_NESTED.scriptType))
+  if (row.fromDescriptor || (row.fixedType && row.fixedType !== LND_HYBRID_NESTED.scriptType))
     return plain;
   return [...plain, { value: HYBRID_KEY, label: HYBRID_NAME, policy: LND_HYBRID_NESTED }];
 }
@@ -312,7 +311,7 @@ export function BulkWalletImport({
               const ready = status.kind === 'ready';
               const address =
                 row.scriptType && row.bip32Key
-                  ? firstReceiveAddress(row.key, network, row.scriptType, row.descriptor)
+                  ? firstReceiveAddress(row.key, network, row.scriptType, row.nonStandardKey)
                   : undefined;
               const label = (row.name.trim() && reveal(row.name.trim())) || `row ${index + 1}`;
               const choices = typeChoices(row);
@@ -445,20 +444,17 @@ export function BulkWalletImport({
             }
             detection.current?.abort();
             onAdd(
-              chosen.map((row) =>
-                walletWithDescriptor(
-                  {
-                    id: crypto.randomUUID(),
-                    name: row.name.trim(),
-                    key: row.key,
-                    scriptType: row.scriptType!,
-                    ...(row.changeScriptType ? { changeScriptType: row.changeScriptType } : {}),
-                    color: '#f7931a',
-                    addresses: [],
-                  },
-                  row.descriptor,
-                ),
-              ),
+              chosen.map((row) => ({
+                id: crypto.randomUUID(),
+                name: row.name.trim(),
+                key: row.key,
+                ...(row.origin ? { origin: row.origin } : {}),
+                ...(row.nonStandardKey ? { nonStandardKey: true as const } : {}),
+                scriptType: row.scriptType!,
+                ...(row.changeScriptType ? { changeScriptType: row.changeScriptType } : {}),
+                color: '#f7931a',
+                addresses: [],
+              })),
             );
           }}
         >

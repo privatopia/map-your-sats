@@ -303,19 +303,27 @@ describe('descriptor lines', () => {
     ]);
   });
 
-  it('takes key, script type and descriptor from the descriptor, also for a master key', () => {
+  it('takes key, script type, origin and marker from the descriptor, also for a master key', () => {
     const candidate = inspectBulkWalletEntry(
       { line: 1, name: 'Electrum', key: electrum.descriptor },
       'mainnet',
     );
     expect(candidate).toMatchObject({
       key: electrum.key,
-      descriptor: electrum.descriptor,
+      origin: { fingerprint: vectors.fingerprint, path: '' },
+      nonStandardKey: true,
+      fromDescriptor: true,
       scriptType: 'p2pkh',
       fixedType: 'p2pkh',
     });
+    expect(
+      inspectBulkWalletEntry({ line: 1, name: 'Bisq', key: bisq.descriptor }, 'mainnet'),
+    ).toMatchObject({
+      origin: { fingerprint: vectors.fingerprint, path: "44'/0'/1'" },
+      nonStandardKey: undefined,
+    });
     expect(candidate.error).toBeUndefined();
-    expect(firstReceiveAddress(candidate.key, 'mainnet', 'p2pkh', candidate.descriptor)).toBe(
+    expect(firstReceiveAddress(candidate.key, 'mainnet', 'p2pkh', candidate.nonStandardKey)).toBe(
       electrum.receive[0],
     );
     expect(firstReceiveAddress(candidate.key, 'mainnet', 'p2pkh')).toBeUndefined();
