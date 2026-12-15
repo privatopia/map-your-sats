@@ -1,0 +1,9 @@
+{
+  "label": "SyntheticVault",
+  "blockheight": 800000,
+  "descriptor": "wsh(sortedmulti(2,[1cf0bf7e/48h/0h/0h/2h]xpub6FL8FhxNNUVnG64YurPd16AfGyvFLhh7S2uSsDqR3Qfcm6o9jtcMYwh6DvmcBF9qozxNQmTCVvWtxLpKTnhVLN3Pgnu2D3pAoXYFgVyd8Yz/0/*,[4fc1dd4a/48h/0h/0h/2h]xpub6EebMbEps7ZcV3FYEnddRsvrFWDrt2tiPmCeM7pPXQEmphvq9ZfJ1LWFUDjf3vxCeBuPrfyGrMazWUsYsetrnHatQZVLJH7LsgCjtMqdzgj/0/*))#0k0am7sx",
+  "devices": [
+    { "type": "coldcard", "label": "A" },
+    { "type": "specter", "label": "B" }
+  ]
+}

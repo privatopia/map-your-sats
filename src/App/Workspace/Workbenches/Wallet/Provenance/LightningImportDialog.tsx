@@ -24,6 +24,14 @@ const SHOWN_PROBLEMS = 100;
 
 const dayOf = (time: number) => new Date(time).toISOString().slice(0, 10);
 
+/** Zones offered when a file's times have no offset. No default: the user picks the device's. */
+const TIME_ZONES: readonly string[] = [
+  'UTC',
+  ...(typeof Intl.supportedValuesOf === 'function'
+    ? Intl.supportedValuesOf('timeZone').filter((zone) => zone !== 'UTC')
+    : []),
+];
+
 const counted = (t: ReturnType<typeof useTranslation>, count: number, one: string, many: string) =>
   count === 1 ? t(one) : t(many, { count: count.toLocaleString() });
 
@@ -65,7 +73,9 @@ function ProblemList({
 }
 
 /**
- * Reads a Phoenix, LND or Core Lightning file into one account's Lightning ledger. The preview
+ * Reads a Phoenix, LND, Core Lightning, Blink, Zeus, Alby Hub or Bull Bitcoin file into one
+ * account's Lightning ledger. Times without an offset wait for the user to choose the time zone
+ * of the device that wrote the file. The preview
  * lists what is new, what the ledger already has, and every row that could not be read with
  * its reason. LND channel lists carry no dates; their entries take the block time of the
  * channel transaction, from loaded transactions or, when the user asks, a lookup by txid.
@@ -88,6 +98,7 @@ export function LightningImportDialog({
   const fileInput = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<{ name: string; text: string; detected?: string }>();
   const [importerId, setImporterId] = useState<string>();
+  const [timeZone, setTimeZone] = useState('');
   const [error, setError] = useState('');
   const [looked, setLooked] = useState<ReadonlyMap<string, string>>(new Map());
   const [lookup, setLookup] = useState<{ busy: boolean; failed: number }>();
@@ -104,9 +115,10 @@ export function LightningImportDialog({
         ? previewLightningImport(file.text, importer, existing, {
             network,
             blockTime: (txid) => loadedBlockTime({ chainData }, txid) ?? looked.get(txid),
+            timeZone: timeZone || undefined,
           })
         : undefined,
-    [file, importer, existing, network, chainData, looked],
+    [file, importer, existing, network, chainData, looked, timeZone],
   );
 
   async function chooseFile(chosen: File) {
@@ -124,6 +136,7 @@ export function LightningImportDialog({
     abort.current?.abort();
     setFile({ name: chosen.name, text, detected });
     setImporterId(detected ?? LIGHTNING_IMPORTERS[0].id);
+    setTimeZone('');
     setLooked(new Map());
     setLookup(undefined);
   }
@@ -180,7 +193,8 @@ export function LightningImportDialog({
           <p className="muted small">
             {t(
               'Phoenix CSV export, LND lncli JSON (listpayments, listinvoices, listchannels or closedchannels) or Core Lightning bookkeeper CSV (bkpr-dumpincomecsv, harmony or koinly).',
-            )}
+            )}{' '}
+            {t('Also the CSV exports of Blink, Zeus, Alby Hub and the Bull Bitcoin wallet.')}
           </p>
         )}
         {file && (
@@ -212,12 +226,26 @@ export function LightningImportDialog({
             {t('Format not recognised. Choose the format the file was exported in.')}
           </p>
         )}
-        {file && importerId === 'cln-bkpr' && (
-          <p className="small muted">
-            {t(
-              'The Core Lightning income CSV has no channel opens or closes, so this history leaves out what funded the channels and what closing them returned.',
-            )}
-          </p>
+        {file && importer?.hint && <p className="small muted">{t(importer.hint)}</p>}
+        {file && (preview?.result.needsTimeZone || timeZone) && (
+          <div className="lightning-import-source">
+            <p className="small warning">
+              {t(
+                'Some times in this file have no time zone. Choose the time zone of the device that exported it.',
+              )}
+            </p>
+            <label>
+              {t('Time zone')}
+              <select value={timeZone} onChange={(event) => setTimeZone(event.target.value)}>
+                <option value="">{t('Choose…')}</option>
+                {TIME_ZONES.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         )}
         {preview && !fileProblem && (
           <>

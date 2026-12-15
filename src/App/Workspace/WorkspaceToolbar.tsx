@@ -15,6 +15,7 @@ import {
   ArrowLeftRight,
   Globe,
   Unplug,
+  Tags,
 } from 'lucide-react';
 import { WORKBENCH_LABELS } from './workbenchTypes';
 import type { WorkspaceController } from './useWorkspace';
@@ -300,6 +301,15 @@ export function WorkspaceToolbar({ workspace }: { workspace: WorkspaceController
               >
                 <Download size={15} />
                 {t('Export BIP329 labels')}
+              </button>
+              <button
+                onClick={() => {
+                  setMenu(false);
+                  annotations.importedNotes.openReview();
+                }}
+              >
+                <Tags size={15} />
+                {t('Imported descriptions…')}
               </button>
               {chainConsent.offered &&
                 (chainConsent.connected ? (

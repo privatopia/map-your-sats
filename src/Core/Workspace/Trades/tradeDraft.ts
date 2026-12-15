@@ -29,6 +29,9 @@ export interface TradeDraft {
   feeCurrency?: FiatCurrency | 'BTC';
   /** On-chain transaction id when the export includes it (withdrawals, deposits). */
   txid?: string;
+  /** Payment hash of a Lightning withdrawal or deposit, lowercase hex, when the export includes
+   * it: matched with a ledger entry of an own Lightning account (`Lightning/transfers.ts`). */
+  paymentHash?: string;
   /** Destination (withdrawal) or source (deposit) address when the export includes it. */
   address?: string;
   reportedBankLast4?: string;
@@ -68,6 +71,14 @@ export interface TradeImportResult {
   warnings?: Record<number, string[]>;
 }
 
+/** What the user adds to a file before an importer can read it. */
+export interface TradeImportOptions {
+  /** IANA zone of times the export writes without one (`asksTimeZone`). */
+  timeZone?: string;
+  /** Text of the second export the importer joins in (`companion`). */
+  companion?: string;
+}
+
 /** One venue importer. `detect` must be cheap and work on the header line(s) alone. */
 export interface TradeImporter {
   /** Exchange name when the format label also describes an export type. */
@@ -76,5 +87,16 @@ export interface TradeImporter {
   /** Human name, e.g. "Kraken (ledger export)". */
   label: string;
   detect(text: string): boolean;
-  parse(text: string): TradeImportResult;
+  parse(text: string, options?: TradeImportOptions): TradeImportResult;
+  /** The export writes local times without a zone and the venue does not say which: the user
+   * chooses one before the file is read, with no default. */
+  asksTimeZone?: boolean;
+  /** A second export of the same venue that adds detail to the rows, such as transaction IDs. */
+  companion?: {
+    /** File name the venue gives it, e.g. "transactions.csv". */
+    fileName: string;
+    detect(text: string): boolean;
+  };
+  /** The counterparty of every row, such as a P2P platform, suggested in the link step. */
+  counterpartyName?: string;
 }

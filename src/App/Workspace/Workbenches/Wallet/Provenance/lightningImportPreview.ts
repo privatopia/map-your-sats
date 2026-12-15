@@ -51,11 +51,17 @@ export function previewLightningImport(
   text: string,
   importer: LightningImporter,
   existing: readonly LightningEntry[],
-  options: { network: Network; blockTime: (txid: string) => string | undefined },
+  options: {
+    network: Network;
+    blockTime: (txid: string) => string | undefined;
+    /** Time zone of the device that wrote the file, for times without an offset. */
+    timeZone?: string;
+  },
 ): LightningImportPreview {
   let missing = false;
   const result = importer.parse(text, {
     network: options.network,
+    timeZone: options.timeZone,
     transactionTime: (txid) => {
       const time = options.blockTime(txid);
       missing ||= !time;
@@ -68,6 +74,7 @@ export function previewLightningImport(
   if (missing)
     importer.parse(text, {
       network: options.network,
+      timeZone: options.timeZone,
       transactionTime: (txid) => {
         const time = options.blockTime(txid);
         if (!time) undated.add(txid);

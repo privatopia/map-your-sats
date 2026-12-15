@@ -26,4 +26,23 @@ describe('River', () => {
     expect(result.drafts[4]).toMatchObject({ feeAmount: 1_000, feeCurrency: 'BTC' });
     expect(result.skipped.map((s) => s.line)).toEqual([7]);
   });
+
+  it('keeps the payment hash of a Lightning row and a chain transaction id', () => {
+    const PAYMENT_HASH = 'AB'.repeat(32);
+    const TXID = 'cd'.repeat(32);
+    const result = riverImporter.parse(
+      [
+        'Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Tag,Transaction ID,Payment Hash',
+        `2024-07-03 12:00:00,0.00100000,BTC,,,,,,r-1,${PAYMENT_HASH}`,
+        `2024-07-04 12:00:00,,,0.00200000,BTC,,,,${TXID},`,
+        // An exchange reference is not a transaction id.
+        '2024-07-05 12:00:00,,,0.00300000,BTC,,,,r-3,',
+      ].join('\n'),
+    );
+    expect(result.drafts.map((d) => [d.kind, d.sats, d.paymentHash, d.txid])).toEqual([
+      ['withdrawal', 100_000, 'ab'.repeat(32), undefined],
+      ['deposit', 200_000, undefined, TXID],
+      ['deposit', 300_000, undefined, undefined],
+    ]);
+  });
 });

@@ -4,6 +4,7 @@ import { canonicalEntityReference } from '../entityReferences';
 import { emptyAnnotation } from '../Annotations/emptyAnnotation';
 import { MAX_ANNOTATION_LABEL_LENGTH } from '../Annotations/annotations';
 import type { Workspace } from '../workspace';
+import { withoutLightningLedger } from '../Lightning/transfers';
 import {
   MAX_COUNTERPARTIES,
   assertCounterpartyBudget,
@@ -200,15 +201,12 @@ export function removeCounterparty(workspace: Workspace, counterpartyId: string)
   const reference = counterpartyReference(id);
   const entities = { ...workspace.annotations.entities };
   delete entities[reference];
-  // The account's Lightning ledger goes with it; a ledger always names an existing account.
+  // The account's Lightning ledger goes with it (a ledger always names an existing account),
+  // and so do the answers and transfer decisions about its entries. Settings and everything
+  // about other accounts stay.
   const { lightning, ...rest } = workspace;
-  const ledgers = lightning?.ledgers.filter((ledger) => ledger.counterpartyId !== id);
-  const keep =
-    lightning && ledgers!.length === lightning.ledgers.length
-      ? { lightning }
-      : ledgers?.length
-        ? { lightning: { ...lightning, ledgers } }
-        : {};
+  const remaining = withoutLightningLedger(lightning, id, true);
+  const keep = remaining ? { lightning: remaining } : {};
   return {
     ...rest,
     ...keep,

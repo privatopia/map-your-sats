@@ -1,0 +1,7 @@
+﻿"Girokonto";"DE00 0000 0000 0000 0000 03"
+""
+"Kontostand vom 10.03.2026:";"1.234,56 €"
+""
+"Buchungsdatum";"Wertstellung";"Status";"Zahlungspflichtige*r";"Zahlungsempfänger*in";"Verwendungszweck";"Umsatztyp";"IBAN";"Betrag (€)";"Gläubiger-ID";"Mandatsreferenz";"Kundenreferenz"
+"03.03.26";"03.03.26";"Gebucht";"Testkunde Muster";"Max Mustermann";"Order 7f3a";"Ausgang";"DE00000000000000000001";"-500";"";"";""
+"05.03.26";"05.03.26";"Gebucht";"Erika Beispiel";"Testkunde Muster";"Miete Anteil";"Eingang";"DE00000000000000000002";"1.200,50";"";"";""
