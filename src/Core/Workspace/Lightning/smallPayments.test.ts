@@ -138,9 +138,13 @@ describe('the default threshold (decision T3)', () => {
     });
     validateWorkspace(removed);
     const gone = removeCounterparty(workspace, ACCOUNT);
-    expect(gone.lightning?.settings).toEqual({ ignoreBelowEur: 100 });
-    expect(gone.lightning?.ledgers).toEqual([]);
+    // Only the default threshold the import wrote is left: the record goes.
+    expect(gone.lightning).toBeUndefined();
     validateWorkspace(gone);
+    // A threshold the user chose stays.
+    const chosen = removeCounterparty(setSmallPaymentThreshold(workspace, 10), ACCOUNT);
+    expect(chosen.lightning).toEqual({ ledgers: [], settings: { ignoreBelowEur: 10 } });
+    validateWorkspace(chosen);
     expect(
       removeLightningLedger(
         { ...base(), lightning: { ledgers: [{ counterpartyId: ACCOUNT, entries: [] }] } },
