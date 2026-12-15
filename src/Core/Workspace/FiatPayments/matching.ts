@@ -596,11 +596,13 @@ export function checkDepositSplit(
   const depositSats = match.candidate.sats - tradeSats;
   const atPercent = (percent: number) =>
     Math.max(deposit.minSats, Math.round((tradeSats * percent) / 100));
-  // Own inputs less change can include part of the joint transaction fee. We know at
-  // most the whole fee, never its allocation. Without it, use the profile's fee allowance.
+  // A Bisq 1 maker funds just the sale and deposit. A taker also funds the deposit
+  // and payout fees in equal amounts. Bound the split without assuming the seller's role.
   const feeLimit =
     mixedSale && match.candidate.direction === 'out'
-      ? (mixedSale.transactionFeeSats ?? Math.round((tradeSats * variant.feePercent.max) / 100))
+      ? mixedSale.transactionFeeSats === undefined
+        ? Math.round((tradeSats * variant.feePercent.max) / 100)
+        : 2 * mixedSale.transactionFeeSats
       : 0;
   const minDepositSats = Math.max(atPercent(deposit.minPercent), depositSats - feeLimit);
   const maxDepositSats = Math.min(atPercent(deposit.maxPercent), depositSats);

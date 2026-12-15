@@ -36,6 +36,11 @@ Deeper topic notes: [encryption and storage](encryption-and-storage.md),
 | [rotki profit/loss report](https://docs.rotki.com/usage-guides/history/pnl), [Krypto-Steuerbericht](https://github.com/TheRealRoyalTS/crypto-tax-report#wie-gerechnet-wird)                                                                                                                                                                                                                    | Presentation references for tracing a sale to its acquisition quantities and explaining missing evidence                                                                         |
 | Austrian KryptowährungsVO                                                                                                                                                                                                                                                                                                                                                                      | Moving-average cost basis as the second method                                                                                                                                   |
 
+The Bisq 1 deposit check follows the amounts funded by a
+[seller making an offer](https://github.com/bisq-network/bisq/blob/c277a8a/core/src/main/java/bisq/core/trade/protocol/bisq_v1/tasks/seller_as_maker/SellerAsMakerCreatesUnsignedDepositTx.java#L64-L76)
+and a [seller taking an offer](https://github.com/bisq-network/bisq/blob/c277a8a/core/src/main/java/bisq/core/trade/protocol/bisq_v1/tasks/seller_as_taker/SellerAsTakerCreatesDepositTxInputs.java#L44-L48).
+The taker funds both mining fees. No implementation code was copied.
+
 ## Bitcoin protocol and Core RPC
 
 | Source                                                                                                                                                                                                                                                | Applied                                                                                                                                                               |

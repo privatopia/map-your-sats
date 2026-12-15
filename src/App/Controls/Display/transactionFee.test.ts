@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { transactionFee } from './transactionFee';
+import { transactionFee, transactionFeeSats } from './transactionFee';
 import type { Transaction } from '../../../Core/ChainData';
 import { createWorkspace } from '../../../Core/Workspace/createWorkspace';
 
@@ -35,7 +35,15 @@ describe('transaction fees', () => {
     });
   });
 
-  it('keeps fee evidence unknown when inputs or transaction size are missing', () => {
+  it('knows the absolute fee without a virtual size, but still needs resolved inputs', () => {
+    const { workspace, transaction } = fixture();
+    expect(transactionFeeSats(workspace, { ...transaction, vsize: undefined })).toBe(174);
+    expect(
+      transactionFeeSats(workspace, { ...transaction, vin: [{ txid: id(3), vout: 0 }] }),
+    ).toBeUndefined();
+  });
+
+  it('keeps the fee rate unknown when inputs or transaction size are missing', () => {
     const { workspace, transaction } = fixture();
     expect(
       transactionFee(workspace, { ...transaction, vin: [{ txid: id(3), vout: 0 }] }),

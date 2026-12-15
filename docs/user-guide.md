@@ -699,9 +699,9 @@ in round trips, and hidden Liquid amounts are not offered.
 For a Bisq 1 escrow, enter the BTC trade amount shown in Bisq without the
 security deposit. Check the resulting deposit and premium before confirming.
 The deposit must be 15 to 50% of the trade, with a 30,000 sat minimum.
-For a sale funded together with the buyer, your share of the mining fee may
-be unknown. The card shows the possible deposit range using the total fee
-as an upper bound, or the platform fee estimate if the fee is unavailable.
+For a sale funded together with the buyer, the card shows the possible
+deposit range. It allows for both the deposit and payout fees if you took
+the offer. If the mining fee is unknown, it uses the platform fee estimate.
 If the deposit or premium falls outside the allowed range, check the amount
 and the selected transaction. Only the trade amount counts for tax.
 

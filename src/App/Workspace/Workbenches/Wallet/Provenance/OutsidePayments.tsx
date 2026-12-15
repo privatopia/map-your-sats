@@ -21,7 +21,7 @@ import {
 } from '../../../../../Core/Workspace/FiatPayments/matching';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { Amount } from '../../../../Controls/Display/Amount';
-import { transactionFee } from '../../../../Controls/Display/transactionFee';
+import { transactionFeeSats } from '../../../../Controls/Display/transactionFee';
 import { useTranslation } from '../../../../i18n';
 import { usePrivate } from '../../../../privacyMode';
 import { btcInput, fiat, parseBtcAmount } from '../../Trades/tradesView';
@@ -553,8 +553,10 @@ function readDepositSplit(text: string, match: ScoredMatch, editing: ProvenanceE
     ) {
       const { workspace } = editing;
       return checkDepositSplit(match, sats, {
-        transactionFeeSats: transactionFee(workspace, workspace.chainData.transactions[ref.txid])
-          ?.feeSats,
+        transactionFeeSats: transactionFeeSats(
+          workspace,
+          workspace.chainData.transactions[ref.txid],
+        ),
       });
     }
     return checkDepositSplit(match, sats);
