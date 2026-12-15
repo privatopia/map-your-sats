@@ -1003,7 +1003,8 @@ confirm the import. If several accounts match, choose which one to use. An exist
 import template can supply a different destination. Reopening a file marks
 previously imported rows as duplicates when you add it to the same account or to a
 new one. Rows with the same reference on another existing account are not
-duplicates, since two exchanges can use the same order number.
+duplicates, since two exchanges can use the same order number. Bisq trade IDs
+are checked across all wallets and accounts.
 
 For an exchange import, review the KYC classification of the destination account. New exchange accounts default to KYC. Existing accounts keep their recorded class unless you choose another. The classification applies to the exchange account and its withdrawals.
 
@@ -1095,9 +1096,10 @@ If the imported trade doesn't tell the app how to split the payout, it shows
 
 Correcting a Bisq purchase or sale keeps it in FIFO at the corrected amount.
 The original trade ID still identifies duplicates when you import the file
-again, even if you edit the displayed reference. If you clear the BTC amount,
-enter it again to complete the calculation. The app leaves the payout split
-incomplete and never uses the full payout as the purchase amount.
+again, even if you edit the displayed reference or move the trade. If you
+clear the BTC amount, enter it again to complete the calculation. The app
+leaves the payout split incomplete and never uses the full payout as the
+purchase amount.
 
 Cancelled offers are ignored. Mediated and arbitrated trades, disputes,
 refunds, BSQ swaps and altcoin markets are reported, not imported. Bisq

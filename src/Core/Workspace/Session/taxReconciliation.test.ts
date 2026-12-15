@@ -511,6 +511,34 @@ describe('tax evidence at workspace publication', () => {
     expect(pool(session.current())).toEqual([TRADE]);
   });
 
+  it('recognises a Bisq reimport at the original wallet after moving the booking', () => {
+    const w = chainFixture();
+    const other = address.toBech32(new Uint8Array(20).fill(8), 0, 'bc');
+    w.wallets.addressSets!.push(
+      createAddressSetWallet(parseAddressList(other, 'mainnet').addresses, {
+        id: id(25),
+        name: 'Other wallet',
+        color: '#555555',
+      }),
+    );
+    const draft = {
+      kind: 'buy' as const,
+      source: 'bisq',
+      sats: 50000,
+      occurredAt: time,
+      externalRef: 'synthetic-order',
+    };
+    const target = { walletId: id(20) };
+    const session = open(addTradeDrafts(w, [draft], target, { createId: () => TRADE }).workspace);
+    session.edit((current) =>
+      saveTrade(current, { ...current.trades!.entries[0], walletId: id(25), sats: 51000 }),
+    );
+    const repeated = addTradeDrafts(session.current(), [draft], target);
+    expect(repeated.duplicates).toEqual([draft]);
+    expect(repeated.added).toEqual([]);
+    expect(fifo(repeated.workspace).open).toMatchObject([{ sats: 51000 }]);
+  });
+
   it.each(['monero', 'other-asset'] as const)(
     'reuses both manual bookings for a %s round trip exactly once',
     (medium) => {

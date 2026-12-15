@@ -6,7 +6,7 @@ import { parseTimestamp } from './dates';
 import { bitcoinDeImporter } from './bitcoinDe';
 import { bitvavoImporter } from './bitvavo';
 import { binanceImporter } from './binance';
-import { bisqImporter } from './bisq';
+import { BISQ_SOURCE, bisqImporter } from './bisq';
 import { bitcoin21Importer } from './bitcoin21';
 import { bitpandaImporter } from './bitpanda';
 import { bitstampImporter } from './bitstamp';
@@ -114,7 +114,7 @@ export function tradeDraftKey(draft: TradeDraftIdentity): string {
  * two identical fills in one second are legitimate. `scopes`, parallel to `drafts`, gives the
  * place each draft is booked on (`tradeScope`): then only a trade on the same place repeats it,
  * so two venues may use the same order id. A draft or trade without a known place is compared
- * with those on any place.
+ * with those on any place. A Bisq trade ID belongs to the trade across wallets and accounts.
  */
 export function findDuplicates(
   drafts: readonly TradeDraft[],
@@ -132,7 +132,10 @@ export function findDuplicates(
   };
   for (const identity of existing) remember(tradeDraftKey(identity), identity.scope);
   return drafts.map((draft, index) => {
-    const scope = scopes[index];
+    const scope =
+      draft.source === BISQ_SOURCE && storedReference(draft.externalRef)
+        ? undefined
+        : scopes[index];
     const seen = (key: string) =>
       scope === undefined
         ? anywhere.has(key)
