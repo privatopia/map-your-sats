@@ -12,7 +12,11 @@ import {
   deriveUncheckedWalletAddresses,
   sameWalletDerivation,
 } from '../../Core/Workspace/Wallets/walletDerivation';
-import type { Wallet } from '../../Core/Workspace/Wallets/wallets';
+import { MAX_WORKSPACE_WALLET_ADDRESSES, type Wallet } from '../../Core/Workspace/Wallets/wallets';
+import {
+  bitcoinWalletAddressCount,
+  renameBitcoinWallet,
+} from '../../Core/Workspace/Wallets/walletKinds';
 import { BUILD_MODE } from '../../buildMode';
 import { chainConsentFor } from '../ChainConsent/chainConsent';
 import type { Workspace } from '../../Core/Workspace/workspace';
@@ -143,26 +147,10 @@ export function WalletDialogs({ workspace }: Props) {
           wallet={editingWallet}
           onChange={(name) =>
             workspace.edit(
-              (current) => {
-                const target = current.wallets.definitions.find(
-                  (item) => item.id === editingWallet.id,
-                );
-                if (
-                  current.id !== workspace.dialogs.renameTarget?.workspaceId ||
-                  !target ||
-                  target.name === name
-                )
-                  return current;
-                return {
-                  ...current,
-                  wallets: {
-                    ...current.wallets,
-                    definitions: current.wallets.definitions.map((item) =>
-                      item.id === target.id ? { ...item, name } : item,
-                    ),
-                  },
-                };
-              },
+              (current) =>
+                current.id === workspace.dialogs.renameTarget?.workspaceId
+                  ? renameBitcoinWallet(current, editingWallet.id, name)
+                  : current,
               true,
               `wallet-name:${editingWallet.id}`,
             )
@@ -238,6 +226,22 @@ export function WalletDialogs({ workspace }: Props) {
             workspace.askChainConsent();
           }}
           liquid={activeWorkspace.demo ? undefined : workspace.wallet.liquid}
+          kinds={activeWorkspace.demo ? undefined : workspace.wallet.kinds}
+          knownListAddresses={
+            new Set(
+              (activeWorkspace.wallets.addressSets ?? []).flatMap((set) =>
+                set.addresses.map((entry) => entry.scripthash),
+              ),
+            )
+          }
+          addressCapacity={Math.max(
+            0,
+            MAX_WORKSPACE_WALLET_ADDRESSES - bitcoinWalletAddressCount(activeWorkspace.wallets),
+          )}
+          onKindAdded={() => {
+            workspace.switchWorkbench('wallet', { focus: 'workbench' });
+            workspace.askChainConsent();
+          }}
           onLiquidAdded={() => {
             workspace.switchWorkbench('wallet', { focus: 'workbench' });
             workspace.askChainConsent();

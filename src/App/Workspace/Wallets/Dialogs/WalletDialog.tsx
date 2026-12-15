@@ -8,6 +8,9 @@ import { BulkWalletImport } from './BulkWalletImport';
 import { LndWalletImport } from './LndWalletImport';
 import { LiquidWalletImport } from './LiquidWalletImport';
 import type { LiquidWalletsController } from '../useLiquidWallets';
+import type { WalletKindsController } from '../useWalletKinds';
+import { MultisigWalletImport } from './MultisigWalletImport';
+import { AddressListWalletImport } from './AddressListWalletImport';
 import './wallet-dialog.css';
 import { SingleWalletForm } from './SingleWalletForm';
 import { useTranslation } from '../../../i18n';
@@ -21,6 +24,10 @@ export function WalletDialog({
   onAddMany,
   liquid,
   onLiquidAdded,
+  kinds,
+  knownListAddresses,
+  addressCapacity,
+  onKindAdded,
   onClose,
 }: {
   network: Network;
@@ -33,20 +40,39 @@ export function WalletDialog({
   /** Offers adding a Liquid wallet from its CT descriptor. */
   liquid?: LiquidWalletsController;
   onLiquidAdded?: () => void;
+  /** Offers adding multisig and address-list wallets. */
+  kinds?: Pick<WalletKindsController, 'add'>;
+  /** Script hashes already in address-list wallets. */
+  knownListAddresses?: ReadonlySet<string>;
+  /** Wallet addresses the workspace may still take. */
+  addressCapacity?: number;
+  onKindAdded?: (walletId: string) => void;
   onClose: () => void;
 }) {
   const t = useTranslation();
-  const [mode, setMode] = useState<'one' | 'several' | 'lnd' | 'liquid'>('one');
+  const [mode, setMode] = useState<
+    'one' | 'several' | 'lnd' | 'liquid' | 'multisig' | 'address-list'
+  >('one');
   const modes = [
     'one',
     ...(onAddMany ? (['several', 'lnd'] as const) : []),
+    ...(kinds ? (['multisig', 'address-list'] as const) : []),
     ...(liquid ? (['liquid'] as const) : []),
   ] as const;
+  const single =
+    mode === 'one' || mode === 'liquid' || mode === 'multisig' || mode === 'address-list';
+  const addKind = (input: Parameters<WalletKindsController['add']>[0]) => {
+    const result = kinds!.add(input);
+    if ('error' in result) return result.error;
+    onKindAdded?.(result.id);
+    onClose();
+    return undefined;
+  };
   return (
     <Modal
-      title={t(mode === 'one' || mode === 'liquid' ? 'Add a wallet' : 'Add wallets')}
+      title={t(single ? 'Add a wallet' : 'Add wallets')}
       onClose={onClose}
-      className={mode === 'one' || mode === 'liquid' ? undefined : 'wallet-dialog-bulk'}
+      className={single ? undefined : 'wallet-dialog-bulk'}
     >
       {modes.length > 1 && (
         <div className="wallet-dialog-modes" role="tablist" aria-label={t('Wallets to add')}>
@@ -65,12 +91,28 @@ export function WalletDialog({
                   ? t('Several wallets')
                   : value === 'lnd'
                     ? 'LND / Umbrel'
-                    : 'Liquid'}
+                    : value === 'multisig'
+                      ? t('Multisig')
+                      : value === 'address-list'
+                        ? t('Address list')
+                        : 'Liquid'}
             </button>
           ))}
         </div>
       )}
-      {mode === 'liquid' && liquid ? (
+      {mode === 'multisig' && kinds ? (
+        <MultisigWalletImport
+          network={network}
+          onAdd={({ name, policy }) => addKind({ kind: 'multisig', name, policy })}
+        />
+      ) : mode === 'address-list' && kinds ? (
+        <AddressListWalletImport
+          network={network}
+          known={knownListAddresses}
+          capacity={addressCapacity}
+          onAdd={({ name, addresses }) => addKind({ kind: 'address-list', name, addresses })}
+        />
+      ) : mode === 'liquid' && liquid ? (
         <LiquidWalletImport
           liquid={liquid}
           bitcoinNetwork={network}

@@ -113,6 +113,10 @@ import {
 } from './tradesView';
 import { useTradesFormat } from './useTradesFormat';
 import './trades-workbench.css';
+import {
+  bitcoinWalletViews,
+  hasBitcoinWallets,
+} from '../../../../Core/Workspace/Wallets/walletViews';
 
 export interface TradesWorkbenchViewProps {
   workspace: Workspace;
@@ -289,7 +293,7 @@ export function TradesWorkbenchView({
   const t = useTranslation();
   // Amounts, names and references below are masked while privacy mode is on.
   const { btc, fiat, privateText } = useTradesFormat();
-  const hasWallets = workspace.wallets.definitions.length > 0 || !!workspace.wallets.liquid?.length;
+  const hasWallets = hasBitcoinWallets(workspace.wallets) || !!workspace.wallets.liquid?.length;
   const series = workspacePriceSeries(workspace, 'EUR');
   const seriesPrice = useMemo(() => seriesPriceAt(series), [series]);
   const priceAt = priceSource ?? seriesPrice;
@@ -534,7 +538,10 @@ export function TradesWorkbenchView({
       id: `account:${account.id}`,
       name: names.account(account.id),
     })),
-    ...workspace.wallets.definitions.map((wallet) => ({ id: wallet.id, name: wallet.name })),
+    ...bitcoinWalletViews(workspace.wallets).map((wallet) => ({
+      id: wallet.id,
+      name: wallet.name,
+    })),
   ];
   const single = <T,>(value: T | undefined) =>
     value === undefined || value === '' ? undefined : [value];

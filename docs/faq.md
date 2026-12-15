@@ -144,8 +144,8 @@ keys and LND's account list. Presets cover Bisq 1, Samourai/Ashigaru, Wasabi
 and Electrum.
 
 Multisig wallets (from a descriptor, BSMS, Coldcard, BlueWallet, Caravan,
-Specter or Electrum) and wallets made of a fixed list of addresses are being
-added to **Add wallet**. See
+Specter or Electrum) and wallets made of a fixed list of addresses have their
+own tabs in **Add wallet**. See
 [Multisig and address-list wallets](user-guide.md#multisig-and-address-list-wallets).
 
 ## I bought bitcoin by bank transfer on Bisq or RoboSats. How do I record it?

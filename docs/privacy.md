@@ -64,11 +64,11 @@ happen in your browser. Your extended public keys are never sent to the server.
 To load chain data, the browser asks your Map Your Sats server, which forwards
 read-only requests to the services you configured:
 
-| Service             | What it is asked                                                                                        |
-| ------------------- | ------------------------------------------------------------------------------------------------------- |
-| **Bitcoin Core**    | Transactions by ID, blocks and block headers, whether an output is unspent, and optionally who spent it |
-| **Electrum server** | The history and unspent outputs of the script hashes of your addresses, and transactions by ID          |
-| **Price provider** | Your mempool instance or mempool.space receives one request for the whole history in a currency. It sees the server IP. |
+| Service             | What it is asked                                                                                                        |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| **Bitcoin Core**    | Transactions by ID, blocks and block headers, whether an output is unspent, and optionally who spent it                 |
+| **Electrum server** | The history and unspent outputs of the script hashes of your addresses, and transactions by ID                          |
+| **Price provider**  | Your mempool instance or mempool.space receives one request for the whole history in a currency. It sees the server IP. |
 
 The laptop price package uses mempool.space for market prices. Wallet addresses, transaction IDs and trade dates are never included in that request. Chain lookups use your configured chain services. The app has no analytics or telemetry and serves its own fonts and scripts. External links in the app
 open only when you click them. Map Your Sats never broadcasts transactions.
@@ -124,10 +124,10 @@ offline again.
 Blockstream's public Esplora server directly, for Bitcoin and for Liquid.
 Privatopia is not in between and sees none of it.
 
-| Service                           | What it is asked                                                                                                                        |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| **Blockstream Esplora** (Bitcoin) | The history and unspent outputs of the script hashes of your addresses, transactions by ID and whether their outputs are spent, blocks  |
-| **Blockstream Esplora** (Liquid)  | The history of the script hashes of your Liquid addresses, transactions by ID, blocks                                                   |
+| Service                           | What it is asked                                                                                                                       |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| **Blockstream Esplora** (Bitcoin) | The history and unspent outputs of the script hashes of your addresses, transactions by ID and whether their outputs are spent, blocks |
+| **Blockstream Esplora** (Liquid)  | The history of the script hashes of your Liquid addresses, transactions by ID, blocks                                                  |
 
 Addresses go out as script hashes, not in address form, so the blinding key
 in a confidential Liquid address never leaves your browser. Both chains are
@@ -138,7 +138,7 @@ and that the requests come from Map Your Sats. It sees every address (as a
 script hash) and transaction it is asked about. A wallet scan asks about many
 addresses in a row, so Blockstream can link all wallets of the workspace to
 each other and to your IP address: Bitcoin and Liquid, KYC and noKYC wallets
-alike. Multisig and address-list wallets, once added, are scanned the same way, and an
+alike. Multisig and address-list wallets are scanned the same way, and an
 address-list wallet asks about every address on each refresh. It does not
 receive your extended public keys, descriptors, blinding keys, labels, trades,
 outside payments or counterparties. Confidential (hidden) Liquid amounts

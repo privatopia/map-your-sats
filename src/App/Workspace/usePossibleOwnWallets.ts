@@ -19,6 +19,8 @@ function inputsOf(workspace: DeepSearchWorkspace): readonly unknown[] {
     workspace.network,
     workspace.chainData.transactions,
     workspace.wallets.definitions,
+    workspace.wallets.multisig,
+    workspace.wallets.addressSets,
     workspace.annotations.ownWallets,
     workspace.deepSearch?.transactions,
     workspace.deepSearch?.pathTransactionIds,
@@ -52,6 +54,8 @@ export function usePossibleOwnWallets(
   const network = workspace?.network;
   const transactions = workspace?.chainData.transactions;
   const wallets = workspace?.wallets.definitions;
+  const multisig = workspace?.wallets.multisig;
+  const addressSets = workspace?.wallets.addressSets;
   const ownWallets = workspace?.annotations.ownWallets;
   const kept = workspace?.deepSearch?.transactions;
   const paths = workspace?.deepSearch?.pathTransactionIds;
@@ -62,7 +66,7 @@ export function usePossibleOwnWallets(
         ? workspacePossibleOwnWallets({
             network,
             chainData: { transactions },
-            wallets: { definitions: wallets },
+            wallets: { definitions: wallets, multisig, addressSets },
             annotations: { ownWallets },
             deepSearch:
               kept && paths
@@ -70,6 +74,17 @@ export function usePossibleOwnWallets(
                 : undefined,
           })
         : undefined,
-    [enabled, network, transactions, wallets, ownWallets, kept, paths, lastRun],
+    [
+      enabled,
+      network,
+      transactions,
+      wallets,
+      multisig,
+      addressSets,
+      ownWallets,
+      kept,
+      paths,
+      lastRun,
+    ],
   );
 }

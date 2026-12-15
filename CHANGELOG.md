@@ -22,10 +22,12 @@
 - **Master keys and custom paths** are accepted through a descriptor or after
   you confirm that the key derives receive and change directly, with an
   address preview.
-- **Multisig and address-list wallets** (in progress): the import of
-  descriptors, BSMS, Coldcard, BlueWallet, Caravan, Specter and Electrum
-  multisig files, and of plain address lists, is built. Adding them from
-  **Add wallet** is still being wired up.
+- **Multisig and address-list wallets**: **Add wallet** has Multisig and
+  Address list tabs for descriptors, BSMS, Coldcard, BlueWallet, Caravan,
+  Specter and Electrum multisig files, and for plain address lists. They count
+  as your own wallets in Provenance, Flow and Holdings; the Wallet workbench
+  tabs, wallet review and BIP-329 label exchange still cover single-key wallets
+  only.
 
 ### Outside payments
 

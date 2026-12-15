@@ -37,6 +37,7 @@ import { liquidLaneId } from './adapter/liquidLanes';
 import { AttentionMark } from '../../../../Controls/Display/AttentionMark';
 import { usePrivate } from '../../../../privacyMode';
 import './explorer-view.css';
+import { hasBitcoinWallets } from '../../../../../Core/Workspace/Wallets/walletViews';
 
 const OUTPUT = /^out:([0-9a-f]{64}):\d+$/;
 
@@ -185,7 +186,8 @@ export default function GraphExplorerView({
   // What still needs information: the "?" markers, the counter and Next unknown.
   const asking =
     (shownWorkbench ?? 'graph') === 'graph' &&
-    (!!activeWorkspace?.wallets.definitions.length || !!activeWorkspace?.wallets.liquid?.length);
+    !!activeWorkspace &&
+    (hasBitcoinWallets(activeWorkspace.wallets) || !!activeWorkspace.wallets.liquid?.length);
   const provenance = useWorkspaceProvenance(activeWorkspace, asking);
   const records = useMemo(
     () =>

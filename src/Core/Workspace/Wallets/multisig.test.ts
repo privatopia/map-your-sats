@@ -14,8 +14,8 @@ import {
   normalizeCosignerKey,
   verifyMultisigAddresses,
   type MultisigPolicy,
-  type MultisigScriptType,
 } from './multisig';
+import type { MultisigScriptType } from './wallets';
 import { parseMultisigImport } from './multisigImport';
 
 const FIXTURES = new URL('../../../../tests/fixtures/multisig/', import.meta.url);

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { UndoEntry } from '../../../Core/Workspace/Session/WorkspaceStore';
 import type { Workspace } from '../../../Core/Workspace/workspace';
 import { PRIVATE_MASK, usePrivacyMode } from '../../privacyMode';
+import { bitcoinWalletViews } from '../../../Core/Workspace/Wallets/walletViews';
 
 /**
  * Masks identifying values inside free text composed elsewhere, such as notices, progress messages
@@ -57,7 +58,7 @@ export function maskIdentifyingText(text: string, names: Iterable<string> = []):
 export function workspaceNames(workspace: Workspace | undefined): string[] {
   if (!workspace) return [];
   const names = [workspace.name];
-  for (const wallet of workspace.wallets.definitions) names.push(wallet.name);
+  for (const wallet of bitcoinWalletViews(workspace.wallets)) names.push(wallet.name);
   for (const annotation of Object.values(workspace.annotations.entities))
     names.push(annotation.label);
   for (const tag of workspace.annotations.tags ?? []) names.push(tag.name);

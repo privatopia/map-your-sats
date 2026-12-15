@@ -323,9 +323,19 @@ function AnalysisWorkbenchView({
     () => ({
       network: workspace.network,
       chainData: { transactions: workspace.chainData.transactions },
-      wallets: { definitions: workspace.wallets.definitions },
+      wallets: {
+        definitions: workspace.wallets.definitions,
+        multisig: workspace.wallets.multisig,
+        addressSets: workspace.wallets.addressSets,
+      },
     }),
-    [workspace.network, workspace.chainData.transactions, workspace.wallets.definitions],
+    [
+      workspace.network,
+      workspace.chainData.transactions,
+      workspace.wallets.definitions,
+      workspace.wallets.multisig,
+      workspace.wallets.addressSets,
+    ],
   );
   const scopeSelectedId = selected?.id;
   const scopeSelectedKind = selected?.kind;

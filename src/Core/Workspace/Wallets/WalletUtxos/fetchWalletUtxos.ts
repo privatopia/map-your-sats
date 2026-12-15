@@ -36,7 +36,7 @@ export function addressNeedsCoinCheck(address: Pick<Wallet['addresses'][number],
  */
 export async function fetchWalletUtxos(
   network: Network,
-  wallet: Wallet,
+  wallet: Pick<Wallet, 'id' | 'addresses'>,
   options: {
     readAddressUtxos: (address: string, signal?: AbortSignal) => Promise<AddressUtxoObservation>;
     cursor?: number;

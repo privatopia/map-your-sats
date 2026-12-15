@@ -21,6 +21,7 @@ import type { WorkspaceController } from '../../useWorkspace';
 import { InspectorPanel } from './InspectorPanel';
 import { EntitiesPanel } from './EntitiesPanel';
 import type { FlowSidebarPanel } from './Explorer/GraphExplorerView';
+import { hasBitcoinWallets } from '../../../../Core/Workspace/Wallets/walletViews';
 
 const GraphExplorerView = lazy(() => import('./Explorer/GraphExplorerView'));
 
@@ -116,7 +117,7 @@ export function GraphWorkbench({
     viewOwner === activeWorkspace.id && !workspace.lockingWorkspace && !workspace.tour.step;
   const hasLanes = !!(
     activeWorkspace.trades?.venueAccounts?.length ||
-    activeWorkspace.wallets.definitions.length ||
+    hasBitcoinWallets(activeWorkspace.wallets) ||
     activeWorkspace.wallets.liquid?.length ||
     activeWorkspace.annotations.ownWallets?.some((w) => w.status === 'confirmed')
   );

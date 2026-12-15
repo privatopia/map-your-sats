@@ -77,6 +77,7 @@ import { createCounterpartyLookup } from '../../../../../Core/Workspace/Counterp
 import { WalletOverview } from '../WalletOverview';
 import { YourWallets } from '../YourWallets';
 import { LiquidWallets } from '../LiquidWallets';
+import { WalletKinds } from '../WalletKinds';
 import { MultiSelectFilter } from '../../../../Controls/MultiSelectFilter';
 import { WalletItemDetail } from './WalletItemDetail';
 import { WalletDecisionButtons, type WalletDecisionAction } from './WalletReviewInteractions';
@@ -111,6 +112,14 @@ function YourWalletsSection(props: WalletWorkbenchViewProps) {
       />
       {props.liquid && !props.tourPreview && (
         <LiquidWallets workspace={props.workspace} liquid={props.liquid} editable={props.active} />
+      )}
+      {props.walletKinds && !props.tourPreview && (
+        <WalletKinds
+          workspace={props.workspace}
+          kinds={props.walletKinds}
+          editable={props.active}
+          onRename={props.onEditWallet}
+        />
       )}
     </>
   );
@@ -272,8 +281,10 @@ export const WalletWorkbenchView = memo(
       return (
         <section className="wallet-workbench" aria-label={t('Wallet review workbench')}>
           <YourWalletsSection {...props} />
-          {props.workspace.wallets.liquid?.length ? (
-            // Liquid wallets are listed above; the review below is for Bitcoin wallets only.
+          {props.workspace.wallets.liquid?.length ||
+          props.workspace.wallets.multisig?.length ||
+          props.workspace.wallets.addressSets?.length ? (
+            // Those wallets are listed above; the review below is for single-key wallets.
             <div className="wallet-empty is-compact" data-tour="wallet-empty">
               <p>
                 {t(

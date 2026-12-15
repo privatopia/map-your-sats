@@ -5,6 +5,7 @@ import { verifiedWalletAddresses } from '../Wallets/walletRecords';
 import type { WalletOutputEvidenceResolver } from '../Wallets/walletOutputEvidence';
 import { canonicalTransactionId, validOutputIndex } from '../Wallets/walletRelationships';
 import type { Workspace } from '../workspace';
+import { bitcoinWalletViews } from '../Wallets/walletViews';
 
 /** Wallet-relative shape of one transaction, treating every workspace wallet as own. */
 export interface WalletTransactionShape {
@@ -20,10 +21,12 @@ export interface WalletTransactionShape {
 
 /** Verified script hashes of every wallet in the workspace (provenance's "own" scripts). */
 export function allWalletScripthashes(
-  workspace: Pick<Workspace, 'network'> & { wallets: Pick<Workspace['wallets'], 'definitions'> },
+  workspace: Pick<Workspace, 'network'> & {
+    wallets: Pick<Workspace['wallets'], 'definitions' | 'multisig' | 'addressSets'>;
+  },
 ): Set<string> {
   const result = new Set<string>();
-  for (const wallet of workspace.wallets.definitions)
+  for (const wallet of bitcoinWalletViews(workspace.wallets))
     for (const address of verifiedWalletAddresses(wallet, workspace.network))
       result.add(address.scripthash);
   return result;

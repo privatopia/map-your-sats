@@ -18,6 +18,7 @@ import type {
   ImportLinks,
   PaymentAccountLink,
 } from './templateRecords';
+import { bitcoinWalletViews } from '../../Wallets/walletViews';
 
 export type { AccountLink, CounterpartyLink, ImportLinks, PaymentAccountLink };
 
@@ -60,7 +61,7 @@ export function knownEntities(workspace: Workspace): KnownEntities {
       name,
       type,
     })),
-    wallets: workspace.wallets.definitions.map(({ id, name }) => ({ id, name })),
+    wallets: bitcoinWalletViews(workspace.wallets).map(({ id, name }) => ({ id, name })),
     venueAccounts: (workspace.trades?.venueAccounts ?? []).map((account) => ({
       id: account.id,
       name: names.account(account.id),

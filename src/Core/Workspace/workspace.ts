@@ -37,6 +37,7 @@ import {
 
 import { addressToScriptHash, type Network } from '../Bitcoin/index';
 import { inspectWalletKey, verifyDerivedAddresses } from './Wallets/walletDerivation';
+import { verifyMultisigAddresses } from './Wallets/multisig';
 import { canonicalEntityReference } from './entityReferences';
 const text = z.string().max(10000);
 const timestamp = z.iso.datetime({ offset: true });
@@ -200,6 +201,10 @@ export function validateWorkspace(data: unknown, verifyDerivation = true): Works
       new Set(parsed.counterparties?.definitions.map((party) => party.id)),
     );
   validateLiquid(parsed);
+  // Multisig addresses must derive from their keys, as single-key wallets' below.
+  if (verifyDerivation)
+    for (const wallet of parsed.wallets.multisig ?? [])
+      verifyMultisigAddresses(wallet, parsed.network, wallet.addresses);
   for (const finding of parsed.analysis.findings) {
     if (!finding.subjects) continue;
     const subjects = finding.subjects.map((id) => canonicalEntityReference(id, parsed.network));

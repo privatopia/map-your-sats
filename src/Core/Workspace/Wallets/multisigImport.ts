@@ -3,16 +3,18 @@ import { addressToScriptHash, type Network } from '../../Bitcoin/index';
 import { findPrivateMaterial, type PrivateMaterialKind } from './privateMaterial';
 import {
   deriveMultisigAddresses,
-  MAX_MULTISIG_KEYS,
   MultisigKeyError,
   multisigPolicyKey,
   normalizeCosignerKey,
   originMatchesKey,
-  type MultisigCosignerKey,
-  type MultisigKeyOrigin,
   type MultisigPolicy,
-  type MultisigScriptType,
 } from './multisig';
+import {
+  MAX_MULTISIG_KEYS,
+  type KeyOrigin,
+  type MultisigCosigner,
+  type MultisigScriptType,
+} from './wallets';
 
 /**
  * One parser for the multisig wallet files people export: output descriptors (Sparrow, Keeper,
@@ -231,7 +233,7 @@ export function parseMultisigDescriptor(text: string, network: Network): ParsedD
   if (!/^[1-9][0-9]?$/.test(thresholdText)) throw new MultisigImportError('threshold');
   const notes = new Set<MultisigImportNote>();
   const suffixes = new Set<string>();
-  const cosigners: MultisigCosignerKey[] = [];
+  const cosigners: MultisigCosigner[] = [];
   for (const keyText of keyTexts) {
     const key = KEY_EXPRESSION.exec(keyText);
     if (!key) throw new MultisigImportError('key-invalid');
@@ -284,7 +286,7 @@ function cosignerFrom(
   scriptType: MultisigScriptType | undefined,
   fingerprint?: string,
   path?: string,
-): MultisigCosignerKey & { impliedScriptType?: MultisigScriptType } {
+): MultisigCosigner & { impliedScriptType?: MultisigScriptType } {
   let normalized;
   try {
     normalized = normalizeCosignerKey(encoded, network);
@@ -295,7 +297,7 @@ function cosignerFrom(
   }
   if (scriptType && normalized.impliedScriptType && normalized.impliedScriptType !== scriptType)
     notes.add('prefix-ignored');
-  let origin: MultisigKeyOrigin | undefined;
+  let origin: KeyOrigin | undefined;
   if (fingerprint !== undefined) {
     origin = {
       fingerprint: fingerprint.toLowerCase(),
@@ -316,7 +318,7 @@ function cosignerFrom(
 /** Threshold, key count and duplicates, with the error codes of this module. */
 function checkedPolicy(
   policy: Omit<MultisigPolicy, 'cosigners'> & {
-    cosigners: (MultisigCosignerKey & { impliedScriptType?: MultisigScriptType })[];
+    cosigners: (MultisigCosigner & { impliedScriptType?: MultisigScriptType })[];
   },
   network: Network,
 ): MultisigPolicy {

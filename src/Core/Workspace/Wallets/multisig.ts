@@ -11,7 +11,14 @@ import {
   scriptToAddress,
   type Network,
 } from '../../Bitcoin/index';
-import type { DerivedAddress } from './wallets';
+import {
+  MAX_MULTISIG_KEYS,
+  MULTISIG_SCRIPT_TYPES,
+  type DerivedAddress,
+  type KeyOrigin,
+  type MultisigCosigner,
+  type MultisigScriptType,
+} from './wallets';
 
 /**
  * Watch-only multisig wallets: `wsh(sortedmulti(...))`, `sh(wsh(sortedmulti(...)))`,
@@ -19,29 +26,6 @@ import type { DerivedAddress } from './wallets';
  * key derives receive branch 0 and change branch 1 directly (`key/<0;1>/*`); the key's origin
  * (fingerprint and path) is metadata only. Nothing here handles private keys.
  */
-
-export const MULTISIG_SCRIPT_TYPES = ['p2wsh', 'p2sh-p2wsh', 'p2sh'] as const;
-export type MultisigScriptType = (typeof MULTISIG_SCRIPT_TYPES)[number];
-
-/** Keys per multisig script: 15 fit a P2SH redeem script, 20 is the CHECKMULTISIG limit. */
-export const MAX_MULTISIG_KEYS: Record<MultisigScriptType, number> = {
-  p2wsh: 20,
-  'p2sh-p2wsh': 20,
-  p2sh: 15,
-};
-
-/** Where a key sits below its master key, `[fingerprint/path]` in a descriptor. Hardened steps
- * are marked `'`; the path has no leading `m/`. */
-export interface MultisigKeyOrigin {
-  fingerprint: string;
-  path: string;
-}
-
-export interface MultisigCosignerKey {
-  /** Extended public key in its neutral encoding (`xpub` on mainnet, `tpub` on testnet4). */
-  key: string;
-  origin?: MultisigKeyOrigin;
-}
 
 /** What derives a multisig wallet's addresses. Same fields as the saved multisig wallet. */
 export interface MultisigPolicy {
@@ -51,7 +35,7 @@ export interface MultisigPolicy {
   /** `sortedmulti` (BIP67 key order per address) or `multi` (cosigner order). */
   sorted: boolean;
   /** In descriptor order; each key once. */
-  cosigners: MultisigCosignerKey[];
+  cosigners: MultisigCosigner[];
 }
 
 const base58 = base58check(sha256);
@@ -140,7 +124,7 @@ const ORIGIN_STEP = /^(?:0|[1-9][0-9]{0,9})'?$/;
 
 /** An origin agrees with its key: as many steps as the key's depth, the last step is the key's
  * child number, and a master or depth-1 key carries the fingerprint it must have. */
-export function originMatchesKey(origin: MultisigKeyOrigin, key: NormalizedCosignerKey): boolean {
+export function originMatchesKey(origin: KeyOrigin, key: NormalizedCosignerKey): boolean {
   if (!/^[0-9a-f]{8}$/.test(origin.fingerprint)) return false;
   const steps = origin.path ? origin.path.split('/') : [];
   if (steps.length !== key.depth) return false;

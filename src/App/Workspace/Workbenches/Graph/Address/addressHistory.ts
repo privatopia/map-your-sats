@@ -13,6 +13,7 @@ import { createWalletOutputEvidenceResolver } from '../../../../../Core/Workspac
 import type { GraphNode } from '../../../GraphState/types';
 
 import { verifiedWalletAddresses } from '../../../../../Core/Workspace/Wallets/walletRecords';
+import { bitcoinWalletViews } from '../../../../../Core/Workspace/Wallets/walletViews';
 
 export type AddressHistoryDirection = 'received' | 'spent' | 'activity' | 'unknown';
 
@@ -75,7 +76,7 @@ export interface AddressHistoryTransactionIndex {
 
 export type AddressHistoryWorkspace = Pick<Workspace, 'network'> & {
   chainData: Pick<Workspace['chainData'], 'transactions' | 'addressHistories'>;
-  wallets: Pick<Workspace['wallets'], 'definitions'>;
+  wallets: Pick<Workspace['wallets'], 'definitions' | 'multisig' | 'addressSets'>;
 } & {
   view: Pick<Workspace['view'], 'graphNodeIds' | 'hiddenNodeIds'>;
 };
@@ -114,7 +115,8 @@ function historyObservation(
   let complete = true;
   const entries: { tx_hash: string; height: number }[] = [];
   const target = addressToScriptHash(address, workspace.network);
-  for (const wallet of workspace.wallets.definitions) {
+  const wallets = bitcoinWalletViews(workspace.wallets);
+  for (const wallet of wallets) {
     for (const item of verifiedWalletAddresses(wallet, workspace.network)) {
       if (addressToScriptHash(item.address, workspace.network) !== target) continue;
       matched = true;
@@ -127,7 +129,7 @@ function historyObservation(
     observation: { history: entries, truncated: !complete },
     source: 'wallet history',
     complete,
-    checkedAt: workspace.wallets.definitions
+    checkedAt: wallets
       .map((wallet) => wallet.scannedAt)
       .filter((value): value is string => value !== undefined)
       .sort()

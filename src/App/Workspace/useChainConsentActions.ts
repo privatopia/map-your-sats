@@ -5,6 +5,7 @@ import type { ChainConsentState } from '../ChainConsent/useChainConsent';
 export type ConsentedChainAction =
   | { kind: 'wallet-refresh'; walletId: string }
   | { kind: 'liquid-refresh'; walletId: string }
+  | { kind: 'wallet-kind-refresh'; walletId: string }
   | { kind: 'lookup'; text: string };
 
 interface PendingAction {

@@ -2,6 +2,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { unknownWalletId } from '../../../../../../Core/Workspace/Annotations/ownWallets';
 import { knownWalletScripts } from '../../../../../../Core/Workspace/Provenance/possibleOwnWallets';
 import type { Workspace } from '../../../../../../Core/Workspace/workspace';
+import { bitcoinWalletViews } from '../../../../../../Core/Workspace/Wallets/walletViews';
 
 // The ID keeps the shade stable when wallets are renamed, imported, or reordered.
 function walletGreen(id: string) {
@@ -22,7 +23,10 @@ export interface CompactOwnership {
 export function compactAddressOwnership(workspace: Workspace) {
   const scripts = knownWalletScripts(workspace);
   const wallets = new Map(
-    workspace.wallets.definitions.map((w) => [w.id, { name: w.name, color: walletGreen(w.id) }]),
+    bitcoinWalletViews(workspace.wallets).map((w) => [
+      w.id,
+      { name: w.name, color: walletGreen(w.id) },
+    ]),
   );
   const names = new Map(workspace.annotations.ownWallets?.map((d) => [unknownWalletId(d), d.name]));
   return (script: string): CompactOwnership => {

@@ -1,6 +1,7 @@
 import { addressToScriptHash, outputScriptHash } from '../../Bitcoin';
 import type { Workspace } from '../workspace';
 import { indexPreviousOutputs } from '../../ChainData';
+import { bitcoinWalletViews } from './walletViews';
 
 export interface WalletMatchSubject {
   id: string;
@@ -22,12 +23,12 @@ export interface WalletMatch {
 export function buildWalletMatches(
   workspace: Pick<Workspace, 'network'> & {
     chainData: Pick<Workspace['chainData'], 'transactions'>;
-    wallets: Pick<Workspace['wallets'], 'definitions'>;
+    wallets: Pick<Workspace['wallets'], 'definitions' | 'multisig' | 'addressSets'>;
   },
   subjects: readonly WalletMatchSubject[],
 ): Map<string, WalletMatch> {
   const walletsByScript = new Map<string, Set<string>>();
-  for (const wallet of workspace.wallets.definitions) {
+  for (const wallet of bitcoinWalletViews(workspace.wallets)) {
     for (const address of wallet.addresses) {
       let hash: string;
       try {

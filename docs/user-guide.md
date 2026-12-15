@@ -193,6 +193,20 @@ limit** in **Refresh settings** if activity seems to be missing. Channel opens,
 closes and sweeps appear as transactions with your wallet's inputs or outputs
 next to channel outputs Map Your Sats does not recognise.
 
+### Multisig and address-list wallets
+
+In **Add wallet**, switch to **Multisig** and paste a multisig descriptor or the
+contents of a wallet file: BSMS, a Coldcard or BlueWallet vault export, a Caravan
+or Specter file, or Electrum cosigner keys. `wsh`, `sh(wsh)` and `sh` over
+`sortedmulti` or `multi` are supported. Compare the previewed receive and change
+addresses with your wallet before adding it.
+
+For a wallet that exports only addresses, switch to **Address list** and paste
+the addresses, `addr()` descriptors or a Sparrow or Specter address CSV. Every
+address of the list is checked on each refresh. Both kinds appear under **Your
+wallets** with Refresh, Rename and Stop watching, and their coins count as yours
+in Provenance and Flow like a single-key wallet's.
+
 ### Liquid wallets
 
 In **Add wallet**, switch to **Liquid** and paste the wallet's watch-only CT
@@ -216,9 +230,9 @@ or written to an export. Recognised spending keys are refused.
 
 ### Multisig and address-list wallets
 
-> These two wallet kinds are being added to **Add wallet** in this release
-> cycle. The import, address checks and scanning are built; the entries in the
-> dialog are still being wired up. This section describes the intended flow.
+Open **Add wallet** and pick the **Multisig** or **Address list** tab. Added
+wallets appear under **Multisig and address-list wallets**, next to the Liquid
+wallets, with **Refresh**, **Rename** and **Stop watching**.
 
 A **multisig wallet** takes the watch-only text your coordinator exports: a
 descriptor (Sparrow, Bitcoin Keeper, Bitcoin Core), a BSMS file, a Coldcard or
@@ -247,7 +261,9 @@ stop at. Labels in a Sparrow or Specter export are not read; import them
 afterwards as [BIP-329 labels](#bip-329-labels).
 
 Both kinds count towards the workspace limit of 50,000 wallet addresses, and
-both count as your own wallets in Provenance once they are wired up.
+both count as your own wallets in Provenance, Flow and Holdings. The Wallet
+workbench's transaction, coin and address tabs, wallet review and BIP-329
+label exchange still cover single-key wallets only.
 
 ### Importing many wallets
 

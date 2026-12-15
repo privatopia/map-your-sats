@@ -65,6 +65,8 @@ export function useEntityRemoval({
   const trades = activeWorkspace?.trades;
   const counterparties = activeWorkspace?.counterparties;
   const wallets = activeWorkspace?.wallets.definitions;
+  const multisig = activeWorkspace?.wallets.multisig;
+  const addressSets = activeWorkspace?.wallets.addressSets;
   const watchedAddresses = activeWorkspace?.chainData.watchedAddresses;
   const input = useMemo<RemovalInput | undefined>(() => {
     if (!network || !transactions || !annotations || !wallets || !watchedAddresses)
@@ -79,7 +81,7 @@ export function useEntityRemoval({
       annotations: { entities: annotations, tags: tags },
       trades,
       counterparties,
-      wallets: { definitions: wallets },
+      wallets: { definitions: wallets, multisig, addressSets },
       view: { inputContext: inputContext },
     };
   }, [
@@ -92,6 +94,8 @@ export function useEntityRemoval({
     trades,
     counterparties,
     wallets,
+    multisig,
+    addressSets,
     watchedAddresses,
   ]);
   const plan = useMemo(() => {

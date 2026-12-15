@@ -36,6 +36,7 @@ import { useWorkspaceProvenance } from '../../../useWorkspaceProvenance';
 import './provenance-workbench.css';
 import { usePrivate } from '../../../../privacyMode';
 import { usePrivateText } from '../../../../Controls/Display/usePrivateText';
+import { hasBitcoinWallets } from '../../../../../Core/Workspace/Wallets/walletViews';
 
 type Direction = 'inflow' | 'outflow';
 
@@ -533,16 +534,18 @@ export function FlowQuickLabel({
   const { openSection } = workspace.provenance.actions;
   const result = useWorkspaceProvenance(
     activeWorkspace,
-    !!activeWorkspace?.wallets.definitions.length,
+    !!activeWorkspace && hasBitcoinWallets(activeWorkspace.wallets),
   );
   const network = activeWorkspace?.network;
   const definitions = activeWorkspace?.wallets.definitions;
+  const multisig = activeWorkspace?.wallets.multisig;
+  const addressSets = activeWorkspace?.wallets.addressSets;
   const walletScripthashes = useMemo(
     () =>
       network && definitions
-        ? allWalletScripthashes({ network, wallets: { definitions } })
+        ? allWalletScripthashes({ network, wallets: { definitions, multisig, addressSets } })
         : new Set<string>(),
-    [network, definitions],
+    [network, definitions, multisig, addressSets],
   );
   if (!activeWorkspace || !result) return null;
   return (

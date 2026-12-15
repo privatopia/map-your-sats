@@ -14,6 +14,10 @@ import { usePrivacyMode, usePrivate } from '../../../../../privacyMode';
 import { ShownSnapshot } from '../../../../shownSnapshot';
 import { createChaingraphFetcher, explorerCacheFor } from './chaingraphFetcher';
 import { createProvenanceStyleProvider, provenanceVersion } from './provenanceStyleProvider';
+import {
+  bitcoinWalletViews,
+  hasBitcoinWallets,
+} from '../../../../../../Core/Workspace/Wallets/walletViews';
 
 /** Explorer data from the user's own node and styling from the shared provenance snapshot. */
 export function useExplorerDataSources(
@@ -86,7 +90,7 @@ export function useExplorerDataSources(
   // Undecided possible own wallets show in the "?" rows of the In and Out bands
   const possible = usePossibleOwnWallets(
     provenanceWorkspace,
-    !!provenanceWorkspace?.wallets.definitions.length,
+    !!provenanceWorkspace && hasBitcoinWallets(provenanceWorkspace.wallets),
   );
   const theme = useColorTheme();
   // Lane names, chip names and edge titles are written in the current language.
@@ -97,7 +101,11 @@ export function useExplorerDataSources(
   // Node headlines use the labels of the same shown snapshot as the provenance colours.
   const entityAnnotations = provenanceWorkspace?.annotations.entities;
   // Timeline lanes follow the wallets and confirmed unknown wallets of the same snapshot.
-  const wallets = provenanceWorkspace?.wallets.definitions;
+  const walletLists = provenanceWorkspace?.wallets;
+  const wallets = useMemo(
+    () => (walletLists ? bitcoinWalletViews(walletLists) : undefined),
+    [walletLists],
+  );
   const ownWallets = provenanceWorkspace?.annotations.ownWallets;
   // The user's own accounts outside the chain, one black box lane each
   const boxes = useMemo(

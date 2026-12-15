@@ -7,7 +7,6 @@ import {
   type CounterpartySubjectContext,
 } from '../Counterparties/walletCounterpartySubjects';
 import { indexPreviousOutputs, type PreviousOutputIndex } from '../../ChainData';
-import type { Wallet } from '../Wallets/wallets';
 import { outpointReference } from '../entityReferences';
 import { verifiedWalletAddresses } from '../Wallets/walletRecords';
 import type { Workspace } from '../workspace';
@@ -31,6 +30,7 @@ import {
   withoutLightningLedger,
   type TransferWorkspace,
 } from './transfers';
+import { bitcoinWalletViews, type BitcoinWalletView } from '../Wallets/walletViews';
 
 /**
  * A Lightning ledger inside its black box. The ledger tells what happened inside the account;
@@ -155,7 +155,9 @@ export function lightningTransactionSuggestions(
   // again for each of them.
   let prevouts: PreviousOutputIndex | undefined;
   const contexts = new Map<string, CounterpartySubjectContext>();
-  const context = (wallet: Wallet): CounterpartySubjectContext => {
+  const context = (
+    wallet: Pick<BitcoinWalletView, 'id' | 'addresses'>,
+  ): CounterpartySubjectContext => {
     let found = contexts.get(wallet.id);
     if (!found) {
       prevouts ??= indexPreviousOutputs({
@@ -175,7 +177,7 @@ export function lightningTransactionSuggestions(
   let scripts: ReadonlySet<string> | undefined;
   const ownScripts = () =>
     (scripts ??= new Set(
-      workspace.wallets.definitions.flatMap((wallet) => [...context(wallet).scripthashes]),
+      bitcoinWalletViews(workspace.wallets).flatMap((wallet) => [...context(wallet).scripthashes]),
     ));
   for (const ledger of workspace.lightning?.ledgers ?? []) {
     if (!parties.has(ledger.counterpartyId)) continue;
@@ -198,7 +200,7 @@ export function lightningTransactionSuggestions(
       const counterpartyId = ledger.counterpartyId;
       if (!workspace.chainData.transactions[txid]) continue;
       if (hasOwnAccountTransaction(workspace, counterpartyId, txid, direction)) continue;
-      const involved = workspace.wallets.definitions.some(
+      const involved = bitcoinWalletViews(workspace.wallets).some(
         (wallet) =>
           !!walletTransactionCounterpartySubject(
             workspace,

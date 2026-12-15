@@ -16,6 +16,7 @@ import type { Workspace } from '../workspace';
 import { addConfirmedOwnWallets } from './unknownWallets';
 import { activeTransactions } from './activeTransactions';
 import { MAX_CONTEXT_HOPS } from './possibleOwnWalletsDeepSearchRecords';
+import { bitcoinWalletViews } from '../Wallets/walletViews';
 
 /**
  * Possible own wallets, Tier 0: transfers between known wallets through addresses outside them,
@@ -144,7 +145,7 @@ export interface PossibleOwnWalletResult {
 
 export type PossibleOwnWalletWorkspace = Pick<Workspace, 'network'> & {
   chainData: Pick<Workspace['chainData'], 'transactions'>;
-  wallets: Pick<Workspace['wallets'], 'definitions'>;
+  wallets: Pick<Workspace['wallets'], 'definitions' | 'multisig' | 'addressSets'>;
   annotations: Pick<Workspace['annotations'], 'ownWallets'>;
 };
 
@@ -204,7 +205,7 @@ export function knownWalletScripts(
 ): Map<string, string[]> {
   const network = workspace.network;
   const walletsByScript = new Map<string, string[]>();
-  for (const wallet of workspace.wallets.definitions)
+  for (const wallet of bitcoinWalletViews(workspace.wallets))
     for (const address of verifiedWalletAddresses(wallet, network)) {
       const ids = walletsByScript.get(address.scripthash) ?? [];
       if (!ids.includes(wallet.id)) ids.push(wallet.id);

@@ -113,6 +113,7 @@ export function WalletWorkbench({ workspace }: { workspace: WorkspaceController 
         }}
         onInspect={(nodeId, utxo) => openWalletRecord(nodeId, utxo, 'inspect')}
         liquid={workspace.wallet.liquid}
+        walletKinds={workspace.wallet.kinds}
       />
     </section>
   );

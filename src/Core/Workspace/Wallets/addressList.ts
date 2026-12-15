@@ -1,6 +1,7 @@
 import { descriptorChecksum } from '../../Liquid/descriptorChecksum';
 import { addressToScriptHash, isExtendedPublicKey, type Network } from '../../Bitcoin/index';
 import { findPrivateMaterial, type PrivateMaterialKind } from './privateMaterial';
+import { MAX_ADDRESS_SET_ADDRESSES } from './wallets';
 
 /**
  * Address-list wallets: a wallet made of addresses the user pastes, for wallets that only export
@@ -14,8 +15,6 @@ import { findPrivateMaterial, type PrivateMaterialKind } from './privateMaterial
  * entries are reported by line number only.
  */
 
-/** Addresses per address-list wallet. */
-export const MAX_ADDRESS_LIST_ADDRESSES = 10_000;
 /** Longest text the parser reads: 10,000 CSV rows with labels fit. */
 export const MAX_ADDRESS_LIST_TEXT = 2_000_000;
 /** Rejected entries reported in detail; more are only counted. */
@@ -80,7 +79,7 @@ const MESSAGES: Record<AddressListErrorCode, string> = {
   'too-long': 'The address list was not added: the text is too long.',
   empty: 'Paste at least one address.',
   'no-addresses': 'The text contains no address of this network.',
-  'too-many': `An address-list wallet holds at most ${MAX_ADDRESS_LIST_ADDRESSES.toLocaleString('en-US')} addresses.`,
+  'too-many': `An address-list wallet holds at most ${MAX_ADDRESS_SET_ADDRESSES.toLocaleString('en-US')} addresses.`,
 };
 
 export class AddressListError extends Error {
@@ -118,7 +117,7 @@ export function parseAddressList(
   if (!body.trim()) throw new AddressListError('empty');
   const candidates = /^\s*[[{]/.test(body) ? jsonCandidates(body) : undefined;
   const read = candidates ? { format: 'descriptors' as const, candidates } : readCandidates(body);
-  const capacity = Math.min(MAX_ADDRESS_LIST_ADDRESSES, options.capacity ?? Infinity);
+  const capacity = Math.min(MAX_ADDRESS_SET_ADDRESSES, options.capacity ?? Infinity);
   const seen = new Set<string>();
   const addresses: AddressListEntry[] = [];
   const rejected: ParsedAddressList['rejected'] = [];
@@ -304,7 +303,7 @@ export function mergeAddressLists<T extends AddressListEntry>(
 ): { addresses: (T | AddressListEntry)[]; added: number } {
   const known = new Set(existing.map((entry) => entry.scripthash));
   const added = incoming.filter((entry) => !known.has(entry.scripthash));
-  if (existing.length + added.length > MAX_ADDRESS_LIST_ADDRESSES)
+  if (existing.length + added.length > MAX_ADDRESS_SET_ADDRESSES)
     throw new AddressListError('too-many');
   return { addresses: [...existing, ...added], added: added.length };
 }

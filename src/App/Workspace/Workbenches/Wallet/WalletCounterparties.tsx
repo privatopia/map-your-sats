@@ -717,9 +717,15 @@ export function WalletCounterpartyContext({
     [workspace.counterparties],
   );
   const definitions = workspace.wallets.definitions;
+  const multisig = workspace.wallets.multisig;
+  const addressSets = workspace.wallets.addressSets;
   const ownScripts = useMemo(
-    () => allWalletScripthashes({ network: workspace.network, wallets: { definitions } }),
-    [workspace.network, definitions],
+    () =>
+      allWalletScripthashes({
+        network: workspace.network,
+        wallets: { definitions, multisig, addressSets },
+      }),
+    [workspace.network, definitions, multisig, addressSets],
   );
   // A move between the workspace's wallets inherits its senders instead of asking for one.
   const shape = useMemo(() => {

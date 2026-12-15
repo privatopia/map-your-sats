@@ -75,6 +75,8 @@ export function useAddressEvidence({
   const addressHistoryNetwork = activeWorkspace?.network;
   const addressHistoryTransactions = activeWorkspace?.chainData.transactions;
   const addressHistoryWallets = activeWorkspace?.wallets.definitions;
+  const addressHistoryMultisig = activeWorkspace?.wallets.multisig;
+  const addressHistoryAddressSets = activeWorkspace?.wallets.addressSets;
   const addressHistoryObservations = activeWorkspace?.chainData.addressHistories;
   const addressHistoryGraphNodeIds = activeWorkspace?.view.graphNodeIds;
   const addressHistoryHiddenNodeIds = activeWorkspace?.view.hiddenNodeIds;
@@ -113,7 +115,11 @@ export function useAddressEvidence({
           transactions: addressHistoryTransactions,
           addressHistories: addressHistoryObservations,
         },
-        wallets: { definitions: addressHistoryWallets ?? [] },
+        wallets: {
+          definitions: addressHistoryWallets ?? [],
+          multisig: addressHistoryMultisig,
+          addressSets: addressHistoryAddressSets,
+        },
       },
       addressHistorySelectedAddress,
       addressHistoryIndex,
@@ -122,6 +128,8 @@ export function useAddressEvidence({
     addressHistoryNetwork,
     addressHistoryTransactions,
     addressHistoryWallets,
+    addressHistoryMultisig,
+    addressHistoryAddressSets,
     addressHistoryObservations,
     addressHistoryGraphNodeIds,
     addressHistoryHiddenNodeIds,
