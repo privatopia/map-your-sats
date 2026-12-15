@@ -480,6 +480,61 @@ describe('Liquid wallet scan', () => {
     );
   });
 
+  it('marks a transaction no history lists any more inactive and unlinks its swap trade', async () => {
+    const indexer = new FakeIndexer();
+    const own = script(0, 0).scriptPubKey;
+    const swap = indexer.add(
+      [
+        { kind: 'blinded', scriptPubKey: own, asset: lbtc, amount: 5_000, blindedTo: keyOf(0, 0) },
+        { kind: 'fee', asset: lbtc, amount: 10 },
+      ],
+      0,
+    );
+    indexer.install();
+    const first = await scanAndApply(newWorkspace().workspace);
+    const linked: Workspace = {
+      ...first.workspace,
+      trades: {
+        entries: [
+          {
+            id: '71000000-0000-4000-8000-0000000000aa',
+            kind: 'sell',
+            sats: 5_000,
+            liquidTxid: swap,
+            source: 'liquid-swap',
+          },
+        ],
+      },
+    };
+
+    // The mempool transaction leaves without a trace.
+    indexer.histories.clear();
+    const second = await scanAndApply(linked);
+    expect(second.result.missingTransactionCount).toBe(1);
+    expect(second.workspace.chainData.liquid!.transactions[swap].status).toEqual({
+      kind: 'inactive',
+      confirmations: -1,
+    });
+    expect(parseWorkspace(JSON.parse(JSON.stringify(second.workspace))).chainData.liquid).toEqual(
+      second.workspace.chainData.liquid,
+    );
+    expect(second.workspace.trades!.entries[0]).toEqual({
+      id: '71000000-0000-4000-8000-0000000000aa',
+      kind: 'sell',
+      sats: 5_000,
+      reportedTxid: swap,
+    });
+
+    // Listed again, it is active again.
+    indexer.histories.set(script(0, 0).scripthash, [{ tx_hash: swap, height: 300 }]);
+    indexer.times.set(300, 1_800_000_000);
+    const third = await scanAndApply(second.workspace);
+    expect(third.workspace.chainData.liquid!.transactions[swap].status).toMatchObject({
+      kind: 'confirmed',
+      blockHeight: 300,
+    });
+  });
+
   it('records a script over the history limit and marks the scan incomplete', async () => {
     const indexer = new FakeIndexer();
     indexer.limited.add(script(0, 2).scripthash);

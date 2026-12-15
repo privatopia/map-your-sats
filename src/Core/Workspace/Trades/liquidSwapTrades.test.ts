@@ -307,6 +307,22 @@ describe('Liquid swap sales', () => {
     expect(() => confirmLiquidSwapSale(workspace, SWAP, SALE)).toThrow();
   });
 
+  it('keeps a sale whose Liquid transaction left the chain out of the tax pool while still linked', () => {
+    // An older history entry (Undo or Redo) can hold the link while the carried scan already
+    // marked the transaction inactive.
+    const confirmed = confirmLiquidSwapSale(swapWorkspace(), SWAP, SALE);
+    expect(pool(confirmed).disposals).toHaveLength(1);
+    const swap = confirmed.chainData.liquid!.transactions[SWAP];
+    confirmed.chainData.liquid!.transactions[SWAP] = {
+      ...swap,
+      status: { kind: 'inactive', confirmations: -1 },
+    };
+    const row = ledgerOf(confirmed).rows.find((entry) => entry.id === SALE)!;
+    expect(row.issues).toContain('transaction-not-loaded');
+    expect(pool(confirmed).disposals).toEqual([]);
+    expect(liquidSwapSuggestions(confirmed).sales).toEqual([]);
+  });
+
   it('unlinks the sale when its Liquid transaction leaves and takes it out of the tax pool', () => {
     const confirmed = confirmLiquidSwapSale(swapWorkspace(), SWAP, SALE);
     const unlinked = unlinkRemovedLiquidTrades(confirmed, (txid) => txid === SWAP);

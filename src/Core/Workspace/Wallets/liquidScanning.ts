@@ -36,6 +36,7 @@ import {
 import type { LiquidWallet, LiquidWalletAddress } from './wallets';
 import type { Workspace } from '../workspace';
 import { assertWorkspaceBudget } from '../budgets';
+import { unlinkRemovedLiquidTrades } from '../Trades/liquidSwapTrades';
 
 /**
  * Browser-side scan of one Liquid wallet: the Liquid counterpart of `scanning.ts`.
@@ -514,6 +515,11 @@ async function scan(
  * wallet's name and colour stay as they are now, and a wallet removed or given another
  * descriptor meanwhile is not brought back. Throws when the result would exceed the
  * workspace's Liquid budgets, so a workspace never becomes unsaveable.
+ *
+ * A transaction a re-read script's history listed before, and that no current history lists
+ * any more (replaced or reorganized away), stays as evidence but becomes `inactive`, so it is
+ * no swap, balance or provenance fact any more; a trade confirmed from it loses its link
+ * (`unlinkRemovedLiquidTrades`). A history that lists it again makes it active again.
  */
 export function applyLiquidWalletScan(current: Workspace, result: LiquidScanResult): Workspace {
   const scanned = result.wallet;
@@ -533,6 +539,18 @@ export function applyLiquidWalletScan(current: Workspace, result: LiquidScanResu
       transaction,
     );
   const histories = { ...previous?.histories, ...result.histories };
+  const listed = new Set(
+    Object.values(histories).flatMap((observation) =>
+      observation.history.map((entry) => entry.tx_hash),
+    ),
+  );
+  const left = new Set<string>();
+  for (const scripthash of Object.keys(result.histories))
+    for (const { tx_hash: txid } of previous?.histories?.[scripthash]?.history ?? [])
+      if (!listed.has(txid) && transactions[txid] && transactions[txid].status?.kind !== 'inactive')
+        left.add(txid);
+  for (const txid of left)
+    transactions[txid] = { ...transactions[txid], status: { kind: 'inactive', confirmations: -1 } };
   const liquid: LiquidChainData = { network, transactions, histories };
   const nextWallets = wallets.map((wallet) =>
     wallet.id === scanned.id
@@ -545,9 +563,13 @@ export function applyLiquidWalletScan(current: Workspace, result: LiquidScanResu
       : wallet,
   );
   assertWorkspaceBudget({ chainData: { liquid }, wallets: { liquid: nextWallets } });
+  // Trades read the transactions' dates before they leave.
+  const unlinked = left.size
+    ? unlinkRemovedLiquidTrades(current, (txid) => left.has(txid))
+    : current;
   return {
-    ...current,
-    wallets: { ...current.wallets, liquid: nextWallets },
-    chainData: { ...current.chainData, liquid },
+    ...unlinked,
+    wallets: { ...unlinked.wallets, liquid: nextWallets },
+    chainData: { ...unlinked.chainData, liquid },
   };
 }

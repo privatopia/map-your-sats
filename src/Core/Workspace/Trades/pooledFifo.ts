@@ -26,6 +26,7 @@
 
 import type { FifoReview } from './germanFifo';
 import type { LedgerRow, PriceAt } from './ledger';
+import { LIQUID_SWAP_SOURCE } from './liquidSwapTrades';
 import {
   eurCents,
   germanDate,
@@ -336,6 +337,9 @@ export interface EurValueQuestion {
  */
 export function countsForTax(row: LedgerRow): boolean {
   if (!row.trade.source && !row.trade.kind && row.trade.txid) return false;
+  // A swap trade counts only while its Liquid transaction is loaded and on the chain.
+  if (row.trade.source === LIQUID_SWAP_SOURCE && row.issues.includes('transaction-not-loaded'))
+    return false;
   if (row.kind !== 'buy' && row.kind !== 'sell' && !isBtcCredit(row.kind)) return true;
   const source = row.trade.source;
   return source === 'manual' ? row.kind === 'buy' : !!source;
