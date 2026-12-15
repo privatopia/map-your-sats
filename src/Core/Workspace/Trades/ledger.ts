@@ -15,6 +15,7 @@ import type { Workspace } from '../workspace';
 import type { Trade, TradeKind } from './tradeRecords';
 import { dayAveragePrice, priceAt as lookupPrice, type PriceSeries } from './prices/priceSeries';
 import {
+  activeLiquidTxids,
   liquidSpendingWalletIds,
   liquidSwapSuggestions,
   liquidTransactionTime,
@@ -240,15 +241,16 @@ export function ledgerRow(
   priceAt?: PriceAt,
   transferPeer?: Trade,
   destination?: { walletId?: string; owner: NonNullable<LedgerRow['withdrawalOwner']> },
+  activeLiquid?: ReadonlySet<string>,
 ): LedgerRow {
   const transferPeerId = transferPeer?.id ?? trade.pairedTransferId;
   const transaction = trade.txid ? provenance?.transactions.get(trade.txid) : undefined;
   const loaded = trade.txid ? !!workspace.chainData.transactions[trade.txid] : false;
-  // A Liquid transaction that left the chain (`inactive`) is no evidence for its trade.
+  // Only an active Liquid transaction is evidence for its trade: one that left the chain
+  // (`inactive`), was replaced by a conflicting spend, or descends from such a one is not.
   const liquidLoaded =
     trade.liquidTxid !== undefined &&
-    !!workspace.chainData.liquid?.transactions[trade.liquidTxid] &&
-    workspace.chainData.liquid.transactions[trade.liquidTxid].status?.kind !== 'inactive';
+    (activeLiquid ?? activeLiquidTxids(workspace)).has(trade.liquidTxid);
   // A Lightning entry (version 11) is the evidence of a trade received or paid over Lightning.
   const entryRef = trade.lightningEntry;
   const entryLoaded =
@@ -457,6 +459,7 @@ export function buildTradeLedger(
   const entries = workspace.trades?.entries ?? [];
   const { automatic, destinations } = venueStatementMatches(workspace);
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const activeLiquid = activeLiquidTxids(workspace);
   const rows = entries
     .map((trade) =>
       ledgerRow(
@@ -466,6 +469,7 @@ export function buildTradeLedger(
         priceAt,
         byId.get(trade.pairedTransferId ?? automatic.get(trade.id) ?? ''),
         automatic.has(trade.id) ? undefined : destinations.get(trade.id),
+        activeLiquid,
       ),
     )
     .sort(

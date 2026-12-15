@@ -93,7 +93,7 @@
   custodial round trips are no tax event.
 - These are suggestions; nothing counts until you confirm it.
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-15
 
 Map Your Sats by Privatopia is a hard fork of chaingraph by Remco Ros. It keeps
 chaingraph's watch-only wallets, encrypted workspaces and local analysis, and

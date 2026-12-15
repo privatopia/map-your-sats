@@ -17,7 +17,7 @@ import type { Workspace } from '../workspace';
 import { isUnknownWalletId } from '../Annotations/ownWallets';
 import { addConfirmedOwnWallets } from './unknownWallets';
 import type { BridgeChain, BridgeMedium, BridgeProvider } from '../Annotations/bridges';
-import type { LiquidTransaction, LiquidTxOutput } from '../../ChainData/liquidTransaction';
+import type { LiquidTxOutput } from '../../ChainData/liquidTransaction';
 import { isLbtc, type LiquidAssetTicker } from '../../Liquid/assets';
 import { liquidNetworkFor } from '../../Liquid/network';
 import { detectLiquidSwap, type LiquidSwap } from '../../Liquid/swaps';
@@ -29,7 +29,11 @@ import {
   type LightningEventRole,
   type LightningTransferEdge,
 } from './lightningPools';
-import { activeTransactions, transactionRank } from './activeTransactions';
+import {
+  activeLiquidTransactions,
+  activeTransactions,
+  transactionRank,
+} from './activeTransactions';
 import { bitcoinWalletViews } from '../Wallets/walletViews';
 
 /** The single place that decides which tag names express a KYC classification. */
@@ -522,54 +526,6 @@ const statusPlacement = (status: Transaction['status']): Placement =>
   placement({ txid: '', vin: [], vout: [], status });
 
 const NO_LIQUID_OUTPUTS: ReadonlySet<string> = new Set();
-
-/**
- * Liquid transactions that can be valid together, by the rule `activeTransactions` applies to
- * Bitcoin: inactive ones are left out, of several spending one output (or claiming one peg-in)
- * the first by placement wins, and descendants of a left-out transaction are left out. A Liquid
- * transaction whose ID is also a loaded Bitcoin transaction is left out, so IDs stay unique.
- */
-function activeLiquidTransactions(
-  transactions: Readonly<Record<string, LiquidTransaction>>,
-  bitcoin: Readonly<Record<string, Transaction>>,
-): Map<string, LiquidTransaction> {
-  const claims = (transaction: LiquidTransaction) =>
-    transaction.vin.map((input) =>
-      input.pegin ? `pegin:${input.pegin.txid}:${input.pegin.vout}` : `${input.txid}:${input.vout}`,
-    );
-  const ordered = Object.entries(transactions).sort(
-    ([a, x], [b, y]) =>
-      statusPlacement(x.status).rank - statusPlacement(y.status).rank || a.localeCompare(b),
-  );
-  const claimed = new Set<string>();
-  const excluded = new Set<string>();
-  for (const [txid, transaction] of ordered) {
-    const spent = claims(transaction);
-    if (
-      transaction.status?.kind === 'inactive' ||
-      Object.hasOwn(bitcoin, txid) ||
-      spent.some((claim) => claimed.has(claim))
-    ) {
-      excluded.add(txid);
-      continue;
-    }
-    for (const claim of spent) claimed.add(claim);
-  }
-  if (excluded.size) {
-    const children = new Map<string, string[]>();
-    for (const [txid, transaction] of ordered)
-      for (const input of transaction.vin)
-        if (!input.pegin) children.set(input.txid, [...(children.get(input.txid) ?? []), txid]);
-    const queue = [...excluded];
-    while (queue.length)
-      for (const child of children.get(queue.pop()!) ?? [])
-        if (!excluded.has(child)) {
-          excluded.add(child);
-          queue.push(child);
-        }
-  }
-  return new Map(ordered.filter(([txid]) => !excluded.has(txid)));
-}
 
 /**
  * Liquid transactions that move the wallets' L-BTC join the facts. Only L-BTC carries

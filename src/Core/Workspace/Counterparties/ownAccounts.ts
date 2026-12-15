@@ -1,6 +1,10 @@
 import { counterpartyReference } from '../annotationReferences';
 import type { Workspace } from '../workspace';
-import { assignCounterparty } from './counterparties';
+import {
+  assignCounterparty,
+  counterpartySelectionLinks,
+  setCounterpartySelection,
+} from './counterparties';
 import {
   BLACK_BOX_KINDS,
   MAX_BALANCE_CHECKS,
@@ -152,7 +156,8 @@ export function removeBalanceCheck(
  * the worklists record them, so provenance pools the movement through the account. A
  * transaction none of the wallets took part in changes nothing. `outputIds` narrows a deposit
  * to those payment outputs (a channel's funding output); the other outputs keep their
- * recipients.
+ * recipients. A deposit already narrowed to other outputs keeps them and gains these; one
+ * already assigned whole stays whole.
  */
 export function assignOwnAccountTransaction(
   workspace: Workspace,
@@ -168,14 +173,49 @@ export function assignOwnAccountTransaction(
   let next = workspace;
   for (const wallet of bitcoinWalletViews(workspace.wallets)) {
     const subject = walletTransactionCounterpartySubject(next, wallet, txid, direction);
-    if (subject)
-      next = assignCounterparty(
-        next,
-        counterpartyId,
-        outputIds ? { ...subject, outputIds: [...outputIds] } : subject,
-      );
+    if (!subject) continue;
+    if (!outputIds) {
+      next = assignCounterparty(next, counterpartyId, subject);
+      continue;
+    }
+    const existing = counterpartySelectionLinks(next, subject).filter(
+      (link) => link.counterpartyId === counterpartyId,
+    );
+    if (existing.some((link) => link.kind !== 'wallet-transaction' || !link.outputIds)) continue;
+    next = setCounterpartySelection(next, counterpartyId, subject, [
+      ...existing.flatMap((link) =>
+        link.kind === 'wallet-transaction' ? (link.outputIds ?? []) : [],
+      ),
+      ...outputIds,
+    ]);
   }
   return next;
+}
+
+/**
+ * The outputs of a wallet transaction assigned to an own account in that direction: `all` when
+ * the whole transaction is, the narrowed outputs otherwise, nothing when it is not assigned.
+ */
+export function ownAccountTransactionOutputs(
+  workspace: Pick<Workspace, 'counterparties'>,
+  counterpartyId: string,
+  txid: string,
+  direction: WalletTransactionSubject['direction'],
+): 'all' | ReadonlySet<string> | undefined {
+  let outputs: Set<string> | undefined;
+  for (const link of workspace.counterparties?.links ?? []) {
+    if (
+      link.counterpartyId !== counterpartyId ||
+      link.kind !== 'wallet-transaction' ||
+      link.transactionId !== txid ||
+      link.direction !== direction
+    )
+      continue;
+    if (!link.outputIds) return 'all';
+    outputs ??= new Set();
+    for (const id of link.outputIds) outputs.add(id);
+  }
+  return outputs;
 }
 
 /** Whether a wallet transaction is assigned to an own account in that direction. */

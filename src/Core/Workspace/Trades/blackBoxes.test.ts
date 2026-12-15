@@ -791,6 +791,103 @@ describe('Lightning ledgers in black boxes', () => {
     expect(lightningTransactionSuggestions(workspace)[0].outputIds).toBeUndefined();
   });
 
+  it('offers the second channel of a batch open imported later, keeping the first', () => {
+    // One funding transaction opens two LND channels (0.01 and 0.02 BTC) and keeps change.
+    let workspace = scenario();
+    workspace.chainData.transactions[txid(9)] = tx(
+      9,
+      [spend(3, 1)],
+      [output(0, 3, 76_980_000), output(1, CHANNEL, 1_000_000), output(2, 63, 2_000_000)],
+      9,
+    );
+    const open = (n: number, msat: number) =>
+      lightning(`lnd:channel-open:${txid(9)}:${n}`, '2026-07-10T12:00:00Z', msat, {
+        kind: 'channel-open',
+        txid: txid(9),
+      });
+    // `listchannels` first: only the channel still open.
+    workspace = withLedger(workspace, PHOENIX, [open(1, 1_000_000_000)]);
+    const [first] = lightningTransactionSuggestions(workspace);
+    expect(first).toMatchObject({ txid: txid(9), outputIds: [`out:${txid(9)}:1`] });
+    workspace = assignOwnAccountTransaction(
+      workspace,
+      PHOENIX,
+      first.txid,
+      first.direction,
+      first.outputIds,
+    );
+    expect(lightningTransactionSuggestions(workspace)).toEqual([]);
+    // `closedchannels` later adds the second channel of the same funding transaction.
+    workspace = withLedger(workspace, PHOENIX, [open(2, 2_000_000_000)]);
+    const partly = boxOf(workspace, PHOENIX);
+    expect(partly.movements.find((entry) => entry.id === `lightning-tx:${txid(9)}`)).toMatchObject({
+      kind: 'received-inside',
+      sats: 2_000_000,
+    });
+    const suggestions = lightningTransactionSuggestions(workspace);
+    expect(suggestions).toEqual([
+      {
+        counterpartyId: PHOENIX,
+        txid: txid(9),
+        direction: 'sent',
+        entryIds: [`lnd:channel-open:${txid(9)}:2`],
+        kind: 'channel-open',
+        time: Date.parse('2026-07-10T12:00:00Z'),
+        outputIds: [`out:${txid(9)}:2`],
+        additional: true,
+      },
+    ]);
+    const [second] = suggestions;
+    const assigned = assignOwnAccountTransaction(
+      workspace,
+      PHOENIX,
+      second.txid,
+      second.direction,
+      second.outputIds,
+    );
+    // The first output stays assigned; both now cross the chain into the account.
+    const links = assigned.counterparties!.links.filter(
+      (link) => link.kind === 'wallet-transaction' && link.transactionId === txid(9),
+    );
+    expect(links).toHaveLength(1);
+    expect(links[0]).toMatchObject({
+      counterpartyId: PHOENIX,
+      outputIds: [`out:${txid(9)}:1`, `out:${txid(9)}:2`],
+    });
+    const phoenix = boxOf(assigned, PHOENIX);
+    expect(phoenix.movements.find((entry) => entry.txid === txid(9))).toMatchObject({
+      kind: 'deposit',
+      sats: 3_000_000,
+    });
+    expect(phoenix.movements.some((entry) => entry.id === `lightning-tx:${txid(9)}`)).toBe(false);
+    expect(phoenix.balanceSats).toBe(partly.balanceSats);
+    expect(lightningTransactionSuggestions(assigned)).toEqual([]);
+    // A deposit assigned whole stays whole: nothing more to offer.
+    const whole = assignOwnAccountTransaction(
+      unassignOwnAccountTransaction(workspace, PHOENIX, txid(9), 'sent'),
+      PHOENIX,
+      txid(9),
+      'sent',
+    );
+    expect(lightningTransactionSuggestions(whole)).toEqual([]);
+    expect(assignOwnAccountTransaction(whole, PHOENIX, txid(9), 'sent', second.outputIds)).toEqual(
+      whole,
+    );
+
+    // Two channels of equal capacity: the channel point tells which output each one is.
+    let equal = scenario();
+    equal.chainData.transactions[txid(9)] = tx(
+      9,
+      [spend(3, 1)],
+      [output(0, 3, 77_980_000), output(1, CHANNEL, 1_000_000), output(2, 63, 1_000_000)],
+      9,
+    );
+    equal = withLedger(equal, PHOENIX, [open(2, 1_000_000_000)]);
+    expect(lightningTransactionSuggestions(equal)).toMatchObject([
+      { txid: txid(9), outputIds: [`out:${txid(9)}:2`] },
+    ]);
+  });
+
   it('adds only the mining fee for a channel opened from coins already in the account', () => {
     // The 0.2 BTC deposit of day 2 went to the node; the node opens a channel from it.
     let workspace = scenario();
