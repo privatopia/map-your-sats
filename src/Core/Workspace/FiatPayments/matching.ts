@@ -536,6 +536,28 @@ function tradeSatsWithDeposit(total: number, percent: number, deposit: SecurityD
   return trade > 0 ? trade : undefined;
 }
 
+/** Legacy matches stored only the trade amount. Use the same gross-to-net calculation
+ * and final rounding as the matcher, including the fixed minimum security deposit. */
+export function fitsSecurityDeposit(
+  platform: string | undefined,
+  total: number,
+  net: number,
+): boolean {
+  return platformProfilesFor(platform).some((profile) =>
+    profile.variants.some(({ deposit }) => {
+      if (!deposit) return false;
+      const largest = tradeSatsWithDeposit(total, deposit.minPercent, deposit);
+      const smallest = tradeSatsWithDeposit(total, deposit.maxPercent, deposit);
+      return (
+        largest !== undefined &&
+        smallest !== undefined &&
+        net >= Math.round(smallest) &&
+        net <= Math.round(largest)
+      );
+    }),
+  );
+}
+
 /**
  * The trade amount inside a total that carries a security deposit: the default deposit when
  * the premium fits with it, otherwise the allowed deposit that brings the premium closest to

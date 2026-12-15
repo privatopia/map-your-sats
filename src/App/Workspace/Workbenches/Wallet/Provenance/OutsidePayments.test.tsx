@@ -185,6 +185,31 @@ describe('Outside payments in Provenance', () => {
     expect(trade.premiumPercent).toBeCloseTo(4.17, 2);
   });
 
+  it('restores legacy Bisq matches at the rounded deposit boundary', () => {
+    const tradeId = crypto.randomUUID();
+    const workspace = outsidePaymentsWorkspace([
+      { platform: 'Bisq 1', status: 'matched', tradeId },
+    ]);
+    const payout = workspace.chainData.transactions[INFLOW];
+    payout.vin[0].prevout!.value = 0.0112;
+    payout.vout[0].value = 0.01116002;
+    // The matcher rounds the net once. Reversing the calculation loses a sat here.
+    workspace.trades!.entries = [
+      {
+        id: tradeId,
+        txid: INFLOW,
+        source: 'bank-match',
+        kind: 'buy',
+        fiatAmount: 500,
+        fiatCurrency: 'EUR',
+        sats: 970437,
+      },
+    ];
+    expect(withCurrentTaxSources(workspace).trades!.entries[0].source).toBe('bank-match');
+    workspace.trades!.entries[0].sats = 970438;
+    expect(withCurrentTaxSources(workspace).trades!.entries[0].source).toBeUndefined();
+  });
+
   it('rejects a candidate as one edit', () => {
     const workspace = outsidePaymentsWorkspace();
     const { updates } = renderSection(workspace);

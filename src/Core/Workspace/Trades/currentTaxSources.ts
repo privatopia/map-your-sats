@@ -1,5 +1,8 @@
-import { collectMatchCandidates, type MatchCandidate } from '../FiatPayments/matching';
-import { platformProfilesFor } from '../FiatPayments/platformProfiles';
+import {
+  collectMatchCandidates,
+  fitsSecurityDeposit,
+  type MatchCandidate,
+} from '../FiatPayments/matching';
 import { confirmedLightningTransfers } from '../Lightning/transfers';
 import {
   isTradeTransferSide,
@@ -149,18 +152,7 @@ export function withCurrentTaxSources(workspace: Workspace, previous?: Workspace
         const payment = payments.get(trade.id);
         const platform =
           payment?.platform ?? parties.find((p) => p.id === payment?.counterpartyId)?.platform;
-        const deposit = candidate.sats - net;
-        if (
-          platformProfilesFor(platform).some((profile) =>
-            profile.variants.some(
-              ({ deposit: rule }) =>
-                rule &&
-                deposit >= Math.max(rule.minSats, Math.round((net * rule.minPercent) / 100)) &&
-                deposit <= Math.max(rule.minSats, Math.round((net * rule.maxPercent) / 100)),
-            ),
-          )
-        )
-          observedSats = candidate.sats;
+        if (fitsSecurityDeposit(platform, candidate.sats, net)) observedSats = candidate.sats;
       }
     }
     return observedSats ? { ...evidence, observedSats } : evidence;
