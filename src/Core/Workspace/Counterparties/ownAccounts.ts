@@ -12,7 +12,7 @@ import {
 } from './counterpartyRecords';
 import { RAMP_TEMPLATES } from './rampProfiles';
 import { walletTransactionCounterpartySubject } from './walletCounterpartySubjects';
-import { bitcoinWalletViews } from '../Wallets/walletKinds';
+import { bitcoinWalletViews } from '../Wallets/walletViews';
 
 /**
  * Own accounts outside the user's on-chain wallets (exchange accounts, Lightning, Liquid,

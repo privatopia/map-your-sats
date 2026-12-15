@@ -18,7 +18,7 @@ import type {
   ImportLinks,
   PaymentAccountLink,
 } from './templateRecords';
-import { bitcoinWalletViews } from '../../Wallets/walletKinds';
+import { bitcoinWalletViews } from '../../Wallets/walletViews';
 
 export type { AccountLink, CounterpartyLink, ImportLinks, PaymentAccountLink };
 

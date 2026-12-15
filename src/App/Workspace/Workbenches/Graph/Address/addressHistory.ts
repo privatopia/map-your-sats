@@ -13,7 +13,7 @@ import { createWalletOutputEvidenceResolver } from '../../../../../Core/Workspac
 import type { GraphNode } from '../../../GraphState/types';
 
 import { verifiedWalletAddresses } from '../../../../../Core/Workspace/Wallets/walletRecords';
-import { bitcoinWalletViews } from '../../../../../Core/Workspace/Wallets/walletKinds';
+import { bitcoinWalletViews } from '../../../../../Core/Workspace/Wallets/walletViews';
 
 export type AddressHistoryDirection = 'received' | 'spent' | 'activity' | 'unknown';
 

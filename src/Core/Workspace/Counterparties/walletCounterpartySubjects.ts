@@ -2,7 +2,7 @@ import { indexPreviousOutputs, type PreviousOutputIndex } from '../../ChainData'
 import { outputScriptHash } from '../../Bitcoin';
 import { outpointReference } from '../entityReferences';
 import { verifiedWalletAddresses } from '../Wallets/walletRecords';
-import type { BitcoinWalletView } from '../Wallets/walletKinds';
+import type { BitcoinWalletView } from '../Wallets/walletViews';
 import type { Workspace } from '../workspace';
 import type { WalletTransactionSubject } from './counterparties';
 

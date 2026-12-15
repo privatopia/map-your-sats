@@ -2,7 +2,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { unknownWalletId } from '../../../../../../Core/Workspace/Annotations/ownWallets';
 import { knownWalletScripts } from '../../../../../../Core/Workspace/Provenance/possibleOwnWallets';
 import type { Workspace } from '../../../../../../Core/Workspace/workspace';
-import { bitcoinWalletViews } from '../../../../../../Core/Workspace/Wallets/walletKinds';
+import { bitcoinWalletViews } from '../../../../../../Core/Workspace/Wallets/walletViews';
 
 // The ID keeps the shade stable when wallets are renamed, imported, or reordered.
 function walletGreen(id: string) {

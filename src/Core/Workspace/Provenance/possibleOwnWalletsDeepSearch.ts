@@ -21,7 +21,7 @@ import {
   type DeepSearchOptions,
   type DeepSearchStopReason,
 } from './possibleOwnWalletsDeepSearchRecords';
-import { bitcoinWalletViews } from '../Wallets/walletKinds';
+import { bitcoinWalletViews } from '../Wallets/walletViews';
 
 /**
  * Possible own wallets, Tier 1 and Tier 2: hidden transfers between known wallets through

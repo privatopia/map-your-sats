@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { UndoEntry } from '../../../Core/Workspace/Session/WorkspaceStore';
 import type { Workspace } from '../../../Core/Workspace/workspace';
 import { PRIVATE_MASK, usePrivacyMode } from '../../privacyMode';
-import { bitcoinWalletViews } from '../../../Core/Workspace/Wallets/walletKinds';
+import { bitcoinWalletViews } from '../../../Core/Workspace/Wallets/walletViews';
 
 /**
  * Masks identifying values inside free text composed elsewhere, such as notices, progress messages

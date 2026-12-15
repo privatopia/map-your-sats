@@ -47,7 +47,7 @@ import {
   percent,
 } from './tradesView';
 import { useTradesFormat } from './useTradesFormat';
-import { bitcoinWalletViews } from '../../../../Core/Workspace/Wallets/walletKinds';
+import { bitcoinWalletViews } from '../../../../Core/Workspace/Wallets/walletViews';
 
 const REASON_TEXT: Record<MatchReason, string> = {
   txid: 'reported txid',

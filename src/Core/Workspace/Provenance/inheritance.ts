@@ -5,7 +5,7 @@ import { verifiedWalletAddresses } from '../Wallets/walletRecords';
 import type { WalletOutputEvidenceResolver } from '../Wallets/walletOutputEvidence';
 import { canonicalTransactionId, validOutputIndex } from '../Wallets/walletRelationships';
 import type { Workspace } from '../workspace';
-import { bitcoinWalletViews } from '../Wallets/walletKinds';
+import { bitcoinWalletViews } from '../Wallets/walletViews';
 
 /** Wallet-relative shape of one transaction, treating every workspace wallet as own. */
 export interface WalletTransactionShape {

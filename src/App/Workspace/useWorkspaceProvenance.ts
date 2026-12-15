@@ -5,7 +5,7 @@ import {
   type ProvenanceResult,
   type ProvenanceWorkspace,
 } from '../../Core/Workspace/Provenance/provenance';
-import { bitcoinWalletViews } from '../../Core/Workspace/Wallets/walletKinds';
+import { bitcoinWalletViews } from '../../Core/Workspace/Wallets/walletViews';
 
 /** The immutable snapshot parts `computeProvenance` reads. View, selection and camera
  * changes keep these references, so they never trigger a recomputation. Of the wallets it

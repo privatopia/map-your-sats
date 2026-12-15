@@ -2,7 +2,7 @@ import { mergeTransactionObservations } from '../../ChainData';
 import { invalidateFindings } from '../Analysis/findingStaleness';
 import { sameWalletDerivation } from '../Wallets/walletDerivation';
 import type { Workspace, WorkspaceDocument } from '../workspace';
-import { findWalletKind, sameWalletKindBinding } from '../Wallets/walletKinds';
+import { findWalletKind, sameWalletKindBinding } from '../Wallets/walletViews';
 
 function carryMap<T>(
   snapshot: Record<string, T> | undefined,

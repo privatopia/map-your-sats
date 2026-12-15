@@ -36,7 +36,7 @@ import { useWorkspaceProvenance } from '../../../useWorkspaceProvenance';
 import './provenance-workbench.css';
 import { usePrivate } from '../../../../privacyMode';
 import { usePrivateText } from '../../../../Controls/Display/usePrivateText';
-import { hasBitcoinWallets } from '../../../../../Core/Workspace/Wallets/walletKinds';
+import { hasBitcoinWallets } from '../../../../../Core/Workspace/Wallets/walletViews';
 
 type Direction = 'inflow' | 'outflow';
 

@@ -19,7 +19,7 @@ import {
 } from '../../../../Controls/Display/provenanceStatus';
 import { transactionBlockTime } from '../../../../Controls/Display/transactionTime';
 import { transactionStatus } from '../../../../Controls/Display/transactionStatus';
-import { bitcoinWalletViews } from '../../../../../Core/Workspace/Wallets/walletKinds';
+import { bitcoinWalletViews } from '../../../../../Core/Workspace/Wallets/walletViews';
 
 /** The sections of the Provenance workbench. */
 export type ProvenanceSection =

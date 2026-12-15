@@ -30,7 +30,7 @@ import {
   type LightningTransferEdge,
 } from './lightningPools';
 import { activeTransactions, transactionRank } from './activeTransactions';
-import { bitcoinWalletViews } from '../Wallets/walletKinds';
+import { bitcoinWalletViews } from '../Wallets/walletViews';
 
 /** The single place that decides which tag names express a KYC classification. */
 export const PROVENANCE_TAG_CLASSES = Object.freeze({

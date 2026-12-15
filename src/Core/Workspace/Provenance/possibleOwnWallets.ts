@@ -16,7 +16,7 @@ import type { Workspace } from '../workspace';
 import { addConfirmedOwnWallets } from './unknownWallets';
 import { activeTransactions } from './activeTransactions';
 import { MAX_CONTEXT_HOPS } from './possibleOwnWalletsDeepSearchRecords';
-import { bitcoinWalletViews } from '../Wallets/walletKinds';
+import { bitcoinWalletViews } from '../Wallets/walletViews';
 
 /**
  * Possible own wallets, Tier 0: transfers between known wallets through addresses outside them,

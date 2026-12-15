@@ -30,7 +30,7 @@ import {
   withoutLightningLedger,
   type TransferWorkspace,
 } from './transfers';
-import { bitcoinWalletViews, type BitcoinWalletView } from '../Wallets/walletKinds';
+import { bitcoinWalletViews, type BitcoinWalletView } from '../Wallets/walletViews';
 
 /**
  * A Lightning ledger inside its black box. The ledger tells what happened inside the account;

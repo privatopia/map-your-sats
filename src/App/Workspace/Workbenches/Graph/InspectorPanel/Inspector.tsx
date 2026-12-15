@@ -56,7 +56,7 @@ import type { WalletMatch } from '../../../../../Core/Workspace/Wallets/walletMa
 import { WalletHelp } from '../../../../Controls/Display/WalletHelp';
 import { ResponsiveIdentifier } from '../../../../Controls/Display/ResponsiveIdentifier';
 import { usePrivate } from '../../../../privacyMode';
-import { bitcoinWalletViews } from '../../../../../Core/Workspace/Wallets/walletKinds';
+import { bitcoinWalletViews } from '../../../../../Core/Workspace/Wallets/walletViews';
 
 export function AnnotationEditor({
   annotation,

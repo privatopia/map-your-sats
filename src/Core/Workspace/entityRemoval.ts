@@ -13,7 +13,7 @@ import { bridgeReferences } from './Annotations/bridges';
 import { tradesAfterTransactionRemoval } from './Trades/tradeEdits';
 import { assetSwapTradesAfterLinkChange } from './Trades/taxSources';
 import { withTradeRecords } from './Trades/tradeRecords';
-import { bitcoinWalletViews } from './Wallets/walletKinds';
+import { bitcoinWalletViews } from './Wallets/walletViews';
 
 export interface EntityRemovalPlan {
   nodeId: string;

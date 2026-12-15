@@ -15,7 +15,7 @@ import { LiquidBalanceTable } from '../../Wallets/LiquidBalanceTable';
 import { displayDay } from './tradesView';
 import { useTradesFormat } from './useTradesFormat';
 import './holdings-view.css';
-import { hasBitcoinWallets } from '../../../../Core/Workspace/Wallets/walletKinds';
+import { hasBitcoinWallets } from '../../../../Core/Workspace/Wallets/walletViews';
 
 type SelectLocation = (location: Pick<HoldingLocation, 'id' | 'kind'>) => void;
 const desktopQuery = '(min-width: 68rem)';

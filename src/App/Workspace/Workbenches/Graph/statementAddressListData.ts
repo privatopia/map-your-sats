@@ -8,7 +8,7 @@ import type { OwnWalletDecisionStatus } from '../../../../Core/Workspace/Annotat
 import { verifiedWalletAddresses } from '../../../../Core/Workspace/Wallets/walletRecords';
 import { createWalletOutputEvidenceResolver } from '../../../../Core/Workspace/Wallets/walletOutputEvidence';
 import type { Workspace } from '../../../../Core/Workspace/workspace';
-import { bitcoinWalletViews } from '../../../../Core/Workspace/Wallets/walletKinds';
+import { bitcoinWalletViews } from '../../../../Core/Workspace/Wallets/walletViews';
 
 type ListAddress = ReturnType<typeof statementAddresses>['addresses'][number] & {
   walletIds: Set<string>;

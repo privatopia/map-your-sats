@@ -17,7 +17,7 @@ import { counterpartyLabel, type LedgerRow } from './ledger';
 import type { FiatAmountSource } from './tradeRecords';
 import type { FifoStep, FifoTrace } from './fifoSteps';
 import type { LightningPaymentsOutsideFifo } from './lightningPaymentTrades';
-import { bitcoinWalletViews } from '../Wallets/walletKinds';
+import { bitcoinWalletViews } from '../Wallets/walletViews';
 
 /**
  * Plain-text exports of the ledger. Every file is unencrypted; the UI says so before saving.

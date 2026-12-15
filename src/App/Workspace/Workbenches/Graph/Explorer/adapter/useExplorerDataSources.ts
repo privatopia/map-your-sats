@@ -17,7 +17,7 @@ import { createProvenanceStyleProvider, provenanceVersion } from './provenanceSt
 import {
   bitcoinWalletViews,
   hasBitcoinWallets,
-} from '../../../../../../Core/Workspace/Wallets/walletKinds';
+} from '../../../../../../Core/Workspace/Wallets/walletViews';
 
 /** Explorer data from the user's own node and styling from the shared provenance snapshot. */
 export function useExplorerDataSources(

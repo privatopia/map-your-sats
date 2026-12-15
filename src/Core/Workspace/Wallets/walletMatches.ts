@@ -1,7 +1,7 @@
 import { addressToScriptHash, outputScriptHash } from '../../Bitcoin';
 import type { Workspace } from '../workspace';
 import { indexPreviousOutputs } from '../../ChainData';
-import { bitcoinWalletViews } from './walletKinds';
+import { bitcoinWalletViews } from './walletViews';
 
 export interface WalletMatchSubject {
   id: string;

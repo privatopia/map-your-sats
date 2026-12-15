@@ -29,7 +29,7 @@ import {
 } from './ProvenanceWorklists';
 import { worklistProgress, type ProvenanceSection } from './provenanceView';
 import './provenance-workbench.css';
-import { hasBitcoinWallets } from '../../../../../Core/Workspace/Wallets/walletKinds';
+import { hasBitcoinWallets } from '../../../../../Core/Workspace/Wallets/walletViews';
 
 const SECTIONS: { id: ProvenanceSection; label: string; description: string }[] = [
   {

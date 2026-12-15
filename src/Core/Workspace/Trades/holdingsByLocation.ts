@@ -5,7 +5,7 @@ import { readWalletUtxoCheck } from '../Wallets/WalletUtxos/walletUtxoCheck';
 import { reconcileWalletUtxos } from '../Wallets/WalletUtxos/walletUtxoObservation';
 import type { Workspace } from '../workspace';
 import type { VenueAccountSummary } from './venueAccounts';
-import { bitcoinWalletViews } from '../Wallets/walletKinds';
+import { bitcoinWalletViews } from '../Wallets/walletViews';
 
 export interface HoldingLocation {
   id: string;

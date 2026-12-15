@@ -28,7 +28,7 @@ import {
   type TradeImportExtras,
   type TradeImportTarget,
 } from './import/ImportTradesDialog';
-import { bitcoinWalletViews } from '../../../../Core/Workspace/Wallets/walletKinds';
+import { bitcoinWalletViews } from '../../../../Core/Workspace/Wallets/walletViews';
 
 /** IDs drawn once and handed out again in the same order on each replay, so a dry run and the
  * applied edit create the same records. */

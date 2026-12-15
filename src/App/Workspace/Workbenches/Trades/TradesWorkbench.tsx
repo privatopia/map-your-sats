@@ -116,7 +116,7 @@ import './trades-workbench.css';
 import {
   bitcoinWalletViews,
   hasBitcoinWallets,
-} from '../../../../Core/Workspace/Wallets/walletKinds';
+} from '../../../../Core/Workspace/Wallets/walletViews';
 
 export interface TradesWorkbenchViewProps {
   workspace: Workspace;

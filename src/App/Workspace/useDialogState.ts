@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Wallet } from '../../Core/Workspace/Wallets/wallets';
-import { findWalletKind } from '../../Core/Workspace/Wallets/walletKinds';
+import { findWalletKind } from '../../Core/Workspace/Wallets/walletViews';
 import type { AppState } from '../useAppState';
 
 /** Which workspace dialog is open, and the target a wallet rename applies to. */
