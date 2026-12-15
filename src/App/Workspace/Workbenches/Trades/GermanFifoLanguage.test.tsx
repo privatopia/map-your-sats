@@ -168,3 +168,51 @@ it('lists only the first notes of a kind, and only while the notes are open', as
   act(() => setLocale('en'));
   expect(within(notes).getByText(/150 more/)).toBeTruthy();
 });
+
+it('lists a year that has only Lightning payments left out of FIFO', () => {
+  const pool = 'wallet:example';
+  const lots = {
+    ...computeLots(
+      [
+        { kind: 'acquire', id: 'buy', at: '2024-02-02', pool, sats: 100_000, cost: 100 },
+        { kind: 'dispose', id: 'sale', at: '2025-03-03', pool, sats: 100_000, proceeds: 200 },
+      ],
+      'fifo',
+    ),
+    review: [],
+    skipped: [],
+    unrecorded: new Map(),
+    marketPriced: [],
+    notes: [],
+  };
+  const lightningPayments = new Map([
+    [
+      2026,
+      {
+        year: 2026,
+        count: 3,
+        sats: 30_000,
+        eur: 30,
+        unpriced: 0,
+        ignored: 0,
+        unanswered: 3,
+        unconfirmed: 0,
+        thresholdEur: 0,
+      },
+    ],
+  ]);
+  render(
+    <GermanFifoYearsOverview
+      rows={[]}
+      lots={lots}
+      location={(id) => id}
+      selectedYear={2026}
+      selectYear={() => {}}
+      lightningPayments={lightningPayments}
+    />,
+  );
+  const overview = within(screen.getByRole('region', { name: 'Tax years' }));
+  expect(overview.getByRole('button', { name: 'View tax year 2026' })).toBeTruthy();
+  expect(screen.getByLabelText('Tax year')).toHaveProperty('value', '2026');
+  expect(screen.getByText(/^Not counted in 2026: 3 Lightning payments/)).toBeTruthy();
+});
