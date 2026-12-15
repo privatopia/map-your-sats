@@ -202,9 +202,10 @@ describe('countsForTax and the version 11 sources', () => {
 
 describe('count a trade typed on a transaction (T2)', () => {
   it('sets the source and the derived kind, and undoes it', () => {
-    const workspace = withTrades(base(), [
-      { id: TRADE, txid: TX, fiatAmount: 120, fiatCurrency: 'EUR' },
-    ]);
+    const workspace = loaded(
+      withTrades(base(), [{ id: TRADE, txid: TX, fiatAmount: 120, fiatCurrency: 'EUR' }]),
+      TX,
+    );
     expect(taxConfirmationBlock(workspace.trades!.entries[0])).toBe('not-buy-or-sell');
     expect(taxConfirmationBlock(workspace.trades!.entries[0], 'buy')).toBeUndefined();
     const counted = countTradeForTax(workspace, TRADE, 'buy');
@@ -918,7 +919,14 @@ describe('round trips through another asset: one sale per transaction', () => {
       [TRADE],
     );
     const answered = withTradeRecords(recorded, {
-      entries: [{ ...recorded.trades!.entries[0], eurValue: 25, fiatAmountSource: 'entered' }],
+      entries: [
+        {
+          ...recorded.trades!.entries[0],
+          fiatAmount: 25,
+          fiatCurrency: 'EUR',
+          fiatAmountSource: 'entered',
+        },
+      ],
     });
     expect(answered.trades!.entries[0].sats).toBe(50_000);
     const narrowed = saveRoundTrip(answered, {
@@ -937,6 +945,8 @@ describe('round trips through another asset: one sale per transaction', () => {
     ]);
     const trade = relinked.trades!.entries[0];
     expect(trade).toMatchObject({ sats: 10_000, source: ASSET_SWAP_SOURCE, bridgeId: LINK });
-    expect(trade.eurValue).toBeUndefined();
+    // The EUR amount answered for 50,000 sats is asked again for 10,000.
+    expect(trade.fiatAmount).toBeUndefined();
+    expect(trade.fiatAmountSource).toBeUndefined();
   });
 });
