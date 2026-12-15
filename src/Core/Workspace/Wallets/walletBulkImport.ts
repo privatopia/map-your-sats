@@ -2,6 +2,7 @@ import { parseExtendedPublicKey, type Network, type ScriptType } from '../../Bit
 import { fetchHistory } from '../../ChainData/api';
 import {
   deriveAddresses,
+  deriveWalletAddresses,
   inspectExtendedPublicKey,
   LND_HYBRID_NESTED,
   walletScriptPolicyKey,
@@ -9,6 +10,12 @@ import {
 } from './walletDerivation';
 import { containsPrivateMaterial, containsRawHexKey } from './privateMaterial';
 import { MAX_WALLET_NAME_LENGTH, type Wallet } from './wallets';
+import {
+  descriptorWalletFields,
+  looksLikeDescriptor,
+  parseWalletDescriptor,
+  WalletDescriptorError,
+} from './descriptorImport';
 
 /** One wallet line or BIP329 `xpub` record before validation. Text holding private material
  * is rejected whole before parsing; `privateKey` marks a key that validation found private. */
@@ -19,6 +26,11 @@ export interface BulkWalletEntry {
   scriptType?: ScriptType;
   /** Set only for a hybrid policy such as LND's m/49' account. */
   changeScriptType?: ScriptType;
+  /** Set when the line held a descriptor: `key` is then the descriptor's wallet key, `origin`
+   * its origin, and `nonStandardKey` marks a master or unhardened key. */
+  fromDescriptor?: boolean;
+  origin?: Wallet['origin'];
+  nonStandardKey?: true;
   privateKey?: boolean;
   error?: string;
 }
@@ -64,8 +76,12 @@ function checkSize(text: string) {
     throw new Error('The wallet list exceeds 5 MB.');
 }
 
+/** `;` separates fields except inside a descriptor's `<0;1>`. */
+const SEMICOLON_FIELD = /;(?![^<>]*>)/;
+
 /** Parse `Name | key`, `Name<TAB>key` or `Name;key`, with an optional third field for
- * the script type. Blank lines and lines starting with # are ignored. */
+ * the script type. The key may be a single-signature descriptor ending in `/<0;1>/*`.
+ * Blank lines and lines starting with # are ignored. */
 export function parseWalletLines(text: string): BulkWalletEntry[] {
   checkSize(text);
   if (containsPrivateMaterial(text)) throw new BulkImportPrivateKeyError('text');
@@ -75,7 +91,9 @@ export function parseWalletLines(text: string): BulkWalletEntry[] {
     if (!content || content.startsWith('#')) continue;
     const line = index + 1;
     const separator = content.includes('\t') ? '\t' : content.includes('|') ? '|' : ';';
-    const fields = content.split(separator).map((field) => field.trim());
+    const fields = content
+      .split(separator === ';' ? SEMICOLON_FIELD : separator)
+      .map((field) => field.trim());
     if (fields.length === 1) fields.unshift('');
     const [name, key, type, ...extra] = fields;
     const entry: BulkWalletEntry = { line, name: name.slice(0, MAX_WALLET_NAME_LENGTH), key };
@@ -178,6 +196,7 @@ export function inspectBulkWalletEntry(
 ): BulkWalletCandidate {
   if (entry.privateKey || entry.error) return entry;
   if (!entry.key) return { ...entry, error: 'Missing extended public key.' };
+  if (looksLikeDescriptor(entry.key)) return inspectDescriptorEntry(entry, network);
   try {
     const parsed = parseExtendedPublicKey(entry.key, network);
     const fixedType = inspectExtendedPublicKey(entry.key, network).suggestedScriptType;
@@ -194,6 +213,34 @@ export function inspectBulkWalletEntry(
     if (/private key/i.test(message))
       return { ...entry, key: '', privateKey: true, error: 'Private key rejected' };
     return { ...entry, error: message };
+  }
+}
+
+/** A line holding a descriptor: the descriptor fixes the key and script type. */
+function inspectDescriptorEntry(entry: BulkWalletEntry, network: Network): BulkWalletCandidate {
+  try {
+    const parsed = parseWalletDescriptor(entry.key, network);
+    if (
+      (entry.scriptType && entry.scriptType !== parsed.scriptType) ||
+      entry.changeScriptType !== undefined
+    )
+      return { ...entry, key: '', error: 'The descriptor sets its own script type.' };
+    const fields = descriptorWalletFields(parsed);
+    return {
+      ...entry,
+      ...fields,
+      fromDescriptor: true,
+      bip32Key: parseExtendedPublicKey(fields.key, network).bip32Key,
+      fixedType: fields.scriptType,
+    };
+  } catch (cause) {
+    if (cause instanceof WalletDescriptorError && cause.code === 'private-key')
+      return { ...entry, key: '', privateKey: true, error: 'Private key rejected' };
+    return {
+      ...entry,
+      key: '',
+      error: cause instanceof WalletDescriptorError ? cause.message : 'Invalid descriptor.',
+    };
   }
 }
 
@@ -221,9 +268,10 @@ export function firstReceiveAddress(
   key: string,
   network: Network,
   scriptType: ScriptType,
+  nonStandardKey?: true,
 ): string | undefined {
   try {
-    return deriveAddresses(key, network, scriptType, 0, 0, 1)[0].address;
+    return deriveWalletAddresses({ key, scriptType, nonStandardKey }, network, 0, 0, 1)[0].address;
   } catch {
     return undefined;
   }

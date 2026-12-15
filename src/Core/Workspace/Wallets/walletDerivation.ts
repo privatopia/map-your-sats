@@ -15,6 +15,14 @@ const SCRIPT_TYPES: readonly ScriptType[] = ['p2pkh', 'p2sh-p2wpkh', 'p2wpkh', '
 /** The script types a wallet derives: receive branch 0 and, when it differs, change branch 1. */
 export type WalletScriptPolicy = Pick<Wallet, 'scriptType' | 'changeScriptType'>;
 
+/** The fields that fix a wallet's addresses. A key that is not an account-level key (a master
+ * key or an unhardened key) is accepted only with the `nonStandardKey` marker (schema v11),
+ * written when it was imported through a descriptor or the explicit direct-branches choice. */
+export type WalletDerivationSource = Pick<
+  Wallet,
+  'key' | 'scriptType' | 'changeScriptType' | 'nonStandardKey'
+>;
+
 /** LND's BIP0049Plus account (HYBRID_NESTED_WITNESS_PUBKEY_HASH): nested SegWit receive
  * addresses and native SegWit change addresses under one m/49' account key. */
 export const LND_HYBRID_NESTED: Required<WalletScriptPolicy> = {
@@ -73,19 +81,55 @@ export function assertWalletScriptPolicy(
 
 /** Account keys sit at depth 3 (BIP44/49/84/86, e.g. m/84'/0'/0') or, for Electrum
  * SegWit wallets, at depth 1 (m/0'). Either way, receive branch 0 and change branch 1
- * are derived directly under the supplied key. */
+ * are derived directly under the supplied key. Any other key needs the `nonStandardKey` marker. */
 function parseAccountKey(key: string, network: Network) {
   const parsed = parseExtendedPublicKey(key, network);
   if (parsed.node.depth === 0)
     throw new Error(
-      "This is a master public key. Export the account public key instead (for example m/84'/0'/0').",
+      "This is a master public key. Export the account public key instead (for example m/84'/0'/0'), or add it with a descriptor or the choice that it derives receive and change directly.",
     );
   if (![1, 3].includes(parsed.node.depth) || parsed.node.index < HARDENED_OFFSET)
     throw new Error(
-      "Import an account-level public key: depth 3 (for example m/84'/0'/0') or Electrum's depth 1 (m/0').",
+      "Import an account-level public key: depth 3 (for example m/84'/0'/0') or Electrum's depth 1 (m/0'). Other keys need a descriptor or the choice that they derive receive and change directly.",
     );
   return parsed;
 }
+
+/** True when the key has an account-level shape: depth 3 or 1 with a hardened child index. */
+export function isAccountLevelKey(key: string, network: Network): boolean {
+  const { node } = parseExtendedPublicKey(key, network);
+  return [1, 3].includes(node.depth) && node.index >= HARDENED_OFFSET;
+}
+
+/** The wallet's key: account-level unless the wallet carries the non-standard key marker. */
+function parseWalletKey(wallet: WalletDerivationSource, network: Network) {
+  return wallet.nonStandardKey === true
+    ? parseExtendedPublicKey(wallet.key, network)
+    : parseAccountKey(wallet.key, network);
+}
+
+/** What a stored wallet's key is: the account-level checks of `inspectExtendedPublicKey`, or
+ * for a wallet marked `nonStandardKey` any depth. `account` is the hardened account number when the
+ * key's own index is hardened. For workspace validation. */
+export function inspectWalletKey(
+  wallet: WalletDerivationSource,
+  network: Network,
+): {
+  prefix: string;
+  account: number | undefined;
+  depth: number;
+  suggestedScriptType: ScriptType | undefined;
+} {
+  const { node, encoding } = parseWalletKey(wallet, network);
+  return {
+    prefix: encoding.prefix,
+    account:
+      node.depth > 0 && node.index >= HARDENED_OFFSET ? node.index - HARDENED_OFFSET : undefined,
+    depth: node.depth,
+    suggestedScriptType: encoding.script,
+  };
+}
+
 export function inspectExtendedPublicKey(
   key: string,
   network: Network,
@@ -117,13 +161,13 @@ export function deriveAddresses(
 
 /** Derive one branch of a wallet using that branch's script type. */
 export function deriveWalletAddresses(
-  wallet: Pick<Wallet, 'key' | 'scriptType' | 'changeScriptType'>,
+  wallet: WalletDerivationSource,
   network: Network,
   branch: 0 | 1,
   start: number,
   count: number,
 ): DerivedAddress[] {
-  const { node, encoding } = parseAccountKey(wallet.key, network);
+  const { node, encoding } = parseWalletKey(wallet, network);
   assertScriptPolicy(encoding, wallet);
   if (
     (branch !== 0 && branch !== 1) ||
@@ -178,12 +222,20 @@ function deriveRange(
 export function verifyDerivedAddresses(
   key: string,
   network: Network,
-  scripts: WalletScriptPolicy,
+  scripts: WalletScriptPolicy & Pick<Wallet, 'nonStandardKey'>,
   addresses: readonly DerivedAddress[],
 ): void {
   if (!Array.isArray(addresses) || addresses.length > 10000)
     throw new Error('Wallet address verification exceeds the import limit.');
-  const { node, encoding } = parseAccountKey(key, network);
+  const { node, encoding } = parseWalletKey(
+    {
+      key,
+      scriptType: scripts.scriptType,
+      changeScriptType: scripts.changeScriptType,
+      nonStandardKey: scripts.nonStandardKey,
+    },
+    network,
+  );
   assertScriptPolicy(encoding, scripts);
   const ordered = [...addresses].sort((a, b) => a.branch - b.branch || a.index - b.index);
   for (let i = 0; i < ordered.length; i++) {
@@ -244,7 +296,7 @@ export function verifyDerivedAddresses(
  * unchecked rather than unused.
  */
 export function deriveUncheckedWalletAddresses(
-  wallet: Pick<Wallet, 'key' | 'scriptType' | 'changeScriptType' | 'scanFloor'>,
+  wallet: WalletDerivationSource & Pick<Wallet, 'scanFloor'>,
   network: Network,
   gapLimit: number,
 ): DerivedAddress[] {

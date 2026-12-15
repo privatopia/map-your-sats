@@ -18,5 +18,15 @@ Copyright (c) 2026 Bitcoin Austria. The license text is in [../LICENSE.txt](../L
 - `privateMaterial`: every `material-private-*` and `material-standalone-*` case. These hold
   the private keys of the same synthetic test key set; Kassiber publishes them to test that
   they are refused.
-- Left out: output descriptors, BSMS records and Bitcoin Core descriptor JSON (`plans`,
-  `configs`, the other previews), since wallets here are an account key and a script type.
+- `plans.json` holds single-signature output descriptor cases of the same file. `accepted`:
+  the `plans` cases `pkh`, `wpkh`, `sh-wpkh` and `tr`, each with `/<0;1>/*` (`-multipath`) and as
+  a receive and change pair (`-pair`), plus `wpkh`, `origin-absent`,
+  `origin-hardened-apostrophe`, `checksum-correct` and `tpub-network-test`, each with the
+  receive and change addresses of its `targets`; a pair is written as two lines. `rejected`:
+  the `plans` cases `pkh-fixed`, `wpkh-fixed`, `static-key`, `static-xonly-tr`,
+  `tr-script-tree`, the multisig `-multipath` cases and `checksum-invalid-ignored` (Kassiber
+  ignores a wrong checksum; Map Your Sats refuses it), and the `materials` cases
+  `private-wpkh`, `private-sh`, `private-tr`, `private-multi`, `private-multipath` and
+  `private-wif`. `sparrowText` is the `material-sparrow-text` preview with its addresses.
+  Nothing in the descriptors or addresses is changed.
+- Left out: BSMS records, Bitcoin Core descriptor JSON and the other `configs` and previews.

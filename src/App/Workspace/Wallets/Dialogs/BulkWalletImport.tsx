@@ -48,7 +48,9 @@ function typeChoices(row: Row): { value: string; label: string; policy: WalletSc
     label: `${typeNames[type]}${row.activity?.includes(type) ? ' · activity' : ''}`,
     policy: { scriptType: type } as WalletScriptPolicy,
   }));
-  if (row.fixedType && row.fixedType !== LND_HYBRID_NESTED.scriptType) return plain;
+  // A descriptor fixes one script type for both branches.
+  if (row.fromDescriptor || (row.fixedType && row.fixedType !== LND_HYBRID_NESTED.scriptType))
+    return plain;
   return [...plain, { value: HYBRID_KEY, label: HYBRID_NAME, policy: LND_HYBRID_NESTED }];
 }
 
@@ -260,7 +262,8 @@ export function BulkWalletImport({
         </label>
         <p className="muted small">
           One wallet per line: name and key separated by |, tab or ;. Add legacy, nested, segwit,
-          taproot or hybrid (LND m/49') as a third field to set the type. Lines starting with # are
+          taproot or hybrid (LND m/49') as a third field to set the type. A single-signature
+          descriptor ending in /&lt;0;1&gt;/* can stand in for the key. Lines starting with # are
           ignored.
         </p>
         {error && (
@@ -308,7 +311,7 @@ export function BulkWalletImport({
               const ready = status.kind === 'ready';
               const address =
                 row.scriptType && row.bip32Key
-                  ? firstReceiveAddress(row.key, network, row.scriptType)
+                  ? firstReceiveAddress(row.key, network, row.scriptType, row.nonStandardKey)
                   : undefined;
               const label = (row.name.trim() && reveal(row.name.trim())) || `row ${index + 1}`;
               const choices = typeChoices(row);
@@ -445,6 +448,8 @@ export function BulkWalletImport({
                 id: crypto.randomUUID(),
                 name: row.name.trim(),
                 key: row.key,
+                ...(row.origin ? { origin: row.origin } : {}),
+                ...(row.nonStandardKey ? { nonStandardKey: true as const } : {}),
                 scriptType: row.scriptType!,
                 ...(row.changeScriptType ? { changeScriptType: row.changeScriptType } : {}),
                 color: '#f7931a',

@@ -97,9 +97,14 @@ derived directly beneath it.
 
 Pick the script type your wallet uses: legacy, nested SegWit, native SegWit or
 Taproot. `ypub`/`upub` and `zpub`/`vpub` fix the choice; `xpub`/`tpub` do not.
-Compare the previewed first receive address with your wallet before scanning.
-Master keys, descriptors, multisig and custom derivation paths are not
-supported. A pasted private key or seed phrase is rejected.
+Compare the previewed first receive addresses with your wallet before scanning.
+**Where is this wallet from?** offers presets for Bisq 1, Samourai/Ashigaru,
+Wasabi and Electrum that fix the address type of each account. The field also
+takes a single-signature descriptor (`pkh`, `sh(wpkh)`, `wpkh`, `tr`) ending in
+`/<0;1>/*`, or a receive and change pair. A master key or an unhardened key is
+accepted only through a descriptor or after confirming that it derives receive
+and change addresses directly. Multisig is not supported yet. A pasted private
+key or seed phrase is rejected.
 
 **Several wallets** takes one wallet per line as `Name | key`, `Name<TAB>key`
 or `Name;key`, optionally followed by a script type (`legacy`, `nested`,

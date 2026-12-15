@@ -36,7 +36,7 @@ import {
 } from './Provenance/possibleOwnWalletsDeepSearchRecords';
 
 import { addressToScriptHash, type Network } from '../Bitcoin/index';
-import { inspectExtendedPublicKey, verifyDerivedAddresses } from './Wallets/walletDerivation';
+import { inspectWalletKey, verifyDerivedAddresses } from './Wallets/walletDerivation';
 import { canonicalEntityReference } from './entityReferences';
 const text = z.string().max(10000);
 const timestamp = z.iso.datetime({ offset: true });
@@ -261,7 +261,8 @@ export function validateWorkspace(data: unknown, verifyDerivation = true): Works
         'Workspace contains duplicate wallet IDs.',
       );
     walletIds.add(wallet.id);
-    const key = inspectExtendedPublicKey(wallet.key, parsed.network);
+    // Master and unhardened keys only on wallets marked `nonStandardKey` (decision D1).
+    const key = inspectWalletKey(wallet, parsed.network);
     if (wallet.origin) assertKeyOrigin(wallet.origin, wallet.key, parsed.network);
     if (key.suggestedScriptType && key.suggestedScriptType !== wallet.scriptType)
       throw new WorkspaceValidationError(
