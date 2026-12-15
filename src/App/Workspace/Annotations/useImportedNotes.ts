@@ -44,8 +44,8 @@ export function useImportedNotes({ current, edit, setError, setNotice }: Inputs)
   const pending = plan?.transactionCount ?? 0;
   const [state, setState] = useState<OfferState>();
   const [reviewFor, setReviewFor] = useState<string>();
-  // The offer follows imports only: descriptions that appear because trades or Lightning entries
-  // arrived. A label the user clears does not bring the offer back.
+  // The offer follows changes to trades and Lightning entries (an import, also a trade note typed
+  // or a trade linked to a transaction). A label the user clears does not bring the offer back.
   if (current) {
     if (state?.workspaceId !== current.id)
       setState({

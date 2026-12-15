@@ -10,10 +10,10 @@ export const importedNotesTranslations: Record<string, string> = {
   'Exchange and trade exports': 'Börsen- und Handelsexporte',
   'Lightning exports': 'Lightning-Exporte',
   'Outside payments': 'Externe Zahlungen',
-  '{count} note is too long to add more text; its label stays as it is.':
-    '{count} Notiz ist zu lang für weiteren Text; ihr Label bleibt unverändert.',
-  '{count} notes are too long to add more text; their labels stay as they are.':
-    '{count} Notizen sind zu lang für weiteren Text; ihre Labels bleiben unverändert.',
+  '{count} note is too long to take more text; the description is not added to it.':
+    '{count} Notiz ist zu lang für weiteren Text; die Beschreibung wird ihr nicht hinzugefügt.',
+  '{count} notes are too long to take more text; the description is not added to them.':
+    '{count} Notizen sind zu lang für weiteren Text; die Beschreibung wird ihnen nicht hinzugefügt.',
   'After taking over': 'Nach der Übernahme',
   'Take over 1 description': '1 Beschreibung übernehmen',
   'Take over {count} descriptions': '{count} Beschreibungen übernehmen',

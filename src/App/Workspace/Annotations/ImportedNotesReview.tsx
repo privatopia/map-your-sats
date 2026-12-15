@@ -53,8 +53,8 @@ export function ImportedNotesReview({ notes }: { notes: ImportedNotesController 
           <p className="muted">
             {t(
               plan.issues.length === 1
-                ? '{count} note is too long to add more text; its label stays as it is.'
-                : '{count} notes are too long to add more text; their labels stay as they are.',
+                ? '{count} note is too long to take more text; the description is not added to it.'
+                : '{count} notes are too long to take more text; the description is not added to them.',
               { count: plan.issues.length },
             )}
           </p>
