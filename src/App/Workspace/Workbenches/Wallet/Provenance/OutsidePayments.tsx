@@ -21,6 +21,7 @@ import {
 } from '../../../../../Core/Workspace/FiatPayments/matching';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { Amount } from '../../../../Controls/Display/Amount';
+import { transactionFee } from '../../../../Controls/Display/transactionFee';
 import { useTranslation } from '../../../../i18n';
 import { usePrivate } from '../../../../privacyMode';
 import { btcInput, fiat, parseBtcAmount } from '../../Trades/tradesView';
@@ -540,10 +541,23 @@ function Candidates({
   );
 }
 
-function readDepositSplit(text: string, match: ScoredMatch) {
+function readDepositSplit(text: string, match: ScoredMatch, editing: ProvenanceEditing) {
+  const { ref, direction } = match.candidate;
   try {
     const sats = parseBtcAmount(text);
-    return sats === undefined ? undefined : checkDepositSplit(match, sats);
+    if (sats === undefined) return undefined;
+    if (
+      direction === 'out' &&
+      ref.kind === 'bitcoin' &&
+      editing.result.transactions.get(ref.txid)?.kind === 'mixed'
+    ) {
+      const { workspace } = editing;
+      return checkDepositSplit(match, sats, {
+        transactionFeeSats: transactionFee(workspace, workspace.chainData.transactions[ref.txid])
+          ?.feeSats,
+      });
+    }
+    return checkDepositSplit(match, sats);
   } catch {
     return undefined;
   }
@@ -609,9 +623,10 @@ function CandidateCard({
   const [typedAmount, setTypedAmount] = useState('');
   const depositNote = useId();
   const depositAssumed = match.depositSats !== undefined;
-  const split = depositAssumed ? readDepositSplit(typedAmount, match) : undefined;
+  const split = depositAssumed ? readDepositSplit(typedAmount, match, editing) : undefined;
   const error = depositAssumed && typedAmount.trim() ? splitError(t, split) : undefined;
   const facts = split ?? match;
+  const sellerDeposit = split?.depositFits && candidate.direction === 'out' ? split : undefined;
   const confirmed = depositAssumed
     ? split?.depositFits && split.premiumFits
       ? split
@@ -672,11 +687,32 @@ function CandidateCard({
           <dt>{t('Difference to the market price')}</dt>
           <Amount value={facts.differenceSats} as="dd" signed />
         </div>
-        {facts.depositSats !== undefined && (
+        {sellerDeposit ? (
           <div>
-            <dt>{split ? t('Security deposit') : t('Estimated security deposit')}</dt>
-            <Amount value={facts.depositSats} as="dd" />
+            <dt>{t('Possible security deposit after fees')}</dt>
+            <dd>
+              <Amount value={sellerDeposit.minDepositSats} />
+              {sellerDeposit.minDepositSats !== sellerDeposit.maxDepositSats && (
+                <>
+                  {' '}
+                  – <Amount value={sellerDeposit.maxDepositSats} />
+                </>
+              )}
+            </dd>
           </div>
+        ) : (
+          facts.depositSats !== undefined && (
+            <div>
+              <dt>
+                {!split
+                  ? t('Estimated security deposit')
+                  : candidate.direction === 'out'
+                    ? t('Deposit and possible fees')
+                    : t('Security deposit')}
+              </dt>
+              <Amount value={facts.depositSats} as="dd" />
+            </div>
+          )
         )}
       </dl>
       {depositAssumed && (

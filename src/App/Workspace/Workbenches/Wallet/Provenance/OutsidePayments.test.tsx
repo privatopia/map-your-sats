@@ -8,7 +8,7 @@ import { computeProvenance } from '../../../../../Core/Workspace/Provenance/prov
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { setLocale } from '../../../../i18n';
 import { OutsidePayments } from './OutsidePayments';
-import { INFLOW, outsidePaymentsWorkspace } from './OutsidePayments.test-helpers';
+import { ARRIVED_AT, INFLOW, outsidePaymentsWorkspace, txid } from './OutsidePayments.test-helpers';
 
 afterEach(() => {
   cleanup();
@@ -90,6 +90,45 @@ describe('Outside payments in Provenance', () => {
     expect(trade).toMatchObject({ txid: INFLOW, kind: 'buy', sats: 960_000 });
     // EUR 500 at EUR 50,000 is 1,000,000 sats: 960,000 sats is a premium of 4.17 %.
     expect(trade.premiumPercent).toBeCloseTo(4.17, 2);
+  });
+
+  it('allows the seller to fund a minimum Bisq deposit plus the joint mining fee', () => {
+    const workspace = outsidePaymentsWorkspace([
+      { platform: 'Bisq 1', direction: 'received', amount: 25 },
+    ]);
+    const funding = workspace.chainData.transactions[INFLOW];
+    // Our 980,000 sats less 899,500 change fund the sale (50,000), deposit (30,000)
+    // and fee (500). The buyer puts another 30,000 into escrow.
+    workspace.chainData.transactions[txid(2)] = {
+      txid: txid(2),
+      vsize: 250,
+      vin: [
+        { txid: INFLOW, vout: 0 },
+        { txid: txid(3), vout: 0, prevout: { ...funding.vin[0].prevout!, value: 0.0003 } },
+      ],
+      vout: [
+        { n: 0, value: 0.0011, scriptPubKey: { hex: `0020${'aa'.repeat(32)}` } },
+        { ...funding.vout[0], n: 1, value: 0.008995 },
+      ],
+      status: { kind: 'confirmed', blockHeight: 818_001, blocktime: ARRIVED_AT / 1000 + 600 },
+    };
+    const { updates } = renderSection(workspace);
+    const card = screen.getByTestId('outside-payment-candidate');
+    const amount = within(card).getByLabelText(/Trade amount in BTC/);
+    const confirm = within(card).getByRole('button', { name: /This is it/ }) as HTMLButtonElement;
+    // One sat more than the entire fee cannot be attributed to mining.
+    fireEvent.change(amount, { target: { value: '0.00049999' } });
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(amount, { target: { value: '0.0005' } });
+    expect(card.textContent).toContain(formatBitcoinAmount(30_000));
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    expect(updates[0](workspace).trades!.entries[0]).toMatchObject({
+      kind: 'sell',
+      sats: 50_000,
+      premiumPercent: 0,
+      txid: txid(2),
+    });
   });
 
   it('rejects a candidate as one edit', () => {

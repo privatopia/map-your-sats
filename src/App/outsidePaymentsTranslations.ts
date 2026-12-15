@@ -83,6 +83,8 @@ export const outsidePaymentsTranslations: Record<string, string> = {
   'Difference to the market price': 'Abweichung vom Marktpreis',
   '{percent} % match (estimate)': '{percent} % Übereinstimmung (geschätzt)',
   'Security deposit': 'Kaution',
+  'Possible security deposit after fees': 'Mögliche Kaution nach Abzug der Gebühren',
+  'Deposit and possible fees': 'Kaution und mögliche Gebühren',
   'Estimated security deposit': 'Geschätzte Kaution',
   'Only EUR price history can be loaded so far, so candidates for a {currency} payment cannot be scored.':
     'Bisher lässt sich nur ein EUR-Preisverlauf laden, daher können Kandidaten für eine Zahlung in {currency} nicht bewertet werden.',

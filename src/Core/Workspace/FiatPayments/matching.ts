@@ -577,10 +577,15 @@ function splitDeposit(
 }
 
 /** Recheck the actual trade amount against the same variant and price as the suggestion. */
-export function checkDepositSplit(match: ScoredMatch, tradeSats: number) {
-  const deposit = PLATFORM_PROFILES[match.platform].variants.find(
-    (variant) => variant.id === match.variant,
-  )?.deposit;
+export function checkDepositSplit(
+  match: ScoredMatch,
+  tradeSats: number,
+  mixedSale?: { transactionFeeSats: number | undefined },
+) {
+  const variant = PLATFORM_PROFILES[match.platform].variants.find(
+    (entry) => entry.id === match.variant,
+  );
+  const deposit = variant?.deposit;
   if (
     !deposit ||
     !Number.isSafeInteger(tradeSats) ||
@@ -591,6 +596,14 @@ export function checkDepositSplit(match: ScoredMatch, tradeSats: number) {
   const depositSats = match.candidate.sats - tradeSats;
   const atPercent = (percent: number) =>
     Math.max(deposit.minSats, Math.round((tradeSats * percent) / 100));
+  // Own inputs less change can include part of the joint transaction fee. We know at
+  // most the whole fee, never its allocation. Without it, use the profile's fee allowance.
+  const feeLimit =
+    mixedSale && match.candidate.direction === 'out'
+      ? (mixedSale.transactionFeeSats ?? Math.round((tradeSats * variant.feePercent.max) / 100))
+      : 0;
+  const minDepositSats = Math.max(atPercent(deposit.minPercent), depositSats - feeLimit);
+  const maxDepositSats = Math.min(atPercent(deposit.maxPercent), depositSats);
   const premiumPercent = (match.marketSats / tradeSats - 1) * 100;
   const minPremium = match.band.min - match.premiumMargin;
   const maxPremium = match.band.max + match.premiumMargin;
@@ -602,8 +615,9 @@ export function checkDepositSplit(match: ScoredMatch, tradeSats: number) {
     deposit,
     minPremium,
     maxPremium,
-    depositFits:
-      depositSats >= atPercent(deposit.minPercent) && depositSats <= atPercent(deposit.maxPercent),
+    minDepositSats,
+    maxDepositSats,
+    depositFits: minDepositSats <= maxDepositSats,
     premiumFits: premiumPercent >= minPremium - 1e-9 && premiumPercent <= maxPremium + 1e-9,
   };
 }

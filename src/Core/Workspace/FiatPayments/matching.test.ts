@@ -223,6 +223,24 @@ describe('matchFiatPayment: scoring factors', () => {
     expect(check(50_000, 29_999)).toBe(false);
   });
 
+  it('bounds a mixed seller’s unknown fee by the profile and never lowers the deposit floor', () => {
+    const check = (total: number) => {
+      const [match] = matchFiatPayment(
+        payment({ platform: 'Bisq 1', direction: 'received' }),
+        [candidate(1, total, 2, { direction: 'out' })],
+        PRICES,
+      ).candidates;
+      return checkDepositSplit(match, 1_000_000, { transactionFeeSats: undefined });
+    };
+    expect(check(1_505_000)).toMatchObject({
+      depositFits: true,
+      minDepositSats: 500_000,
+      maxDepositSats: 500_000,
+    });
+    expect(check(1_505_001)?.depositFits).toBe(false);
+    expect(check(1_149_999)?.depositFits).toBe(false);
+  });
+
   it('uses the price resolution and sale fees of the scored match for the typed premium', () => {
     const check = (direction: 'paid' | 'received', date?: string) => {
       const [match] = matchFiatPayment(
