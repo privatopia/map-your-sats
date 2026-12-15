@@ -21,6 +21,10 @@ turns them into a tool for tracing where your own coins came from.
   account (an exchange account or Lightning wallet) and its withdrawals inherit
   what you paid in; link swap and peg payouts to the payments that funded
   them. **Accounts and swaps** lists both.
+- **Liquid pegs and swaps.** Link a peg-in or a swap between Bitcoin and
+  Liquid (Boltz, SideSwap, Aqua) to the payment that funded it, and its
+  payouts inherit that payment's origin. Liquid data that is not loaded yet
+  stays unknown.
 - **Catch privacy mistakes.** **KYC + noKYC combined** shows where the two
   classes first met, including inside an account or swap, and where noKYC
   coins were sent to a KYC service.
@@ -48,8 +52,22 @@ turns them into a tool for tracing where your own coins came from.
   App, Revolut X, Bitpanda and Bitstamp, or map any CSV's columns and values
   yourself and save the mapping as a template.
 - **Prices from your own mempool instance**, or from a price file.
+- **Liquid swaps as trades.** A swap from L-BTC into EURx or USDt is
+  suggested as a sale, a swap into L-BTC as a purchase, both valued at the
+  market price of the day.
 - **Optional FIFO or moving-average cost basis**, with unknown costs kept
   unknown.
+- **Importer fixes** after a cross-check with Kassiber's importers: Strike
+  dates read month or day first from the file's evidence (an undecidable file
+  is refused), executed Strike target sales, Strike fiat fees and Lightning
+  payment hashes, network fees counted once for Strike sends and Bitvavo
+  withdrawals, and credits that were skipped: River interest, Bitvavo staking
+  and Bitcoin.de Partnerprogramm, Welcome Btc and Kickback. If you imported
+  Strike Activity files with numeric dates, Strike sends or withdrawals with a
+  BTC fee, Strike buys or sells whose fee was inside the amount, or Bitvavo
+  withdrawals with a fee, delete those files' trades and import them again;
+  importing again alone skips the rows as already imported. For the missing
+  credits and target sales, importing again is enough.
 - **Exports** as a ledger CSV, for Kassiber and dali-rp2, and as BIP-329 rates.
 
 ### Wallets
@@ -58,6 +76,18 @@ turns them into a tool for tracing where your own coins came from.
   review before anything is added and a progress panel while they scan.
 - **Umbrel and LND** on-chain wallets from `lncli wallet accounts list`,
   including LND's hybrid account and its large address gaps.
+- **Liquid wallets** from CT descriptors (`slip77` or an ELIP-150 view key),
+  with balances per asset (L-BTC, EURx, USDt and others) in Holdings and
+  lanes in Flow. Amounts are unblinded in the browser. A self-hosted server
+  reads Liquid from your own Elements node and Liquid electrs. `slip77` is the
+  recommended form. A view key written per branch and index,
+  `ct(xprv.../<0;1>/*,...)`, is a Map Your Sats extension that LWK refuses;
+  its derivation is checked against elements-miniscript addresses.
+- **Lightning history** for a Lightning account: import a Phoenix CSV, LND
+  `lncli` JSON or a Core Lightning bookkeeper CSV. Channel opens, closes and
+  swaps become the account's deposits and withdrawals, and a payment between
+  two of your Lightning wallets shows as a transfer. Nothing is added without
+  your confirmation.
 
 ### Running it
 
@@ -68,7 +98,8 @@ turns them into a tool for tracing where your own coins came from.
   and can link them as one person's wallets. **Disconnect from Blockstream**
   turns it off. No own server URL, deep search, exact spender lookup or price
   refresh there, and connection scans use loaded data only; self-host with
-  your own node for those and for full privacy.
+  your own node for those and for full privacy. The consent belongs to one
+  workspace: an imported workspace asks again before it loads chain data.
 - **New names.** The Compose project, image and settings are now called Map
   Your Sats (`MAPYOURSATS_*`); `CHAINGRAPH_*` settings and existing network
   files keep working. Stop the old `chaingraph` Compose project once before
@@ -76,7 +107,17 @@ turns them into a tool for tracing where your own coins came from.
 - Workspaces saved by chaingraph open unchanged. Map Your Sats saves them in a
   newer format that chaingraph does not read.
 
-## chaingraph 0.1.0 (upstream history)
+### Privacy notes
+
+- A Liquid descriptor holds a blinding key, and an ELIP-150 view key is a
+  private key. Both can reveal amounts and assets but cannot spend. They stay
+  in the encrypted workspace and never reach the server or Blockstream, which
+  are asked about script hashes, not confidential addresses. Recognised
+  spending keys are refused.
+- Lightning history files are read in the browser and not uploaded; the
+  entries you import are saved inside the encrypted workspace.
+
+## [chaingraph 0.1.0] (upstream history)
 
 The release notes below were written for chaingraph before the fork and are
 kept as history.

@@ -11,7 +11,7 @@ COPY index.html tokens.css tsconfig.json vite.config.ts LICENSE THIRD_PARTY_NOTI
 COPY src ./src
 COPY server ./server
 COPY public ./public
-COPY scripts/check-react-compiler.mjs ./scripts/
+COPY scripts/check-react-compiler.mjs scripts/reactCompilerBigints.mjs scripts/hostedSite.ts scripts/liquidWasmLoader.ts ./scripts/
 # Public repository metadata only. Never pass credentials as build arguments.
 ARG MAPYOURSATS_SOURCE_URL="https://github.com/privatopia/map-your-sats"
 RUN MAPYOURSATS_SOURCE_URL="$MAPYOURSATS_SOURCE_URL" npm run build \

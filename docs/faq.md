@@ -27,7 +27,9 @@ addresses of that workspace, and can link them as one person's wallets. See
 Liquid, yes: add a Liquid wallet from its CT descriptor under **Add wallet** >
 **Liquid**. Its amounts are unblinded in your browser, and its balance is shown per asset
 (L-BTC, EURx, USDt and others). The blinding key stays in the encrypted
-workspace and is never sent anywhere. On the hosted site, Liquid wallets load
+workspace and is never sent anywhere. Which descriptor forms are accepted, and
+why `slip77` is preferred, is in the [user guide](user-guide.md#liquid-wallets).
+On the hosted site, Liquid wallets load
 from Blockstream's public server after the same consent as Bitcoin.
 
 Lightning channels are not followed. The on-chain wallet of an Umbrel or LND
