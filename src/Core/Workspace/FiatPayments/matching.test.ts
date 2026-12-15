@@ -677,6 +677,70 @@ describe('collectMatchCandidates', () => {
     expect(keys).toContain(`btc:${id(2)}`);
   });
 
+  it('leaves out confirmed Lightning transfers of every basis and applies the entry answers', () => {
+    const [first, second] = workspace.lightning!.ledgers;
+    const entry = (id: string, msat: number, kind: 'receipt' | 'payment') => ({
+      id,
+      time: '2026-05-03T13:00:00Z',
+      msat,
+      feeMsat: 0,
+      kind,
+    });
+    const answered = {
+      ...workspace,
+      counterparties: {
+        definitions: [
+          { id: uuid(62), rampKind: 'own-account' },
+          { id: uuid(63), rampKind: 'person' },
+        ],
+      },
+      lightning: {
+        ledgers: [
+          first,
+          {
+            ...second,
+            entries: [
+              ...second.entries,
+              entry('r3', 20_000_000, 'receipt'),
+              entry('r4', 40_000_000, 'receipt'),
+              entry('r5', 998_004_000, 'receipt'),
+              entry('p4', -30_000_000, 'payment'),
+            ],
+          },
+        ],
+        // A transfer between own accounts picked by hand: no payment hash.
+        transfers: [
+          {
+            id: uuid(80),
+            from: { counterpartyId: uuid(60), entryId: 'p1' },
+            to: { counterpartyId: uuid(61), entryId: 'r3' },
+            basis: 'manual',
+            status: 'confirmed',
+          },
+        ],
+        explanations: [
+          { counterpartyId: uuid(61), entryId: 'r4', senderId: uuid(62) },
+          { counterpartyId: uuid(61), entryId: 'r5', senderId: uuid(63) },
+          { counterpartyId: uuid(61), entryId: 'p4', sentToSomeoneElse: false },
+        ],
+      },
+    } as unknown as MatchCandidateWorkspace;
+    const lightning = collectMatchCandidates(answered, provenance).filter(
+      (c) => c.ref.kind === 'lightning',
+    );
+    expect(lightning.map((c) => [c.key, c.counterpartyIds])).toEqual([
+      [`ln:${uuid(60)}:r1`, []],
+      [`ln:${uuid(61)}:r5`, [uuid(63)]],
+    ]);
+    // A receipt from a named sender is offered only for a payment with that counterparty.
+    const r5 = lightning[1];
+    const robo = { platform: 'RoboSats' };
+    expect(matchFiatPayment(payment(robo), [r5], PRICES).candidates).toEqual([]);
+    expect(
+      matchFiatPayment(payment({ ...robo, counterpartyId: uuid(63) }), [r5], PRICES).candidates,
+    ).toHaveLength(1);
+  });
+
   it('leaves out a transaction an imported trade reported, linked or not', () => {
     const withImport = {
       ...workspace,

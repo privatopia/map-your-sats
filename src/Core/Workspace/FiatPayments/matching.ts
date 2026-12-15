@@ -2,7 +2,8 @@ import { outputScriptType, type OutputScriptType, type TxOutputDetails } from '.
 import { indexPreviousOutputs, resolvePreviousOutput } from '../../ChainData';
 import type { FiatCurrency } from '../Annotations/fiat';
 import type { Counterparty } from '../Counterparties/counterpartyRecords';
-import { lightningOwnTransfers } from '../Lightning/ledger';
+import { isTradeTransferSide } from '../Lightning/lightningRecords';
+import { confirmedLightningTransfers } from '../Lightning/transfers';
 import type { ProvenanceResult, TransactionProvenance } from '../Provenance/provenance';
 import { timeZoneOffset } from '../Trades/import/dates';
 import {
@@ -110,9 +111,10 @@ export interface MatchCandidate {
   shape?: CandidateShape;
 }
 
-export type MatchCandidateWorkspace = Pick<Workspace, 'network' | 'lightning' | 'trades'> & {
-  chainData: Pick<Workspace['chainData'], 'transactions' | 'liquid'>;
-};
+export type MatchCandidateWorkspace = Pick<Workspace, 'network' | 'lightning' | 'trades'> &
+  Partial<Pick<Workspace, 'counterparties'>> & {
+    chainData: Pick<Workspace['chainData'], 'transactions' | 'liquid'>;
+  };
 
 /** The Lightning entry a trade records. The field arrives with workspace v11 (`Trade.lightningEntry`);
  * read structurally so this also compiles against older trade records. */
@@ -182,7 +184,8 @@ function bitcoinShape(
  * anything a trade already records or an import reported for a trade (a purchase, a sale, an
  * exchange withdrawal), inflows
  * inherited through an own account or a link, CoinJoins, Liquid swaps, coinbase outputs,
- * transfers between own Lightning accounts, transactions without a time, and every Liquid
+ * transfers between own Lightning accounts (every confirmed one, and entries the user answered
+ * with an own account or "still mine"), transactions without a time, and every Liquid
  * transaction whose L-BTC amount is hidden. A candidate keeps the counterparties already
  * assigned to it; the matcher admits it only for a payment with the same counterparty.
  * A transaction with inputs of both traders (a Bisq 1 deposit) is a sale candidate only when
@@ -294,10 +297,26 @@ export function collectMatchCandidates(
     }
   }
 
+  // Every side of a transfer between own accounts in force: by payment hash, by amount and
+  // time, or picked by hand.
   const ownTransfers = new Set(
-    lightningOwnTransfers(workspace).flatMap(({ from, to }) => [
-      matchCandidateKey({ kind: 'lightning', ...from }),
-      matchCandidateKey({ kind: 'lightning', ...to }),
+    confirmedLightningTransfers(workspace).flatMap(({ from, to }) =>
+      [from.side, to.side].flatMap((side) =>
+        isTradeTransferSide(side) ? [] : [matchCandidateKey({ kind: 'lightning', ...side })],
+      ),
+    ),
+  );
+  // The user's answers for single entries: a named sender or recipient, as on chain, and a
+  // payment that stayed the user's.
+  const ownAccounts = new Set(
+    (workspace.counterparties?.definitions ?? []).flatMap((party) =>
+      party.rampKind === 'own-account' ? [party.id.toLowerCase()] : [],
+    ),
+  );
+  const answers = new Map(
+    (workspace.lightning?.explanations ?? []).map((answer) => [
+      matchCandidateKey({ kind: 'lightning', ...answer }),
+      answer,
     ]),
   );
   for (const ledger of workspace.lightning?.ledgers ?? [])
@@ -312,6 +331,11 @@ export function collectMatchCandidates(
       };
       const key = matchCandidateKey(ref);
       if (ownTransfers.has(key) || tradeEntries.has(key)) continue;
+      const answer = answers.get(key);
+      if (!incoming && answer?.sentToSomeoneElse === false) continue;
+      const party = incoming ? answer?.senderId : answer?.recipientId;
+      // A sender or recipient that is an own account makes the entry a transfer of the user's.
+      if (party && ownAccounts.has(party.toLowerCase())) continue;
       const time = Date.parse(entry.time);
       const sats = msToSats(entry.msat);
       if (!Number.isFinite(time) || !(sats > 0)) continue;
@@ -321,7 +345,7 @@ export function collectMatchCandidates(
         direction: incoming ? 'in' : 'out',
         time,
         sats,
-        counterpartyIds: [],
+        counterpartyIds: party ? [party] : [],
       });
     }
 
