@@ -138,6 +138,10 @@ export function tradeFromDraft(
     ...(draft.address?.trim() && { address: draft.address.trim() }),
     ...(draft.txid &&
       /^[0-9a-f]{64}$/i.test(draft.txid) && { reportedTxid: draft.txid.toLowerCase() }),
+    ...(draft.paymentHash &&
+      /^[0-9a-f]{64}$/i.test(draft.paymentHash) && {
+        paymentHash: draft.paymentHash.toLowerCase(),
+      }),
     ...(draft.reportedBankLast4 && { reportedBankLast4: draft.reportedBankLast4 }),
     source: draft.source,
     ...(target.accountId && { accountId: target.accountId }),

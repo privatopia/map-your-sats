@@ -265,6 +265,7 @@ export const strikeImporter: TradeImporter = {
             sats: -sats - fee,
             kind: 'withdrawal',
             txid,
+            paymentHash,
             address: (!lightning && destination) || undefined,
             ...amounts({}, feeFields(row.get('fee btc'), 'BTC'), note),
           });
@@ -275,6 +276,7 @@ export const strikeImporter: TradeImporter = {
             ...base,
             kind: 'deposit',
             txid,
+            paymentHash,
             note: hash ? note : (note ?? 'Lightning'),
           });
           return;
