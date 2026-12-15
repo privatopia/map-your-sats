@@ -19,6 +19,9 @@
 !public/**
 !scripts/
 !scripts/check-react-compiler.mjs
+!scripts/reactCompilerBigints.mjs
+!scripts/hostedSite.ts
+!scripts/liquidWasmLoader.ts
 **/.env
 **/.env.*
 **/*.pem
