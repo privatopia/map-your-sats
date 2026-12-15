@@ -88,10 +88,10 @@ const TECHNICAL_TEXTS = new Set([
 const HASH = /\b[0-9a-f]{64}\b/i;
 /** A bech32 address; a part naming one is a venue's generated text, not a description. */
 const ADDRESS = /\b(?:bc|tb|bcrt)1[02-9ac-hj-np-z]{20,}\b/i;
-/** A venue's generated sentence that leads with an amount, such as Coinbase's
+/** A venue's generated sentence that leads with a bitcoin amount, such as Coinbase's
  * `Sent 0.0015 BTC to …` or `Bought 0.002 BTC for €121.99 EUR`. */
 const GENERATED_AMOUNT =
-  /^(?:sent|received|bought|sold|converted|withdrew|deposited|paid|earned)\s+[-+]?[€$£]?\s*\d[\d.,']*\s*(?:[A-Z]{3,5}|m?sats?)\b/i;
+  /^(?:[Ss]ent|[Rr]eceived|[Bb]ought|[Ss]old|[Cc]onverted|[Ww]ithdrew|[Dd]eposited|[Pp]aid|[Ee]arned)\s+[-+]?\d[\d.,']*\s*(?:BTC|L-BTC|LBTC|m?sats?)\b/;
 const INVOICE = /\b(?:lnbc|lntbs|lntb|lnbcrt|lnurl|lno|lni)[0-9a-z]{20,}\b/i;
 /** A bare amount such as `12.34 EUR`, `EUR 12,34`, `-5 USD`, `€ 3.50` or `2100 sats`. */
 const AMOUNT = [
