@@ -55,11 +55,57 @@ export const isFiatCurrency = (value: string): value is FiatCurrency =>
 /** Two or more IBAN-shaped groups: country code, check digits, then 11 to 30 letters or digits,
  * optionally in blocks of four separated by single spaces. */
 const IBAN = /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b/g;
+/** The same in any letter case, written without spaces or in blocks of four (`de89 3704 …`). */
+const IBAN_ANY_CASE =
+  /\b[a-z]{2}\d{2}(?:[a-z0-9]{11,30}|(?: [a-z0-9]{4}){2,7}(?: [a-z0-9]{1,4})?)\b/gi;
+/** A BIC after its label ("BIC: COBADEFFXXX", "Swift-Code DEUTDEFF"). */
+const LABELLED_BIC =
+  /\b(?:[Bb][Ii][Cc]|[Ss][Ww][Ii][Ff][Tt])(?:[ -]?[Cc]ode)?\s*[:=]?\s*[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?\b/g;
+/** A BIC on its own: bank code, ISO country, location and, with 11 characters, the branch.
+ * Eight capital letters alone are also ordinary words, so those need a digit in the location
+ * or a branch to count without a label. */
+const BIC = /\b[A-Z]{4}([A-Z]{2})(?:[A-Z0-9]{2}[A-Z0-9]{3}|[A-Z]\d|\d[A-Z0-9])\b/g;
+const BIC_SHAPE = /^[A-Z]{4}([A-Z]{2})[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/;
+
+/** ISO 3166-1 alpha-2 codes, the country part of a BIC. */
+const COUNTRIES = new Set(
+  (
+    'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ ' +
+    'BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM ' +
+    'DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS ' +
+    'GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN ' +
+    'KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ ' +
+    'MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM ' +
+    'PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV ' +
+    'SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI ' +
+    'VN VU WF WS XK YE YT ZA ZM ZW'
+  ).split(' '),
+);
+
+/** Whether `token` is shaped like a BIC: eight or eleven capitals and digits with a country. */
+export function isBicShaped(token: string): boolean {
+  const match = BIC_SHAPE.exec(token);
+  return !!match && COUNTRIES.has(match[1]);
+}
 
 /** Removes anything shaped like an IBAN from free text, so a note never keeps one. */
 export function withoutIban(text: string): string {
   return text
     .replace(IBAN, '[IBAN]')
+    .replace(IBAN_ANY_CASE, '[IBAN]')
     .replace(/\s{2,}/g, ' ')
     .trim();
+}
+
+/**
+ * Removes account data from text taken from a bank statement (a note, a reference): IBANs in any
+ * letter case and BICs, labelled or in their unmistakable forms. A statement's free text never
+ * keeps them.
+ */
+export function withoutAccountData(text: string): string {
+  return withoutIban(
+    text
+      .replace(LABELLED_BIC, '[BIC]')
+      .replace(BIC, (token, country: string) => (COUNTRIES.has(country) ? '[BIC]' : token)),
+  );
 }

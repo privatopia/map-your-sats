@@ -56,6 +56,33 @@ describe('Outside payments in Provenance', () => {
     ]);
   });
 
+  it('records a Bisq 1 purchase at the typed trade amount, never at the estimated deposit split', () => {
+    const workspace = outsidePaymentsWorkspace([{ platform: 'Bisq 1' }]);
+    // The payout carries the trade amount and the buyer's deposit: 1,116,000 sats.
+    const inflow = workspace.chainData.transactions[INFLOW];
+    workspace.chainData.transactions[INFLOW] = {
+      ...inflow,
+      vin: [{ ...inflow.vin[0], prevout: { ...inflow.vin[0].prevout!, value: 0.0112 } }],
+      vout: [{ ...inflow.vout[0], value: 0.01116 }],
+    };
+    const { updates } = renderSection(workspace);
+    const card = screen.getByTestId('outside-payment-candidate');
+    const confirm = within(card).getByRole('button', { name: /This is it/ }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    const amount = within(card).getByLabelText('Trade amount in BTC, as Bisq shows it');
+    // More than arrived is not a trade amount.
+    fireEvent.change(amount, { target: { value: '0.02' } });
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(amount, { target: { value: '0.0096' } });
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    expect(updates).toHaveLength(1);
+    const [trade] = updates[0](workspace).trades!.entries;
+    expect(trade).toMatchObject({ txid: INFLOW, kind: 'buy', sats: 960_000 });
+    // EUR 500 at EUR 50,000 is 1,000,000 sats: 960,000 sats is a premium of 4.17 %.
+    expect(trade.premiumPercent).toBeCloseTo(4.17, 2);
+  });
+
   it('rejects a candidate as one edit', () => {
     const workspace = outsidePaymentsWorkspace();
     const { updates } = renderSection(workspace);
@@ -89,6 +116,13 @@ describe('Outside payments in Provenance', () => {
     expect(screen.getByText(/This workspace has no EUR price history/)).toBeTruthy();
     expect(screen.queryByTestId('outside-payment-candidate')).toBeNull();
     expect(screen.getByText('No price')).toBeTruthy();
+  });
+
+  it('does not send a non-EUR payment to a price import that only stores EUR', () => {
+    renderSection(outsidePaymentsWorkspace([{ currency: 'USD' }]));
+    expect(screen.getByText(/Only EUR price history can be loaded so far/)).toBeTruthy();
+    expect(screen.queryByText(/Load or import a price file/)).toBeNull();
+    expect(screen.queryByTestId('outside-payment-candidate')).toBeNull();
   });
 
   it('adds a payment typed in the form', () => {
@@ -175,6 +209,27 @@ describe('Outside payments in Provenance', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /2 ticked/ }));
     expect(notices).toEqual(['2 payments saved.']);
     expect(fiatPaymentsOf(updates[0](workspace))).toHaveLength(2);
+  });
+
+  it('shows every row of a long paste page by page and ticks only the rows shown', () => {
+    const workspace = outsidePaymentsWorkspace([]);
+    const { updates } = renderSection(workspace);
+    fireEvent.click(screen.getByRole('button', { name: /Paste rows/ }));
+    const dialog = screen.getByRole('dialog');
+    const lines = Array.from({ length: 501 }, (_, index) => `2024-03-15\t-${index + 1}.00\tEUR`);
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Rows from online banking/ }), {
+      target: { value: lines.join('\n') },
+    });
+    expect(within(dialog).getByText('Rows 1 to 500 of 501')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tick the 500 rows shown' }));
+    expect(within(dialog).getByText('501 rows · 500 ticked')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Next rows' }));
+    expect(within(dialog).getByText('Rows 501 to 501 of 501')).toBeTruthy();
+    const last = within(dialog).getByRole('checkbox', { name: /Paid €501.00 on 2024-03-15/ });
+    expect((last as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(last);
+    fireEvent.click(within(dialog).getByRole('button', { name: /Save 501 ticked/ }));
+    expect(fiatPaymentsOf(updates[0](workspace))).toHaveLength(501);
   });
 
   it('keeps the statement text as note when asked', () => {

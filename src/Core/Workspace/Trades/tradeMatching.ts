@@ -1,6 +1,6 @@
 import { isFiatMovement, isBtcCredit } from './tradeKinds';
 import { outputAddress } from '../../Bitcoin';
-import type { ProvenanceResult } from '../Provenance/provenance';
+import type { ProvenanceResult, TransactionProvenance } from '../Provenance/provenance';
 import type { Workspace } from '../workspace';
 import { paidSats, receivedSats, type LedgerRow } from './ledger';
 import { isTransactionTrade } from './tradeRecords';
@@ -29,6 +29,21 @@ export interface TradeMatch {
 }
 
 const SCORES: Record<MatchReason, number> = { txid: 100, address: 40, amount: 20, time: 10 };
+
+/** Own inputs less own outputs of a transaction; undefined when an own input is not known. */
+function ownContribution(
+  provenance: ProvenanceResult,
+  transaction: TransactionProvenance,
+): number | undefined {
+  let sats = 0;
+  for (const id of transaction.ownInputIds) {
+    const input = provenance.outputs.get(id);
+    if (!input) return undefined;
+    sats += input.valueSats;
+  }
+  for (const id of transaction.ownOutputIds) sats -= provenance.outputs.get(id)?.valueSats ?? 0;
+  return sats > 0 ? sats : undefined;
+}
 
 export function suggestTradeMatches(
   workspace: Pick<Workspace, 'network' | 'chainData' | 'trades'>,
@@ -68,8 +83,22 @@ export function suggestTradeMatches(
     if (transaction.chain === 'liquid') continue;
     if (taken.has(transaction.transactionId) || transaction.transactionId === row.trade.txid)
       continue;
-    if (incoming ? transaction.kind !== 'inflow' : transaction.kind !== 'outflow') continue;
-    const sats = incoming ? receivedSats(provenance, transaction) : paidSats(transaction);
+    // A sale an import reported on a transaction with inputs of both traders (a Bisq 1 deposit
+    // transaction) is that transaction: the seller paid in their own inputs less their change.
+    const reportedDeposit =
+      !incoming &&
+      transaction.kind === 'mixed' &&
+      row.trade.reportedTxid === transaction.transactionId;
+    if (
+      !reportedDeposit &&
+      (incoming ? transaction.kind !== 'inflow' : transaction.kind !== 'outflow')
+    )
+      continue;
+    const sats = reportedDeposit
+      ? ownContribution(provenance, transaction)
+      : incoming
+        ? receivedSats(provenance, transaction)
+        : paidSats(transaction);
     if (!sats) continue;
     const blockTime =
       workspace.chainData.transactions[transaction.transactionId]?.status?.blocktime;

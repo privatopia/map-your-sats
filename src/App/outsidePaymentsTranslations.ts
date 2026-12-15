@@ -82,6 +82,13 @@ export const outsidePaymentsTranslations: Record<string, string> = {
   '{percent} % match': '{percent} % Übereinstimmung',
   'Difference to the market price': 'Abweichung vom Marktpreis',
   'Security deposit returned': 'Zurückerhaltene Kaution',
+  'Only EUR price history can be loaded so far, so candidates for a {currency} payment cannot be scored.':
+    'Bisher lässt sich nur ein EUR-Preisverlauf laden, daher können Kandidaten für eine Zahlung in {currency} nicht bewertet werden.',
+  'Trade amount in BTC, as Bisq shows it': 'Handelsbetrag in BTC, wie Bisq ihn anzeigt',
+  'The security deposit in this transaction is an estimate. Enter the trade amount without the deposit; it is what counts for tax.':
+    'Die Kaution in dieser Transaktion ist geschätzt. Gib den Handelsbetrag ohne Kaution ein; er zählt für die Steuer.',
+  'A trade already records this transaction, such as an imported Bisq trade. Link that trade instead.':
+    'Ein Handel erfasst diese Transaktion bereits, etwa ein importierter Bisq-Handel. Verknüpfe stattdessen diesen Handel.',
   'This is it': 'Das ist sie',
   'Not this one': 'Diese nicht',
   'Matched. The purchase is recorded on this transaction.':
@@ -210,6 +217,10 @@ export const outsidePaymentsTranslations: Record<string, string> = {
   '{count} skipped': '{count} übersprungen',
   'Tick all': 'Alle anhaken',
   'Untick all': 'Alle abhaken',
+  'Tick the {count} rows shown': 'Die {count} angezeigten Zeilen anhaken',
+  'Previous rows': 'Vorherige Zeilen',
+  'Next rows': 'Nächste Zeilen',
+  'Rows {from} to {to} of {count}': 'Zeilen {from} bis {to} von {count}',
   'Bitcoin trade': 'Bitcoin-Handel',
   'Text from the statement': 'Text aus dem Kontoauszug',
   'Keep as note': 'Als Notiz behalten',

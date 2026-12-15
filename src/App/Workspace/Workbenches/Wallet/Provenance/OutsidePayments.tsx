@@ -22,7 +22,7 @@ import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { Amount } from '../../../../Controls/Display/Amount';
 import { useTranslation } from '../../../../i18n';
 import { usePrivate } from '../../../../privacyMode';
-import { fiat } from '../../Trades/tradesView';
+import { btcInput, fiat, parseBtcAmount } from '../../Trades/tradesView';
 import {
   addTickedFiatPayments,
   confirmFiatPaymentMatch,
@@ -479,15 +479,20 @@ function Candidates({
     return (
       <div className="outside-payment-match">
         <p className="small warning" role="status">
-          {matches.noPrice === 'not-covered'
+          {payment.currency !== 'EUR'
             ? t(
-                'The {currency} price history in this workspace has no price for this date. Load or import a newer price file under Buys & sells, then the candidates are scored.',
+                'Only EUR price history can be loaded so far, so candidates for a {currency} payment cannot be scored.',
                 { currency: payment.currency },
               )
-            : t(
-                'This workspace has no {currency} price history, so candidates cannot be scored. Load or import a price file under Buys & sells. Prices are never fetched for a single date.',
-                { currency: payment.currency },
-              )}
+            : matches.noPrice === 'not-covered'
+              ? t(
+                  'The {currency} price history in this workspace has no price for this date. Load or import a newer price file under Buys & sells, then the candidates are scored.',
+                  { currency: payment.currency },
+                )
+              : t(
+                  'This workspace has no {currency} price history, so candidates cannot be scored. Load or import a price file under Buys & sells. Prices are never fetched for a single date.',
+                  { currency: payment.currency },
+                )}
         </p>
         {recordOnly}
       </div>
@@ -534,6 +539,16 @@ function Candidates({
   );
 }
 
+/** The typed trade amount in sats, if it is a BTC amount below the candidate's whole amount. */
+function readTradeSats(text: string, candidateSats: number): number | undefined {
+  try {
+    const sats = parseBtcAmount(text);
+    return sats !== undefined && sats < candidateSats ? sats : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function candidateKind(t: Translate, match: ScoredMatch) {
   const { ref } = match.candidate;
   if (ref.kind === 'lightning') return t('Lightning');
@@ -566,18 +581,25 @@ function CandidateCard({
       ? counterpartyName(workspace, ref.counterpartyId)
       : reveal(short(ref.txid));
   const label = t('{kind} {what} on {date}', { kind: candidateKind(t, match), what, date: when });
+  // A security deposit travels with the trade amount (Bisq 1) and its size is only assumed: the
+  // purchase or sale is recorded at the trade amount the user reads in Bisq, never the estimate.
+  const [typedAmount, setTypedAmount] = useState('');
+  const depositNote = useId();
+  const depositAssumed = match.depositSats !== undefined;
+  const typedSats = depositAssumed ? readTradeSats(typedAmount, candidate.sats) : undefined;
+  const tradeSats = depositAssumed ? typedSats : match.tradeSats;
   const confirm = () => {
+    if (tradeSats === undefined) return;
     const tradeId = crypto.randomUUID();
+    const premiumPercent = depositAssumed
+      ? (match.marketSats / tradeSats - 1) * 100
+      : match.premiumPercent;
     apply(
       (current) =>
         confirmFiatPaymentMatch(
           current,
           payment.id,
-          {
-            candidate,
-            tradeSats: match.tradeSats,
-            premiumPercent: match.premiumPercent,
-          },
+          { candidate, tradeSats, premiumPercent },
           result,
           tradeId,
         ),
@@ -626,6 +648,26 @@ function CandidateCard({
           </div>
         )}
       </dl>
+      {depositAssumed && (
+        <div className="outside-payment-trade-amount">
+          <label>
+            {t('Trade amount in BTC, as Bisq shows it')}
+            <input
+              inputMode="decimal"
+              value={typedAmount}
+              placeholder={btcInput(match.tradeSats)}
+              disabled={disabled}
+              aria-describedby={depositNote}
+              onChange={(event) => setTypedAmount(event.target.value)}
+            />
+          </label>
+          <span id={depositNote} className="small muted">
+            {t(
+              'The security deposit in this transaction is an estimate. Enter the trade amount without the deposit; it is what counts for tax.',
+            )}
+          </span>
+        </div>
+      )}
       <ul className="outside-payment-reasons">
         {match.factors.map((factor) => (
           <li key={factor.id} className={factor.logOdds < 0 ? 'is-against' : undefined}>
@@ -634,7 +676,12 @@ function CandidateCard({
         ))}
       </ul>
       <div className="outside-payments-toolbar">
-        <button type="button" className="primary" disabled={disabled} onClick={confirm}>
+        <button
+          type="button"
+          className="primary"
+          disabled={disabled || tradeSats === undefined}
+          onClick={confirm}
+        >
           <Check size={13} aria-hidden="true" /> {t('This is it')}
         </button>
         <button type="button" disabled={disabled} onClick={reject}>

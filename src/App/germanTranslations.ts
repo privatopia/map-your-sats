@@ -754,6 +754,8 @@ export const germanTranslations: Record<string, string> = {
   'The price history has no EUR prices.': 'Im Kursverlauf fehlen Eurokurse.',
   'The price file is not valid JSON.': 'Die Kursdatei enthält kein gültiges JSON.',
   'No prices found in this file.': 'Die Datei enthält keine lesbaren Kurse.',
+  'The price file is not in EUR. Only EUR prices can be imported.':
+    'Die Kursdatei ist nicht in EUR. Nur EUR-Kurse können importiert werden.',
   'Appears once dated trades have a BTC amount.':
     'Erscheint, sobald eine Buchung mit Datum und BTC-Betrag vorliegt.',
   'Appears once trades have a fiat and a BTC amount.':

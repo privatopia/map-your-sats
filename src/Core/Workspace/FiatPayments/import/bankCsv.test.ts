@@ -4,6 +4,7 @@ import {
   bankCsvHeaders,
   detectBankPreset,
   expandTwoDigitYear,
+  isAccountDataHeader,
   parseBankCsv,
   parseBankCsvWithPreset,
   suggestBankMapping,
@@ -215,6 +216,40 @@ describe('mapped bank CSV', () => {
       { line: 4, reason: 'No amount' },
       { line: 5, reason: 'Date "tomorrow" not recognised' },
     ]);
+  });
+
+  it('never reads an IBAN, BIC or balance column, even when the user maps it', () => {
+    const csv = [
+      'Date;Amount;IBAN;BIC;Saldo;Reference',
+      '13/03/2026;-500,00;DE89370400440532013000;COBADEFFXXX;12.345,67;ab12 cdef 3456 7890 12',
+      '14/03/2026;-20,00;DE89370400440532013000;COBADEFFXXX;12.325,67;ORDER-7',
+    ].join('\n');
+    const result = parseBankCsv(csv, {
+      date: 'Date',
+      amount: 'Amount',
+      reference: 'IBAN',
+      counterparty: 'BIC',
+      purpose: 'Saldo',
+      decimal: 'auto',
+    });
+    expect(result.rows.map((row) => row.amount)).toEqual([500, 20]);
+    expect(JSON.stringify(result.rows)).not.toMatch(/DE89|COBADEFF|12\.3/);
+    // A reference column that carries an IBAN in lower case is not kept as the reference.
+    const byReference = parseBankCsv(csv, {
+      date: 'Date',
+      amount: 'Amount',
+      reference: 'Reference',
+      decimal: 'auto',
+    });
+    expect(byReference.rows.map((row) => row.externalRef)).toEqual([undefined, 'ORDER-7']);
+    expect(
+      ['IBAN', 'BIC (SWIFT-Code)', 'Saldo nach Buchung', 'Gegenkonto', 'Balance'].every(
+        isAccountDataHeader,
+      ),
+    ).toBe(true);
+    expect(
+      ['Verwendungszweck', 'Name Zahlungsbeteiligter', 'Kundenreferenz'].some(isAccountDataHeader),
+    ).toBe(false);
   });
 
   it('reports a mapping whose columns are missing', () => {

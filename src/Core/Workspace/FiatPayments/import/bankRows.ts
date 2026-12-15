@@ -3,7 +3,7 @@
 // account number, balances and every unticked row are dropped with the parse result.
 //
 // A row never carries an IBAN, BIC or balance: parsers do not read those columns, and the free
-// text shown beside a row has IBAN-shaped groups removed.
+// text and the reference of a row have IBAN- and BIC-shaped groups removed.
 
 import {
   isFiatPaymentAmount,
@@ -11,7 +11,7 @@ import {
   MAX_FIAT_PAYMENT_NOTE,
   MAX_FIAT_PAYMENT_PLATFORM,
   MAX_FIAT_PAYMENT_REF,
-  withoutIban,
+  withoutAccountData,
   type FiatCurrency,
   type FiatPayment,
   type FiatPaymentDirection,
@@ -64,8 +64,14 @@ export class BankRowCollector {
   add(row: BankRow) {
     if (!isFiatPaymentDate(row.date)) return this.skip(row.line, 'Date not recognised');
     if (!isFiatPaymentAmount(row.amount)) return this.skip(row.line, 'Amount not recognised');
-    const description = row.description ? withoutIban(row.description) : '';
-    const externalRef = row.externalRef?.trim().slice(0, MAX_FIAT_PAYMENT_REF);
+    const description = row.description ? withoutAccountData(row.description) : '';
+    // A reference is statement text too: a mapped column or a bank's reference element may
+    // carry account data, and only a reference without it is kept.
+    const reference = row.externalRef?.trim() ?? '';
+    const externalRef =
+      reference && withoutAccountData(reference) === reference
+        ? reference.slice(0, MAX_FIAT_PAYMENT_REF)
+        : undefined;
     this.rows.push({
       line: row.line,
       date: row.date,
@@ -116,7 +122,7 @@ export function paymentsFromTickedRows(
     const pick = chosen.get(row.line);
     if (!pick) continue;
     const note =
-      pick.note === undefined ? '' : withoutIban(pick.note).slice(0, MAX_FIAT_PAYMENT_NOTE);
+      pick.note === undefined ? '' : withoutAccountData(pick.note).slice(0, MAX_FIAT_PAYMENT_NOTE);
     const platform = pick.platform?.trim().slice(0, MAX_FIAT_PAYMENT_PLATFORM);
     payments.push({
       id: createId(),

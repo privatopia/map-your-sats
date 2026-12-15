@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { counterpartySelectionLinks } from '../../../../../Core/Workspace/Counterparties/counterparties';
+import {
+  counterpartySelectionLinks,
+  setCounterpartySelection,
+} from '../../../../../Core/Workspace/Counterparties/counterparties';
 import {
   fiatPaymentsOf,
   updateFiatPayment,
@@ -10,7 +13,10 @@ import {
   matchFiatPayments,
   type ScoredMatch,
 } from '../../../../../Core/Workspace/FiatPayments/matching';
-import { computeProvenance } from '../../../../../Core/Workspace/Provenance/provenance';
+import {
+  computeProvenance,
+  provenanceSubjects,
+} from '../../../../../Core/Workspace/Provenance/provenance';
 import { countsForTax } from '../../../../../Core/Workspace/Trades/pooledFifo';
 import type { LedgerRow } from '../../../../../Core/Workspace/Trades/ledger';
 import type { FiatPayment } from '../../../../../Core/Workspace/FiatPayments/fiatPayments';
@@ -27,6 +33,7 @@ import {
   ARRIVED_AT,
   INFLOW,
   outsidePaymentsWorkspace,
+  PAID_AT,
   PAYMENT_ID,
   SELLER_ID,
   uuid,
@@ -164,6 +171,28 @@ describe('confirming an outside payment match', () => {
     expect(senderLinks(next)).toHaveLength(0);
   });
 
+  it('refuses a transaction an imported trade reported, so FIFO never counts it twice', () => {
+    const workspace = outsidePaymentsWorkspace();
+    const { match, result } = best(workspace);
+    // A Bisq buy imported with the payout as its reported transaction, not linked yet.
+    workspace.trades!.entries = [
+      {
+        id: uuid(97),
+        kind: 'buy',
+        sats: 980_000,
+        fiatAmount: 500,
+        fiatCurrency: 'EUR',
+        occurredAt: new Date(PAID_AT).toISOString(),
+        reportedTxid: INFLOW,
+        source: 'bisq',
+      },
+    ];
+    expect(scored(workspace).matches[0].candidates).toEqual([]);
+    expect(() => confirmFiatPaymentMatch(workspace, PAYMENT_ID, match, result, TRADE_ID)).toThrow(
+      'A trade already records this transaction',
+    );
+  });
+
   it('refuses a dismissed or already matched payment', () => {
     const dismissed = outsidePaymentsWorkspace([{ status: 'dismissed' }]);
     const { match, result } = best(outsidePaymentsWorkspace());
@@ -181,14 +210,36 @@ describe('undoing a match', () => {
     const workspace = outsidePaymentsWorkspace();
     const { match, result } = best(workspace);
     const matched = confirmFiatPaymentMatch(workspace, PAYMENT_ID, match, result, TRADE_ID);
+    expect(fiatPaymentsOf(matched)[0].senderAssigned).toBe(true);
     const undone = undoFiatPaymentMatch(matched, PAYMENT_ID, computeProvenance(matched));
     expect(undone.senderRemoved).toBe(true);
+    expect(fiatPaymentsOf(undone.workspace)[0].senderAssigned).toBeUndefined();
     expect(undone.workspace.trades!.entries).toEqual([]);
     const payment = fiatPaymentsOf(undone.workspace)[0];
     expect(payment.status).toBe('open');
     expect(payment.tradeId).toBeUndefined();
     expect(senderLinks(undone.workspace)).toHaveLength(0);
     expect(best(undone.workspace).match.candidate.key).toBe(`btc:${INFLOW}`);
+  });
+
+  it('keeps a sender the user assigned before the match', () => {
+    let workspace = outsidePaymentsWorkspace();
+    const before = computeProvenance(workspace);
+    const anchors = before.transactions.get(INFLOW)!.ownOutputIds.map((id) => ({
+      id,
+      walletIds: before.outputs.get(id)!.walletIds,
+    }));
+    for (const subject of provenanceSubjects(INFLOW, 'received', anchors))
+      workspace = setCounterpartySelection(workspace, SELLER_ID, subject, 'all');
+    expect(senderLinks(workspace)).toHaveLength(1);
+    const { match, result } = best(workspace);
+    expect(match.candidate.counterpartyIds).toEqual([SELLER_ID]);
+    const matched = confirmFiatPaymentMatch(workspace, PAYMENT_ID, match, result, TRADE_ID);
+    expect(fiatPaymentsOf(matched)[0].senderAssigned).toBeUndefined();
+    const undone = undoFiatPaymentMatch(matched, PAYMENT_ID, computeProvenance(matched));
+    expect(undone.senderRemoved).toBe(false);
+    expect(undone.workspace.trades!.entries).toEqual([]);
+    expect(senderLinks(undone.workspace)).toHaveLength(1);
   });
 
   it('takes back the sender the match set even after the payment names someone else', () => {

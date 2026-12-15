@@ -208,6 +208,15 @@ export function bankCsvHeaders(text: string): string[] {
   return header ? header.cells.map((cell) => cell.replace(/^﻿/, '').trim()).filter(Boolean) : [];
 }
 
+/** Headers of account numbers, bank codes and balances. Such a column is never read, also when
+ * the user maps it, so its contents cannot reach a payment's reference or note. */
+const ACCOUNT_DATA_HEADER =
+  /\b(?:iban|bic|swift)\b|kontonummer|konto$|\bblz\b|bankleitzahl|saldo|balance|kontostand/;
+
+export function isAccountDataHeader(header: string): boolean {
+  return ACCOUNT_DATA_HEADER.test(normalizeHeader(header));
+}
+
 /** A first guess at the mapping of an unknown bank layout, for the user to correct. */
 export function suggestBankMapping(headers: readonly string[]): BankCsvMapping {
   const taken = new Set<string>();
@@ -282,15 +291,17 @@ export function parseBankCsv(
   }
   const headers = records[headerAt].cells.map(normalizeHeader);
   const amountAt = columnIndex(headers, mapping.amount);
+  const textColumn = (name: string | undefined) =>
+    name && isAccountDataHeader(name) ? -1 : columnIndex(headers, name);
   const at = {
     date: columnIndex(headers, mapping.date),
     amount: amountAt,
     currency: columnIndex(headers, mapping.currency, amountAt),
-    reference: columnIndex(headers, mapping.reference),
-    counterparty: columnIndex(headers, mapping.counterparty),
-    payee: columnIndex(headers, mapping.payee),
-    payer: columnIndex(headers, mapping.payer),
-    purpose: columnIndex(headers, mapping.purpose),
+    reference: textColumn(mapping.reference),
+    counterparty: textColumn(mapping.counterparty),
+    payee: textColumn(mapping.payee),
+    payer: textColumn(mapping.payer),
+    purpose: textColumn(mapping.purpose),
     status: columnIndex(headers, mapping.status),
   };
   const rows = records.slice(headerAt + 1);

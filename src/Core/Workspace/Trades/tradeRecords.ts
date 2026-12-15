@@ -319,6 +319,9 @@ export interface FiatPayment {
   tradeId?: string;
   /** Candidates the user said were not this payment (`fiatPaymentCandidateKey`). */
   rejectedCandidates?: string[];
+  /** The match assigned the payment's counterparty as the sender of the inflow, so undoing it
+   * takes that sender back; a sender the user had assigned before stays. Matched only. */
+  senderAssigned?: true;
 }
 
 export const MAX_FIAT_PAYMENTS = 5_000;
@@ -579,10 +582,15 @@ export const tradeRecordsSchema: z.ZodType<TradeRecords> = z.object({
             .min(1)
             .max(MAX_REJECTED_CANDIDATES)
             .optional(),
+          senderAssigned: z.literal(true).optional(),
         })
         .refine(
           (payment) => (payment.status === 'matched') === (payment.tradeId !== undefined),
           'A matched payment names its trade, and only a matched one.',
+        )
+        .refine(
+          (payment) => !payment.senderAssigned || payment.status === 'matched',
+          'Only a matched payment can have assigned a sender.',
         ),
     )
     .max(MAX_FIAT_PAYMENTS)
@@ -795,7 +803,7 @@ export function withTradeRecords<T extends { trades?: TradeRecords }>(
     const tradeIds = new Set(records.entries.map((trade) => trade.id.toLowerCase()));
     clean.fiatPayments = records.fiatPayments.map((payment) => {
       if (!payment.tradeId || tradeIds.has(payment.tradeId.toLowerCase())) return payment;
-      const { tradeId: _gone, ...rest } = payment;
+      const { tradeId: _gone, senderAssigned: _sender, ...rest } = payment;
       return { ...rest, status: 'open' };
     });
   }
