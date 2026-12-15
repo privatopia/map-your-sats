@@ -9,6 +9,7 @@ import {
 } from '../../../../../Core/Workspace/FiatPayments/fiatPayments';
 import {
   bankCsvHeaders,
+  isAccountDataHeader,
   suggestBankMapping,
   type BankCsvMapping,
 } from '../../../../../Core/Workspace/FiatPayments/import/bankCsv';
@@ -327,11 +328,13 @@ export function OutsidePaymentsImport({
                   }}
                 >
                   <option value="">{required ? t('Choose…') : t('None')}</option>
-                  {headers.map((header) => (
-                    <option key={header} value={header}>
-                      {header}
-                    </option>
-                  ))}
+                  {headers
+                    .filter((header) => !isAccountDataHeader(header))
+                    .map((header) => (
+                      <option key={header} value={header}>
+                        {header}
+                      </option>
+                    ))}
                 </select>
               </label>
             ))}

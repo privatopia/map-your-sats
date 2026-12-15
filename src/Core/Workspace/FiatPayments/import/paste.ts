@@ -6,7 +6,7 @@
 import { currencyInAmount, fiatCurrency, parseCents } from '../../Trades/import/amounts';
 import { parseCsv, type CsvDelimiter } from '../../Trades/import/csv';
 import { detectDateOrder, parseTimestamp } from '../../Trades/import/dates';
-import type { FiatCurrency, FiatPaymentDirection } from '../fiatPayments';
+import { isBicShaped, type FiatCurrency, type FiatPaymentDirection } from '../fiatPayments';
 import { expandTwoDigitYear } from './bankCsv';
 import { BankRowCollector, type BankImportResult } from './bankRows';
 
@@ -128,7 +128,16 @@ export function parsePastedRows(text: string, options: PasteOptions = {}): BankI
         amount: Math.abs(cents) / 100,
         currency,
         direction,
-        description: cells.filter((_, index) => !used.has(index) && cells[index]).join(' '),
+        // Further amounts (a balance) and a BIC on its own are account data, not text.
+        description: cells
+          .filter(
+            (cell, index) =>
+              !used.has(index) &&
+              cell &&
+              !(AMOUNT_LIKE.test(cell) && MONEY_MARK.test(cell)) &&
+              !isBicShaped(cell),
+          )
+          .join(' '),
         warnings,
       });
     });

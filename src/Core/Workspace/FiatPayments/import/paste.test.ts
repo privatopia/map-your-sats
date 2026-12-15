@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { paymentsFromTickedRows } from './bankRows';
 import { parsePastedRows } from './paste';
 
 describe('pasted rows', () => {
@@ -83,5 +84,22 @@ describe('pasted rows', () => {
   it('removes IBANs from the text beside a row', () => {
     const [row] = parsePastedRows('03.03.2026\t-50,00\tSeller DE89 3704 0044 0532 0130 00').rows;
     expect(row.description).toBe('Seller [IBAN]');
+  });
+
+  it('keeps no balance, BIC or lowercase IBAN in a kept note', () => {
+    const result = parsePastedRows(
+      [
+        '15.03.2026\t-500,00\tEUR\tRoboSats\tCOBADEFFXXX\t12.345,67',
+        '16.03.2026\t-200,00\tEUR\tPeach BIC DEUTDEFF de89370400440532013000',
+      ].join('\n'),
+    );
+    expect(result.rows.map((row) => row.amount)).toEqual([500, 200]);
+    const payments = paymentsFromTickedRows(
+      result,
+      result.rows.map((row) => ({ line: row.line, note: row.description })),
+    );
+    expect(payments.map((payment) => payment.note)).toEqual(['RoboSats', 'Peach [BIC] [IBAN]']);
+    for (const payment of payments)
+      expect(JSON.stringify(payment)).not.toMatch(/12\.345|COBADEFF|DEUTDEFF|370400/i);
   });
 });
