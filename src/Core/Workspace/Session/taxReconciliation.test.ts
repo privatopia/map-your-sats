@@ -136,6 +136,31 @@ function exchange(w: Workspace, kind: 'withdrawal' | 'deposit', legacy = false) 
 }
 
 describe('tax evidence at workspace publication', () => {
+  it('reconciles an unlocked document before publication without scheduling a migration write', async () => {
+    const initial = exchange(sale(), 'deposit');
+    const saved = { id: initial.id, publicName: initial.name, savedAt: time };
+    const save = vi.fn();
+    const store = new WorkspaceStore({
+      list: () => [saved],
+      initialError: '',
+      assertCurrent: vi.fn(),
+      load: async () => initial,
+      save,
+      remove: vi.fn(),
+      readFile: vi.fn(),
+      exportFile: vi.fn(),
+    });
+    const seen: string[][] = [];
+    store.subscribe(() => {
+      const data = store.getUnlocked(initial.id)?.data;
+      if (data) seen.push(pool(data));
+    });
+    await store.unlock(saved, 'synthetic');
+    expect(seen).toEqual([[]]);
+    await store.persist(initial.id);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it.each([9, 10, 11])('preserves ordinary FIFO rows when opening a v%s workspace', (version) => {
     const w = base();
     w.trades = {

@@ -2,6 +2,7 @@ import { liquidSwaps } from '../../../../Core/Workspace/Trades/liquidSwapTrades'
 import { LiquidSwapSales, swapTradeReceipts } from './LiquidSwapSales';
 import { TaxEventSuggestions } from './TaxEventSuggestions';
 import { lightningPaymentsOutsideFifo } from '../../../../Core/Workspace/Trades/lightningPaymentTrades';
+import { withCurrentTaxSources } from '../../../../Core/Workspace/Trades/currentTaxSources';
 import { countTradeForTax } from '../../../../Core/Workspace/Trades/taxSources';
 import { useTranslation, useLocale } from '../../../i18n';
 import { isBtcCredit, isFiatMovement } from '../../../../Core/Workspace/Trades/tradeKinds';
@@ -774,7 +775,15 @@ export function TradesWorkbenchView({
           disabled: !active,
           countForTax: (row) => {
             try {
-              countTradeForTax(workspace, row.id, row.kind);
+              const preview = withCurrentTaxSources(countTradeForTax(workspace, row.id, row.kind));
+              if (!preview.trades?.entries.find((trade) => trade.id === row.id)?.source) {
+                onNotice(
+                  t(
+                    'This trade does not match the transaction. Check the direction, amount and ownership.',
+                  ),
+                );
+                return;
+              }
             } catch (cause) {
               onNotice(t(cause instanceof Error ? cause.message : 'Could not count the trade.'));
               return;

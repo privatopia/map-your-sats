@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fiatPaymentsOf } from '../../../../../Core/Workspace/FiatPayments/fiatPaymentEdits';
+import { importTradeDrafts } from '../../../../../Core/Workspace/Trades/addTradeDrafts';
 import { withCurrentTaxSources } from '../../../../../Core/Workspace/Trades/currentTaxSources';
 import { computeProvenance } from '../../../../../Core/Workspace/Provenance/provenance';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
@@ -107,6 +108,35 @@ describe('Outside payments in Provenance', () => {
     ]);
   });
 
+  it('counts the imported purchase only when Bisq later reports the matched transaction', () => {
+    const initial = outsidePaymentsWorkspace();
+    const { updates } = renderSection(initial);
+    fireEvent.click(screen.getByRole('button', { name: /This is it/ }));
+    const matched = withCurrentTaxSources(updates[0](initial));
+    expect(matched.trades!.entries[0].source).toBe('bank-match');
+    const imported = importTradeDrafts(
+      matched,
+      {
+        target: {},
+        drafts: [
+          {
+            source: 'bisq',
+            externalRef: 'synthetic-order',
+            txid: INFLOW,
+            kind: 'buy',
+            sats: 980000,
+            occurredAt: '2023-11-15T12:00:00Z',
+          },
+        ],
+      },
+      { colors: { kyc: '#444444', noKyc: '#777777' } },
+    ).workspace;
+    expect(withCurrentTaxSources(imported).trades!.entries.map((t) => t.source)).toEqual([
+      undefined,
+      'bisq',
+    ]);
+  });
+
   it('records a Bisq 1 purchase at the typed trade amount, never at the estimated deposit split', () => {
     const workspace = outsidePaymentsWorkspace([{ platform: 'Bisq 1' }]);
     // The payout carries the trade amount and the buyer's deposit: 1,116,000 sats.
@@ -128,7 +158,17 @@ describe('Outside payments in Provenance', () => {
     expect(confirm.disabled).toBe(false);
     fireEvent.click(confirm);
     expect(updates).toHaveLength(1);
-    const [trade] = withCurrentTaxSources(updates[0](workspace)).trades!.entries;
+    const recorded = updates[0](workspace);
+    const [trade] = withCurrentTaxSources(recorded).trades!.entries;
+    const { matchedSats: _gross, ...legacyTrade } = recorded.trades!.entries[0];
+    const legacy = { ...recorded, trades: { ...recorded.trades!, entries: [legacyTrade] } };
+    const reopened = withCurrentTaxSources(legacy);
+    expect(reopened.trades!.entries[0]).toMatchObject({
+      source: 'bank-match',
+      sats: 960000,
+      taxEvidence: { observedSats: 1116000 },
+    });
+    expect(withCurrentTaxSources(reopened)).toBe(reopened);
     expect(trade.source).toBe('bank-match');
     expect(trade).toMatchObject({ txid: INFLOW, kind: 'buy', sats: 960_000 });
     // EUR 500 at EUR 50,000 is 1,000,000 sats: 960,000 sats is a premium of 4.17 %.

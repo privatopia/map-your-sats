@@ -410,6 +410,7 @@ const taxEvidenceSchema = z.object({
   kind: z.enum(['buy', 'sell']),
   sats: z.number().int().positive().max(MAX_TRADE_SATS).optional(),
   matchedSats: z.number().int().positive().max(MAX_TRADE_SATS).optional(),
+  observedSats: z.number().int().positive().max(MAX_TRADE_SATS).optional(),
   bridgeId: uuid.optional(),
   paymentHash: txid.optional(),
 });

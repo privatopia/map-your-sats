@@ -194,7 +194,8 @@ export class WorkspaceStore {
         const data = withCurrentTaxSources(session.data, previous);
         if (data === session.data) return session;
         assertWorkspaceBudget(data);
-        return { ...session, data, savedRevision: previous ? session.savedRevision : -1 };
+        // Like other migrations, opening a saved document alone must not trigger a write.
+        return { ...session, data };
       });
     }
     this.state = { ...this.state, ...update };

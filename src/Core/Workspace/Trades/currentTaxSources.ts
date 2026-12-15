@@ -1,4 +1,5 @@
 import { collectMatchCandidates, type MatchCandidate } from '../FiatPayments/matching';
+import { platformProfilesFor } from '../FiatPayments/platformProfiles';
 import { confirmedLightningTransfers } from '../Lightning/transfers';
 import {
   isTradeTransferSide,
@@ -72,6 +73,16 @@ export function withCurrentTaxSources(workspace: Workspace, previous?: Workspace
   if (!records.entries.some((t) => t.taxEvidence || payments.has(t.id) || isSource(t.source)))
     return workspace;
 
+  // Check occupancy in both import orders. A row is allowed to name its own transaction.
+  const claims = new Map<string, Set<string>>();
+  for (const trade of records.entries) {
+    for (const txid of [trade.txid, trade.liquidTxid, trade.reportedTxid]) {
+      if (!txid) continue;
+      const owners = claims.get(txid) ?? new Set<string>();
+      owners.add(trade.id);
+      claims.set(txid, owners);
+    }
+  }
   const parties = workspace.counterparties?.definitions ?? [];
   const own = new Set(parties.filter((p) => p.rampKind === 'own-account').map((p) => p.id));
   const links = workspace.annotations.bridges ?? [];
@@ -97,6 +108,61 @@ export function withCurrentTaxSources(workspace: Workspace, previous?: Workspace
   const chain = () => (provenance ??= computeProvenance(workspace));
   let candidates: Map<string, MatchCandidate> | undefined;
   let legs: Map<string, AssetSwapLeg> | undefined;
+
+  function bankCandidate(trade: Trade) {
+    // Candidate collection normally hides recorded payments. Claims are checked separately
+    // so the match's own row cannot hide it.
+    candidates ??= new Map(
+      collectMatchCandidates(
+        { network: workspace.network, chainData: workspace.chainData },
+        chain(),
+      ).map((candidate) => [candidate.key, candidate]),
+    );
+    return candidates.get(trade.txid ? 'btc:' + trade.txid : 'liquid:' + trade.liquidTxid);
+  }
+
+  // An implicit amount belongs to the original confirmation, even when wallet membership
+  // changes later. Older Bisq matches kept only the net amount, so recover the gross amount
+  // once, only for a split within the platform's deposit limits.
+  function withObservedAmount(trade: Trade, evidence: TaxEvidence): TaxEvidence {
+    if (
+      evidence.observedSats ||
+      evidence.matchedSats ||
+      !trade.txid ||
+      evidence.link !== linkOf(trade)
+    )
+      return evidence;
+    let observedSats: number | undefined;
+    if (evidence.source === TAX_CONFIRMED_SOURCE && !evidence.sats) {
+      const result = chain();
+      const tx = result.transactions.get(trade.txid);
+      if (tx && !tx.unknownOwnOutputCount)
+        observedSats = evidence.kind === 'buy' ? receivedSats(result, tx) : paidSats(tx);
+    }
+    if (evidence.source === BANK_MATCH_SOURCE) {
+      const candidate = bankCandidate(trade);
+      const net = evidence.sats;
+      if (candidate && !net) observedSats = candidate.sats;
+      else if (!trade.taxEvidence && candidate && net && candidate.sats > net) {
+        const payment = payments.get(trade.id);
+        const platform =
+          payment?.platform ?? parties.find((p) => p.id === payment?.counterpartyId)?.platform;
+        const deposit = candidate.sats - net;
+        if (
+          platformProfilesFor(platform).some((profile) =>
+            profile.variants.some(
+              ({ deposit: rule }) =>
+                rule &&
+                deposit >= Math.max(rule.minSats, Math.round((net * rule.minPercent) / 100)) &&
+                deposit <= Math.max(rule.minSats, Math.round((net * rule.maxPercent) / 100)),
+            ),
+          )
+        )
+          observedSats = candidate.sats;
+      }
+    }
+    return observedSats ? { ...evidence, observedSats } : evidence;
+  }
 
   function holds(trade: Trade, evidence: TaxEvidence): boolean {
     const { source, kind } = evidence;
@@ -190,20 +256,14 @@ export function withCurrentTaxSources(workspace: Workspace, previous?: Workspace
       const leg = legs.get(kind + ':' + evidence.link);
       return !!leg?.sats && leg.sats === trade.sats;
     }
+    if ((claims.get(txid)?.size ?? 0) > 1) return false;
+    const expected = evidence.observedSats ?? trade.matchedSats ?? trade.sats;
     if (source === BANK_MATCH_SOURCE) {
-      // Reuse the matcher's direction, ownership, hidden-amount and escrow rules, omitting
-      // the recorded rows so a match does not exclude its own candidate.
-      candidates ??= new Map(
-        collectMatchCandidates(
-          { network: workspace.network, chainData: workspace.chainData },
-          result,
-        ).map((candidate) => [candidate.key, candidate]),
-      );
-      const candidate = candidates.get((trade.txid ? 'btc:' : 'liquid:') + txid);
+      const candidate = bankCandidate(trade);
       return (
         candidate?.direction === (buy ? 'in' : 'out') &&
         candidate.counterpartyIds.every((id) => id === match?.counterpartyId && !own.has(id)) &&
-        matches(candidate.sats, trade.matchedSats ?? trade.sats)
+        matches(candidate.sats, expected)
       );
     }
     if (!trade.txid || result.bridges.has(txid) || tx.likelyCoinJoin) return false;
@@ -211,7 +271,7 @@ export function withCurrentTaxSources(workspace: Workspace, previous?: Workspace
       return (
         (tx.kind === 'inflow' || tx.kind === 'mixed') &&
         !tx.unknownOwnOutputCount &&
-        matches(receivedSats(result, tx), trade.sats)
+        matches(receivedSats(result, tx), expected)
       );
     return (
       (tx.kind === 'outflow' || tx.kind === 'mixed') &&
@@ -219,7 +279,7 @@ export function withCurrentTaxSources(workspace: Workspace, previous?: Workspace
         (output) =>
           output.bridged || output.swappedTo || output.recipientIds.some((id) => own.has(id)),
       ) &&
-      matches(paidSats(tx), trade.sats)
+      matches(paidSats(tx), expected)
     );
   }
 
@@ -237,17 +297,20 @@ export function withCurrentTaxSources(workspace: Workspace, previous?: Workspace
       return rest;
     }
     const hash = trade.lightningEntry && entries.get(keyOf(trade.lightningEntry))?.paymentHash;
-    const evidence = trade.taxEvidence ?? {
-      source,
-      kind: trade.kind,
-      link: source === BISQ_SOURCE ? (trade.externalRef ?? '') : linkOf(trade),
-      ...(trade.sats && { sats: trade.sats }),
-      ...(trade.matchedSats && { matchedSats: trade.matchedSats }),
-      ...(trade.bridgeId && { bridgeId: trade.bridgeId }),
-      ...(hash && { paymentHash: hash }),
-    };
+    const evidence = withObservedAmount(
+      trade,
+      trade.taxEvidence ?? {
+        source,
+        kind: trade.kind,
+        link: source === BISQ_SOURCE ? (trade.externalRef ?? '') : linkOf(trade),
+        ...(trade.sats && { sats: trade.sats }),
+        ...(trade.matchedSats && { matchedSats: trade.matchedSats }),
+        ...(trade.bridgeId && { bridgeId: trade.bridgeId }),
+        ...(hash && { paymentHash: hash }),
+      },
+    );
     const effective = holds(trade, evidence) ? evidence.source : undefined;
-    if (trade.taxEvidence && trade.source === effective) return trade;
+    if (trade.taxEvidence === evidence && trade.source === effective) return trade;
     changed = true;
     return { ...rest, taxEvidence: evidence, ...(effective && { source: effective }) };
   });

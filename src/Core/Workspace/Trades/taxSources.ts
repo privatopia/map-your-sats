@@ -83,7 +83,8 @@ export function taxConfirmationBlock(
   if (!trade) return 'not-found';
   if (!trade.txid) return 'no-transaction';
   if (trade.source) return 'has-source';
-  if (trade.bridgeId || trade.taxEvidence) return 'derived-trade';
+  if (trade.bridgeId || (trade.taxEvidence && trade.taxEvidence.source !== TAX_CONFIRMED_SOURCE))
+    return 'derived-trade';
   const effective = trade.kind ?? kind;
   if (effective !== 'buy' && effective !== 'sell') return 'not-buy-or-sell';
   return undefined;
@@ -110,9 +111,11 @@ export function countTradeForTax<T extends WithTrades>(
   if (block === 'derived-trade') throw new Error('Review the original match or round trip first.');
   if (block === 'has-source') throw new Error('This trade already counts for tax.');
   if (block) throw new Error('Only a purchase or sale can be counted for tax.');
-  const effective = trade!.kind ?? kind;
+  // A deliberate new confirmation replaces the old amount and direction.
+  const { taxEvidence: _previous, ...typed } = trade!;
+  const effective = typed.kind ?? kind;
   return replaceTrade(workspace, {
-    ...trade!,
+    ...typed,
     kind: effective,
     source: TAX_CONFIRMED_SOURCE,
   });
@@ -121,7 +124,8 @@ export function countTradeForTax<T extends WithTrades>(
 /** Undo `countTradeForTax`: the trade is entered by hand again and leaves the tax pool. */
 export function stopCountingTradeForTax<T extends WithTrades>(workspace: T, tradeId: string): T {
   const trade = findTrade(workspace, tradeId);
-  if (!trade || trade.source !== TAX_CONFIRMED_SOURCE) return workspace;
+  if (!trade || (trade.source ?? trade.taxEvidence?.source) !== TAX_CONFIRMED_SOURCE)
+    return workspace;
   const { source: _source, taxEvidence: _confirmation, ...rest } = trade;
   return replaceTrade(workspace, rest);
 }

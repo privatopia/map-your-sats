@@ -338,6 +338,8 @@ export const taxTranslations: Record<string, string> = {
   'Count for tax': 'Steuerlich zählen',
   'Count the trade of {date} for tax': 'Buchung vom {date} steuerlich zählen',
   'Could not count the trade.': 'Die Buchung konnte nicht gezählt werden.',
+  'This trade does not match the transaction. Check the direction, amount and ownership.':
+    'Diese Buchung passt nicht zur Transaktion. Prüfe Richtung, Betrag und Zuordnung zu deinen Konten.',
   'The trade now counts for tax.': 'Die Buchung zählt jetzt steuerlich.',
   'Only a purchase or sale on a transaction can be counted this way.':
     'Nur ein Kauf oder Verkauf auf einer Transaktion lässt sich so zählen.',
