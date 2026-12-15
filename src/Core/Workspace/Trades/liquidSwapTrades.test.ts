@@ -323,6 +323,92 @@ describe('Liquid swap sales', () => {
     expect(liquidSwapSuggestions(confirmed).sales).toEqual([]);
   });
 
+  it('counts one sale when a replacement spends the coins of a swap a stale history still lists', () => {
+    // Wallets A and B both listed swap X (A gave the L-BTC, B received the EURx). A's refresh
+    // found the confirmed replacement Y spending the same coins; B's history is stale, so X is
+    // never marked inactive. Provenance, swap detection and the tax pool must agree: X and its
+    // descendants are no swap and no sale, while their records stay. Synthetic.
+    const REPLACEMENT = hash('7');
+    const B_WALLET = id(5);
+    const workspace = swapWorkspace();
+    const primitives = createFakeLiquidPrimitives();
+    const descriptor = primitives.parseCtDescriptor(
+      fakeCtDescriptorText(LIQUID_TEST_XPUB, LIQUID_TEST_BLINDING_KEY),
+      'liquid',
+    );
+    const received = primitives.deriveScript(descriptor, 1, 0);
+    workspace.wallets.liquid!.push({
+      ...workspace.wallets.liquid![0],
+      id: B_WALLET,
+      name: 'Liquid wallet B',
+      addresses: [
+        {
+          branch: received.branch,
+          index: received.index,
+          scriptPubKey: received.scriptPubKey,
+          scripthash: received.scripthash,
+          address: received.address,
+        },
+      ],
+    });
+    const transactions = workspace.chainData.liquid!.transactions;
+    const swap = transactions[SWAP];
+    // X as B's stale history left it: still unconfirmed, its EURx paid to wallet B.
+    transactions[SWAP] = {
+      ...swap,
+      vout: swap.vout.map((output) =>
+        output.n === 0 ? { ...output, scriptPubKey: received.scriptPubKey } : output,
+      ),
+      status: { kind: 'mempool' },
+    };
+    // The user recorded X's sale earlier and answered its date question.
+    const withX = confirmLiquidSwapSale(workspace, SWAP, SALE);
+    const recorded = withTradeRecords(withX, {
+      ...withX.trades!,
+      entries: withX.trades!.entries.map((trade) =>
+        trade.id === SALE
+          ? { ...trade, occurredAt: new Date(SWAP_TIME * 1000).toISOString() }
+          : trade,
+      ),
+    });
+    expect(pool(recorded).disposals).toHaveLength(1);
+    // Y: the same coins swapped again with a higher fee, confirmed.
+    recorded.chainData.liquid!.transactions[REPLACEMENT] = {
+      ...swap,
+      txid: REPLACEMENT,
+      vout: [
+        swap.vout[0],
+        {
+          n: 1,
+          kind: 'unblinded',
+          scriptPubKey: swap.vout[1].scriptPubKey,
+          asset: lbtc,
+          amount: 39_960,
+        },
+        swap.vout[2],
+        { n: 3, kind: 'fee', asset: lbtc, amount: 70 },
+      ],
+      status: { kind: 'confirmed', blockHeight: 3_000_000, blocktime: SWAP_TIME },
+    };
+
+    const suggestions = liquidSwapSuggestions(recorded);
+    expect(suggestions.sales.map((record) => record.txid)).toEqual([REPLACEMENT]);
+    // X's descendant (the swap back into L-BTC) is no purchase either.
+    expect(suggestions.purchases).toEqual([]);
+    expect(() => confirmLiquidSwapSale(recorded, SWAP, id(6))).toThrow();
+    // X's sale stays recorded but leaves the tax pool.
+    const stale = ledgerOf(recorded).rows.find((row) => row.id === SALE)!;
+    expect(stale.issues).toContain('transaction-not-loaded');
+    expect(pool(recorded).disposals).toEqual([]);
+
+    const confirmed = confirmLiquidSwapSale(recorded, REPLACEMENT, id(6));
+    expect(confirmed.trades?.entries.map((trade) => trade.id)).toEqual([BUY, SALE, id(6)]);
+    expect(confirmed.chainData.liquid!.transactions[SWAP]).toBeDefined();
+    const { disposals } = pool(confirmed);
+    expect(disposals).toHaveLength(1);
+    expect(disposals[0]).toMatchObject({ eventId: id(6), sats: 60_040 });
+  });
+
   it('unlinks the sale when its Liquid transaction leaves and takes it out of the tax pool', () => {
     const confirmed = confirmLiquidSwapSale(swapWorkspace(), SWAP, SALE);
     const unlinked = unlinkRemovedLiquidTrades(confirmed, (txid) => txid === SWAP);

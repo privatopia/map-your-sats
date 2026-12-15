@@ -1,5 +1,6 @@
 import type { LiquidTransaction, LiquidTxOutput } from '../../ChainData/liquidTransaction';
 import { detectLiquidSwap, type LiquidSwap } from '../../Liquid/swaps';
+import { activeLiquidTransactions } from '../Provenance/activeTransactions';
 import type { Workspace } from '../workspace';
 import { withTradeRecords, type Trade } from './tradeRecords';
 
@@ -124,6 +125,16 @@ export function liquidSpendingWalletIds(
   );
 }
 
+/** The IDs of the loaded Liquid transactions that are active (`activeLiquidTransactions`): only
+ * these are evidence for a swap trade. */
+export function activeLiquidTxids(workspace: Pick<Workspace, 'chainData'>): ReadonlySet<string> {
+  const liquid = workspace.chainData.liquid;
+  if (!liquid) return new Set();
+  return new Set(
+    activeLiquidTransactions(liquid.transactions, workspace.chainData.transactions).keys(),
+  );
+}
+
 /** The block time of a loaded Liquid transaction, as a trade date; absent while unconfirmed. */
 export function liquidTransactionTime(
   workspace: Pick<Workspace, 'chainData'>,
@@ -134,7 +145,10 @@ export function liquidTransactionTime(
 
 /**
  * Every swap in the loaded Liquid transactions, over all own Liquid wallets together, in time
- * order (unconfirmed last). A transaction that left the chain (`inactive`) is no swap. A swap
+ * order (unconfirmed last). Only active Liquid transactions count, by the resolution provenance
+ * uses (`activeLiquidTransactions`): one that left the chain (`inactive`), one replaced by a
+ * conflicting spend that wins, and their descendants are no swaps, even while a stale wallet
+ * history still lists them. A swap
  * the rule cannot decide (an own amount still blinded) is not listed: unknown is never guessed
  * into a trade. The rule takes an input whose parent is not loaded as foreign, which holds only
  * for wallets scanned in full: a transaction that touches a wallet whose scan is not complete
@@ -169,8 +183,11 @@ export function liquidSwaps(workspace: SwapWorkspace): LiquidSwapRecord[] {
     if (txid && !unlinked.has(txid)) unlinked.set(txid, trade);
   }
   const records: LiquidSwapRecord[] = [];
-  for (const transaction of Object.values(liquid.transactions)) {
-    if (transaction.status?.kind === 'inactive' || touchesIncomplete(transaction)) continue;
+  for (const transaction of activeLiquidTransactions(
+    liquid.transactions,
+    workspace.chainData.transactions,
+  ).values()) {
+    if (touchesIncomplete(transaction)) continue;
     const swap = detectLiquidSwap(liquid.network, transaction, isOwn, previous);
     if (!swap) continue;
     const occurredAt = blockTimeOf(transaction);
