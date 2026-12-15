@@ -951,8 +951,23 @@ export function createChainDataAcquisition({
             return current;
           }
           accepted = true;
-          if (Object.keys(coins.observations).length)
-            next = withWalletCoins(next, coins.observations).workspace;
+          if (Object.keys(coins.observations).length) {
+            const recorded = withWalletCoins(next, coins.observations);
+            next = recorded.workspace;
+            // Coins over the observation limit were not saved: not a complete refresh.
+            if (recorded.dropped.length)
+              coins = {
+                ...coins,
+                errors: [
+                  ...coins.errors,
+                  ...recorded.dropped.map((address) => ({
+                    address,
+                    message:
+                      'The workspace observation limit was reached. These coins were not saved.',
+                  })),
+                ],
+              };
+          }
           if (!failure && coinsComplete && scan.wallet.scanComplete && !coins.errors.length)
             next = markWalletKindRefreshed(next, walletId, new Date().toISOString());
           return next;

@@ -127,6 +127,11 @@ export const walletKindTranslations: Record<string, string> = {
   'Rename {name}': '{name} umbenennen',
   Rename: 'Umbenennen',
   'Scan incomplete': 'Scan unvollständig',
+  'Coin check incomplete': 'Coin-Prüfung unvollständig',
+  '1 address skipped: history exceeds the server limit':
+    '1 Adresse übersprungen: Verlauf überschreitet das Serverlimit',
+  '{count} addresses skipped: history exceeds the server limit':
+    '{count} Adressen übersprungen: Verlauf überschreitet das Serverlimit',
   'The wallet scan failed.': 'Der Wallet-Scan ist fehlgeschlagen.',
   'Open the workspace to add a wallet.': 'Öffne den Workspace, um eine Wallet hinzuzufügen.',
   'That wallet is already in this workspace.': 'Diese Wallet ist bereits in diesem Workspace.',
