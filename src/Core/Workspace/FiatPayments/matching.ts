@@ -2,7 +2,6 @@ import { outputScriptType, type OutputScriptType, type TxOutputDetails } from '.
 import { indexPreviousOutputs, resolvePreviousOutput } from '../../ChainData';
 import type { FiatCurrency } from '../Annotations/fiat';
 import type { Counterparty } from '../Counterparties/counterpartyRecords';
-import { lightningOwnTransfers } from '../Lightning/ledger';
 import type { ProvenanceResult, TransactionProvenance } from '../Provenance/provenance';
 import { timeZoneOffset } from '../Trades/import/dates';
 import {
@@ -13,6 +12,8 @@ import {
 } from '../Trades/prices/priceSeries';
 import type { Trade } from '../Trades/tradeRecords';
 import type { Workspace } from '../workspace';
+import { confirmedLightningTransfers } from '../Lightning/transfers';
+import { isTradeTransferSide } from '../Lightning/lightningRecords';
 import {
   effectivePremiumBand,
   platformProfilesFor,
@@ -286,11 +287,14 @@ export function collectMatchCandidates(
     }
   }
 
+  // Every ledger side of a transfer in force: payment hash (also against an exchange trade),
+  // amount and time, or picked by hand.
   const ownTransfers = new Set(
-    lightningOwnTransfers(workspace).flatMap(({ from, to }) => [
-      matchCandidateKey({ kind: 'lightning', ...from }),
-      matchCandidateKey({ kind: 'lightning', ...to }),
-    ]),
+    confirmedLightningTransfers(workspace).flatMap(({ from, to }) =>
+      [from.side, to.side].flatMap((side) =>
+        isTradeTransferSide(side) ? [] : [matchCandidateKey({ kind: 'lightning', ...side })],
+      ),
+    ),
   );
   for (const ledger of workspace.lightning?.ledgers ?? [])
     for (const entry of ledger.entries) {

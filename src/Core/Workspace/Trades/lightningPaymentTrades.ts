@@ -1,4 +1,4 @@
-import { lightningOwnTransfers } from '../Lightning/ledger';
+import { confirmedLightningTransfers } from '../Lightning/transfers';
 import {
   isTradeTransferSide,
   lightningEntryKey,
@@ -29,9 +29,10 @@ export type LightningTaxWorkspace = Pick<Workspace, 'trades' | 'lightning'> & {
   counterparties?: Pick<NonNullable<Workspace['counterparties']>, 'definitions'>;
 };
 
-/** Whether an entry is a payment between own accounts. Default: a confirmed transfer, or a
- * payment hash that arrives in another own ledger (`lightningOwnTransfers`) unless the user
- * rejected it. */
+/** Whether an entry is a payment between own accounts. Default: the paying ledger side of a
+ * transfer in force (`confirmedLightningTransfers`), the same set provenance moves: a payment
+ * hash that arrives in another own ledger or an exchange deposit unless the user rejected it,
+ * and a confirmed stored transfer whose two sides are present. */
 export type IsOwnLightningTransfer = (ref: LightningEntryRef) => boolean;
 
 const keyOf = (ref: LightningEntryRef) =>
@@ -42,14 +43,11 @@ const isPayment = (entry: LightningEntry) => entry.kind === 'payment' && entry.m
 export function defaultOwnLightningTransfers(
   workspace: LightningTaxWorkspace,
 ): IsOwnLightningTransfer {
-  const own = new Set<string>();
-  const rejected = new Set<string>();
-  for (const transfer of workspace.lightning?.transfers ?? []) {
-    if (isTradeTransferSide(transfer.from)) continue;
-    (transfer.status === 'confirmed' ? own : rejected).add(keyOf(transfer.from));
-  }
-  for (const { from } of lightningOwnTransfers(workspace))
-    if (!rejected.has(keyOf(from))) own.add(keyOf(from));
+  const own = new Set(
+    confirmedLightningTransfers(workspace).flatMap(({ from }) =>
+      isTradeTransferSide(from.side) ? [] : [keyOf(from.side)],
+    ),
+  );
   return (ref) => own.has(keyOf(ref));
 }
 

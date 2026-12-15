@@ -375,7 +375,18 @@ describe('Lightning payments to someone else (T4)', () => {
   });
 
   it('leaves out own transfers and payments of a round trip', () => {
-    const workspace = explained(explained(lightningWorkspace(), 'large', true), 'gift', true);
+    const workspace = withTrades(
+      explained(explained(lightningWorkspace(), 'large', true), 'gift', true),
+      [
+        {
+          id: id(42),
+          kind: 'deposit',
+          sats: 200_000,
+          occurredAt: '2025-03-03T10:00:30.000Z',
+          paymentHash: hash('d'),
+        },
+      ],
+    );
     workspace.lightning!.transfers = [
       {
         id: id(41),
