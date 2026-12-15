@@ -509,6 +509,7 @@ describe('Lightning records when a ledger or account goes', () => {
     });
     // Removing account B forgets the decision about b9 and the answer about b1.
     expect(removeCounterparty(workspace, B)).not.toHaveProperty('lightning');
-    expect(removeCounterparty(workspace, C).lightning).toEqual(workspace.lightning);
+    // Removing C, which only the answer about b1 names, forgets that answer: b1 asks again.
+    expect(removeCounterparty(workspace, C).lightning).toEqual({ ledgers: [], transfers: [keep] });
   });
 });

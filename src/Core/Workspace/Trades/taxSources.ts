@@ -301,7 +301,8 @@ export const lightningPaymentSats = (entry: Pick<LightningEntry, 'msat' | 'feeMs
 
 /** The user's answer for a Lightning payment: `someone-else` (a disposal), `own` (still the
  * user's), or undefined (not answered). A recipient alone answers too: an own account is the
- * user's, any other counterparty someone else. */
+ * user's, any other counterparty someone else. A recipient that is no longer part of the
+ * workspace answers nothing. */
 export function lightningPaymentAnswer(
   explanation: LightningExplanation | undefined,
   counterparties: readonly CounterpartyKind[] = [],
@@ -312,7 +313,8 @@ export function lightningPaymentAnswer(
   if (!explanation.recipientId) return undefined;
   const id = explanation.recipientId.toLowerCase();
   const recipient = counterparties.find((party) => party.id.toLowerCase() === id);
-  return recipient?.rampKind === 'own-account' ? 'own' : 'someone-else';
+  if (!recipient) return undefined;
+  return recipient.rampKind === 'own-account' ? 'own' : 'someone-else';
 }
 
 /** What `withCurrentLightningTrades` reads. */
@@ -320,19 +322,29 @@ export type LightningTradeWorkspace = {
   trades?: TradeRecords;
   lightning?: LightningRecords;
   counterparties?: { definitions: readonly CounterpartyKind[] };
+  annotations?: { bridges?: readonly Pick<RoundTripLinkSides, 'outflowEntries'>[] };
 };
 
+/** Whether a Lightning payment is the paying side of a transfer between own accounts in force
+ * (`confirmedLightningTransfers`). */
+export type IsLightningTransfer = (ref: LightningEntryRef) => boolean;
+
 /**
- * Trades linked to Lightning entries after the ledgers or the answers changed. A sale
- * confirmed from a payment (`lightning-payment`) keeps its source only while its entry exists
- * and is still explained as sent to someone else; a matched outside payment (`bank-match`)
- * only while its entry exists. A trade that loses its source keeps its entry link and stays in
- * the ledger as entered by hand, outside the tax pool; a matched payment's trade gets its
- * source back when the entry returns, and a sale is offered for linking again. Returns the
- * same workspace when nothing changes. Call it after an edit that removes ledgers or entries or
- * changes an answer (`removeLightningLedger` and `removeCounterparty` do).
+ * Trades linked to Lightning entries after the ledgers, the answers, the transfers or the
+ * round-trip links changed. Every linked source (`isLinkedTaxSource`) keeps its source only
+ * while its entry exists. A sale confirmed from a payment (`lightning-payment`) also needs the
+ * payment still explained as sent to someone else, in no round-trip link, and no transfer
+ * between own accounts (`isTransfer`): an own transfer or a round trip is no disposal of its
+ * own. A trade that loses its source keeps its entry link and stays in the ledger as entered by
+ * hand, outside the tax pool; a matched payment's trade gets its source back when the entry
+ * returns, and a sale is offered for linking again. Returns the same workspace when nothing
+ * changes. Edits call it through `withCurrentTaxSources` (`currentTaxSources.ts`), which
+ * passes the transfers in force; link edits call it without them.
  */
-export function withCurrentLightningTrades<T extends LightningTradeWorkspace>(workspace: T): T {
+export function withCurrentLightningTrades<T extends LightningTradeWorkspace>(
+  workspace: T,
+  isTransfer: IsLightningTransfer = () => false,
+): T {
   const records = workspace.trades;
   if (!records?.entries.some((trade) => trade.lightningEntry)) return workspace;
   const entries = new Set<string>();
@@ -346,19 +358,27 @@ export function withCurrentLightningTrades<T extends LightningTradeWorkspace>(wo
     ]),
   );
   const parties = workspace.counterparties?.definitions ?? [];
+  const bridged = new Set(
+    (workspace.annotations?.bridges ?? []).flatMap((bridge) =>
+      (bridge.outflowEntries ?? []).map(entryKeyOf),
+    ),
+  );
   const matched = bankMatchedTradeIds(records);
   const exists = (ref: LightningEntryRef) => entries.has(entryKeyOf(ref));
   let changed = false;
   const next = records.entries.map((trade) => {
     if (!trade.lightningEntry) return trade;
     const key = entryKeyOf(trade.lightningEntry);
-    const keep =
-      trade.source === LIGHTNING_PAYMENT_SOURCE
+    const keep = !isLinkedTaxSource(trade.source)
+      ? true
+      : trade.source === LIGHTNING_PAYMENT_SOURCE
         ? entries.has(key) &&
-          lightningPaymentAnswer(explanations.get(key), parties) === 'someone-else'
-        : trade.source === BANK_MATCH_SOURCE
-          ? entries.has(key)
-          : true;
+          lightningPaymentAnswer(explanations.get(key), parties) === 'someone-else' &&
+          !bridged.has(key) &&
+          !isTransfer(trade.lightningEntry)
+        : // A matched payment's trade, a round trip's trade (whose link membership
+          // `assetSwapTradesAfterLinkChange` checks) or any other linked source needs its entry.
+          entries.has(key);
     const result = keep ? withRestoredBankMatch(trade, matched, exists) : withoutSource(trade);
     if (result !== trade) changed = true;
     return result;
@@ -415,16 +435,34 @@ export function linkHoldsTrade(link: RoundTripLinkSides, trade: Trade): boolean 
   return false;
 }
 
+/** The outgoing outputs of a transaction that round trips through another asset hold, over
+ * all such links: the outputs a sale on the transaction disposes of. */
+function assetSwapOutputsOf(
+  links: readonly RoundTripLinkSides[] | undefined,
+  chain: 'bitcoin' | 'liquid',
+  txid: string,
+): string {
+  return (links ?? [])
+    .filter((link) => isAssetSwapMedium(link.medium) && (link.outflowChain ?? 'bitcoin') === chain)
+    .flatMap((link) => link.outflowOutputIds.filter((id) => id.slice(4, 68) === txid))
+    .sort()
+    .join(',');
+}
+
 /**
  * Trade records after the round-trip links changed: a trade confirmed from a round trip keeps
  * its `asset-swap` source only while its link exists, still names another asset in between,
- * and still holds the trade's payment on its side. Otherwise the trade loses the source and
- * stays in the ledger as entered by hand, outside the tax pool, keeping its `bridgeId` so the
- * round trip offers it for linking again. Returns the same records when nothing changes.
+ * and still holds the trade's payment on its side. A sale on a transaction also needs the same
+ * outgoing outputs in such links as before the change (`previous`): its amount is theirs, so
+ * a changed set takes the source away and the round trip offers the sale for linking again at
+ * the new amount. Otherwise the trade loses the source and stays in the ledger as entered by
+ * hand, outside the tax pool, keeping its `bridgeId` so the round trip offers it for linking
+ * again. Returns the same records when nothing changes.
  */
 export function assetSwapTradesAfterLinkChange(
   records: TradeRecords | undefined,
   links: readonly RoundTripLinkSides[] | undefined,
+  previous?: readonly RoundTripLinkSides[],
 ): TradeRecords | undefined {
   if (!records?.entries.some((trade) => trade.source === ASSET_SWAP_SOURCE)) return records;
   const byId = new Map((links ?? []).map((link) => [link.id.toLowerCase(), link]));
@@ -432,19 +470,41 @@ export function assetSwapTradesAfterLinkChange(
   const entries = records.entries.map((trade) => {
     if (trade.source !== ASSET_SWAP_SOURCE) return trade;
     const link = trade.bridgeId ? byId.get(trade.bridgeId.toLowerCase()) : undefined;
-    if (link && isAssetSwapMedium(link.medium) && linkHoldsTrade(link, trade)) return trade;
+    const txid =
+      trade.liquidTxid ?? (trade.txid && isTransactionTrade(trade) ? trade.txid : undefined);
+    const chain = trade.liquidTxid ? 'liquid' : 'bitcoin';
+    const sameOutputs =
+      previous === undefined ||
+      trade.kind !== 'sell' ||
+      trade.lightningEntry !== undefined ||
+      txid === undefined ||
+      assetSwapOutputsOf(previous, chain, txid) === assetSwapOutputsOf(links, chain, txid);
+    if (link && isAssetSwapMedium(link.medium) && linkHoldsTrade(link, trade) && sameOutputs)
+      return trade;
     changed = true;
     return withoutSource(trade);
   });
   return changed ? { ...records, entries } : records;
 }
 
-/** `assetSwapTradesAfterLinkChange` on a workspace: the same workspace when nothing changes. */
+/** The trades after a round-trip link edit, on a workspace: `assetSwapTradesAfterLinkChange`
+ * against the links before the edit (`previous`), and a sale confirmed from a Lightning payment
+ * that a link now names loses its source (`withCurrentLightningTrades`). The same workspace
+ * when nothing changes. */
 export function withCurrentAssetSwapTrades<
-  T extends { trades?: TradeRecords; annotations: { bridges?: readonly RoundTripLinkSides[] } },
->(workspace: T): T {
-  const records = assetSwapTradesAfterLinkChange(workspace.trades, workspace.annotations.bridges);
-  return records === workspace.trades || !records
-    ? workspace
-    : withTradeRecords(workspace, records);
+  T extends {
+    trades?: TradeRecords;
+    lightning?: LightningRecords;
+    counterparties?: { definitions: readonly CounterpartyKind[] };
+    annotations: { bridges?: readonly RoundTripLinkSides[] };
+  },
+>(workspace: T, previous?: readonly RoundTripLinkSides[]): T {
+  const records = assetSwapTradesAfterLinkChange(
+    workspace.trades,
+    workspace.annotations.bridges,
+    previous,
+  );
+  const next =
+    records === workspace.trades || !records ? workspace : withTradeRecords(workspace, records);
+  return withCurrentLightningTrades(next);
 }

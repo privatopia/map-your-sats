@@ -1,5 +1,5 @@
 import { counterpartyReference } from '../annotationReferences';
-import { withCurrentLightningTrades } from '../Trades/taxSources';
+import { withCurrentTaxSources } from '../Trades/currentTaxSources';
 import type { Workspace } from '../workspace';
 import {
   MAX_LIGHTNING_EXPLANATIONS,
@@ -37,7 +37,7 @@ function withExplanations(workspace: Workspace, explanations: LightningExplanati
   const ids = new Set((workspace.counterparties?.definitions ?? []).map((party) => party.id));
   validateLightningRecords(lightning, ids);
   // Sales confirmed from an answer keep their tax source only while the answer holds.
-  return withCurrentLightningTrades({ ...workspace, lightning });
+  return withCurrentTaxSources({ ...workspace, lightning });
 }
 
 /**

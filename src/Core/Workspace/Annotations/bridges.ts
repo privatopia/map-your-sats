@@ -234,7 +234,10 @@ function withBridges<T extends WithBridges>(workspace: T, bridges: BridgeLink[])
   else delete annotations.bridges;
   const next = { ...workspace, annotations };
   return 'trades' in next
-    ? (withCurrentAssetSwapTrades(next as T & { trades?: TradeRecords }) as T)
+    ? (withCurrentAssetSwapTrades(
+        next as T & { trades?: TradeRecords },
+        workspace.annotations.bridges,
+      ) as T)
     : next;
 }
 
