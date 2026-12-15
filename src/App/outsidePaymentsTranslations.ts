@@ -82,6 +82,8 @@ export const outsidePaymentsTranslations: Record<string, string> = {
   '{percent} % match': '{percent} % Übereinstimmung',
   'Difference to the market price': 'Abweichung vom Marktpreis',
   'Security deposit returned': 'Zurückerhaltene Kaution',
+  'Only EUR price history can be loaded so far, so candidates for a {currency} payment cannot be scored.':
+    'Bisher lässt sich nur ein EUR-Preisverlauf laden, daher können Kandidaten für eine Zahlung in {currency} nicht bewertet werden.',
   'Trade amount in BTC, as Bisq shows it': 'Handelsbetrag in BTC, wie Bisq ihn anzeigt',
   'The security deposit in this transaction is an estimate. Enter the trade amount without the deposit; it is what counts for tax.':
     'Die Kaution in dieser Transaktion ist geschätzt. Gib den Handelsbetrag ohne Kaution ein; er zählt für die Steuer.',

@@ -127,7 +127,7 @@ export function TradePrices({
     file
       .text()
       .then((text) => {
-        const parsed = parsePriceFile(text, 'EUR');
+        const parsed = parsePriceFile(text, 'EUR', { fileName: file.name });
         store({ currency: 'EUR', fetchedAt: new Date().toISOString(), ...parsed });
       })
       .catch((error: unknown) =>

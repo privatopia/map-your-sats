@@ -72,6 +72,20 @@ export function parseMempoolPrices(body: unknown, currency: FiatCurrency): Price
   return compact;
 }
 
+/** Fiat codes a price file may name in its header or file name. */
+const FIAT_CODES = new Set(
+  'AUD BRL CAD CHF CNY CZK DKK EUR GBP HKD HUF INR JPY KRW MXN NOK NZD PLN RUB SEK SGD USD ZAR'.split(
+    ' ',
+  ),
+);
+
+/** The fiat codes among the words of `text`, upper case. */
+function fiatCodesIn(text: string): string[] {
+  return (text.match(/[a-z]+/gi) ?? [])
+    .map((word) => word.toUpperCase())
+    .filter((word) => FIAT_CODES.has(word));
+}
+
 const KRAKEN_ROW = /^\d{9,11}(\.\d+)?,[\d.]+,[\d.]+,[\d.]+,[\d.]+/;
 
 /**
@@ -84,6 +98,7 @@ const KRAKEN_ROW = /^\d{9,11}(\.\d+)?,[\d.]+,[\d.]+,[\d.]+,[\d.]+/;
 export function parsePriceFile(
   text: string,
   currency: FiatCurrency,
+  options: { fileName?: string } = {},
 ): { source: PriceSource; points: PricePoint[] } {
   const trimmed = text.replace(/^﻿/, '').trimStart();
   if (trimmed.startsWith('{')) {
@@ -98,6 +113,17 @@ export function parsePriceFile(
   const records = parseCsv(trimmed, detectDelimiter(trimmed));
   const first = records[0]?.cells.join(',') ?? '';
   const kraken = KRAKEN_ROW.test(first);
+  // A CSV names its currency only in a header (`date,usd`) or, for Kraken, in the file name
+  // (`XBTUSD_60.csv`). Prices of another currency would replace this one's series.
+  const header = kraken || parseTimestamp(records[0]?.cells[0] ?? '') ? '' : first;
+  const named = [
+    ...fiatCodesIn(header),
+    ...fiatCodesIn(/(?:xbt|btc)[-_ ]?([a-z]{3})/i.exec(options.fileName ?? '')?.[1] ?? ''),
+  ];
+  if (named.some((code) => code !== currency))
+    throw new Error(
+      `The price file is not in ${currency}. Only ${currency} prices can be imported.`,
+    );
   const points: PricePoint[] = [];
   for (const { cells } of records) {
     if (kraken) {

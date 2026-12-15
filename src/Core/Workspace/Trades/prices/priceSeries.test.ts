@@ -105,6 +105,18 @@ describe('parsePriceFile', () => {
     expect(parsePriceFile(JSON.stringify(MEMPOOL), 'USD').source).toBe('mempool-json');
     expect(() => parsePriceFile('hello,world', 'EUR')).toThrow('No prices');
   });
+
+  it('refuses a file of another currency instead of storing it as this one', () => {
+    const notEur = 'The price file is not in EUR. Only EUR prices can be imported.';
+    expect(() => parsePriceFile('date,usd\n2024-01-01,43000', 'EUR')).toThrow(notEur);
+    expect(() => parsePriceFile('Date;Close (CHF)\n2024-01-01;38000', 'EUR')).toThrow(notEur);
+    const kraken = `${day('2024-01-01T00:00:00Z')},40000.0,41000.0,39000.0,40500.5,12.5,300\n`;
+    expect(() => parsePriceFile(kraken, 'EUR', { fileName: 'XBTUSD_60.csv' })).toThrow(notEur);
+    expect(parsePriceFile(kraken, 'EUR', { fileName: 'XBTEUR_60.csv' }).points).toHaveLength(1);
+    expect(parsePriceFile('2024-01-01,40000', 'EUR', { fileName: 'prices.csv' }).points).toEqual([
+      [day('2024-01-01T00:00:00Z'), 4_000_000],
+    ]);
+  });
 });
 
 describe('dayAveragePrice', () => {

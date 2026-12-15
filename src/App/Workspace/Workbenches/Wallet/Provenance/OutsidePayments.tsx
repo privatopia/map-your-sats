@@ -479,15 +479,20 @@ function Candidates({
     return (
       <div className="outside-payment-match">
         <p className="small warning" role="status">
-          {matches.noPrice === 'not-covered'
+          {payment.currency !== 'EUR'
             ? t(
-                'The {currency} price history in this workspace has no price for this date. Load or import a newer price file under Buys & sells, then the candidates are scored.',
+                'Only EUR price history can be loaded so far, so candidates for a {currency} payment cannot be scored.',
                 { currency: payment.currency },
               )
-            : t(
-                'This workspace has no {currency} price history, so candidates cannot be scored. Load or import a price file under Buys & sells. Prices are never fetched for a single date.',
-                { currency: payment.currency },
-              )}
+            : matches.noPrice === 'not-covered'
+              ? t(
+                  'The {currency} price history in this workspace has no price for this date. Load or import a newer price file under Buys & sells, then the candidates are scored.',
+                  { currency: payment.currency },
+                )
+              : t(
+                  'This workspace has no {currency} price history, so candidates cannot be scored. Load or import a price file under Buys & sells. Prices are never fetched for a single date.',
+                  { currency: payment.currency },
+                )}
         </p>
         {recordOnly}
       </div>

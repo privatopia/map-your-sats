@@ -118,6 +118,13 @@ describe('Outside payments in Provenance', () => {
     expect(screen.getByText('No price')).toBeTruthy();
   });
 
+  it('does not send a non-EUR payment to a price import that only stores EUR', () => {
+    renderSection(outsidePaymentsWorkspace([{ currency: 'USD' }]));
+    expect(screen.getByText(/Only EUR price history can be loaded so far/)).toBeTruthy();
+    expect(screen.queryByText(/Load or import a price file/)).toBeNull();
+    expect(screen.queryByTestId('outside-payment-candidate')).toBeNull();
+  });
+
   it('adds a payment typed in the form', () => {
     const workspace = outsidePaymentsWorkspace([]);
     const { updates } = renderSection(workspace);
