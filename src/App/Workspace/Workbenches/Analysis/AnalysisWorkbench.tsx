@@ -40,7 +40,10 @@ import {
   addressReference,
   transactionReference,
 } from '../../../../Core/Workspace/entityReferences';
-import type { AnalysisFinding } from '../../../../Core/Workspace/Analysis/finding';
+import {
+  MAX_ANALYSIS_FINDINGS,
+  type AnalysisFinding,
+} from '../../../../Core/Workspace/Analysis/finding';
 import type { Wallet } from '../../../../Core/Workspace/Wallets/wallets';
 import type { Workspace } from '../../../../Core/Workspace/workspace';
 import { sats, outputAddress } from '../../../../Core/Bitcoin';
@@ -926,6 +929,13 @@ function AnalysisWorkbenchView({
         </div>
         <div aria-live="polite">
           {notice && <p className="scan-notice">{revealText(notice)}</p>}
+          {workspace.analysis.findings.length >= MAX_ANALYSIS_FINDINGS && (
+            <p className="scan-notice">
+              {t(
+                'Finding limit reached. A workspace keeps at most 10,000 findings; incomplete-data notes and then observations beyond the limit are not saved.',
+              )}
+            </p>
+          )}
           {changed && (
             <p className="scan-notice">
               {t('Scope, data or settings changed. Scan again to update.')}

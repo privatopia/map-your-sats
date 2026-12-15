@@ -7,6 +7,8 @@ import {
   scanAnalysis,
   scanDefaults,
 } from './analysisScan';
+import { MAX_ANALYSIS_FINDINGS, type AnalysisFinding } from './finding';
+import { parseWorkspace } from '../Persistence';
 import { createWorkspace } from '../createWorkspace';
 import { addressToScriptHash } from '../../Bitcoin';
 import type { Transaction } from '../../ChainData';
@@ -321,4 +323,43 @@ describe('scan-all registry orchestration', () => {
         mergeScanFindings([changed], scan).find((finding) => finding.id === existing.id)?.excluded,
       ).toBeUndefined();
   });
+
+  it('caps merged findings of a large wallet refresh so the workspace still saves', async () => {
+    const workspace = createWorkspace('Large wallet fixture', 'mainnet');
+    // Every transaction spends an unloaded parent, so its input data is incomplete.
+    workspace.chainData.transactions = Object.fromEntries(
+      Array.from({ length: 5001 }, (_, n) => tx(n + 1, 100_000 + n)).map((item) => [
+        item.txid,
+        item,
+      ]),
+    );
+    const scan = await scanAnalysis(
+      workspace,
+      analysisScanScope(workspace, undefined, wallet()),
+      scanDefaults(),
+    );
+    expect(scan.findings.length).toBeGreaterThan(MAX_ANALYSIS_FINDINGS);
+    const exclusion: AnalysisFinding = {
+      ...scan.findings[0],
+      id: 'retained-exclusion',
+      kind: 'incomplete',
+      excluded: true,
+      txids: [id(999_999)],
+      scopeTxids: [id(999_999)],
+    };
+    const merged = mergeScanFindings([exclusion], scan);
+    expect(merged).toHaveLength(MAX_ANALYSIS_FINDINGS);
+    expect(merged).toContainEqual(exclusion);
+    const rank = (finding: AnalysisFinding) =>
+      finding.kind === 'hypothesis' ? 1 : finding.kind === 'incomplete' ? 3 : 2;
+    const kept = new Set(merged.map((finding) => finding.id));
+    const dropped = scan.findings.filter((finding) => !kept.has(finding.id));
+    expect(dropped.length).toBeGreaterThan(0);
+    const keptRanks = merged.filter((finding) => !finding.excluded).map(rank);
+    expect(Math.max(...keptRanks)).toBeLessThanOrEqual(Math.min(...dropped.map(rank)));
+    const saved = parseWorkspace(
+      JSON.parse(JSON.stringify({ ...workspace, analysis: { findings: merged } })),
+    );
+    expect(saved.analysis.findings).toHaveLength(MAX_ANALYSIS_FINDINGS);
+  }, 120_000);
 });

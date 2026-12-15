@@ -203,6 +203,8 @@ export const workspaceTranslations: Record<string, string> = {
   'transactions ·': 'Transaktionen ·',
   'Scope, data or settings changed. Scan again to update.':
     'Umfang, Daten oder Einstellungen haben sich geändert. Bitte erneut prüfen.',
+  'Finding limit reached. A workspace keeps at most 10,000 findings; incomplete-data notes and then observations beyond the limit are not saved.':
+    'Befundgrenze erreicht. Ein Arbeitsbereich speichert höchstens 10.000 Befunde; darüber hinaus werden zuerst Hinweise auf unvollständige Daten und dann Beobachtungen nicht gespeichert.',
   'input details unavailable in': 'fehlende Input-Details in',
   scope: 'Umfang',
   'Load scope data and rerun': 'Daten für diesen Bereich laden und erneut prüfen',

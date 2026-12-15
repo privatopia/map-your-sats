@@ -4,7 +4,7 @@ import {
   type AnalysisOptions,
   type AnalysisRunReport,
 } from './analysis';
-import type { AnalysisFinding } from './finding';
+import { MAX_ANALYSIS_FINDINGS, type AnalysisFinding } from './finding';
 import type { Wallet } from '../Wallets/wallets';
 import type { Workspace } from '../workspace';
 
@@ -282,7 +282,7 @@ export function mergeScanFindings(
   const freshIds = new Set(scan.findings.map((finding) => finding.id));
   const sameIds = (a: string[], b: string[]) =>
     JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
-  return [
+  return limitFindings([
     ...previous.filter(
       (finding) =>
         !freshIds.has(finding.id) &&
@@ -308,5 +308,26 @@ export function mergeScanFindings(
         ? { ...finding, excluded: old.excluded }
         : finding;
     }),
-  ];
+  ]);
+}
+
+const findingPriority = (finding: AnalysisFinding) =>
+  finding.excluded ? 0 : finding.kind === 'hypothesis' ? 1 : finding.kind === 'incomplete' ? 3 : 2;
+
+/**
+ * Keep at most MAX_ANALYSIS_FINDINGS so the workspace always saves. Over the limit, keep
+ * findings the user excluded, then hypotheses, then observations, then incomplete-data
+ * notes; within one rank, earlier entries (retained results before fresh ones, then tool
+ * order) win. The kept findings stay in their original order.
+ */
+function limitFindings(findings: AnalysisFinding[]): AnalysisFinding[] {
+  if (findings.length <= MAX_ANALYSIS_FINDINGS) return findings;
+  const kept = new Set(
+    findings
+      .map((finding, index) => ({ rank: findingPriority(finding), index }))
+      .sort((a, b) => a.rank - b.rank || a.index - b.index)
+      .slice(0, MAX_ANALYSIS_FINDINGS)
+      .map(({ index }) => index),
+  );
+  return findings.filter((_, index) => kept.has(index));
 }
