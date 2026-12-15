@@ -3,7 +3,7 @@ import { outputAddress } from '../../Bitcoin';
 import type { ProvenanceResult, TransactionProvenance } from '../Provenance/provenance';
 import type { Workspace } from '../workspace';
 import { paidSats, receivedSats, type LedgerRow } from './ledger';
-import { isTransactionTrade } from './tradeRecords';
+import { BISQ_SOURCE, isTransactionTrade } from './tradeRecords';
 import { unlinkedLiquidSwapTxid } from './liquidSwapTrades';
 
 /**
@@ -86,7 +86,8 @@ export function suggestTradeMatches(
     // A sale an import reported on a transaction with inputs of both traders (a Bisq 1 deposit
     // transaction) is that transaction: the seller paid in their own inputs less their change.
     const reportedDeposit =
-      !incoming &&
+      row.kind === 'sell' &&
+      row.trade.source === BISQ_SOURCE &&
       transaction.kind === 'mixed' &&
       row.trade.reportedTxid === transaction.transactionId;
     if (

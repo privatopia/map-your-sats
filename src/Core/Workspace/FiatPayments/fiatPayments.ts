@@ -32,6 +32,11 @@ export const MAX_FIAT_PAYMENT_NOTE = 1_000;
 export const MAX_FIAT_PAYMENT_PLATFORM = 100;
 export const MAX_FIAT_PAYMENT_REF = 200;
 
+/** Statement spacing has no meaning in a reference, including those saved by older imports. */
+export function normalizeBankReference(reference: string): string {
+  return reference.trim().replace(/\s+/g, ' ');
+}
+
 export { FIAT_CURRENCIES, type FiatCurrency };
 
 /** A calendar date or an ISO 8601 timestamp with an offset, as `FiatPayment.date` holds. */

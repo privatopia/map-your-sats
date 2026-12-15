@@ -13,6 +13,7 @@ import {
 } from '../../../../../Core/Workspace/FiatPayments/fiatPaymentEdits';
 import type { FiatPayment } from '../../../../../Core/Workspace/FiatPayments/fiatPayments';
 import {
+  checkDepositSplit,
   collectMatchCandidates,
   matchFiatPayments,
   type FiatPaymentMatches,
@@ -22,6 +23,7 @@ import { ownLightningEntries } from '../../../../../Core/Workspace/Trades/curren
 import { lightningEntryKey } from '../../../../../Core/Workspace/Lightning/lightningRecords';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { Amount } from '../../../../Controls/Display/Amount';
+import { transactionFeeSats } from '../../../../Controls/Display/transactionFee';
 import { useTranslation } from '../../../../i18n';
 import { usePrivate } from '../../../../privacyMode';
 import { btcInput, fiat, parseBtcAmount } from '../../Trades/tradesView';
@@ -548,14 +550,51 @@ function Candidates({
   );
 }
 
-/** The typed trade amount in sats, if it is a BTC amount below the candidate's whole amount. */
-function readTradeSats(text: string, candidateSats: number): number | undefined {
+function readDepositSplit(text: string, match: ScoredMatch, editing: ProvenanceEditing) {
+  const { ref, direction } = match.candidate;
   try {
     const sats = parseBtcAmount(text);
-    return sats !== undefined && sats < candidateSats ? sats : undefined;
+    if (sats === undefined) return undefined;
+    if (
+      direction === 'out' &&
+      ref.kind === 'bitcoin' &&
+      editing.result.transactions.get(ref.txid)?.kind === 'mixed'
+    ) {
+      const { workspace } = editing;
+      return checkDepositSplit(match, sats, {
+        transactionFeeSats: transactionFeeSats(
+          workspace,
+          workspace.chainData.transactions[ref.txid],
+        ),
+      });
+    }
+    return checkDepositSplit(match, sats);
   } catch {
     return undefined;
   }
+}
+
+function splitError(t: Translate, split: ReturnType<typeof checkDepositSplit>) {
+  if (!split)
+    return t('Enter a positive BTC amount below the transaction total, with up to eight decimals.');
+  if (!split.depositFits)
+    return t(
+      'Check the trade amount. Bisq requires a deposit of {min} to {max} % of the trade, with a minimum of {floor} sats.',
+      {
+        min: split.deposit.minPercent,
+        max: split.deposit.maxPercent,
+        floor: split.deposit.minSats,
+      },
+    );
+  if (!split.premiumFits)
+    return t(
+      'Check the trade amount. The premium must be between {min} and {max} % for this match.',
+      {
+        min: split.minPremium,
+        max: split.maxPremium,
+      },
+    );
+  return undefined;
 }
 
 function candidateKind(t: Translate, match: ScoredMatch) {
@@ -595,14 +634,19 @@ function CandidateCard({
   const [typedAmount, setTypedAmount] = useState('');
   const depositNote = useId();
   const depositAssumed = match.depositSats !== undefined;
-  const typedSats = depositAssumed ? readTradeSats(typedAmount, candidate.sats) : undefined;
-  const tradeSats = depositAssumed ? typedSats : match.tradeSats;
+  const split = depositAssumed ? readDepositSplit(typedAmount, match, editing) : undefined;
+  const error = depositAssumed && typedAmount.trim() ? splitError(t, split) : undefined;
+  const facts = split ?? match;
+  const sellerDeposit = split?.depositFits && candidate.direction === 'out' ? split : undefined;
+  const confirmed = depositAssumed
+    ? split?.depositFits && split.premiumFits
+      ? split
+      : undefined
+    : match;
   const confirm = () => {
-    if (tradeSats === undefined) return;
+    if (!confirmed) return;
     const tradeId = crypto.randomUUID();
-    const premiumPercent = depositAssumed
-      ? (match.marketSats / tradeSats - 1) * 100
-      : match.premiumPercent;
+    const { tradeSats, premiumPercent } = confirmed;
     apply(
       (current) =>
         confirmFiatPaymentMatch(
@@ -639,22 +683,47 @@ function CandidateCard({
       </div>
       <div className="outside-payment-score">
         <meter min={0} max={100} value={percent} aria-label={t('Match score')} />
-        <span>{t('{percent} % match', { percent })}</span>
+        <span>
+          {depositAssumed
+            ? t('{percent} % match (estimate)', { percent })
+            : t('{percent} % match', { percent })}
+        </span>
       </div>
-      <dl className="outside-payment-facts">
+      <dl className="outside-payment-facts" aria-live={depositAssumed ? 'polite' : undefined}>
         <div>
           <dt>{t('Premium')}</dt>
-          <dd>{signedPercent(match.premiumPercent)}</dd>
+          <dd>{signedPercent(facts.premiumPercent, split ? 2 : 1)}</dd>
         </div>
         <div>
           <dt>{t('Difference to the market price')}</dt>
-          <Amount value={match.differenceSats} as="dd" signed />
+          <Amount value={facts.differenceSats} as="dd" signed />
         </div>
-        {match.depositSats !== undefined && (
+        {sellerDeposit ? (
           <div>
-            <dt>{t('Security deposit returned')}</dt>
-            <Amount value={match.depositSats} as="dd" />
+            <dt>{t('Possible security deposit after fees')}</dt>
+            <dd>
+              <Amount value={sellerDeposit.minDepositSats} />
+              {sellerDeposit.minDepositSats !== sellerDeposit.maxDepositSats && (
+                <>
+                  {' '}
+                  – <Amount value={sellerDeposit.maxDepositSats} />
+                </>
+              )}
+            </dd>
           </div>
+        ) : (
+          facts.depositSats !== undefined && (
+            <div>
+              <dt>
+                {!split
+                  ? t('Estimated security deposit')
+                  : candidate.direction === 'out'
+                    ? t('Deposit and possible fees')
+                    : t('Security deposit')}
+              </dt>
+              <Amount value={facts.depositSats} as="dd" />
+            </div>
+          )
         )}
       </dl>
       {depositAssumed && (
@@ -667,28 +736,42 @@ function CandidateCard({
               placeholder={btcInput(match.tradeSats)}
               disabled={disabled}
               aria-describedby={depositNote}
+              aria-invalid={!!error}
               onChange={(event) => setTypedAmount(event.target.value)}
             />
           </label>
-          <span id={depositNote} className="small muted">
-            {t(
-              'The security deposit in this transaction is an estimate. Enter the trade amount without the deposit; it is what counts for tax.',
-            )}
+          <span
+            id={depositNote}
+            className={error ? 'small error-text' : 'small muted'}
+            aria-live="polite"
+          >
+            {error ??
+              t(
+                'Enter the trade amount without the deposit. Only the trade amount counts for tax.',
+              )}
           </span>
         </div>
       )}
       <ul className="outside-payment-reasons">
-        {match.factors.map((factor) => (
-          <li key={factor.id} className={factor.logOdds < 0 ? 'is-against' : undefined}>
-            {factorText(t, factor, match, payment.direction)}
-          </li>
-        ))}
+        {match.factors
+          .filter(
+            (factor) =>
+              !split ||
+              (factor.id !== 'premium-inside' &&
+                factor.id !== 'premium-near' &&
+                factor.id !== 'deposit-unusual'),
+          )
+          .map((factor) => (
+            <li key={factor.id} className={factor.logOdds < 0 ? 'is-against' : undefined}>
+              {factorText(t, factor, match, payment.direction)}
+            </li>
+          ))}
       </ul>
       <div className="outside-payments-toolbar">
         <button
           type="button"
           className="primary"
-          disabled={disabled || tradeSats === undefined}
+          disabled={disabled || !confirmed}
           onClick={confirm}
         >
           <Check size={13} aria-hidden="true" /> {t('This is it')}

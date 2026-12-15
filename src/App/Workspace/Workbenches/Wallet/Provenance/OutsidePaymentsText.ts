@@ -38,11 +38,12 @@ export function paymentDateText(date: string, timeZone: string): string {
   return format.format(time);
 }
 
-/** A percentage with one decimal and its sign, such as "+4.1 %". */
-export function signedPercent(value: number): string {
-  const rounded = Math.round(value * 10) / 10;
+/** A signed percentage, such as "+4.1 %". */
+export function signedPercent(value: number, decimals = 1): string {
+  const scale = 10 ** decimals;
+  const rounded = Math.round(value * scale) / scale;
   const shown = Object.is(rounded, -0) ? 0 : rounded;
-  return `${shown > 0 ? '+' : ''}${shown.toFixed(1)} %`;
+  return `${shown > 0 ? '+' : ''}${shown.toFixed(decimals)} %`;
 }
 
 function bandText(t: Translate, match: Pick<ScoredMatch, 'band'>) {

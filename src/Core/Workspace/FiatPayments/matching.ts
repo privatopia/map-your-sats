@@ -16,6 +16,7 @@ import { confirmedLightningTransfers } from '../Lightning/transfers';
 import { isTradeTransferSide } from '../Lightning/lightningRecords';
 import {
   effectivePremiumBand,
+  PLATFORM_PROFILES,
   platformProfilesFor,
   settlementWindowHours,
   type PercentBand,
@@ -113,6 +114,7 @@ export interface MatchCandidate {
 
 export type MatchCandidateWorkspace = Pick<Workspace, 'network' | 'lightning' | 'trades'> &
   Partial<Pick<Workspace, 'counterparties'>> & {
+    annotations?: Pick<Workspace['annotations'], 'bridges'>;
     chainData: Pick<Workspace['chainData'], 'transactions' | 'liquid'>;
   };
 
@@ -184,10 +186,10 @@ function bitcoinShape(
  * anything a trade already records or an import reported for a trade (a purchase, a sale, an
  * exchange withdrawal), inflows
  * inherited through an own account or a link, CoinJoins, Liquid swaps, coinbase outputs,
- * transfers between own Lightning accounts (every confirmed one, and entries the user answered
- * with an own account or "still mine"), transactions without a time, and every Liquid
- * transaction whose L-BTC amount is hidden. A candidate keeps the counterparties already
- * assigned to it; the matcher admits it only for a payment with the same counterparty.
+ * Lightning legs of round trips, transfers between own Lightning accounts (every confirmed
+ * one, and entries the user answered with an own account or "still mine"), transactions
+ * without a time, and every Liquid transaction whose L-BTC amount is hidden. A candidate
+ * keeps its assigned counterparties and only matches a payment with the same counterparty.
  * A transaction with inputs of both traders (a Bisq 1 deposit) is a sale candidate only when
  * it pays a script output, at the user's own inputs less their change.
  */
@@ -299,13 +301,20 @@ export function collectMatchCandidates(
 
   // Every ledger side of a transfer in force: payment hash (also against an exchange trade),
   // amount and time, or picked by hand.
-  const ownTransfers = new Set(
+  const linkedEntries = new Set(
     confirmedLightningTransfers(workspace).flatMap(({ from, to }) =>
       [from.side, to.side].flatMap((side) =>
         isTradeTransferSide(side) ? [] : [matchCandidateKey({ kind: 'lightning', ...side })],
       ),
     ),
   );
+  // Round trips can have Lightning on either side, even without an on-chain leg.
+  for (const bridge of workspace.annotations?.bridges ?? []) {
+    for (const entry of bridge.outflowEntries ?? [])
+      linkedEntries.add(matchCandidateKey({ kind: 'lightning', ...entry }));
+    for (const entry of bridge.inflowEntries ?? [])
+      linkedEntries.add(matchCandidateKey({ kind: 'lightning', ...entry }));
+  }
   // The user's answers for single entries: a named sender or recipient, as on chain, and a
   // payment that stayed the user's.
   const ownAccounts = new Set(
@@ -330,7 +339,7 @@ export function collectMatchCandidates(
         entryId: entry.id,
       };
       const key = matchCandidateKey(ref);
-      if (ownTransfers.has(key) || tradeEntries.has(key)) continue;
+      if (linkedEntries.has(key) || tradeEntries.has(key)) continue;
       const answer = answers.get(key);
       if (!incoming && answer?.sentToSomeoneElse === false) continue;
       const party = incoming ? answer?.senderId : answer?.recipientId;
@@ -431,6 +440,8 @@ export interface ScoredMatch {
   premiumPercent: number;
   /** Band it was compared with: the platform premium widened by its fees. */
   band: PercentBand;
+  /** Percentage points allowed beyond the band at this payment's price resolution. */
+  premiumMargin: number;
   /** Sats the fiat amount buys at the market price. */
   marketSats: number;
   /** Sats of the trade: the candidate's amount, less a returned security deposit. */
@@ -587,12 +598,61 @@ function splitDeposit(
   return { tradeSats, usual: Math.abs(tradeSats - usualTrade) <= usualTrade * 0.005 };
 }
 
+/** Recheck the actual trade amount against the same variant and price as the suggestion. */
+export function checkDepositSplit(
+  match: ScoredMatch,
+  tradeSats: number,
+  mixedSale?: { transactionFeeSats: number | undefined },
+) {
+  const variant = PLATFORM_PROFILES[match.platform].variants.find(
+    (entry) => entry.id === match.variant,
+  );
+  const deposit = variant?.deposit;
+  if (
+    !deposit ||
+    !Number.isSafeInteger(tradeSats) ||
+    tradeSats <= 0 ||
+    tradeSats >= match.candidate.sats
+  )
+    return undefined;
+  const depositSats = match.candidate.sats - tradeSats;
+  const atPercent = (percent: number) =>
+    Math.max(deposit.minSats, Math.round((tradeSats * percent) / 100));
+  // A Bisq 1 maker funds just the sale and deposit. A taker also funds the deposit
+  // and payout fees in equal amounts. Bound the split without assuming the seller's role.
+  const feeLimit =
+    mixedSale && match.candidate.direction === 'out'
+      ? mixedSale.transactionFeeSats === undefined
+        ? Math.round((tradeSats * variant.feePercent.max) / 100)
+        : 2 * mixedSale.transactionFeeSats
+      : 0;
+  const minDepositSats = Math.max(atPercent(deposit.minPercent), depositSats - feeLimit);
+  const maxDepositSats = Math.min(atPercent(deposit.maxPercent), depositSats);
+  const premiumPercent = (match.marketSats / tradeSats - 1) * 100;
+  const minPremium = match.band.min - match.premiumMargin;
+  const maxPremium = match.band.max + match.premiumMargin;
+  return {
+    tradeSats,
+    depositSats,
+    differenceSats: tradeSats - match.marketSats,
+    premiumPercent,
+    deposit,
+    minPremium,
+    maxPremium,
+    minDepositSats,
+    maxDepositSats,
+    depositFits: minDepositSats <= maxDepositSats,
+    premiumFits: premiumPercent >= minPremium - 1e-9 && premiumPercent <= maxPremium + 1e-9,
+  };
+}
+
 interface Evaluation {
   platform: PlatformProfile;
   variant: SettlementVariant;
   logOdds: number;
   factors: MatchFactor[];
   premiumPercent: number;
+  premiumMargin: number;
   band: PercentBand;
   tradeSats: number;
   depositSats?: number;
@@ -721,6 +781,7 @@ function evaluate(
         logOdds,
         factors,
         premiumPercent,
+        premiumMargin: margin,
         band,
         tradeSats,
         depositSats,
@@ -953,6 +1014,7 @@ export function matchFiatPayments(
         score: logistic(logOdds),
         factors,
         premiumPercent: evaluation.premiumPercent,
+        premiumMargin: evaluation.premiumMargin,
         band: evaluation.band,
         marketSats,
         tradeSats: evaluation.tradeSats,

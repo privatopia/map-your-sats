@@ -38,13 +38,21 @@ export function transactionFee(
   workspace: FeeWorkspace,
   transaction?: Transaction,
 ): TransactionFee | undefined {
-  if (!transaction) return undefined;
-  const vsize = transaction.vsize;
+  const vsize = transaction?.vsize;
+  if (typeof vsize !== 'number' || !Number.isSafeInteger(vsize) || vsize <= 0) return undefined;
+  const feeSats = transactionFeeSats(workspace, transaction);
+  return feeSats === undefined ? undefined : { feeSats, feeRateSatVb: feeSats / vsize };
+}
+
+/** The absolute mining fee needs complete inputs and outputs, but no virtual size. */
+export function transactionFeeSats(
+  workspace: FeeWorkspace,
+  transaction?: Transaction,
+): number | undefined {
   if (
+    !transaction ||
     transactionStatus(transaction).kind !== 'confirmed' ||
-    typeof vsize !== 'number' ||
-    !Number.isSafeInteger(vsize) ||
-    vsize <= 0 ||
+    !transaction.vin.length ||
     transaction.vin.some((input) => input.coinbase !== undefined)
   )
     return undefined;
@@ -66,8 +74,5 @@ export function transactionFee(
   if (!Number.isSafeInteger(outputTotal)) return undefined;
   const feeSats = inputTotal - outputTotal;
   if (feeSats < 0 || !Number.isSafeInteger(feeSats)) return undefined;
-  return {
-    feeSats,
-    feeRateSatVb: feeSats / vsize,
-  };
+  return feeSats;
 }

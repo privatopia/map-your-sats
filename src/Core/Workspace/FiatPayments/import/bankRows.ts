@@ -11,6 +11,7 @@ import {
   MAX_FIAT_PAYMENT_NOTE,
   MAX_FIAT_PAYMENT_PLATFORM,
   MAX_FIAT_PAYMENT_REF,
+  normalizeBankReference,
   withoutAccountData,
   type FiatCurrency,
   type FiatPayment,
@@ -67,7 +68,7 @@ export class BankRowCollector {
     const description = row.description ? withoutAccountData(row.description) : '';
     // A reference is statement text too: a mapped column or a bank's reference element may
     // carry account data, and only a reference without it is kept.
-    const reference = row.externalRef?.trim() ?? '';
+    const reference = normalizeBankReference(row.externalRef ?? '');
     const externalRef =
       reference && withoutAccountData(reference) === reference
         ? reference.slice(0, MAX_FIAT_PAYMENT_REF)

@@ -12,6 +12,7 @@ import { setProvenanceClass } from '../../Provenance/provenanceTags';
 import type { Wallet } from '../../Wallets/wallets';
 import type { Workspace } from '../../workspace';
 import { buildTradeLedger } from '../ledger';
+import { createVenueAccount } from '../tradeEdits';
 import { suggestTradeMatches } from '../tradeMatching';
 import type { Trade } from '../tradeRecords';
 import {
@@ -446,6 +447,27 @@ describe('Bisq escrow links', () => {
     expect(result.outputs.get(outpointReference(id(5), 1))?.sourceIds).toEqual(
       result.transactions.get(id(4))?.senderSourceIds,
     );
+  });
+
+  it.each([
+    ['deposit', 'csv'],
+    ['sell', 'csv'],
+    ['deposit', 'bisq'],
+  ] as const)('does not suggest a mixed transaction for a %s from %s', (kind, source) => {
+    const entry = { ...trade(2, 'sell', id(4), source), kind, accountId: uuid(70) };
+    const workspace = createVenueAccount(escrowWorkspace([]), {
+      id: entry.accountId,
+      counterpartyId: uuid(71),
+      name: 'Test venue',
+      colors: { kyc: '#5d83d4', noKyc: '#a4c977' },
+    });
+    workspace.trades!.entries.push(entry);
+    const provenance = computeProvenance(workspace);
+    const row = buildTradeLedger(workspace, provenance).rows.find((r) => r.id === entry.id)!;
+    expect(row.kind).toBe(kind);
+    expect(
+      suggestTradeMatches(workspace, provenance, row).map((match) => match.txid),
+    ).not.toContain(id(4));
   });
 
   it("suggests a sale's reported deposit transaction, which has inputs of both traders", () => {

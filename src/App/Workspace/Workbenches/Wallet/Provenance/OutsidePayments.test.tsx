@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { formatBitcoinAmount } from '../../../../../Core/Formatting';
 import { fiatPaymentsOf } from '../../../../../Core/Workspace/FiatPayments/fiatPaymentEdits';
 import { importTradeDrafts } from '../../../../../Core/Workspace/Trades/addTradeDrafts';
 import { withCurrentTaxSources } from '../../../../../Core/Workspace/Trades/currentTaxSources';
@@ -9,7 +10,7 @@ import { computeProvenance } from '../../../../../Core/Workspace/Provenance/prov
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { setLocale } from '../../../../i18n';
 import { OutsidePayments } from './OutsidePayments';
-import { INFLOW, outsidePaymentsWorkspace } from './OutsidePayments.test-helpers';
+import { ARRIVED_AT, INFLOW, outsidePaymentsWorkspace, txid } from './OutsidePayments.test-helpers';
 
 afterEach(() => {
   cleanup();
@@ -151,11 +152,19 @@ describe('Outside payments in Provenance', () => {
     const confirm = within(card).getByRole('button', { name: /This is it/ }) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
     const amount = within(card).getByLabelText('Trade amount in BTC, as Bisq shows it');
-    // More than arrived is not a trade amount.
-    fireEvent.change(amount, { target: { value: '0.02' } });
-    expect(confirm.disabled).toBe(true);
+    // Above the payout, a decimal slip, too little deposit, then a valid deposit but 17.65 % premium.
+    for (const value of ['0.02', '0.00097087', '0.01', '0.0085']) {
+      fireEvent.change(amount, { target: { value } });
+      expect(amount.getAttribute('aria-invalid')).toBe('true');
+      expect(confirm.disabled).toBe(true);
+      fireEvent.click(confirm);
+      expect(updates).toHaveLength(0);
+    }
     fireEvent.change(amount, { target: { value: '0.0096' } });
     expect(confirm.disabled).toBe(false);
+    expect(within(card).getByText('+4.17 %')).toBeTruthy();
+    expect(card.textContent).toContain(formatBitcoinAmount(156_000));
+    expect(card.textContent).toContain(formatBitcoinAmount(-40_000));
     fireEvent.click(confirm);
     expect(updates).toHaveLength(1);
     const recorded = updates[0](workspace);
@@ -209,6 +218,48 @@ describe('Outside payments in Provenance', () => {
     workspace.trades!.entries[0].sats = 970438;
     expect(withCurrentTaxSources(workspace).trades!.entries[0].source).toBeUndefined();
   });
+
+  it.each([250, undefined])(
+    'accounts for both Bisq taker fees at the deposit floor with vsize %s',
+    (vsize) => {
+      const workspace = outsidePaymentsWorkspace([
+        { platform: 'Bisq 1', direction: 'received', amount: 25 },
+      ]);
+      const funding = workspace.chainData.transactions[INFLOW];
+      // Our 980,000 sats less 899,000 change fund the sale (50,000), deposit (30,000)
+      // and two 500-sat fees. Escrow holds the payout fee and the buyer's 30,000 sats too.
+      workspace.chainData.transactions[txid(2)] = {
+        txid: txid(2),
+        vsize,
+        vin: [
+          { txid: INFLOW, vout: 0 },
+          { txid: txid(3), vout: 0, prevout: { ...funding.vin[0].prevout!, value: 0.0003 } },
+        ],
+        vout: [
+          { n: 0, value: 0.001105, scriptPubKey: { hex: `0020${'aa'.repeat(32)}` } },
+          { ...funding.vout[0], n: 1, value: 0.00899 },
+        ],
+        status: { kind: 'confirmed', blockHeight: 818_001, blocktime: ARRIVED_AT / 1000 + 600 },
+      };
+      const { updates } = renderSection(workspace);
+      const card = screen.getByTestId('outside-payment-candidate');
+      const amount = within(card).getByLabelText(/Trade amount in BTC/);
+      const confirm = within(card).getByRole('button', { name: /This is it/ }) as HTMLButtonElement;
+      // One sat more than both fees cannot be attributed to mining.
+      fireEvent.change(amount, { target: { value: '0.00049999' } });
+      expect(confirm.disabled).toBe(true);
+      fireEvent.change(amount, { target: { value: '0.0005' } });
+      expect(card.textContent).toContain(formatBitcoinAmount(30_000));
+      expect(confirm.disabled).toBe(false);
+      fireEvent.click(confirm);
+      expect(updates[0](workspace).trades!.entries[0]).toMatchObject({
+        kind: 'sell',
+        sats: 50_000,
+        premiumPercent: 0,
+        txid: txid(2),
+      });
+    },
+  );
 
   it('rejects a candidate as one edit', () => {
     const workspace = outsidePaymentsWorkspace();
