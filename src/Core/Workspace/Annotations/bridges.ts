@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type { Network } from '../../Bitcoin';
 import { canonicalEntityReference } from '../entityReferences';
 import type { LightningEntryRef } from '../Lightning/lightningRecords';
+import { withCurrentAssetSwapTrades } from '../Trades/taxSources';
+import type { TradeRecords } from '../Trades/tradeRecords';
 
 /**
  * Human-confirmed links between the user's own outflows and later inflows that the same value
@@ -224,11 +226,16 @@ export function validateBridges(
   });
 }
 
+/** The workspace with these links. A trade confirmed from a round trip through another asset
+ * loses its tax source when its link or its payment's place in it goes (decision T5). */
 function withBridges<T extends WithBridges>(workspace: T, bridges: BridgeLink[]): T {
   const annotations = { ...workspace.annotations };
   if (bridges.length) annotations.bridges = validateBridges(workspace.network, bridges);
   else delete annotations.bridges;
-  return { ...workspace, annotations };
+  const next = { ...workspace, annotations };
+  return 'trades' in next
+    ? (withCurrentAssetSwapTrades(next as T & { trades?: TradeRecords }) as T)
+    : next;
 }
 
 /**
