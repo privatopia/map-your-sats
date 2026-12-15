@@ -231,8 +231,9 @@ migration: `publicChainAccess` (`{ provider, acceptedAt, textVersion }`, the
 hosted site's consent to use a public Esplora server, see below) and the
 observation source `esplora`, which must name its `provider`, so a fact shows
 which public server reported it. A self-hosted build ignores a stored consent.
-Version 11 again only raises the version (from 9 or 10); nothing is written by
-the migration and every new field is optional, absent meaning not recorded:
+Version 11 raises the version from 9 or 10. After validation, a v10 Lightning
+ledger with payment hashes gets `deferHashTransfers` so reopening the document
+preserves the original ownership results. The additions are optional and include
 key origins and the non-standard-key marker on wallets, multisig wallets
 (`wallets.multisig`) and address-list wallets (`wallets.addressSets`) as lists
 of their own beside `definitions` and `liquid`, outside payments
@@ -1114,8 +1115,12 @@ absent = never chosen, treated as off; the first ledger import writes 100),
 `sentToSomeoneElse` for a payment) and `transfers` (user decisions only).
 `Lightning/transfers.ts` derives own transfers by a ladder: equal payment
 hash on two accounts counts without a click (exact evidence, rejectable);
-equal amount within 10 minutes, unique both ways, needs one click; anything
+equal amount within 10 minutes, unique both ways, needs one click. Anything
 else is manual. A derived hash match is never stored, only its rejection.
+For v10 ledgers a hash pair stays pending until an import adds an entry on
+either participating ledger or the user accepts a review of the proposed
+transfers and affected FIFO trades. Adding an unrelated ledger or importing
+only duplicates leaves the proposals pending.
 Provenance carries the paying pool into the receiving one along confirmed
 transfers in event order. Explained receipts are sources; an own-account
 sender or recipient acts as a transfer. Payments under the threshold (EUR
@@ -1636,13 +1641,23 @@ deposit to its source withdrawal and to confirm booking orders; for private
 holdings that effort rarely changes the result and blocked the report. The pool
 takes only buys, sells, BTC credits and BTC fees from the imports, plus trades
 whose `source` records a user confirmation (schema v11): `bank-match` while
-the trade stays linked to its transaction, Liquid txid or Lightning entry (the
-source goes when the link goes and returns on relink), `tax-confirmed` for a
+the trade stays matched to the same Bitcoin or Liquid transaction or Lightning
+entry, `tax-confirmed` for a
 trade typed on a transaction, `lightning-payment` for a payment explained as
 sent to someone else, and `asset-swap` for each payment of a round trip
 through Monero or another asset (market price out and back; none for ecash or
-custodial). `pooledFifo.ts` needed no change, since `countsForTax` admits any
-non-empty source. Ignored and unanswered Lightning payments stay outside the
+custodial).
+
+`WorkspaceStore.patch` reconciles each changed document before publishing it,
+including on open and after restoring history. The optional `trade.taxEvidence`
+keeps the original confirmation when its effective `source` leaves FIFO.
+A bank match with a returned security deposit keeps the gross payment in
+`matchedSats` separately from the traded amount. The Bisq import itself
+provides the booking evidence. A reported transaction ID is a suggestion.
+Both sides of a confirmed Lightning transfer are excluded. When a payment
+becomes part of an asset swap, confirming the new leg reuses the sale.
+
+Ignored and unanswered Lightning payments stay outside the
 pool and are reported per Berlin year in one method line; a withdrawal
 counts only when the user marks it `sentToSomeoneElse` (a per-trade field on
 the version 9 record, optional, so no version bump or migration), and a

@@ -18,6 +18,8 @@ import {
   type FiatPaymentMatches,
   type ScoredMatch,
 } from '../../../../../Core/Workspace/FiatPayments/matching';
+import { ownLightningEntries } from '../../../../../Core/Workspace/Trades/currentTaxSources';
+import { lightningEntryKey } from '../../../../../Core/Workspace/Lightning/lightningRecords';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { Amount } from '../../../../Controls/Display/Amount';
 import { useTranslation } from '../../../../i18n';
@@ -386,22 +388,29 @@ function PaymentDetail({
       {payment.status === 'matched' ? (
         <div className="outside-payment-match">
           <p className="small">
-            {trade?.txid
-              ? t(
-                  trade.kind === 'sell'
-                    ? 'Matched with transaction {txid}. It counts for tax as a sale at this amount.'
-                    : 'Matched with transaction {txid}. It counts for tax as a purchase at this amount.',
-                  { txid: reveal(short(trade.txid)) },
-                )
-              : trade?.liquidTxid
-                ? t('Matched with Liquid transaction {txid}.', {
-                    txid: reveal(short(trade.liquidTxid)),
-                  })
-                : trade?.lightningEntry
-                  ? t('Matched with a Lightning entry of {account}.', {
-                      account: counterpartyName(workspace, trade.lightningEntry.counterpartyId),
+            {trade && !trade.source
+              ? trade.lightningEntry &&
+                ownLightningEntries(workspace).has(lightningEntryKey(trade.lightningEntry))
+                ? t(
+                    'This Lightning entry is a transfer between your accounts. The match does not count for tax.',
+                  )
+                : t('The linked payment no longer matches. It does not count for tax.')
+              : trade?.txid
+                ? t(
+                    trade.kind === 'sell'
+                      ? 'Matched with transaction {txid}. It counts for tax as a sale at this amount.'
+                      : 'Matched with transaction {txid}. It counts for tax as a purchase at this amount.',
+                    { txid: reveal(short(trade.txid)) },
+                  )
+                : trade?.liquidTxid
+                  ? t('Matched with Liquid transaction {txid}.', {
+                      txid: reveal(short(trade.liquidTxid)),
                     })
-                  : t('Matched.')}
+                  : trade?.lightningEntry
+                    ? t('Matched with a Lightning entry of {account}.', {
+                        account: counterpartyName(workspace, trade.lightningEntry.counterpartyId),
+                      })
+                    : t('Matched.')}
           </p>
           <div className="outside-payments-toolbar">
             {trade?.txid && (

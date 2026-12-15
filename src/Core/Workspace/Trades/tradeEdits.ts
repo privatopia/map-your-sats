@@ -22,7 +22,7 @@ import {
   type Trade,
   type TradeRecords,
 } from './tradeRecords';
-import { bankMatchedTradeIds, withRestoredBankMatch, withoutLinkedSource } from './taxSources';
+import { withoutLinkedSource } from './taxSources';
 
 /**
  * Edits of the trade records. Each is one undoable update of the workspace document; the
@@ -286,11 +286,7 @@ export function linkTradeToTransaction(
   // `txid` names a Bitcoin transaction; a Liquid one is recorded only through `liquidTxid`.
   if (workspace.chainData.liquid?.transactions[txid] && !workspace.chainData.transactions[txid])
     throw new Error('That is a Liquid transaction, not a Bitcoin one.');
-  // A trade matched to an outside payment counts for tax again once linked (decision T1).
-  const linked = withRestoredBankMatch(
-    { ...trade, txid },
-    bankMatchedTradeIds(recordsOf(workspace)),
-  );
+  const linked = { ...trade, txid };
   if (
     isTransactionTrade(linked) &&
     recordsOf(workspace).entries.some(

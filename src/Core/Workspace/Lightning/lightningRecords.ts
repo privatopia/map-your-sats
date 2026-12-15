@@ -44,6 +44,8 @@ export interface LightningEntry {
 }
 
 export interface LightningLedger {
+  /** A v10 ledger awaits review or an import with new entries before automatic hash matching. */
+  deferHashTransfers?: true;
   /** The `own-account` counterparty (Lightning black box) this ledger belongs to. */
   counterpartyId: string;
   entries: LightningEntry[];
@@ -186,6 +188,7 @@ export const lightningRecordsSchema: z.ZodType<LightningRecords> = z.object({
     .array(
       z.object({
         counterpartyId: uuid,
+        deferHashTransfers: z.literal(true).optional(),
         entries: z.array(lightningEntrySchema).max(MAX_LIGHTNING_ENTRIES),
       }),
     )

@@ -112,6 +112,7 @@ export function lightningPaymentRecords(
   const own = isOwnTransfer ?? defaultOwnLightningTransfers(workspace);
   const bridged = bridgedPayments(workspace);
   const trades = tradesByEntry(workspace);
+  const matched = new Set(workspace.trades?.fiatPayments?.map((payment) => payment.tradeId));
   const records: LightningPaymentRecord[] = [];
   for (const ledger of workspace.lightning?.ledgers ?? [])
     for (const entry of ledger.entries) {
@@ -128,7 +129,15 @@ export function lightningPaymentRecords(
       if (!sats) continue;
       const trade = trades.get(key);
       // A trade on the entry without a source that is no sale leaves nothing to suggest.
-      if (trade && !trade.source && trade.kind !== 'sell') continue;
+      if (
+        trade &&
+        !trade.source &&
+        (trade.kind !== 'sell' ||
+          matched.has(trade.id) ||
+          trade.sats !== sats ||
+          (trade.occurredAt && Date.parse(trade.occurredAt) !== Date.parse(entry.time)))
+      )
+        continue;
       records.push({
         ref,
         occurredAt: entry.time,
@@ -180,11 +189,11 @@ export function confirmLightningPaymentSale<T extends LightningTaxWorkspace>(
   if (record.tradeId) throw new Error('This Lightning payment is already recorded as a sale.');
   const records = workspace.trades ?? { entries: [] };
   if (record.unlinkedTradeId) {
-    const entries = records.entries.map((trade) =>
-      trade.id === record.unlinkedTradeId
-        ? ({ ...trade, source: LIGHTNING_PAYMENT_SOURCE } satisfies Trade)
-        : trade,
-    );
+    const entries = records.entries.map((trade) => {
+      if (trade.id !== record.unlinkedTradeId) return trade;
+      const { bridgeId: _bridge, taxEvidence: _previous, ...sale } = trade;
+      return { ...sale, source: LIGHTNING_PAYMENT_SOURCE };
+    });
     return withTradeRecords(workspace, { ...records, entries });
   }
   const trade: Trade = {

@@ -7,6 +7,7 @@ import {
   MAX_SCAN_RECORD_BYTES,
   scanResultEvidenceIds,
 } from '../ConnectionScan/records';
+import { withCurrentTaxSources } from '../Trades/currentTaxSources';
 import { assertWorkspaceBudget } from '../budgets';
 import { describeWorkspaceChange } from './undoDescription';
 
@@ -184,6 +185,19 @@ export class WorkspaceStore {
       )
     )
       return;
+    // All document publication goes through here, including unlock/import and restored
+    // history after non-undoable observations have been carried into old snapshots.
+    if (update.unlocked && update.unlocked !== this.state.unlocked) {
+      update.unlocked = update.unlocked.map((session) => {
+        const previous = this.getUnlocked(session.data.id)?.data;
+        if (previous === session.data) return session;
+        const data = withCurrentTaxSources(session.data, previous);
+        if (data === session.data) return session;
+        assertWorkspaceBudget(data);
+        // Like other migrations, opening a saved document alone must not trigger a write.
+        return { ...session, data };
+      });
+    }
     this.state = { ...this.state, ...update };
     for (const listener of this.listeners) listener();
   }

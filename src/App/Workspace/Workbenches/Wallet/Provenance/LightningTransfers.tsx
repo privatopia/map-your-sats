@@ -9,6 +9,7 @@ import {
 } from '../../../../../Core/Workspace/Lightning/lightningRecords';
 import {
   confirmLightningTransfer,
+  enableLightningHashTransfers,
   forgetLightningTransfer,
   lightningTransferSideKey,
   lightningTransferState,
@@ -119,20 +120,31 @@ export function LightningTransferReview({
   const accounts = new Set(
     (workspace.lightning?.ledgers ?? []).map((ledger) => ledger.counterpartyId),
   );
+  const preview = useMemo(() => {
+    if (!state.pending.length) return [];
+    const after = withCurrentTaxSources(enableLightningHashTransfers(workspace));
+    const remaining = new Set(
+      after.trades?.entries.filter((trade) => trade.source).map((trade) => trade.id),
+    );
+    return (
+      workspace.trades?.entries.filter((trade) => trade.source && !remaining.has(trade.id)) ?? []
+    );
+  }, [workspace, state.pending]);
   const any =
-    state.confirmed.length + state.likely.length + state.ambiguous.length + state.rejected.length;
+    state.pending.length +
+    state.confirmed.length +
+    state.likely.length +
+    state.ambiguous.length +
+    state.rejected.length;
   if (!any && accounts.size < 2) return null;
   const run = (decide: (current: Workspace) => Workspace, notice: string) => {
-    // A transfer decision can turn a payment explained as sent to someone else into a transfer
-    // between own accounts, or back: the confirmed tax sources follow it.
-    const update = (current: Workspace) => withCurrentTaxSources(decide(current));
     try {
-      update(workspace);
+      decide(workspace);
     } catch (cause) {
       editing.onNotice(t(cause instanceof Error ? cause.message : 'Could not save the transfer.'));
       return;
     }
-    editing.onChange(update);
+    editing.onChange(decide);
     editing.onNotice(notice);
   };
   const confirm = (match: LightningTransferMatch, basis: 'amount-time' | 'manual') =>
@@ -159,6 +171,49 @@ export function LightningTransferReview({
       <h3 id={headingId} className="small">
         {t('Transfers between your accounts')}
       </h3>
+      {state.pending.length > 0 && (
+        <>
+          <h4 className="small">{t('Review transfers from earlier imports')}</h4>
+          <ul className="black-box-movements" aria-label={t('Proposed transfers')}>
+            {state.pending.map((match) => (
+              <TransferRow key={match.key} editing={editing} match={match}>
+                <button
+                  disabled={disabled}
+                  aria-label={t('Not mine: {label}', {
+                    label: transferLabel(workspace, match, t, reveal),
+                  })}
+                  onClick={() => reject(match)}
+                >
+                  {t('Not mine')}
+                </button>
+              </TransferRow>
+            ))}
+          </ul>
+          <p className="small">
+            {t('These transfers carry the origin of your bitcoin between accounts.')}
+          </p>
+          {preview.length ? (
+            <ul>
+              {preview.map((trade) => (
+                <li key={trade.id}>
+                  {trade.kind === 'buy'
+                    ? t('Purchase removed from FIFO')
+                    : t('Sale removed from FIFO')}{' '}
+                  {trade.sats !== undefined && <Amount value={trade.sats} />}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="small">{t('No change to the purchases or sales counted for tax.')}</p>
+          )}
+          <button
+            disabled={disabled}
+            onClick={() => run(enableLightningHashTransfers, t('Automatic transfers enabled.'))}
+          >
+            {t('Apply transfers and enable automatic matching')}
+          </button>
+        </>
+      )}
       {state.likely.length > 0 && (
         <>
           <h4 className="small">

@@ -36,7 +36,6 @@ import {
   stopCountingTradeForTax,
   taxConfirmationBlock,
   withBankMatchTrade,
-  withCurrentLightningTrades,
 } from './taxSources';
 
 const id = (n: number) => `72000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
@@ -320,27 +319,25 @@ describe('a confirmed outside payment (T1)', () => {
     );
   });
 
-  it('leaves the tax pool with its link and returns when linked again', () => {
-    const workspace = withBankMatchTrade(
-      withTrades(base(), [], [payment]),
-      PAYMENT,
-      { kind: 'bitcoin', txid: TX },
-      { sats: 10_000, occurredAt: '2025-03-01T12:00:00.000Z' },
-      TRADE,
-    ).workspace;
+  it('does not carry a bank match to a different transaction', () => {
+    const workspace = withCurrentTaxSources(
+      withBankMatchTrade(
+        withTrades(base(), [], [payment]),
+        PAYMENT,
+        { kind: 'bitcoin', txid: TX },
+        { sats: 10_000, occurredAt: '2025-03-01T12:00:00.000Z' },
+        TRADE,
+      ).workspace,
+    );
     const unlinked = unlinkTrade(workspace, TRADE);
     expect(unlinked.trades!.entries[0].source).toBeUndefined();
     expect(unlinked.trades!.entries[0].txid).toBeUndefined();
     expect(unlinked.trades!.fiatPayments![0].status).toBe('matched');
-    const relinked = linkTradeToTransaction(unlinked, TRADE, hash('d'));
-    expect(relinked.trades!.entries[0]).toMatchObject({
-      txid: hash('d'),
-      source: BANK_MATCH_SOURCE,
-    });
-    // A transaction ID typed by hand counts only once the transaction is loaded.
-    expect(countsForTax(buildTradeLedger(relinked, undefined).rows[0])).toBe(false);
+    const relinked = withCurrentTaxSources(linkTradeToTransaction(unlinked, TRADE, hash('d')));
+    expect(relinked.trades!.entries[0].txid).toBe(hash('d'));
+    expect(relinked.trades!.entries[0].source).toBeUndefined();
     expect(countsForTax(buildTradeLedger(loaded(relinked, hash('d')), undefined).rows[0])).toBe(
-      true,
+      false,
     );
 
     const removed = tradesAfterTransactionRemoval(workspace, (txid) => txid === TX);
@@ -363,6 +360,8 @@ describe('a confirmed outside payment (T1)', () => {
         {
           id: TRADE,
           kind: 'buy',
+          fiatAmount: payment.amount,
+          fiatCurrency: payment.currency,
           sats: 300_000,
           occurredAt: '2025-02-01T10:00:00.000Z',
           lightningEntry: { counterpartyId: LN, entryId: 'in' },
@@ -371,13 +370,13 @@ describe('a confirmed outside payment (T1)', () => {
       ],
       [{ ...payment, status: 'matched', tradeId: TRADE, rejectedCandidates: undefined }],
     );
-    const removed = removeLightningLedger(workspace, LN);
+    const removed = withCurrentTaxSources(removeLightningLedger(workspace, LN));
     expect(removed.trades!.entries[0].source).toBeUndefined();
     expect(removed.trades!.entries[0].lightningEntry).toEqual({
       counterpartyId: LN,
       entryId: 'in',
     });
-    const back = withCurrentLightningTrades({ ...removed, lightning: workspace.lightning });
+    const back = withCurrentTaxSources({ ...removed, lightning: workspace.lightning });
     expect(back.trades!.entries[0].source).toBe(BANK_MATCH_SOURCE);
   });
 });
@@ -484,7 +483,7 @@ describe('Lightning payments to someone else (T4)', () => {
     workspace.lightning!.explanations = [
       { counterpartyId: LN, entryId: 'large', sentToSomeoneElse: false },
     ];
-    const changed = withCurrentLightningTrades(workspace);
+    const changed = withCurrentTaxSources(workspace);
     expect(changed.trades!.entries[0].source).toBeUndefined();
     expect(countsForTax(buildTradeLedger(changed, undefined).rows[0])).toBe(false);
     changed.lightning!.explanations = [
@@ -497,7 +496,7 @@ describe('Lightning payments to someone else (T4)', () => {
     expect(relinked.trades!.entries).toHaveLength(1);
     expect(relinked.trades!.entries[0].source).toBe(LIGHTNING_PAYMENT_SOURCE);
     // Removing the account takes it again.
-    const removed = removeCounterparty(relinked, LN);
+    const removed = withCurrentTaxSources(removeCounterparty(relinked, LN));
     expect(removed.trades!.entries[0].source).toBeUndefined();
   });
 
@@ -644,7 +643,7 @@ describe('round trips through another asset (T5)', () => {
       [`buy:bitcoin:${IN_TX}`, `sell:bitcoin:${OUT_TX}`],
       [id(52), id(51)],
     );
-    const unlinked = unlinkInflow(recorded, IN_TX);
+    const unlinked = withCurrentTaxSources(unlinkInflow(recorded, IN_TX));
     expect(unlinked.annotations.bridges).toBeUndefined();
     expect(unlinked.trades!.entries.map((trade) => trade.source)).toEqual([undefined, undefined]);
     expect(unlinked.trades!.entries.map((trade) => trade.bridgeId)).toEqual([LINK, LINK]);
@@ -767,6 +766,8 @@ describe('confirmed tax sources follow their evidence on every edit', () => {
         {
           id: TRADE,
           kind: 'buy',
+          fiatAmount: payment.amount,
+          fiatCurrency: payment.currency,
           sats: 300_000,
           occurredAt: '2025-02-01T10:00:00.000Z',
           lightningEntry: { counterpartyId: LN, entryId: 'in' },
@@ -775,11 +776,13 @@ describe('confirmed tax sources follow their evidence on every edit', () => {
       ],
       [payment],
     );
-    const removed = removeLightningLedger(workspace, LN);
+    const removed = withCurrentTaxSources(removeLightningLedger(workspace, LN));
     expect(removed.trades!.entries[0].source).toBeUndefined();
-    const back = importLightningEntries(removed, LN, workspace.lightning!.ledgers[0].entries);
-    expect(back.workspace.trades!.entries[0].source).toBe(BANK_MATCH_SOURCE);
-    expect(countsForTax(buildTradeLedger(back.workspace, undefined).rows[0])).toBe(true);
+    const back = withCurrentTaxSources(
+      importLightningEntries(removed, LN, workspace.lightning!.ledgers[0].entries).workspace,
+    );
+    expect(back.trades!.entries[0].source).toBe(BANK_MATCH_SOURCE);
+    expect(countsForTax(buildTradeLedger(back, undefined).rows[0])).toBe(true);
   });
 
   it('takes a round trip trade on a Lightning entry out with its ledger or account', () => {
@@ -796,14 +799,16 @@ describe('confirmed tax sources follow their evidence on every edit', () => {
       },
     ];
     for (const after of [removeLightningLedger(workspace, LN), removeCounterparty(workspace, LN)])
-      expect(after.trades!.entries[0].source).toBeUndefined();
+      expect(withCurrentTaxSources(after).trades!.entries[0].source).toBeUndefined();
   });
 
   it('takes a sale out when the matching receipt of another own account is imported', () => {
     const workspace = soldWorkspace();
-    const imported = importLightningEntries(workspace, LN2, [
-      { ...entry('got', 200_000, '2025-03-03T10:00:05.000Z'), paymentHash: hash('e') },
-    ]).workspace;
+    const imported = withCurrentTaxSources(
+      importLightningEntries(workspace, LN2, [
+        { ...entry('got', 200_000, '2025-03-03T10:00:05.000Z'), paymentHash: hash('e') },
+      ]).workspace,
+    );
     expect(imported.trades!.entries[0].source).toBeUndefined();
     expect(countsForTax(buildTradeLedger(imported, undefined).rows[0])).toBe(false);
   });
@@ -815,7 +820,8 @@ describe('confirmed tax sources follow their evidence on every edit', () => {
       entries: [entry('got', 200_000, '2025-03-03T11:00:00.000Z')],
     });
     // Nothing changed for the sale until the pair is confirmed.
-    expect(withCurrentTaxSources(workspace)).toBe(workspace);
+    const current = withCurrentTaxSources(workspace);
+    expect(withCurrentTaxSources(current)).toBe(current);
     const paired = withCurrentTaxSources(
       confirmLightningTransfer(
         workspace,
@@ -835,7 +841,7 @@ describe('confirmed tax sources follow their evidence on every edit', () => {
       inflowTransactionIds: [IN_TX],
       medium: 'ecash',
     });
-    expect(linked.trades!.entries[0].source).toBeUndefined();
+    expect(withCurrentTaxSources(linked).trades!.entries[0].source).toBeUndefined();
   });
 
   it('forgets the answers that name a removed counterparty', () => {
@@ -864,7 +870,7 @@ describe('confirmed tax sources follow their evidence on every edit', () => {
     expect(withoutMerchant.lightning!.explanations).toEqual([
       { counterpartyId: LN, entryId: 'medium', sentToSomeoneElse: true },
     ]);
-    expect(withoutMerchant.trades!.entries[0].source).toBeUndefined();
+    expect(withCurrentTaxSources(withoutMerchant).trades!.entries[0].source).toBeUndefined();
   });
 });
 
@@ -940,12 +946,16 @@ describe('round trips through another asset: one sale per transaction', () => {
       ],
     });
     expect(answered.trades!.entries[0].sats).toBe(50_000);
-    const narrowed = saveRoundTrip(answered, {
-      id: LINK,
-      outflowOutputIds: [out(1)],
-      inflowTransactionIds: [IN_TX],
-      medium: 'monero',
-    });
+    const narrowed = withCurrentTaxSources(
+      saveRoundTrip(answered, {
+        id: LINK,
+        outflowOutputIds: [out(1)],
+        inflowTransactionIds: [IN_TX],
+        medium: 'monero',
+      }),
+    );
+    expect(taxConfirmationBlock(narrowed.trades!.entries[0])).toBe('derived-trade');
+    expect(() => countTradeForTax(narrowed, TRADE)).toThrow(/round trip/);
     expect(narrowed.trades!.entries[0].source).toBeUndefined();
     // Without the amount of the outputs the earlier sale is not linked again.
     expect(assetSwapSuggestions(narrowed, undefined).relinks).toEqual([]);

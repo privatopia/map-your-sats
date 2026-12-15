@@ -88,6 +88,10 @@ describe('workspaces saved by version 10', () => {
   // Opening a file drops a saved public chain consent: whoever opens the file must agree.
   const { publicChainAccess: consent, ...V10_WITHOUT_CONSENT } = V10_DOCUMENT;
 
+  const migrated = structuredClone(V10_WITHOUT_CONSENT) as unknown as Workspace;
+  for (const ledger of migrated.lightning!.ledgers)
+    if (ledger.entries.some((entry) => entry.paymentHash)) ledger.deferHashTransfers = true;
+
   it('the committed file is a version 10 document with every kind of version 10 data', async () => {
     expect(V10_DOCUMENT.version).toBe(10);
     expect(await decryptWorkspace(JSON.parse(V10_FILE), V10_PASSWORD)).toEqual(V10_DOCUMENT);
@@ -97,7 +101,7 @@ describe('workspaces saved by version 10', () => {
   it('opens a version 10 file with every wallet, ledger, link, trade and observation intact', async () => {
     const opened = await open(V10_FILE, V10_PASSWORD);
     expect(opened.version).toBe(CURRENT_WORKSPACE_VERSION);
-    expectSameContent(opened, V10_WITHOUT_CONSENT);
+    expectSameContent(opened, migrated);
     expect(opened.wallets.definitions).toHaveLength(2);
     expect(opened.wallets.liquid).toHaveLength(1);
     expect(opened.chainData.liquid?.transactions['1'.repeat(64)].status).toMatchObject({
@@ -127,7 +131,7 @@ describe('workspaces saved by version 10', () => {
     });
     const reopened = await open(saved.contents, V10_PASSWORD);
     expect(reopened).toEqual(opened);
-    expectSameContent(reopened, V10_WITHOUT_CONSENT);
+    expectSameContent(reopened, migrated);
   });
 });
 

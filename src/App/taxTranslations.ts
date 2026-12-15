@@ -1,4 +1,8 @@
 export const taxTranslations: Record<string, string> = {
+  'This payment is a transfer between your accounts.':
+    'Diese Zahlung ist ein Transfer zwischen deinen Konten.',
+  'Review the original match or round trip first.':
+    'Prüfe zuerst die ursprüngliche Zuordnung oder Rundreise.',
   'Confirmed source from {from} via own wallets to {to}':
     'Bestätigte Herkunft von {from} über eigene Wallets nach {to}',
   'FIFO report from linked wallet bookings': 'FIFO-Bericht aus verknüpften Wallet-Buchungen',
@@ -334,6 +338,8 @@ export const taxTranslations: Record<string, string> = {
   'Count for tax': 'Steuerlich zählen',
   'Count the trade of {date} for tax': 'Buchung vom {date} steuerlich zählen',
   'Could not count the trade.': 'Die Buchung konnte nicht gezählt werden.',
+  'This trade does not match the transaction. Check the direction, amount and ownership.':
+    'Diese Buchung passt nicht zur Transaktion. Prüfe Richtung, Betrag und Zuordnung zu deinen Konten.',
   'The trade now counts for tax.': 'Die Buchung zählt jetzt steuerlich.',
   'Only a purchase or sale on a transaction can be counted this way.':
     'Nur ein Kauf oder Verkauf auf einer Transaktion lässt sich so zählen.',

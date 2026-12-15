@@ -11,8 +11,6 @@ import { buildWalletMatches } from './Wallets/walletMatches';
 import { counterpartyLinkReferences } from './Counterparties/counterpartyRecords';
 import { bridgeReferences } from './Annotations/bridges';
 import { tradesAfterTransactionRemoval } from './Trades/tradeEdits';
-import { assetSwapTradesAfterLinkChange } from './Trades/taxSources';
-import { withTradeRecords } from './Trades/tradeRecords';
 import { bitcoinWalletViews } from './Wallets/walletViews';
 
 export interface EntityRemovalPlan {
@@ -226,20 +224,9 @@ export function removeWorkspaceEntity(workspace: Workspace, reference: string): 
     ...(bridges ? { bridges } : {}),
   };
   if (bridges && !bridges.length) delete nextAnnotations.bridges;
-  const afterTransactions = tradesAfterTransactionRemoval(workspace, (txid) =>
+  const removedTrades = tradesAfterTransactionRemoval(workspace, (txid) =>
     affected.has(transactionReference(txid)),
   );
-  // A round trip that lost a link or a side takes the tax source of its trades (decision T5).
-  const tradesNow = 'trades' in afterTransactions ? afterTransactions.trades : workspace.trades;
-  const tradesAfterLinks = assetSwapTradesAfterLinkChange(
-    tradesNow,
-    bridges ?? undefined,
-    workspace.annotations.bridges,
-  );
-  const removedTrades =
-    tradesAfterLinks === tradesNow
-      ? afterTransactions
-      : withTradeRecords({}, tradesAfterLinks ?? { entries: [] });
   const counterparties = workspace.counterparties
     ? {
         ...workspace.counterparties,

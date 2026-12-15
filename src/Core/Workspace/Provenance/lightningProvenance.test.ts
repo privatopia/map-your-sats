@@ -3,6 +3,9 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import { describe, expect, it } from 'vitest';
 import { addressToScriptHash, type TxInput, type TxOutput } from '../../Bitcoin';
 import type { Transaction } from '../../ChainData';
+import { importLightningEntries } from '../Lightning/ledger';
+import { enableLightningHashTransfers, lightningTransferState } from '../Lightning/transfers';
+import { parseWorkspace } from '../Persistence';
 import { createWorkspace } from '../createWorkspace';
 import { outpointReference } from '../entityReferences';
 import { roundTripMarker, saveRoundTrip, setRoundTripOptions } from '../Annotations/roundTrips';
@@ -12,6 +15,8 @@ import { walletTransactionCounterpartySubject } from '../Counterparties/walletCo
 import type { LightningEntry, LightningRecords } from '../Lightning/lightningRecords';
 import type { Wallet } from '../Wallets/wallets';
 import type { Workspace } from '../workspace';
+import { withCurrentTaxSources } from '../Trades/currentTaxSources';
+import { countTradeForTax, taxConfirmationBlock } from '../Trades/taxSources';
 import { blackBoxes } from '../Trades/blackBoxes';
 import {
   rankLinkCandidates,
@@ -216,6 +221,42 @@ const withPrices = (workspace: Workspace): Workspace => ({
   },
 });
 
+describe('tax confirmations on wallet transactions', () => {
+  it('suspends a confirmation when a second wallet changes the amount derived from the transaction', () => {
+    const w = scenario();
+    const tradeId = uuid(550);
+    w.chainData.transactions[id(1)] = tx(
+      1,
+      [outside(1, 1.1)],
+      [output(0, 1, 1), output(1, 2, 0.09)],
+      100,
+    );
+    const all = w.wallets;
+    w.wallets = { ...all, definitions: [{ ...HOT, addresses: HOT.addresses.slice(0, 1) }] };
+    w.trades = { entries: [{ id: tradeId, txid: id(1), kind: 'buy' }] };
+    const confirmed = withCurrentTaxSources(countTradeForTax(w, tradeId));
+    expect(confirmed.trades!.entries[0].source).toBe('tax-confirmed');
+    const changed = withCurrentTaxSources({ ...confirmed, wallets: all });
+    expect(changed.trades!.entries[0].source).toBeUndefined();
+    const back = withCurrentTaxSources({ ...changed, wallets: w.wallets });
+    expect(back.trades!.entries[0].source).toBe('tax-confirmed');
+  });
+
+  it('lets the user confirm a corrected manual amount after a mismatch', () => {
+    const w = scenario();
+    const tradeId = uuid(551);
+    w.trades = { entries: [{ id: tradeId, txid: id(1), kind: 'buy', sats: 50000 }] };
+    const invalid = withCurrentTaxSources(countTradeForTax(w, tradeId));
+    const trade = invalid.trades!.entries[0];
+    expect(trade.source).toBeUndefined();
+    expect(taxConfirmationBlock(trade)).toBeUndefined();
+    const corrected = { ...invalid, trades: { entries: [{ ...trade, sats: 100000000 }] } };
+    expect(withCurrentTaxSources(corrected).trades!.entries[0].source).toBeUndefined();
+    const confirmed = withCurrentTaxSources(countTradeForTax(corrected, tradeId));
+    expect(confirmed.trades!.entries[0].source).toBe('tax-confirmed');
+  });
+});
+
 describe('provenance without Lightning answers', () => {
   it('equals the result without Lightning records when ledgers hold no transfer or answer', () => {
     const plain = scenario();
@@ -237,6 +278,37 @@ describe('provenance without Lightning answers', () => {
 });
 
 describe('transfers between own accounts', () => {
+  it('keeps v10 withdrawal provenance until review or new data on a participating ledger', () => {
+    const original = scenario(transfer());
+    // Parse the ledger migration independently of the synthetic wallet's derivation.
+    const legacy = parseWorkspace({
+      ...saveCounterparty(
+        saveCounterparty(createWorkspace('Legacy', 'mainnet'), { id: ALPHA, name: 'Alpha' }),
+        { id: BETA, name: 'Beta' },
+      ),
+      version: 10,
+      lightning: original.lightning,
+    });
+    const workspace = { ...original, lightning: parseWorkspace(legacy).lightning };
+    expect(lightningTransferState(workspace).pending).toHaveLength(1);
+    const status = (w: Workspace) => computeProvenance(w).outputs.get(out(3))!.status;
+    expect(status(workspace)).toBe('unknown');
+    const duplicate = importLightningEntries(
+      workspace,
+      ALPHA,
+      workspace.lightning!.ledgers[0].entries,
+    );
+    expect(status(duplicate.workspace)).toBe('unknown');
+    const unrelated = importLightningEntries(workspace, SHOP, [entry('new', at(120), 123000)]);
+    expect(status(unrelated.workspace)).toBe('unknown');
+    const refreshed = importLightningEntries(workspace, ALPHA, [entry('new', at(120), 123000)]);
+    expect(status(refreshed.workspace)).toBe('kyc');
+    const reviewed = enableLightningHashTransfers(workspace);
+    expect(status(reviewed)).toBe('kyc');
+    expect(lightningTransferState(reviewed).pending).toEqual([]);
+    expect(enableLightningHashTransfers(reviewed)).toBe(reviewed);
+  });
+
   it('carries the paying account pool into the receiving one through a payment hash', () => {
     const result = computeProvenance(scenario(transfer()));
     expect(new Set(sources(result, out(3)))).toEqual(

@@ -168,7 +168,15 @@ export const LIGHTNING_PAYMENT_SOURCE = 'lightning-payment';
 export const ASSET_SWAP_SOURCE = 'asset-swap';
 export const BISQ_SOURCE = 'bisq';
 
+/** Immutable facts of a confirmation or Bisq import. The source on the trade is the
+ * currently effective one. This survives loss of evidence so an edit cannot move a
+ * confirmation to a different payment, amount or direction. */
+export type TaxEvidence = z.infer<typeof taxEvidenceSchema>;
+
 export interface Trade {
+  taxEvidence?: TaxEvidence;
+  /** Gross payment including a returned deposit, when different from the purchase or sale. */
+  matchedSats?: number;
   id: string;
   /** Absent only on a trade linked to a transaction: the transaction's direction decides. */
   kind?: TradeKind;
@@ -390,6 +398,23 @@ const fiatAmountSchema = z
   .max(MAX_FIAT_AMOUNT)
   .refine(hasTwoDecimals, 'Use at most two decimals.');
 
+const taxEvidenceSchema = z.object({
+  source: z.enum([
+    BANK_MATCH_SOURCE,
+    TAX_CONFIRMED_SOURCE,
+    LIGHTNING_PAYMENT_SOURCE,
+    ASSET_SWAP_SOURCE,
+    BISQ_SOURCE,
+  ]),
+  link: z.string().max(512),
+  kind: z.enum(['buy', 'sell']),
+  sats: z.number().int().positive().max(MAX_TRADE_SATS).optional(),
+  matchedSats: z.number().int().positive().max(MAX_TRADE_SATS).optional(),
+  observedSats: z.number().int().positive().max(MAX_TRADE_SATS).optional(),
+  bridgeId: uuid.optional(),
+  paymentHash: txid.optional(),
+});
+
 const tradeSchema = z
   .object({
     id: uuid,
@@ -428,6 +453,8 @@ const tradeSchema = z
     partnerId: uuid.optional(),
     paymentAccountId: uuid.optional(),
     source: z.string().trim().min(1).max(60).optional(),
+    taxEvidence: taxEvidenceSchema.optional(),
+    matchedSats: z.number().int().positive().max(MAX_TRADE_SATS).optional(),
     address: z.string().trim().min(1).max(120).optional(),
     reportedTxid: txid.optional(),
     reportedBankLast4: z
