@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { saveRoundTrip } from '../Annotations/roundTrips';
+import { saveCounterparty } from '../Counterparties/counterparties';
 import { createWorkspace } from '../createWorkspace';
 import { importLightningEntries, removeLightningLedger } from '../Lightning/ledger';
 import type { LightningEntry } from '../Lightning/lightningRecords';
@@ -72,7 +73,10 @@ function pool(workspace: Workspace) {
     .sort();
 }
 function base() {
-  const workspace = createWorkspace('Tax evidence', 'mainnet');
+  const workspace = saveCounterparty(
+    saveCounterparty(createWorkspace('Tax evidence', 'mainnet'), { id: A, name: 'Alpha' }),
+    { id: B, name: 'Beta' },
+  );
   workspace.counterparties = {
     definitions: [A, B].map((account) => ({
       id: account,

@@ -244,10 +244,12 @@ describe('transfers between own accounts', () => {
     const original = scenario(transfer());
     // Parse the ledger migration independently of the synthetic wallet's derivation.
     const legacy = parseWorkspace({
-      ...createWorkspace('Legacy', 'mainnet'),
+      ...saveCounterparty(
+        saveCounterparty(createWorkspace('Legacy', 'mainnet'), { id: ALPHA, name: 'Alpha' }),
+        { id: BETA, name: 'Beta' },
+      ),
       version: 10,
       lightning: original.lightning,
-      counterparties: { definitions: [{ id: ALPHA }, { id: BETA }], links: [] },
     });
     const workspace = { ...original, lightning: parseWorkspace(legacy).lightning };
     expect(lightningTransferState(workspace).pending).toHaveLength(1);
