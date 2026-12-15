@@ -282,6 +282,9 @@ export async function scanWallet(
     });
     return tx;
   });
+  // Downloads are bounded by MAX_SCAN_TRANSACTIONS; observation-only updates below are not,
+  // so the activity summary counts downloads only and always fits the saved record.
+  const loadedCount = transactions.length;
   const pendingSet = new Set(pending);
   for (const id of allIds) {
     if (!existing[id] || pendingSet.has(id)) continue;
@@ -312,7 +315,7 @@ export async function scanWallet(
       pendingTransactionIds: pending.slice(MAX_SCAN_TRANSACTIONS),
       lastActivity: {
         addedTransactionCount,
-        refreshedTransactionCount: transactions.length - addedTransactionCount,
+        refreshedTransactionCount: loadedCount - addedTransactionCount,
         missingTransactionCount,
       },
     },

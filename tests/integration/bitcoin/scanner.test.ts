@@ -419,6 +419,44 @@ describe('browser-side wallet scanner', () => {
     expect(capped.wallet.addresses).toContainEqual(imported.addresses[0]);
   });
 
+  it('keeps a refreshed wallet with more loaded transactions than one download batch saveable', async () => {
+    const first = deriveAddresses(zpub, 'mainnet', 'p2wpkh', 0, 0, 1)[0];
+    const ids = Array.from({ length: MAX_SCAN_TRANSACTIONS + 1 }, (_, n) => txid(n + 1));
+    const imported: Wallet = {
+      ...wallet,
+      addresses: [{ ...first, history: ids.map((id) => ({ tx_hash: id, height: 100 })) }],
+    };
+    const existing = Object.fromEntries(ids.map((id) => [id, transaction(id, 3)]));
+    const fetched: string[] = [];
+    mockRpc((request) => {
+      if (request.method === 'blockchain.scripthash.get_history')
+        return request.params[0] === first.scripthash
+          ? ids.map((id) => ({ tx_hash: id, height: 100 }))
+          : [];
+      fetched.push(request.params[0] as string);
+      return transaction(request.params[0] as string, 3);
+    });
+    const result = await scanWallet(imported, 'mainnet', existing, { gap: 10, maxIndex: 30 });
+    expect(fetched).toEqual([]);
+    // Every unchanged transaction still carries the fresh observation.
+    expect(result.transactions).toHaveLength(MAX_SCAN_TRANSACTIONS + 1);
+    expect(result.wallet.lastActivity).toEqual({
+      addedTransactionCount: 0,
+      refreshedTransactionCount: 0,
+      missingTransactionCount: 0,
+    });
+    const workspace = createWorkspace('Busy wallet', 'mainnet');
+    const saved = parseWorkspace(
+      JSON.parse(
+        JSON.stringify({
+          ...workspace,
+          wallets: { ...workspace.wallets, definitions: [result.wallet] },
+        }),
+      ),
+    );
+    expect(saved.wallets.definitions[0].lastActivity).toEqual(result.wallet.lastActivity);
+  });
+
   it('reports new, refreshed and disappeared history without erasing the saved snapshot', async () => {
     const first = deriveAddresses(zpub, 'mainnet', 'p2wpkh', 0, 0, 1)[0];
     const imported = {
