@@ -157,6 +157,7 @@ export const lightningTranslations: Record<string, string> = {
     '1 Lightning-Zahlung an andere, {from} bis {until}:',
   '{count} Lightning payments to others, {from} to {until}:':
     '{count} Lightning-Zahlungen an andere, {from} bis {until}:',
-  'Only recorded sales count in the tax calculation. Add a sale for any payment that was one.':
-    'In die Steuerberechnung fließen nur erfasste Verkäufe ein. Erfasse einen Verkauf für jede Zahlung, die einer war.',
+  'They are not counted in the tax calculation: only sales imported from a CSV file count there, and a sale added by hand shows in the overview only. Import any payment that was a sale from a CSV file.':
+    'Sie fließen nicht in die Steuerberechnung ein: Dort zählen nur aus einer CSV-Datei importierte Verkäufe, ein von Hand erfasster Verkauf erscheint nur in der Übersicht. Importiere jede Zahlung, die ein Verkauf war, aus einer CSV-Datei.',
+  'Import sales from CSV': 'Verkäufe aus CSV importieren',
 };
