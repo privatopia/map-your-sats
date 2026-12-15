@@ -1,0 +1,166 @@
+/* Lightning worklist, threshold, transfers between own accounts and round trips */
+.lightning-threshold {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 8px 0;
+}
+.lightning-threshold > p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.segmented-buttons {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.segmented-buttons button {
+  padding: 2px 10px;
+  font-size: var(--text-xs);
+}
+.segmented-buttons button[aria-pressed='true'] {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+  background: var(--color-raised);
+  font-weight: 600;
+}
+.lightning-small-payments {
+  display: grid;
+  gap: 2px;
+}
+.lightning-small-payments p {
+  margin: 0;
+}
+.lightning-explain {
+  display: grid;
+  gap: 6px;
+}
+.lightning-explain h4,
+.lightning-transfers h3,
+.lightning-transfers h4 {
+  margin: 4px 0 2px;
+  font-weight: 600;
+}
+.lightning-explain .provenance-actions select,
+.lightning-explain-bulk select {
+  width: auto;
+  max-width: 100%;
+  font-size: var(--text-xs);
+}
+.lightning-ignored {
+  margin: 0;
+}
+.lightning-transfers {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0;
+  justify-items: start;
+}
+.lightning-transfers .black-box-movements {
+  justify-self: stretch;
+}
+.lightning-transfer-sides {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 140px;
+}
+.lightning-transfer-pair {
+  justify-self: stretch;
+}
+.round-trips {
+  margin: 12px 0;
+}
+.round-trip-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+  gap: 10px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.round-trip {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-rule);
+  border-left: 3px solid var(--color-box-other-asset, var(--color-rule-strong));
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  font-size: var(--text-sm);
+}
+.round-trip-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.round-trip-header .provenance-actions {
+  margin-left: auto;
+}
+.round-trip-carry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.round-trip-carry select {
+  width: auto;
+  max-width: 100%;
+}
+.round-trip-form {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+.round-trip-form h4 {
+  margin: 6px 0 0;
+  font-weight: 600;
+}
+.round-trip-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.round-trip-search input {
+  width: auto;
+  flex: 1 1 110px;
+  min-width: 0;
+}
+.round-trip-search p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.round-trip-options {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.round-trip-options legend {
+  padding: 0;
+  font-size: var(--text-xs);
+  color: var(--color-faint);
+}
+.round-trip-options > label {
+  display: grid;
+  gap: 2px;
+  font-size: var(--text-xs);
+}
+.round-trip-inheritance {
+  display: grid;
+  gap: 4px;
+}
+.round-trip-inheritance label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.round-trip-inheritance .provenance-badge {
+  margin-left: 6px;
+}

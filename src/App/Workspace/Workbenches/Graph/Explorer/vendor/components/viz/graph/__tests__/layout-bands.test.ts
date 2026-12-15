@@ -605,4 +605,52 @@ describe('black box lanes', () => {
         false,
       );
   });
+
+  it('draws a Lightning transfer between two account lanes and shows the paid lane with it', () => {
+    const time = 1_700_000_000_000 + 102 * 600_000;
+    const withTransfer: GraphLane[] = lanes.map((lane) =>
+      lane.id === 'box:p'
+        ? { ...lane, box: { ...lane.box!, transfers: [{ toLaneId: 'box:q', time, sats: 21_000 }] } }
+        : lane,
+    );
+    const { timeline: t } = layout(
+      g,
+      lanesOf(
+        { A: 'w1', DEP: 'w1', B: 'w1', WD: 'w1' },
+        { A: { sources: [end()] } },
+        { lanes: withTransfer },
+      ),
+    );
+    expect(t.bands.map((band) => band.id)).toEqual(['in', 'box:p', 'box:q', 'w1']);
+    const from = t.bands.find((band) => band.id === 'box:p')!;
+    const to = t.bands.find((band) => band.id === 'box:q')!;
+    expect(t.laneTransfers).toHaveLength(1);
+    const [edge] = t.laneTransfers!;
+    expect(edge).toMatchObject({ fromLaneId: 'box:p', toLaneId: 'box:q', sats: 21_000 });
+    expect(edge!.from.y).toBe(from.y + from.height);
+    expect(edge!.to.y).toBe(to.y);
+    expect(edge!.from.x).toBe(edge!.to.x);
+  });
+
+  it('draws no transfer edge without both lanes', () => {
+    const withTransfer: GraphLane[] = lanes
+      .filter((lane) => lane.id !== 'box:q')
+      .map((lane) =>
+        lane.id === 'box:p'
+          ? {
+              ...lane,
+              box: { ...lane.box!, transfers: [{ toLaneId: 'box:q', time: 1_700_000_000_000 }] },
+            }
+          : lane,
+      );
+    const { timeline: t } = layout(
+      g,
+      lanesOf(
+        { A: 'w1', DEP: 'w1', B: 'w1', WD: 'w1' },
+        { A: { sources: [end()] } },
+        { lanes: withTransfer },
+      ),
+    );
+    expect(t.laneTransfers).toEqual([]);
+  });
 });

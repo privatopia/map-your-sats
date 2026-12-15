@@ -42,6 +42,16 @@ import {
   type LightningSuggestions,
 } from './LightningLedger';
 import { lightningLedger } from '../../../../../Core/Workspace/Lightning/ledger';
+import type { LightningExplainWorklist } from '../../../../../Core/Workspace/Provenance/lightningPools';
+import {
+  LightningExplainList,
+  SmallPaymentThreshold,
+  SmallPaymentsLine,
+  useLightningWorklist,
+} from './LightningExplain';
+import { LightningTransferReview, useLightningTransfers } from './LightningTransfers';
+import { RoundTrips } from './RoundTrips';
+import './lightning-round-trips.css';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { useTranslation } from '../../../../i18n';
 
@@ -166,65 +176,73 @@ export function BlackBoxList({ editing }: { editing: ProvenanceEditing }) {
     [workspace, result],
   );
   const lightning = useLightningSuggestions(workspace);
+  const worklist = useLightningWorklist(workspace);
+  const transfers = useLightningTransfers(workspace);
   const taken = new Set(boxes.map((box) => box.name.toLowerCase()));
   return (
-    <section className="black-boxes" aria-labelledby={headingId}>
-      <div className="provenance-section-heading">
-        <h2 id={headingId}>{t('Black boxes')}</h2>
-        <button
-          disabled={!editing.active || editing.busy}
-          aria-haspopup="dialog"
-          aria-expanded={!!anchor}
-          onClick={(event) => setAnchor(event.currentTarget)}
-        >
-          <Plus size={13} aria-hidden="true" /> {t('Add account')}
-        </button>
-      </div>
-      {anchor && (
-        <AnchoredPopover
-          id={popoverId}
-          anchor={anchor}
-          title={t('Add account')}
-          width={340}
-          className="compact-controls"
-          onClose={() => setAnchor(undefined)}
-        >
-          <AddBlackBox
-            taken={taken}
-            onAdd={(template) => {
-              setAnchor(undefined);
-              editing.onChange((current) =>
-                createCounterpartyFromTemplate(
-                  current,
-                  template,
-                  crypto.randomUUID(),
-                  PROVENANCE_CLASS_COLORS,
-                ),
-              );
-              editing.onNotice(t('{name} added.', { name: template.name }));
-            }}
-          />
-        </AnchoredPopover>
-      )}
-      {boxes.length ? (
-        <ul className="black-box-list">
-          {boxes.map((box) => (
-            <BlackBoxCard
-              key={box.counterpartyId}
-              box={box}
-              editing={editing}
-              lightning={lightning}
+    <>
+      <section className="black-boxes" aria-labelledby={headingId}>
+        <div className="provenance-section-heading">
+          <h2 id={headingId}>{t('Black boxes')}</h2>
+          <button
+            disabled={!editing.active || editing.busy}
+            aria-haspopup="dialog"
+            aria-expanded={!!anchor}
+            onClick={(event) => setAnchor(event.currentTarget)}
+          >
+            <Plus size={13} aria-hidden="true" /> {t('Add account')}
+          </button>
+        </div>
+        {anchor && (
+          <AnchoredPopover
+            id={popoverId}
+            anchor={anchor}
+            title={t('Add account')}
+            width={340}
+            className="compact-controls"
+            onClose={() => setAnchor(undefined)}
+          >
+            <AddBlackBox
+              taken={taken}
+              onAdd={(template) => {
+                setAnchor(undefined);
+                editing.onChange((current) =>
+                  createCounterpartyFromTemplate(
+                    current,
+                    template,
+                    crypto.randomUUID(),
+                    PROVENANCE_CLASS_COLORS,
+                  ),
+                );
+                editing.onNotice(t('{name} added.', { name: template.name }));
+              }}
             />
-          ))}
-        </ul>
-      ) : (
-        <p className="provenance-empty">
-          {t(
-            'Add your exchange accounts and Lightning, Liquid or ecash wallets to follow what you sent into them and what came back.',
-          )}
-        </p>
-      )}
-    </section>
+          </AnchoredPopover>
+        )}
+        {worklist && <SmallPaymentThreshold editing={editing} worklist={worklist} />}
+        {boxes.length ? (
+          <ul className="black-box-list">
+            {boxes.map((box) => (
+              <BlackBoxCard
+                key={box.counterpartyId}
+                box={box}
+                editing={editing}
+                lightning={lightning}
+                worklist={worklist}
+              />
+            ))}
+          </ul>
+        ) : (
+          <p className="provenance-empty">
+            {t(
+              'Add your exchange accounts and Lightning, Liquid or ecash wallets to follow what you sent into them and what came back.',
+            )}
+          </p>
+        )}
+        {transfers && <LightningTransferReview editing={editing} state={transfers} />}
+      </section>
+      <RoundTrips editing={editing} />
+    </>
   );
 }
 
@@ -419,13 +437,22 @@ function BlackBoxCard({
   box,
   editing,
   lightning,
+  worklist,
 }: {
   box: BlackBox;
   editing: ProvenanceEditing;
   lightning: LightningSuggestions;
+  worklist?: LightningExplainWorklist;
 }) {
   const t = useTranslation();
-  const [open, setOpen] = useState<'movements' | 'balances' | 'ledger' | undefined>();
+  const [open, setOpen] = useState<'movements' | 'balances' | 'ledger' | 'explain' | undefined>();
+  const toExplain = worklist?.entries.get(box.counterpartyId) ?? [];
+  const answeredIgnored = (editing.workspace.lightning?.explanations ?? []).some(
+    (answer) =>
+      answer.counterpartyId === box.counterpartyId &&
+      answer.sentToSomeoneElse === false &&
+      answer.recipientId === undefined,
+  );
   const lightningFiles = takesLightningFiles(editing.workspace, box);
   const ledgerEntries = lightningLedger(editing.workspace, box.counterpartyId)?.entries.length ?? 0;
   const reveal = usePrivate();
@@ -507,6 +534,7 @@ function BlackBoxCard({
           {t(ISSUE_TEXT[issue])}
         </p>
       ))}
+      <SmallPaymentsLine summary={box.smallPayments} />
       <LightningNotices box={box} editing={editing} suggestions={lightning} />
       <div className="black-box-toggles">
         <button
@@ -538,11 +566,29 @@ function BlackBoxCard({
             <LightningImportAction box={box} editing={editing} />
           </>
         )}
+        {(toExplain.length > 0 || answeredIgnored) && (
+          <button
+            className="text-button"
+            aria-expanded={open === 'explain'}
+            aria-controls={listId}
+            onClick={() => setOpen(open === 'explain' ? undefined : 'explain')}
+          >
+            {t('To explain ({count})', { count: toExplain.length.toLocaleString() })}
+          </button>
+        )}
       </div>
       <div id={listId}>
         {open === 'movements' && <Movements box={box} editing={editing} />}
         {open === 'balances' && <Balances box={box} editing={editing} />}
         {open === 'ledger' && <LightningLedgerPanel box={box} editing={editing} />}
+        {open === 'explain' && (
+          <LightningExplainList
+            accountId={box.counterpartyId}
+            accountName={box.name}
+            editing={editing}
+            entries={toExplain}
+          />
+        )}
       </div>
     </li>
   );

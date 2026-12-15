@@ -4,11 +4,9 @@ import { assignOwnAccountTransaction } from '../../../../../Core/Workspace/Count
 import {
   importLightningEntries,
   lightningLedger,
-  lightningOwnTransfers,
   lightningSteps,
   lightningTransactionSuggestions,
   removeLightningLedger,
-  type LightningOwnTransferSuggestion,
   type LightningTransactionSuggestion,
 } from '../../../../../Core/Workspace/Lightning/ledger';
 import type { LightningEntry } from '../../../../../Core/Workspace/Lightning/lightningRecords';
@@ -20,18 +18,17 @@ import { Private } from '../../../../Controls/Display/Private';
 import { useTranslation } from '../../../../i18n';
 import { usePrivate } from '../../../../privacyMode';
 import { LightningImportDialog } from './LightningImportDialog';
-import { counterpartyName, transactionDate, type ProvenanceEditing } from './provenanceView';
+import { transactionDate, type ProvenanceEditing } from './provenanceView';
 
 const PAGE = 50;
-const SHOWN_TRANSFERS = 5;
 
 const dayOf = (time: number) => new Date(time).toISOString().slice(0, 10);
 const satsOf = (msat: number) => Math.round(msat / 1000);
 
-/** What the ledgers of all accounts suggest; derived once for the black box list. */
+/** What the ledgers of all accounts suggest; derived once for the black box list. Transfers
+ * between own accounts are reviewed in their own section (`LightningTransfers.tsx`). */
 export interface LightningSuggestions {
   transactions: LightningTransactionSuggestion[];
-  transfers: LightningOwnTransferSuggestion[];
 }
 
 export function useLightningSuggestions(workspace: Workspace): LightningSuggestions {
@@ -51,11 +48,7 @@ export function useLightningSuggestions(workspace: Workspace): LightningSuggesti
         : [],
     [lightning, counterparties, wallets, chainData, network],
   );
-  const transfers = useMemo(
-    () => (lightning ? lightningOwnTransfers({ lightning }) : []),
-    [lightning],
-  );
-  return useMemo(() => ({ transactions, transfers }), [transactions, transfers]);
+  return useMemo(() => ({ transactions }), [transactions]);
 }
 
 /** Whether a box takes Lightning files: a Lightning wallet, or any account with a ledger. */
@@ -143,11 +136,6 @@ export function LightningNotices({
   const transactions = suggestions.transactions.filter(
     (entry) => entry.counterpartyId === box.counterpartyId && !moved.has(entry.txid),
   );
-  const transfers = suggestions.transfers.filter(
-    (entry) =>
-      entry.from.counterpartyId === box.counterpartyId ||
-      entry.to.counterpartyId === box.counterpartyId,
-  );
   const ledger = lightningLedger(workspace, box.counterpartyId);
   const entrySats = (ids: readonly string[]) => {
     const wanted = new Set(ids);
@@ -158,8 +146,7 @@ export function LightningNotices({
     );
   };
   const nodeWalletChange = !!box.nodeWalletChangeSats;
-  if (!mismatches.length && !transactions.length && !transfers.length && !nodeWalletChange)
-    return null;
+  if (!mismatches.length && !transactions.length && !nodeWalletChange) return null;
   return (
     <div className="lightning-notices">
       {nodeWalletChange && (
@@ -254,34 +241,6 @@ export function LightningNotices({
               );
             })}
           </ul>
-        </section>
-      )}
-      {transfers.length > 0 && (
-        <section aria-label={t('Payments between your own accounts')}>
-          <h4 className="small">{t('Payments between your own accounts')}</h4>
-          <ul className="black-box-movements">
-            {transfers.slice(0, SHOWN_TRANSFERS).map((transfer) => {
-              const out = transfer.from.counterpartyId === box.counterpartyId;
-              const other = out ? transfer.to.counterpartyId : transfer.from.counterpartyId;
-              return (
-                <li key={transfer.paymentHash}>
-                  <span className="provenance-date">{dayOf(transfer.time)}</span>
-                  <span className="black-box-movement-kind">
-                    {out ? t('Paid to') : t('Received from')}{' '}
-                    <Private>{counterpartyName(workspace, other)}</Private>
-                  </span>
-                  <Amount value={out ? -transfer.sats : transfer.sats} signed />
-                </li>
-              );
-            })}
-          </ul>
-          {transfers.length > SHOWN_TRANSFERS && (
-            <p className="small muted">
-              {t('{count} more not shown.', {
-                count: (transfers.length - SHOWN_TRANSFERS).toLocaleString(),
-              })}
-            </p>
-          )}
         </section>
       )}
     </div>

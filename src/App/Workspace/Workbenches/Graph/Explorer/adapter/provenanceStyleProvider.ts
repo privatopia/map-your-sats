@@ -24,6 +24,7 @@ import { currentColorTheme, type ColorTheme } from '../../../../../colorTheme';
 import { t } from '../../../../../i18n';
 import type { PossibleOwnWalletResult } from '../../../../../../Core/Workspace/Provenance/possibleOwnWallets';
 import { blackBoxLanes, type BlackBox } from '../../../../../../Core/Workspace/Trades/blackBoxes';
+import type { LightningTransferEdge } from '../../../../../../Core/Workspace/Provenance/lightningPools';
 import { BLACK_BOX_KIND_NAMES } from '../../../../../../Core/Workspace/Counterparties/ownAccounts';
 import { blackBoxKindColors } from '../../../../../Controls/Display/blackBoxKind';
 import {
@@ -39,6 +40,7 @@ import {
 } from './provenanceEndpoints';
 import type {
   GraphBadge,
+  GraphBoxTransfer,
   GraphEdgeStyle,
   GraphLane,
   GraphLegendEntry,
@@ -193,12 +195,26 @@ export function provenanceLanes(
   opts: Pick<ProvenanceStyleOptions, 'wallets' | 'ownWallets' | 'boxes' | 'liquid'>,
   theme: ColorTheme,
   balances: ReadonlyMap<string, number | undefined> = new Map(),
+  transfers: readonly LightningTransferEdge[] = [],
 ): GraphLane[] {
   const balance = (id: string) => {
     const sats = balances.get(id);
     return sats !== undefined ? { balanceSats: sats } : {};
   };
   const boxes = new Map((opts.boxes ?? []).map((box) => [box.counterpartyId, box]));
+  // Confirmed Lightning transfers between two own accounts, by the paying account
+  const paid = new Map<string, GraphBoxTransfer[]>();
+  for (const transfer of transfers) {
+    if (!boxes.has(transfer.fromAccountId) || !boxes.has(transfer.toAccountId)) continue;
+    if (transfer.fromAccountId === transfer.toAccountId) continue;
+    const list = paid.get(transfer.fromAccountId) ?? [];
+    list.push({
+      toLaneId: `box:${transfer.toAccountId}`,
+      time: transfer.time,
+      ...(transfer.sats !== undefined ? { sats: transfer.sats } : {}),
+    });
+    paid.set(transfer.fromAccountId, list);
+  }
   const lanes: GraphLane[] = blackBoxLanes([...boxes.values()], blackBoxKindColors(theme)).map(
     (lane) => {
       const box = boxes.get(lane.counterpartyId)!;
@@ -226,6 +242,7 @@ export function provenanceLanes(
               balanceSats,
               ...(txid ? { txid } : {}),
             })),
+          ...(paid.has(lane.counterpartyId) ? { transfers: paid.get(lane.counterpartyId)! } : {}),
         },
       };
     },
@@ -300,7 +317,7 @@ export function createProvenanceStyleProvider(
   const marks = THEME_MARKS[theme];
   const BADGE = badges(theme);
   const statusColor = (status: ProvenanceStatus) => provenanceStatusColor(status, theme);
-  const lanes = provenanceLanes(opts, theme, walletBalances(result));
+  const lanes = provenanceLanes(opts, theme, walletBalances(result), result.lightning?.transfers);
   const laneIndex = new Map(lanes.map((lane, i) => [lane.id, i]));
   const attention = provenanceAttention(result);
   // Payments into a box and withdrawals from one connect to its lane instead of chips

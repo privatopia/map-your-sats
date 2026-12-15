@@ -5,6 +5,7 @@ import { taxTranslations } from './taxTranslations';
 import { liquidTranslations } from './liquidTranslations';
 import { lightningImporterTranslations } from './lightningImporterTranslations';
 import { lightningTranslations } from './lightningTranslations';
+import { lightningRoundTripTranslations } from './lightningRoundTripTranslations';
 import { publicChainTranslations } from './publicChainTranslations';
 import { importedNotesTranslations } from './importedNotesTranslations';
 import { bisqTranslations } from './bisqTranslations';
@@ -48,6 +49,7 @@ function translate(language: Locale, source: string, values?: Values): string {
         workspaceTranslations[source] ??
         liquidTranslations[source] ??
         lightningTranslations[source] ??
+        lightningRoundTripTranslations[source] ??
         lightningImporterTranslations[source] ??
         publicChainTranslations[source] ??
         importedNotesTranslations[source] ??
