@@ -631,6 +631,23 @@ export function LabelExchangeDialog({ workspace }: { workspace: WorkspaceControl
           {!importing && profile === 'keeper' && (
             <p className="muted">Import into the matching wallet in Keeper.</p>
           )}
+          {importing && !!annotations.importedNotes?.pending && (
+            <p className="muted">
+              {annotations.importedNotes.pending} transaction
+              {annotations.importedNotes.pending === 1 ? ' has' : 's have'} descriptions from
+              imported exchange or Lightning files.{' '}
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  annotations.closeLabelTransfer();
+                  annotations.importedNotes.openReview();
+                }}
+              >
+                Review imported descriptions
+              </button>
+            </p>
+          )}
         </section>
         {transfer.kind === 'import' ? (
           <>

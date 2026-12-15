@@ -23,6 +23,7 @@ import { inspectLabelFile, createImportPreview, createExportPreview } from './la
 import { download } from '../../../Core/Browser/download';
 import type { AppState } from '../../useAppState';
 import { useMetadataEditRequest, type MetadataEditRequest } from './useMetadataEditRequest';
+import { useImportedNotes, type ImportedNotesController } from './useImportedNotes';
 
 /**
  * Human annotations on workspace entities: labels, descriptions, tags, icons and
@@ -63,6 +64,8 @@ export interface WorkspaceAnnotations {
   retryLabelPreview: () => void;
   confirmLabelImport: () => void;
   downloadLabelExport: () => void;
+  /** Reviewed take-over of descriptions from imported files into transaction labels. */
+  importedNotes: ImportedNotesController;
 }
 
 export type LabelTransfer =
@@ -96,6 +99,7 @@ export function useAnnotations({
 }: Inputs): WorkspaceAnnotations {
   const labelsInput = useRef<HTMLInputElement>(null);
   const editRequest = useMetadataEditRequest(current?.id);
+  const importedNotes = useImportedNotes({ current, edit, setError, setNotice });
   const [transfer, setTransfer] = useState<
     LabelTransfer & { sessionScope?: UnlockedWorkspace['fetchScope'] }
   >();
@@ -201,6 +205,7 @@ export function useAnnotations({
   return {
     bookmarks: Object.entries(current?.annotations.entities ?? {}).filter(([, a]) => a.bookmarked),
     edit: editRequest,
+    importedNotes,
     labelsInput,
     changeTags: (update) => {
       try {
