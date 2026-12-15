@@ -2,7 +2,12 @@ import { outputScriptHash, sats } from '../../Bitcoin';
 import { counterpartyReference } from '../annotationReferences';
 import type { WalletTransactionSubject } from '../Counterparties/counterpartyRecords';
 import { hasOwnAccountTransaction } from '../Counterparties/ownAccounts';
-import { walletTransactionCounterpartySubject } from '../Counterparties/walletCounterpartySubjects';
+import {
+  walletTransactionCounterpartySubject,
+  type CounterpartySubjectContext,
+} from '../Counterparties/walletCounterpartySubjects';
+import { indexPreviousOutputs, type PreviousOutputIndex } from '../../ChainData';
+import type { Wallet } from '../Wallets/wallets';
 import { outpointReference } from '../entityReferences';
 import { verifiedWalletAddresses } from '../Wallets/walletRecords';
 import type { Workspace } from '../workspace';
@@ -124,17 +129,42 @@ const CHAIN_KINDS: ReadonlySet<LightningEntryKind> = new Set([
  * An amount pushed to the other side at a channel open is a payment on the funding transaction,
  * but the funding transaction still moves coins into the account.
  */
+export type SuggestionWorkspace = Pick<
+  Workspace,
+  'lightning' | 'counterparties' | 'wallets' | 'chainData' | 'network'
+>;
+
 export function lightningTransactionSuggestions(
-  workspace: Workspace,
+  workspace: SuggestionWorkspace,
 ): LightningTransactionSuggestion[] {
   const parties = new Set(workspace.counterparties?.definitions.map((party) => party.id));
   const suggestions: LightningTransactionSuggestion[] = [];
+  // Built once per call, and only when a named transaction is loaded: a node with many
+  // channels would otherwise index every loaded transaction and verify every wallet address
+  // again for each of them.
+  let prevouts: PreviousOutputIndex | undefined;
+  const contexts = new Map<string, CounterpartySubjectContext>();
+  const context = (wallet: Wallet): CounterpartySubjectContext => {
+    let found = contexts.get(wallet.id);
+    if (!found) {
+      prevouts ??= indexPreviousOutputs({
+        network: workspace.network,
+        transactions: workspace.chainData.transactions,
+      });
+      found = {
+        prevouts,
+        scripthashes: new Set(
+          verifiedWalletAddresses(wallet, workspace.network).map((entry) => entry.scripthash),
+        ),
+      };
+      contexts.set(wallet.id, found);
+    }
+    return found;
+  };
   let scripts: ReadonlySet<string> | undefined;
   const ownScripts = () =>
     (scripts ??= new Set(
-      workspace.wallets.definitions.flatMap((wallet) =>
-        verifiedWalletAddresses(wallet, workspace.network).map((entry) => entry.scripthash),
-      ),
+      workspace.wallets.definitions.flatMap((wallet) => [...context(wallet).scripthashes]),
     ));
   for (const ledger of workspace.lightning?.ledgers ?? []) {
     if (!parties.has(ledger.counterpartyId)) continue;
@@ -155,9 +185,17 @@ export function lightningTransactionSuggestions(
       );
       if (!direction) continue;
       const counterpartyId = ledger.counterpartyId;
+      if (!workspace.chainData.transactions[txid]) continue;
       if (hasOwnAccountTransaction(workspace, counterpartyId, txid, direction)) continue;
       const involved = workspace.wallets.definitions.some(
-        (wallet) => !!walletTransactionCounterpartySubject(workspace, wallet, txid, direction),
+        (wallet) =>
+          !!walletTransactionCounterpartySubject(
+            workspace,
+            wallet,
+            txid,
+            direction,
+            context(wallet),
+          ),
       );
       if (involved)
         suggestions.push({
@@ -187,7 +225,7 @@ export function lightningTransactionSuggestions(
  * which output is the account's, so the suggestion is ambiguous.
  */
 function depositOutputs(
-  workspace: Workspace,
+  workspace: Pick<Workspace, 'chainData' | 'network'>,
   txid: string,
   entries: readonly LightningEntry[],
   ownScripts: ReadonlySet<string>,

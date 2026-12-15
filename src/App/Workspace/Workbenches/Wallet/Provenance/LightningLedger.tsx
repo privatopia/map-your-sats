@@ -35,16 +35,27 @@ export interface LightningSuggestions {
 }
 
 export function useLightningSuggestions(workspace: Workspace): LightningSuggestions {
-  return useMemo(
+  // Keyed on what the suggestions read, not the whole workspace: a label or note edit on a
+  // node with many channels does not recompute them.
+  const { lightning, counterparties, wallets, chainData, network } = workspace;
+  const transactions = useMemo(
     () =>
-      workspace.lightning
-        ? {
-            transactions: lightningTransactionSuggestions(workspace),
-            transfers: lightningOwnTransfers(workspace),
-          }
-        : { transactions: [], transfers: [] },
-    [workspace],
+      lightning
+        ? lightningTransactionSuggestions({
+            lightning,
+            counterparties,
+            wallets,
+            chainData,
+            network,
+          })
+        : [],
+    [lightning, counterparties, wallets, chainData, network],
   );
+  const transfers = useMemo(
+    () => (lightning ? lightningOwnTransfers({ lightning }) : []),
+    [lightning],
+  );
+  return useMemo(() => ({ transactions, transfers }), [transactions, transfers]);
 }
 
 /** Whether a box takes Lightning files: a Lightning wallet, or any account with a ledger. */
