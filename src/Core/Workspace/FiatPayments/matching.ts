@@ -184,6 +184,8 @@ function bitcoinShape(
  * transfers between own Lightning accounts, transactions without a time, and every Liquid
  * transaction whose L-BTC amount is hidden. A candidate keeps the counterparties already
  * assigned to it; the matcher admits it only for a payment with the same counterparty.
+ * A transaction with inputs of both traders (a Bisq 1 deposit) is a sale candidate only when
+ * it pays a script output, at the user's own inputs less their change.
  */
 export function collectMatchCandidates(
   workspace: MatchCandidateWorkspace,
@@ -238,24 +240,48 @@ export function collectMatchCandidates(
         counterpartyIds: transaction.assignedSenderIds,
         shape: liquid ? undefined : bitcoinShape(workspace, transaction, index),
       });
-    } else if (transaction.kind === 'outflow') {
+    } else if (transaction.kind === 'outflow' || transaction.kind === 'mixed') {
       // Paid to others: value into own accounts, links and swaps stays the user's.
-      let sats = 0;
+      let paid = 0;
       let hidden = false;
+      let escrowLike = false;
+      const recipients = new Set<string>();
       for (const output of transaction.externalOutputs) {
         if (!output.payable || output.bridged || output.swappedTo) continue;
         if (output.valueUnknown) hidden = true;
-        sats += output.valueSats;
+        paid += output.valueSats;
+        for (const id of output.recipientIds) recipients.add(id);
       }
-      if (hidden || !(sats > 0)) continue;
+      if (hidden) continue;
+      let sats = paid;
+      const shape = liquid ? undefined : bitcoinShape(workspace, transaction, index);
+      if (transaction.kind === 'mixed') {
+        // Inputs from both traders, as in a Bisq 1 deposit transaction: what the user put in
+        // is their own inputs less their change. Only an escrow-shaped one is a sale candidate.
+        escrowLike = (shape?.escrowOutputs ?? 0) > 0;
+        if (!escrowLike || transaction.unknownOwnOutputCount) continue;
+        let own = 0;
+        for (const id of transaction.ownInputIds) {
+          const input = provenance.outputs.get(id);
+          if (!input) {
+            own = Number.NaN;
+            break;
+          }
+          own += input.valueSats;
+        }
+        for (const id of transaction.ownOutputIds)
+          own -= provenance.outputs.get(id)?.valueSats ?? 0;
+        sats = own;
+      }
+      if (!(sats > 0)) continue;
       candidates.push({
         key: matchCandidateKey(ref),
         ref,
         direction: 'out',
         time,
         sats,
-        counterpartyIds: transaction.recipientIds,
-        shape: liquid ? undefined : bitcoinShape(workspace, transaction, index),
+        counterpartyIds: [...recipients].sort(),
+        shape,
       });
     }
   }
@@ -443,7 +469,10 @@ function paymentTime(date: string, timeZone: string): PaymentTime | undefined {
   if (DATE_ONLY.test(date)) {
     const start = dayStart(date, timeZone);
     if (!Number.isFinite(start)) return undefined;
-    return { start, end: start + DAY_MS, dateOnly: true, day: date };
+    // The next civil day's start, so days of 23 or 25 hours keep their length.
+    const next = new Date(Date.parse(`${date}T12:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
+    const end = dayStart(next, timeZone);
+    return { start, end: Number.isFinite(end) ? end : start + DAY_MS, dateOnly: true, day: date };
   }
   const time = Date.parse(date);
   return Number.isFinite(time) ? { start: time, end: time, dateOnly: false } : undefined;
@@ -569,9 +598,11 @@ function evaluate(
           ? premiumPercent - band.max
           : 0;
     if (distance > margin) continue;
+    // A deposit fitted to a band edge lands on it up to floating-point rounding.
+    const inside = distance <= 1e-9;
     const bandText = `${round1(band.min)} to ${round1(band.max)} %`;
     factors.unshift(
-      distance === 0
+      inside
         ? {
             id: 'premium-inside',
             label: `Premium ${formatPercent(premiumPercent)}, inside the ${profile.name} band (${bandText})`,

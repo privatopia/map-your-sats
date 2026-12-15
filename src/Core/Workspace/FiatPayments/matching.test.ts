@@ -205,7 +205,8 @@ describe('matchFiatPayment: scoring factors', () => {
   });
 
   it('assumes a larger Bisq 1 deposit only with a mark', () => {
-    // 3 % premium with a 30 % deposit: at 15 % the premium would be -8.9 %.
+    // A 3 % trade with a 30 % deposit: at the usual 15 % the premium would be -8.9 %. The
+    // engine takes the deposit closest to the usual one that fits the band, here its -2 % edge.
     const result = matchFiatPayment(
       payment({ platform: 'Bisq 1' }),
       [candidate(1, 970_874 + 291_262, 30)],
@@ -217,6 +218,7 @@ describe('matchFiatPayment: scoring factors', () => {
       MATCH_SCORE['deposit-unusual'],
     );
     expect(match.depositSats! + match.tradeSats).toBe(970_874 + 291_262);
+    expect(match.premiumPercent).toBeCloseTo(-2, 6);
   });
 
   it('tries Bisq 1 and Bisq Easy for a plain "Bisq" payment', () => {
@@ -673,6 +675,125 @@ describe('collectMatchCandidates', () => {
     const keys = collectMatchCandidates(withTrade, provenance).map((c) => c.key);
     expect(keys).not.toContain(`ln:${uuid(60)}:r1`);
     expect(keys).toContain(`btc:${id(2)}`);
+  });
+
+  it('takes a Bisq 1 deposit transaction as a sale at what the user put in', () => {
+    const escrowHex = `0020${'cd'.repeat(32)}`;
+    const deposit: Transaction = {
+      txid: id(20),
+      vin: [],
+      vout: [
+        { n: 0, value: 0.0145, scriptPubKey: { hex: escrowHex } },
+        { n: 1, value: 0.001, scriptPubKey: { hex: `0014${'11'.repeat(20)}` } },
+      ],
+      status: confirmedAt(at - 3600),
+    };
+    const own: [string, OutputProvenance][] = [
+      ownOutput(id(19), 0, 1_400_000),
+      ownOutput(id(20), 1, 100_000),
+    ];
+    const mixed = transactionProvenance(id(20), 'mixed', {
+      ownInputIds: [own[0][0]],
+      ownOutputIds: [own[1][0]],
+      foreignInputIds: [`out:${id(18)}:0`],
+      externalOutputs: [
+        {
+          outputId: `out:${id(20)}:0`,
+          vout: 0,
+          valueSats: 1_450_000,
+          payable: true,
+          recipientIds: [],
+        },
+      ],
+    });
+    // The same shape without an escrow output: a payjoin, not a candidate.
+    const payjoin = transactionProvenance(id(21), 'mixed', {
+      ownInputIds: [own[0][0]],
+      externalOutputs: [
+        {
+          outputId: `out:${id(21)}:0`,
+          vout: 0,
+          valueSats: 500_000,
+          payable: true,
+          recipientIds: [],
+        },
+      ],
+    });
+    const chain: MatchCandidateWorkspace = {
+      network: 'mainnet',
+      chainData: {
+        transactions: {
+          [id(20)]: deposit,
+          [id(21)]: {
+            txid: id(21),
+            vin: [],
+            vout: [{ n: 0, value: 0.005, scriptPubKey: { hex: `0014${'22'.repeat(20)}` } }],
+            status: confirmedAt(at - 3600),
+          },
+        },
+      },
+    };
+    const candidates = collectMatchCandidates(chain, {
+      transactions: new Map([
+        [id(20), mixed],
+        [id(21), payjoin],
+      ]),
+      outputs: new Map(own),
+      bridges: new Map(),
+    } as unknown as Pick<ProvenanceResult, 'transactions' | 'outputs' | 'bridges'>);
+    expect(candidates.map((c) => [c.key, c.direction, c.sats])).toEqual([
+      [`btc:${id(20)}`, 'out', 1_300_000],
+    ]);
+    expect(candidates[0].shape?.escrowOutputs).toBe(1);
+    // 1,300,000 sats in: a 1,130,435-sat trade plus the usual 15 % seller deposit. Sold for
+    // EUR 600 (1,200,000 sats at market) that is a 6.2 % premium.
+    const sale = matchFiatPayment(
+      payment({ direction: 'received', platform: 'Bisq 1', amount: 600 }),
+      candidates,
+      PRICES,
+    );
+    const [match] = sale.candidates;
+    expect(match.depositSats).toBe(169_565);
+    expect(match.premiumPercent).toBeCloseTo(6.15, 1);
+    expect(factorIds(match)).toEqual(expect.arrayContaining(['premium-inside', 'escrow-output']));
+  });
+
+  it('names only the recipients of the outputs it counts', () => {
+    const candidates = collectMatchCandidates(
+      { network: 'mainnet', chainData: { transactions: txs } },
+      {
+        transactions: new Map([
+          [
+            id(7),
+            transactionProvenance(id(7), 'outflow', {
+              externalOutputs: [
+                {
+                  outputId: `out:${id(7)}:0`,
+                  vout: 0,
+                  valueSats: 1_000_000,
+                  payable: true,
+                  recipientIds: [],
+                },
+                {
+                  outputId: `out:${id(7)}:1`,
+                  vout: 1,
+                  valueSats: 5_000_000,
+                  payable: true,
+                  recipientIds: [uuid(80)],
+                  bridged: 'own-account',
+                },
+              ],
+              recipientIds: [uuid(80)],
+            }),
+          ],
+        ]),
+        outputs: new Map(),
+        bridges: new Map(),
+      } as unknown as Pick<ProvenanceResult, 'transactions' | 'outputs' | 'bridges'>,
+    );
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0].counterpartyIds).toEqual([]);
+    expect(candidates[0].sats).toBe(1_000_000);
   });
 
   it('reads the escrow shape from a computed provenance', () => {
