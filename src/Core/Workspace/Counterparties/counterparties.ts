@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { withCurrentLightningTrades } from '../Trades/taxSources';
 import { counterpartyReference } from '../annotationReferences';
 import { canonicalEntityReference } from '../entityReferences';
 import { emptyAnnotation } from '../Annotations/emptyAnnotation';
@@ -209,7 +210,8 @@ export function removeCounterparty(workspace: Workspace, counterpartyId: string)
       : ledgers?.length
         ? { lightning: { ...lightning, ledgers } }
         : {};
-  return {
+  // Trades confirmed from the ledger's entries leave the tax pool with them.
+  return withCurrentLightningTrades({
     ...rest,
     ...keep,
     counterparties: {
@@ -232,7 +234,7 @@ export function removeCounterparty(workspace: Workspace, counterpartyId: string)
         }),
       }),
     },
-  };
+  });
 }
 
 export type CounterpartyRelationshipQuery = Pick<

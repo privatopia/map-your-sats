@@ -12,6 +12,7 @@ import { outpointReference } from '../entityReferences';
 import { verifiedWalletAddresses } from '../Wallets/walletRecords';
 import type { Workspace } from '../workspace';
 import { findDuplicateEntries } from './duplicateEntries';
+import { withCurrentLightningTrades } from '../Trades/taxSources';
 import {
   MAX_LIGHTNING_ENTRIES,
   MAX_LIGHTNING_LEDGERS,
@@ -418,5 +419,8 @@ export function removeLightningLedger(workspace: Workspace, counterpartyId: stri
   const { lightning, ...rest } = workspace;
   if (!lightning?.ledgers.some((ledger) => ledger.counterpartyId === id)) return workspace;
   const ledgers = lightning.ledgers.filter((ledger) => ledger.counterpartyId !== id);
-  return ledgers.length ? { ...rest, lightning: { ...lightning, ledgers } } : rest;
+  // Trades confirmed from its entries leave the tax pool with them.
+  return withCurrentLightningTrades(
+    ledgers.length ? { ...rest, lightning: { ...lightning, ledgers } } : rest,
+  );
 }

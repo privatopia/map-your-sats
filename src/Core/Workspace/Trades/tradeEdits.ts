@@ -22,6 +22,7 @@ import {
   type Trade,
   type TradeRecords,
 } from './tradeRecords';
+import { bankMatchedTradeIds, withRestoredBankMatch, withoutLinkedSource } from './taxSources';
 
 /**
  * Edits of the trade records. Each is one undoable update of the workspace document; the
@@ -285,7 +286,11 @@ export function linkTradeToTransaction(
   // `txid` names a Bitcoin transaction; a Liquid one is recorded only through `liquidTxid`.
   if (workspace.chainData.liquid?.transactions[txid] && !workspace.chainData.transactions[txid])
     throw new Error('That is a Liquid transaction, not a Bitcoin one.');
-  const linked = { ...trade, txid };
+  // A trade matched to an outside payment counts for tax again once linked (decision T1).
+  const linked = withRestoredBankMatch(
+    { ...trade, txid },
+    bankMatchedTradeIds(recordsOf(workspace)),
+  );
   if (
     isTransactionTrade(linked) &&
     recordsOf(workspace).entries.some(
@@ -310,7 +315,9 @@ export function linkTradeToTransaction(
 
 /**
  * Remove a trade's transaction link. Values the trade took from the transaction (its kind,
- * BTC amount and date) are kept on the trade, so nothing it showed is lost.
+ * BTC amount and date) are kept on the trade, so nothing it showed is lost. A source that
+ * counts only with the link (`isLinkedTaxSource`: a matched outside payment, a trade counted
+ * with one click, a confirmed suggestion) goes with it: the trade is entered by hand again.
  */
 export function unlinkTrade<T extends WithTrades>(
   workspace: T,
@@ -326,13 +333,18 @@ export function unlinkTrade<T extends WithTrades>(
     occurredAt: trade.occurredAt ?? derived.occurredAt,
   };
   // The kept values are those the EUR value was confirmed for, so it stays with its source.
-  return saveTradeAs(workspace, { ...rest, ...kept }, compact({ ...trade, ...kept }));
+  return saveTradeAs(
+    workspace,
+    withoutLinkedSource({ ...rest, ...kept }),
+    compact({ ...trade, ...kept }),
+  );
 }
 
 /**
  * Trades after the transactions `removed` reports leave the workspace. A transaction's fiat
  * record (a trade with no kind of its own) goes with it, as before trades existed; any other
- * trade stays and loses only its link, so the ledger asks for it again.
+ * trade stays and loses its link, so the ledger asks for it again, and a source that counts
+ * only with the link (`isLinkedTaxSource`), so it leaves the tax pool until linked again.
  */
 export function tradesAfterTransactionRemoval(
   workspace: WithTrades,
@@ -344,7 +356,7 @@ export function tradesAfterTransactionRemoval(
     if (!trade.txid || !removed(trade.txid)) return [trade];
     if (trade.kind === undefined) return [];
     const { txid: _removed, ...rest } = trade;
-    return [rest];
+    return [withoutLinkedSource(rest)];
   });
   return { trades: withTradeRecords({ trades: records }, { ...records, entries }).trades };
 }

@@ -2,6 +2,7 @@ import type { LiquidTransaction, LiquidTxOutput } from '../../ChainData/liquidTr
 import { detectLiquidSwap, type LiquidSwap } from '../../Liquid/swaps';
 import type { Workspace } from '../workspace';
 import { withTradeRecords, type Trade } from './tradeRecords';
+import { isLinkedTaxSource } from './taxSources';
 
 /**
  * Liquid swaps in Buys & sells (owner decisions, 10 Dec 2026). A swap of L-BTC into EURx or
@@ -294,6 +295,7 @@ export function confirmLiquidSwapPurchase<T extends SwapWorkspace>(
  * longer enters German FIFO. It keeps the Liquid txid as `reportedTxid`, so a swap that comes
  * back is offered for relinking it (`relinks`) and never suggested as a second trade. Pass the
  * workspace before the transactions are removed, so an unconfirmed date can still be read.
+ * A trade whose source counts only with its link (`isLinkedTaxSource`) loses that source too.
  */
 export function unlinkRemovedLiquidTrades<T extends SwapWorkspace>(
   workspace: T,
@@ -309,7 +311,8 @@ export function unlinkRemovedLiquidTrades<T extends SwapWorkspace>(
     const fromSwap = source === LIQUID_SWAP_SOURCE;
     return {
       ...rest,
-      ...(source !== undefined && !fromSwap && { source }),
+      // A source that counts only with its link (a matched outside payment) goes too.
+      ...(source !== undefined && !fromSwap && !isLinkedTaxSource(source) && { source }),
       ...(fromSwap && { reportedTxid: liquidTxid }),
       ...(occurredAt && { occurredAt }),
     } satisfies Trade;
