@@ -128,16 +128,26 @@ function transactionJson(tx: BitcoinTransaction, status: Record<string, unknown>
 const scriptHashOf = (script: string) => bytesToHex(sha256(hexToBytes(script)));
 
 const WORKSPACE_ID = '0d6c7a6e-5f7e-4c8e-9a51-6d8f8b0c1a01';
+let connection: AbortController | undefined;
+
 function connect(network: 'mainnet' | 'testnet4' = 'mainnet') {
   const workspace = {
     ...createWorkspace('Hosted routing fixture', network),
     id: WORKSPACE_ID,
     publicChainAccess: createPublicChainConsent('blockstream'),
   };
-  const controller = new AbortController();
-  const route = syncPublicChainGate(workspace, controller.signal);
+  connection = new AbortController();
+  const route = syncPublicChainGate(workspace, connection.signal);
   expect(route).toMatchObject({ workspaceId: WORKSPACE_ID, provider: 'blockstream' });
-  return { workspace, controller };
+  return workspace;
+}
+
+function disconnect() {
+  // Closing the gate alone leaves already admitted requests waiting on the shared throttle.
+  connection?.abort();
+  connection = undefined;
+  closePublicChainGate();
+  resetPublicChainReaders();
 }
 
 function expectOnlyPlainGets(calls: Call[], base: string) {
@@ -157,9 +167,9 @@ function expectOnlyPlainGets(calls: Call[], base: string) {
 }
 
 afterEach(() => {
-  closePublicChainGate();
-  resetPublicChainReaders();
+  disconnect();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 afterAll(() => {
@@ -262,7 +272,8 @@ describe('hosted Bitcoin reads after consent', () => {
     expectOnlyPlainGets(server.calls, MAINNET);
   });
 
-  it('rejects transaction bytes that hash to another txid', async () => {
+  it('rejects mismatched bytes and cancels the queued JSON request on disconnect', async () => {
+    vi.useFakeTimers();
     connect();
     const tx = syntheticTransaction(7);
     const other = syntheticTransaction(9);
@@ -275,8 +286,16 @@ describe('hosted Bitcoin reads after consent', () => {
             ? transactionJson(tx, confirmed())
             : undefined,
     );
-    const error = await fetchTransaction('mainnet', tx.getId()).catch((e: unknown) => e);
-    expect(classifyRpcFailure(error)).toBe('conflicting-evidence');
+    // The hex request fails while its parallel JSON request is still waiting for a slot.
+    const nextFetch = vi.fn(async () => new Response(null, { status: 404 }));
+    const failure = fetchTransaction('mainnet', tx.getId()).catch((error: unknown) => {
+      disconnect();
+      vi.stubGlobal('fetch', nextFetch);
+      return error;
+    });
+    await vi.runAllTimersAsync();
+    expect(classifyRpcFailure(await failure)).toBe('conflicting-evidence');
+    expect(nextFetch).not.toHaveBeenCalled();
   });
 
   it('classifies public server failures like backend failures', async () => {
@@ -343,7 +362,7 @@ describe('a wallet added on the hosted site before it could connect', () => {
     expect(unchecked.addresses).toHaveLength(40);
     expect(unchecked.addresses.every((address) => address.history === undefined)).toBe(true);
     expect(unchecked.addresses[0].address).toBe(RECEIVE_ADDRESS);
-    const { workspace } = connect();
+    const workspace = connect();
     const saved = parseWorkspace({
       ...workspace,
       wallets: { ...workspace.wallets, definitions: [unchecked] },
@@ -397,12 +416,10 @@ describe('a wallet added on the hosted site before it could connect', () => {
       updated.chainData.transactions,
       { gap: 20, maxIndex: 40, activeOnly: true },
     );
-    expect(
-      server
-        .paths()
-        .slice(before)
-        .some((path) => path.startsWith('/tx/')),
-    ).toBe(false);
+    const rescanPaths = server.paths().slice(before);
+    expect(rescanPaths).toContain(`/scripthash/${funded}/txs`);
+    expect(rescanPaths.filter((path) => path.startsWith('/tx/'))).toEqual([]);
+    expect(again.wallet.lastActivity?.refreshedTransactionCount).toBe(0);
     expect(again.transactions.find((t) => t.txid === txid)?.status?.observation).toMatchObject({
       source: 'esplora',
       provider: 'blockstream',
