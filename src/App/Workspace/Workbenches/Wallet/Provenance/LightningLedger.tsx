@@ -164,6 +164,8 @@ export function LightningNotices({
     <div className="lightning-notices">
       {nodeWalletChange && (
         <p className="small muted">
+          <Amount value={box.nodeWalletChangeSats!} />{' '}
+          {t('of channel-opening change stays in this account.')}{' '}
           {t(
             "Add your node's on-chain wallet as a Bitcoin wallet to track this change separately.",
           )}
