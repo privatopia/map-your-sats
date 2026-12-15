@@ -68,12 +68,7 @@ export interface ParsedAddressList {
 }
 
 export type AddressListErrorCode =
-  | PrivateMaterialKind
-  | 'too-long'
-  | 'empty'
-  | 'no-addresses'
-  | 'too-many'
-  | 'csv-no-address-column';
+  PrivateMaterialKind | 'too-long' | 'empty' | 'no-addresses' | 'too-many';
 
 const MESSAGES: Record<AddressListErrorCode, string> = {
   'extended-private-key':
@@ -86,7 +81,6 @@ const MESSAGES: Record<AddressListErrorCode, string> = {
   empty: 'Paste at least one address.',
   'no-addresses': 'The text contains no address of this network.',
   'too-many': `An address-list wallet holds at most ${MAX_ADDRESS_LIST_ADDRESSES.toLocaleString('en-US')} addresses.`,
-  'csv-no-address-column': 'The CSV file has no column named Address or Payment Address.',
 };
 
 export class AddressListError extends Error {
