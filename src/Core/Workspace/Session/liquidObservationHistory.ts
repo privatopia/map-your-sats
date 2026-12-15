@@ -67,11 +67,18 @@ function carryChain(
   );
   const held = snapshot?.transactions ?? {};
   const relevant = (txid: string) => listed.has(txid) || Object.hasOwn(held, txid);
-  const transactions = carryRecord(
+  let transactions = carryRecord(
     held,
     only(before?.transactions, relevant),
     only(after.transactions, relevant),
   )!;
+  // A transaction a carried history lists may be one the entry never held although the scan
+  // did not change it (another wallet's scan loaded it first): it comes along as well.
+  for (const txid of listed)
+    if (!Object.hasOwn(transactions, txid) && Object.hasOwn(after.transactions, txid)) {
+      if (transactions === held) transactions = { ...held };
+      transactions[txid] = after.transactions[txid];
+    }
   return {
     network: after.network,
     transactions,

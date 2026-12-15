@@ -141,6 +141,46 @@ describe('Liquid observations in Undo and Redo', () => {
     await session().lock();
   });
 
+  it('carries a transaction a carried history lists even when the scan did not change it', () => {
+    // The entry predates the transaction: another wallet's scan loaded it, and this wallet's
+    // refresh then lists it in a history without changing the transaction itself.
+    const latest = liquidLightningWorkspace();
+    const chain = latest.chainData.liquid!;
+    const [txid] = Object.keys(chain.transactions);
+    const scripthash = Object.entries(chain.histories!).find(([, observation]) =>
+      observation.history.some((entry) => entry.tx_hash === txid),
+    )![0];
+    const { [txid]: _shared, ...withoutShared } = chain.transactions;
+    const listing = chain.histories![scripthash];
+    const snapshot: Workspace = {
+      ...latest,
+      chainData: {
+        ...latest.chainData,
+        liquid: {
+          ...chain,
+          transactions: withoutShared,
+          histories: {
+            ...chain.histories,
+            [scripthash]: {
+              ...listing,
+              history: listing.history.filter((entry) => entry.tx_hash !== txid),
+            },
+          },
+        },
+      },
+    };
+    const before: Workspace = {
+      ...latest,
+      chainData: {
+        ...latest.chainData,
+        liquid: { ...chain, histories: { ...snapshot.chainData.liquid!.histories } },
+      },
+    };
+    const carried = carryLiquidObservations(snapshot, before, latest);
+    expect(carried.chainData.liquid!.histories![scripthash]).toBe(listing);
+    expect(carried.chainData.liquid!.transactions[txid]).toBe(chain.transactions[txid]);
+  });
+
   it('carries only the histories and transactions of the Liquid wallets an entry holds', () => {
     const snapshot = liquidLightningWorkspace();
     const [own] = snapshot.wallets.liquid!;
