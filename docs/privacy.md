@@ -95,9 +95,10 @@ address that is not loaded yet) shows this text:
 > address and transaction of the wallets in this workspace. From that it can
 > tell that these addresses belong to one person, including KYC and noKYC
 > wallets you keep here together. It does not see your keys, labels, trades or
-> Liquid amounts. A VPN or Tor Browser hides your IP address, not the link
-> between your addresses. For real privacy, run Map Your Sats with your own
-> node.
+> confidential (hidden) Liquid amounts. Liquid fees and amounts that are not
+> hidden are public on the chain. A VPN or Tor Browser hides your IP address,
+> not the link between your addresses. For real privacy, run Map Your Sats with
+> your own node.
 
 **Connect to Blockstream** turns chain data on for this workspace only, and the
 action that asked continues. The choice is saved inside the encrypted
@@ -129,8 +130,9 @@ script hash) and transaction it is asked about. A wallet scan asks about many
 addresses in a row, so Blockstream can link all wallets of the workspace to
 each other and to your IP address: Bitcoin and Liquid, KYC and noKYC wallets
 alike. It does not receive your extended public keys, descriptors, blinding
-keys, labels, trades or counterparties. Liquid amounts and assets are unblinded
-in your browser, so Blockstream does not see them.
+keys, labels, trades or counterparties. Confidential (hidden) Liquid amounts
+and assets are unblinded in your browser, so Blockstream does not see them.
+Liquid fees and amounts or assets that are not hidden are public on the chain.
 
 **A VPN or Tor Browser hides only your IP address.** The link between your
 addresses stays visible to Blockstream.

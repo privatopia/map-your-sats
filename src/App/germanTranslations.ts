@@ -496,6 +496,7 @@ export const germanTranslations: Record<string, string> = {
   'columns ·': 'Spalten ·',
   'Import failed.': 'Import fehlgeschlagen.',
   'Choose another file': 'Andere Datei wählen',
+  'Start over': 'Neu beginnen',
   'Choose CSV file': 'CSV-Datei wählen',
   'Exports from': 'Exporte von',
   'are recognised. Any other CSV can be mapped column by column, and the mapping is kept for the next file with the same columns.':

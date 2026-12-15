@@ -203,6 +203,10 @@ it('shows the German consent text with the KYC and noKYC warning', () => {
   const body = screen.getByTestId('chain-consent-text').textContent!;
   expect(body).toContain('Blockstream');
   expect(body).toContain('KYC- und noKYC-Wallets');
+  expect(body).toContain('vertraulichen (verborgenen) Liquid-Beträge sieht Blockstream nicht');
+  expect(body).toContain(
+    'Liquid-Gebühren und nicht verborgene Beträge sind auf der Blockchain öffentlich.',
+  );
   expect(screen.getByRole('button', { name: 'Mit Blockstream verbinden' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Offline bleiben' })).toBeTruthy();
 });

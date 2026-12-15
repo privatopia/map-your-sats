@@ -171,7 +171,7 @@ export function AboutDialog({
           <h3>{t('Connected to {provider}', { provider: publicChain.providerName ?? '' })}</h3>
           <p>
             {t(
-              'This workspace loads chain data from a public block explorer run by {provider}. {provider} sees your IP address, that you use Map Your Sats, and every address and transaction of the wallets in this workspace. It does not see your keys, labels, trades or Liquid amounts.',
+              'This workspace loads chain data from a public block explorer run by {provider}. {provider} sees your IP address, that you use Map Your Sats, and every address and transaction of the wallets in this workspace. It does not see your keys, labels, trades or confidential (hidden) Liquid amounts. Liquid fees and amounts that are not hidden are public on the chain.',
               { provider: publicChain.providerName ?? '' },
             )}
           </p>

@@ -28,13 +28,13 @@ export const storedProviderIdSchema = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/)
  * Raise it whenever either changes in a way the visitor must see: every stored consent with
  * an older version is then asked again. A test pins a fingerprint of both.
  */
-export const PUBLIC_CHAIN_CONSENT_TEXT_VERSION = 1;
+export const PUBLIC_CHAIN_CONSENT_TEXT_VERSION = 2;
 
 /** Approved English consent copy. The German copy lives with the UI translations. */
 export const PUBLIC_CHAIN_CONSENT_TEXT = Object.freeze({
   blockstream: Object.freeze({
     title: 'Connect to a public server?',
-    body: 'This site has no node of its own. To load your transactions it asks a public block explorer, run by Blockstream. Blockstream will see your IP address, that you use Map Your Sats, and every address and transaction of the wallets in this workspace. From that it can tell that these addresses belong to one person, including KYC and noKYC wallets you keep here together. It does not see your keys, labels, trades or Liquid amounts. A VPN or Tor Browser hides your IP address, not the link between your addresses. For real privacy, run Map Your Sats with your own node.',
+    body: 'This site has no node of its own. To load your transactions it asks a public block explorer, run by Blockstream. Blockstream will see your IP address, that you use Map Your Sats, and every address and transaction of the wallets in this workspace. From that it can tell that these addresses belong to one person, including KYC and noKYC wallets you keep here together. It does not see your keys, labels, trades or confidential (hidden) Liquid amounts. Liquid fees and amounts that are not hidden are public on the chain. A VPN or Tor Browser hides your IP address, not the link between your addresses. For real privacy, run Map Your Sats with your own node.',
     accept: 'Connect to Blockstream',
     decline: 'Stay offline',
   }),

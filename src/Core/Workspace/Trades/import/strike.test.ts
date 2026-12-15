@@ -158,6 +158,21 @@ describe('Strike target sales', () => {
     expect(result.drafts).toEqual([]);
     expect(result.skipped.map((row) => row.line)).toEqual([2, 3, 4, 5, 6, 7]);
   });
+
+  it('reports a target sale with an impossible amount on its rows and still reads the rest', () => {
+    const result = parse(
+      'ok,8/22/2026 10:00,Sale,45,,-0.0005,,90000,,,,',
+      'bad,8/21/2026 21:45,Sale,198,,,,99000,,Executed target order,,',
+      'bad,8/21/2026 21:42,Sale,,,-30000000,0.00002,100000,,Initiated target order,,',
+    );
+    expect(result.drafts.map((d) => [d.externalRef, d.kind, d.sats])).toEqual([
+      ['ok', 'sell', 50_000],
+    ]);
+    expect(result.skipped).toEqual([
+      { line: 3, reason: 'Bitcoin amount exceeds the supply.' },
+      { line: 4, reason: 'Bitcoin amount exceeds the supply.' },
+    ]);
+  });
 });
 
 describe('Strike fiat fees', () => {

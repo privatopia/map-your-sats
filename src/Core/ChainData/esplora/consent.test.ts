@@ -101,6 +101,14 @@ describe('public chain consent', () => {
     }
   });
 
+  it('promises only confidential Liquid amounts stay hidden from the provider', () => {
+    // Liquid fees and explicit outputs are public on the chain; only blinded amounts are not.
+    const body = PUBLIC_CHAIN_CONSENT_TEXT.blockstream.body;
+    expect(body).not.toContain('trades or Liquid amounts');
+    expect(body).toContain('confidential (hidden) Liquid amounts');
+    expect(body).toContain('Liquid fees and amounts that are not hidden are public on the chain.');
+  });
+
   it('pins the consent text and provider table to the consent text version', () => {
     // If this fails, the consent text or the provider table changed. Raise
     // PUBLIC_CHAIN_CONSENT_TEXT_VERSION so every visitor is asked again, then update both values.
@@ -110,8 +118,8 @@ describe('public chain consent', () => {
       )
       .digest('hex');
     expect({ version: PUBLIC_CHAIN_CONSENT_TEXT_VERSION, fingerprint }).toEqual({
-      version: 1,
-      fingerprint: 'f3fe5d36d8d4d1aa085dd4c437ce25134f447d0295f259df69bb6658e9fa2485',
+      version: 2,
+      fingerprint: 'ab987c9f6f32a38bed54929562b5d33e82d8161d3d9f774192d681aa8d7ad3e1',
     });
   });
 });

@@ -95,9 +95,9 @@ function targetSaleRoles(rows: readonly CsvRow[], amountColumn: string) {
     cash: parseCents(row.get(amountColumn)) ?? 0,
     stage: saleStage(row.get('description')),
   });
-  for (const members of groups.values()) {
+  const classifyGroup = (members: readonly CsvRow[]) => {
     const legs = members.map(legOf);
-    if (legs.every((leg) => leg.stage === 'instant')) continue;
+    if (legs.every((leg) => leg.stage === 'instant')) return;
     const reserves = (leg: (typeof legs)[number]) =>
       leg.stage === 'initiated' && leg.btc < 0 && !leg.cash;
     const skipAll = (reason: string) => {
@@ -112,17 +112,17 @@ function targetSaleRoles(rows: readonly CsvRow[], amountColumn: string) {
             ? 'Executed target order without the row that reserved its bitcoin'
             : 'Target order row not recognised',
       );
-      continue;
+      return;
     }
     const reservation = legs.length === 2 ? legs.find(reserves) : undefined;
     const then = legs.find((leg) => leg !== reservation);
     if (!reservation || !then) {
       skipAll('Target order rows not recognised');
-      continue;
+      return;
     }
     if (then.stage === 'cancelled' && then.btc === -reservation.btc && !then.cash) {
       skipAll('Cancelled target order');
-      continue;
+      return;
     }
     if (
       then.stage === 'executed' &&
@@ -132,9 +132,18 @@ function targetSaleRoles(rows: readonly CsvRow[], amountColumn: string) {
     ) {
       roles.set(then.row, { execution: then.row, reservation: reservation.row });
       roles.set(reservation.row, { skip: 'Target order reservation; booked with its execution' });
-      continue;
+      return;
     }
     skipAll('Target order rows not recognised');
+  };
+  for (const members of groups.values()) {
+    try {
+      classifyGroup(members);
+    } catch (error) {
+      // A malformed amount in one group is reported on its rows, as `ImportCollector.row` does.
+      const skip = error instanceof Error ? error.message : 'Target order rows not recognised';
+      for (const row of members) roles.set(row, { skip });
+    }
   }
   return roles;
 }

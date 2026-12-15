@@ -12,6 +12,15 @@ it('translates the Liquid and Lightning copy into German', () => {
   expect(t('Add Liquid wallet')).toBe('Add Liquid wallet');
 });
 
+it('limits the About connection note to confidential Liquid amounts in both languages', () => {
+  const note =
+    'This workspace loads chain data from a public block explorer run by {provider}. {provider} sees your IP address, that you use Map Your Sats, and every address and transaction of the wallets in this workspace. It does not see your keys, labels, trades or confidential (hidden) Liquid amounts. Liquid fees and amounts that are not hidden are public on the chain.';
+  setLocale('de');
+  expect(t(note, { provider: 'Blockstream' })).toContain(
+    'vertraulichen (verborgenen) Liquid-Beträge sieht Blockstream nicht. Liquid-Gebühren und nicht verborgene Beträge sind auf der Blockchain öffentlich.',
+  );
+});
+
 it('has German for every text of the black boxes in Provenance', async () => {
   const { readFileSync } = await import('node:fs');
   const maps = await Promise.all([
