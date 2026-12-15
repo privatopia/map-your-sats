@@ -333,8 +333,9 @@ export function assetSwapSuggestions(
 /** An earlier trade of a leg, linked again: the leg's current amount and time. An amount that
  * changed drops the EUR value answered for the old one, so the ledger asks again. */
 function relinked(trade: Trade, leg: AssetSwapLeg): Trade {
+  const originalSats = trade.sats ?? trade.taxEvidence?.sats ?? trade.taxEvidence?.observedSats;
   const base: Trade =
-    trade.sats === leg.sats
+    originalSats === leg.sats
       ? trade
       : (() => {
           const {
@@ -344,11 +345,12 @@ function relinked(trade: Trade, leg: AssetSwapLeg): Trade {
             fiatAmountSource: _answer,
             ...rest
           } = trade;
-          return { ...rest, sats: leg.sats };
+          return rest;
         })();
   const { taxEvidence: _previous, ...confirmed } = base;
   return {
     ...confirmed,
+    sats: leg.sats,
     ...(leg.occurredAt && { occurredAt: leg.occurredAt }),
     source: ASSET_SWAP_SOURCE,
     bridgeId: leg.bridgeId,

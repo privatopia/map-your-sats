@@ -568,6 +568,42 @@ describe('tax evidence at workspace publication', () => {
     },
   );
 
+  it.each([970000, 975000])(
+    'keeps sale proceeds only when the round trip covers all %i derived sats',
+    (originalSats) => {
+      const w = chainFixture();
+      const outputs = w.chainData.transactions[outgoing].vout;
+      // Only the first output belongs to the round trip.
+      if (originalSats === 975000) outputs.push({ ...outputs[0], n: 1, value: 0.00005 });
+      const fiat = {
+        fiatAmount: 550,
+        fiatCurrency: 'USD',
+        eurValue: 500,
+        fiatAmountSource: 'entered',
+      } as const;
+      w.trades = { entries: [{ id: TRADE, txid: outgoing, kind: 'sell', ...fiat }] };
+      const session = open(countTradeForTax(w, TRADE));
+      expect(fifo(session.current()).disposals).toMatchObject([
+        { sats: originalSats, proceeds: 500 },
+      ]);
+      session.edit((current) => saveRoundTrip(current, trip));
+      const result = computeProvenance(session.current());
+      const [leg] = assetSwapSuggestions(session.current(), result).relinks;
+      session.edit((current) => confirmAssetSwapTrades(current, result, [assetSwapLegKey(leg)]));
+      const trade = session.current().trades!.entries[0];
+      expect(trade).toMatchObject({ id: TRADE, source: 'asset-swap', sats: 970000 });
+      if (originalSats === 970000) {
+        expect(trade).toMatchObject(fiat);
+        expect(fifo(session.current()).disposals).toMatchObject([{ sats: 970000, proceeds: 500 }]);
+      } else {
+        expect(trade.fiatAmount).toBeUndefined();
+        expect(trade.fiatCurrency).toBeUndefined();
+        expect(trade.eurValue).toBeUndefined();
+        expect(trade.fiatAmountSource).toBeUndefined();
+      }
+    },
+  );
+
   it('reserves an imported Bisq payout in either booking order', () => {
     const w = saveRoundTrip(chainFixture(), trip);
     const draft = {
