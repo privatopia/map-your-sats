@@ -29,8 +29,8 @@ export const walletKindTranslations: Record<string, string> = {
     'Ein Fingerprint oder Schlüsselpfad passte nicht zu seinem Schlüssel und wurde weggelassen. Die Adressen hängen nicht davon ab.',
   'A key prefix names another script type than the descriptor. The descriptor was followed.':
     'Ein Schlüsselpräfix nennt einen anderen Skripttyp als der Deskriptor. Es gilt der Deskriptor.',
-  'The file starts at a later address. All addresses from the first one are checked.':
-    'Die Datei beginnt bei einer späteren Adresse. Geprüft werden alle Adressen ab der ersten.',
+  'The file starts at a later address. Every address up to it is checked, and the gap limit counts from there.':
+    'Die Datei beginnt bei einer späteren Adresse. Geprüft werden alle Adressen bis dorthin, und die Lückengrenze zählt ab dort.',
   // Multisig errors
   'The multisig wallet was not added: the text contains an extended private key. Export the watch-only file with public keys only.':
     'Die Multisig-Wallet wurde nicht hinzugefügt: Der Text enthält einen erweiterten privaten Schlüssel. Exportiere die Watch-only-Datei nur mit öffentlichen Schlüsseln.',
@@ -86,6 +86,8 @@ export const walletKindTranslations: Record<string, string> = {
     'Die Datei ist für ein anderes Netzwerk als dieser Workspace.',
   'The file lists another number of keys than its policy says.':
     'Die Datei enthält eine andere Zahl von Schlüsseln, als ihre Richtlinie angibt.',
+  "The file's starting address index must be a whole number from 0 to 4,000.":
+    'Der Startindex der Adressen in der Datei muss eine ganze Zahl von 0 bis 4.000 sein.',
   // Address-list form
   Addresses: 'Adressen',
   'One address per line, addr(…) descriptors, or the address export of Sparrow or Specter. Only addresses are read; labels can be imported as BIP329 labels afterwards.':

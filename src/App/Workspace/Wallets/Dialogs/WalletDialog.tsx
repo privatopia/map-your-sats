@@ -103,7 +103,9 @@ export function WalletDialog({
       {mode === 'multisig' && kinds ? (
         <MultisigWalletImport
           network={network}
-          onAdd={({ name, policy }) => addKind({ kind: 'multisig', name, policy })}
+          onAdd={({ name, policy, startingIndex }) =>
+            addKind({ kind: 'multisig', name, policy, startingIndex })
+          }
         />
       ) : mode === 'address-list' && kinds ? (
         <AddressListWalletImport

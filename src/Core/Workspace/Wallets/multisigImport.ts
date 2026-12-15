@@ -11,6 +11,7 @@ import {
 } from './multisig';
 import {
   MAX_MULTISIG_KEYS,
+  MAX_SCAN_FLOOR,
   type KeyOrigin,
   type MultisigCosigner,
   type MultisigScriptType,
@@ -54,8 +55,9 @@ export type MultisigImportNote =
   | 'origin-dropped'
   /** A SLIP-132 key prefix named another script type than the descriptor; the descriptor won. */
   | 'prefix-ignored'
-  /** The file starts at an address index above 0; every address from index 0 is scanned. */
-  | 'starting-index-ignored';
+  /** The file starts at an address index above 0; every address up to it, and the gap after
+   * it, is scanned. */
+  | 'starting-index';
 
 export const MULTISIG_IMPORT_NOTE_MESSAGES: Record<MultisigImportNote, string> = {
   'any-path-read-as-branches':
@@ -66,9 +68,24 @@ export const MULTISIG_IMPORT_NOTE_MESSAGES: Record<MultisigImportNote, string> =
     'A fingerprint or key path did not match its key and was left out. Addresses do not depend on it.',
   'prefix-ignored':
     'A key prefix names another script type than the descriptor. The descriptor was followed.',
-  'starting-index-ignored':
-    'The file starts at a later address. All addresses from the first one are checked.',
+  'starting-index':
+    'The file starts at a later address. Every address up to it is checked, and the gap limit counts from there.',
 };
+
+/** Highest starting address index a file may state; the scan floor holds it and the gap after it. */
+export const MAX_MULTISIG_STARTING_INDEX = MAX_SCAN_FLOOR - 1_000;
+
+/** The scan floor of a wallet whose file starts at a later address: every address up to it and
+ * the gap after it are checked on both branches, so a first payment there is found. */
+export function startingIndexScanFloor(
+  startingIndex: number | undefined,
+  gap: number,
+): { receive: number; change: number } | undefined {
+  if (!startingIndex) return undefined;
+  // Addresses 0 to the starting index, then a full gap of unused ones after it.
+  const floor = Math.min(MAX_SCAN_FLOOR, startingIndex + 1 + Math.max(1, Math.floor(gap)));
+  return { receive: floor, change: floor };
+}
 
 export interface MultisigImport {
   format: MultisigImportFormat;
@@ -78,6 +95,8 @@ export interface MultisigImport {
   name?: string;
   /** The first receive address the file states (BSMS line 4); checked against the keys. */
   firstAddress?: string;
+  /** Caravan's `startingAddressIndex` above 0: the wallet's first used address index. */
+  startingIndex?: number;
   notes: MultisigImportNote[];
 }
 
@@ -105,7 +124,8 @@ export type MultisigImportErrorCode =
   | 'threshold-needed'
   | 'script-type-mixed'
   | 'network-mismatch'
-  | 'quorum-mismatch';
+  | 'quorum-mismatch'
+  | 'starting-index-unsupported';
 
 const MESSAGES: Record<MultisigImportErrorCode, string> = {
   'extended-private-key':
@@ -143,6 +163,7 @@ const MESSAGES: Record<MultisigImportErrorCode, string> = {
   'script-type-mixed': 'The keys name different script types (for example Ypub and Zpub).',
   'network-mismatch': 'The file is for another network than this workspace.',
   'quorum-mismatch': 'The file lists another number of keys than its policy says.',
+  'starting-index-unsupported': `The file's starting address index must be a whole number from 0 to ${MAX_MULTISIG_STARTING_INDEX.toLocaleString('en-US')}.`,
 };
 
 export class MultisigImportError extends Error {
@@ -579,14 +600,23 @@ function parseCaravan(record: Record<string, unknown>, network: Network): Multis
       path,
     );
   });
-  if (typeof record.startingAddressIndex === 'number' && record.startingAddressIndex > 0)
-    notes.add('starting-index-ignored');
+  const start = record.startingAddressIndex;
+  if (
+    start != null &&
+    (typeof start !== 'number' ||
+      !Number.isSafeInteger(start) ||
+      start < 0 ||
+      start > MAX_MULTISIG_STARTING_INDEX)
+  )
+    throw new MultisigImportError('starting-index-unsupported');
+  if (start) notes.add('starting-index');
   const name = typeof record.name === 'string' ? record.name.trim().slice(0, 255) : '';
   return {
     format: 'caravan',
     pathNotation: 'implied',
     policy: checkedPolicy({ scriptType, threshold, sorted: true, cosigners }, network),
     ...(name ? { name } : {}),
+    ...(start ? { startingIndex: start } : {}),
     notes: [...notes],
   };
 }

@@ -55,7 +55,11 @@ export function MultisigWalletImport({
 }: {
   network: Network;
   /** Add the wallet; returns an error message to show, or nothing on success. */
-  onAdd: (wallet: { name: string; policy: MultisigPolicy }) => string | undefined;
+  onAdd: (wallet: {
+    name: string;
+    policy: MultisigPolicy;
+    startingIndex?: number;
+  }) => string | undefined;
 }) {
   const t = useTranslation();
   const [name, setName] = useState('');
@@ -82,6 +86,7 @@ export function MultisigWalletImport({
         const result = onAdd({
           name: walletName.slice(0, MAX_WALLET_NAME_LENGTH),
           policy: parsed.result.policy,
+          ...(parsed.result.startingIndex ? { startingIndex: parsed.result.startingIndex } : {}),
         });
         if (result) {
           setFailure(t(result));

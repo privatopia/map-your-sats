@@ -4,6 +4,7 @@ import * as api from '../../ChainData/api';
 import { addressToScriptHash } from '../../Bitcoin/index';
 import { deriveMultisigAddresses, type MultisigPolicy } from './multisig';
 import { parseAddressList } from './addressList';
+import { startingIndexScanFloor } from './multisigImport';
 import {
   bitcoinWalletAddressCount,
   bitcoinWalletViews,
@@ -139,6 +140,22 @@ describe('scanning multisig and address-list wallets', () => {
     expect(result.transactions.map((tx) => tx.txid)).toEqual([TX]);
     expect(looked).toHaveLength(50);
     expect(() => verifyMultisigWallet(result.wallet, 'mainnet')).not.toThrow();
+  });
+
+  it('scans a wallet whose file starts at a later address through that address', async () => {
+    const receive = deriveMultisigAddresses(POLICY, 'mainnet', 0, 100, 1);
+    stubChain(new Set([receive[0].scripthash]));
+    const wallet = createMultisigWallet(POLICY, {
+      id: IDS.multisig,
+      name: 'Vault',
+      color: '#222222',
+      scanFloor: startingIndexScanFloor(100, 20),
+    });
+    const result = await scanMultisigWallet(wallet, 'mainnet', {}, { gap: 20, maxIndex: 100 });
+    const used = result.wallet.addresses.filter((address) => address.history?.length);
+    expect(used.map(({ branch, index }) => [branch, index])).toEqual([[0, 100]]);
+    expect(result.transactions.map((tx) => tx.txid)).toEqual([TX]);
+    expect(result.wallet.scanComplete).toBe(true);
   });
 
   it('reads every address of a list on each scan, without gap limit', async () => {

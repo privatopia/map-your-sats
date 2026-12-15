@@ -14,6 +14,7 @@ import {
   type WalletKindRecord,
 } from '../../../Core/Workspace/Wallets/walletKinds';
 import type { Workspace } from '../../../Core/Workspace/workspace';
+import { startingIndexScanFloor } from '../../../Core/Workspace/Wallets/multisigImport';
 import type { WorkspaceCore } from '../workspaceCore';
 import { BUILD_MODE } from '../../../buildMode';
 import { chainConsentFor } from '../../ChainConsent/chainConsent';
@@ -30,7 +31,13 @@ export interface WalletKindScanState {
 }
 
 export type WalletKindInput =
-  | { kind: 'multisig'; name: string; policy: MultisigPolicy }
+  | {
+      kind: 'multisig';
+      name: string;
+      policy: MultisigPolicy;
+      /** The file's first used address index (Caravan), raising the wallet's scan floor. */
+      startingIndex?: number;
+    }
   | { kind: 'address-list'; name: string; addresses: AddressListEntry[] };
 
 export interface WalletKindsController {
@@ -181,10 +188,12 @@ export function useWalletKinds({
         let record: WalletKindRecord;
         try {
           if (input.kind === 'multisig') {
+            const scanFloor = startingIndexScanFloor(input.startingIndex, scanGap);
             const wallet = createMultisigWallet(input.policy, {
               id,
               name: input.name,
               color: MULTISIG_WALLET_COLOR,
+              ...(scanFloor && { scanFloor }),
             });
             // Without chain access no scan derives addresses: derive the first ones now, so
             // the wallet's coins are recognised in loaded transactions. On the hosted site
@@ -233,6 +242,6 @@ export function useWalletKinds({
         edit((current) => removeWalletKind(current, walletId));
       },
     }),
-    [scans, canScan, workspace, editable, gap, edit, scan, setScan],
+    [scans, canScan, workspace, editable, gap, scanGap, edit, scan, setScan],
   );
 }
