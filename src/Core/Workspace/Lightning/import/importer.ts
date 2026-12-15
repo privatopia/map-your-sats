@@ -1,5 +1,5 @@
 // Shared contract and helpers of the Lightning file importers (Phoenix CSV, LND `lncli` JSON,
-// Core Lightning bookkeeper CSV). Importers are pure: text in, ledger entries and per-row problems
+// Core Lightning bookkeeper CSV, and the Blink, Zeus, Alby Hub and Bull Bitcoin wallet CSVs). Importers are pure: text in, ledger entries and per-row problems
 // out. They pick the fields a ledger keeps and never copy anything else, so preimages, routes,
 // invoices, peer node IDs and macaroons in a file stop at this boundary.
 
@@ -29,6 +29,9 @@ export interface LightningParseResult {
   /** Parallel to `entries`: the row each entry comes from (the first, when rows were merged). */
   rows: number[];
   problems: LightningImportProblem[];
+  /** Some times in the file have no offset and no time zone was given: ask the user for the
+   * time zone of the device that wrote the file and parse again. Never defaults to UTC. */
+  needsTimeZone?: boolean;
 }
 
 export interface LightningImportOptions {
@@ -40,12 +43,17 @@ export interface LightningImportOptions {
    * closing transaction, and a channel whose transaction is unknown is reported, not dated.
    */
   transactionTime?: (txid: string) => string | undefined;
+  /** IANA time zone of the device that wrote the file (such as Europe/Berlin), chosen by the
+   * user. Read only for times without an offset; a time with one keeps its own. */
+  timeZone?: string;
 }
 
 export interface LightningImporter {
   id: string;
   /** Human name, such as "Phoenix (CSV export)". */
   label: string;
+  /** What the user should know about this export before importing it, shown with the file. */
+  hint?: string;
   detect(text: string): boolean;
   parse(text: string, options?: LightningImportOptions): LightningParseResult;
 }
