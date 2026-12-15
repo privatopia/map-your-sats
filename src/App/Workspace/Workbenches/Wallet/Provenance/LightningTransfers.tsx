@@ -110,6 +110,7 @@ export function LightningTransferReview({
 }) {
   const t = useTranslation();
   const reveal = usePrivate();
+  const privacy = usePrivacyMode();
   const headingId = useId();
   const [more, setMore] = useState(false);
   const { workspace } = editing;
@@ -193,7 +194,7 @@ export function LightningTransferReview({
               key={lightningTransferSideKey(group[0].from.side)}
               className="black-box-movements"
               aria-label={t('Possible transfers of {amount} on {date}', {
-                amount: formatBitcoinAmount(group[0].from.sats),
+                amount: privacy ? PRIVATE_MASK : formatBitcoinAmount(group[0].from.sats),
                 date: dayOf(group[0].from.time),
               })}
             >

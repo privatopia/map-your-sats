@@ -8,7 +8,7 @@ import type {
 } from '../../../../../Core/Workspace/Provenance/provenance';
 import { roundTripTotals, searchInflowCandidates, searchQuery } from './roundTripSearch';
 
-const txid = (n: number) => n.toString(16).padStart(64, '0');
+const txid = (n: number) => n.toString(16).padStart(2, '0').repeat(32);
 const A = '31000000-0000-4000-8000-000000000001';
 
 const inflow = (n: number, outputs: number[]): TransactionProvenance =>
