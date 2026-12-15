@@ -20,6 +20,12 @@ import {
   liquidTransactionTime,
   type LiquidSwapSuggestions,
 } from './liquidSwapTrades';
+import {
+  lightningPaymentSuggestions,
+  type LightningPaymentSuggestions,
+} from './lightningPaymentTrades';
+import { assetSwapSuggestions, type AssetSwapSuggestions } from './assetSwapTrades';
+import { isAssetSwapMedium } from './taxSources';
 
 /**
  * The ledger: one row per trade with everything the Buys & sells table, filters, KPIs,
@@ -129,7 +135,8 @@ export interface LedgerRow {
   kycStatus?: ProvenanceStatus;
   kycGroup: KycGroup;
   paymentAccountId?: string;
-  /** `transaction`: linked to a Bitcoin or a Liquid transaction. */
+  /** `transaction`: linked to a Bitcoin or a Liquid transaction, or to a Lightning ledger
+   * entry (version 11). */
   link: 'transaction' | 'account' | 'missing';
   issues: readonly TradeIssue[];
   warnings: readonly TradeWarning[];
@@ -142,12 +149,19 @@ export interface TradeLedger {
   /** Liquid swaps: suggested sales and purchases the user confirms, and swaps whose earlier
    * trade waits to be linked again. Absent without Liquid chain data. */
   liquidSwaps?: LiquidSwapSuggestions;
+  /** Lightning payments the user explained as sent to someone else: suggested sales at market
+   * price (decision T4). Absent without Lightning ledgers. */
+  lightningPayments?: LightningPaymentSuggestions;
+  /** Round trips through another asset: suggested sales out and purchases back at market price
+   * (decision T5). Absent without such a link. */
+  assetSwaps?: AssetSwapSuggestions;
 }
 
 type LedgerWorkspace = Pick<
   Workspace,
   'chainData' | 'counterparties' | 'annotations' | 'trades' | 'wallets'
->;
+> &
+  Partial<Pick<Workspace, 'lightning'>>;
 
 /** Milliseconds of a calendar date (UTC midnight) or timestamp; undefined when invalid. */
 export function tradeTime(value: string | undefined): number | undefined {
@@ -235,6 +249,15 @@ export function ledgerRow(
     trade.liquidTxid !== undefined &&
     !!workspace.chainData.liquid?.transactions[trade.liquidTxid] &&
     workspace.chainData.liquid.transactions[trade.liquidTxid].status?.kind !== 'inactive';
+  // A Lightning entry (version 11) is the evidence of a trade received or paid over Lightning.
+  const entryRef = trade.lightningEntry;
+  const entryLoaded =
+    entryRef !== undefined &&
+    !!workspace.lightning?.ledgers.some(
+      (ledger) =>
+        ledger.counterpartyId.toLowerCase() === entryRef.counterpartyId.toLowerCase() &&
+        ledger.entries.some((entry) => entry.id === entryRef.entryId),
+    );
   const account = trade.accountId
     ? workspace.trades?.venueAccounts?.find((entry) => entry.id === trade.accountId)
     : undefined;
@@ -354,9 +377,19 @@ export function ledgerRow(
     if ((gift || feeSats) && time === undefined) issues.push('date');
   } else {
     // A purchase entered to cover a sale may predate every recorded account.
-    if (!trade.txid && !trade.liquidTxid && !trade.accountId && trade.source !== 'manual')
+    if (
+      !trade.txid &&
+      !trade.liquidTxid &&
+      !entryRef &&
+      !trade.accountId &&
+      trade.source !== 'manual'
+    )
       issues.push('link');
-    if ((trade.txid && !loaded) || (trade.liquidTxid && !liquidLoaded))
+    if (
+      (trade.txid && !loaded) ||
+      (trade.liquidTxid && !liquidLoaded) ||
+      (entryRef && !entryLoaded)
+    )
       issues.push('transaction-not-loaded');
     if (!kind) issues.push('kind');
     if (kind === 'fee' ? trade.feeAmount === undefined && !feeSats : sats === undefined)
@@ -408,7 +441,8 @@ export function ledgerRow(
     kycStatus,
     kycGroup: kycGroupOf(kycStatus),
     paymentAccountId: trade.paymentAccountId,
-    link: trade.txid || trade.liquidTxid ? 'transaction' : account ? 'account' : 'missing',
+    link:
+      trade.txid || trade.liquidTxid || entryRef ? 'transaction' : account ? 'account' : 'missing',
     issues,
     warnings,
   };
@@ -443,6 +477,12 @@ export function buildTradeLedger(
     rows,
     missing: rows.filter((row) => row.issues.length > 0),
     ...(workspace.chainData.liquid && { liquidSwaps: liquidSwapSuggestions(workspace) }),
+    ...(workspace.lightning?.ledgers.length && {
+      lightningPayments: lightningPaymentSuggestions(workspace),
+    }),
+    ...(workspace.annotations.bridges?.some((bridge) => isAssetSwapMedium(bridge.medium)) && {
+      assetSwaps: assetSwapSuggestions(workspace, provenance),
+    }),
   };
 }
 

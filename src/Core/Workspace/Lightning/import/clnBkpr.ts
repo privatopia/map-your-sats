@@ -264,6 +264,7 @@ function kindOf(group: Group): { kind: LightningEntryKind; msat: number; feeMsat
 export const clnBkprImporter: LightningImporter = {
   id: 'cln-bkpr',
   label: 'Core Lightning (bookkeeper income CSV)',
+  hint: 'The Core Lightning income CSV has no channel opens or closes, so this history leaves out what funded the channels and what closing them returned.',
   detect(text) {
     const records = headerCandidates(text);
     const harmony =

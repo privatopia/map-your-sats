@@ -6,7 +6,6 @@ import {
   type LightningEntry,
   type LightningEntryRef,
   type LightningRecords,
-  type LightningTransfer,
   type LightningTransferBasis,
   type LightningTransferSide,
 } from '../Lightning/lightningRecords';
@@ -22,7 +21,8 @@ import {
   type SmallReceiptGuard,
 } from '../Lightning/smallPayments';
 import type { PriceCache } from '../Trades/prices/priceCache';
-import type { Trade, VenueAccount } from '../Trades/tradeRecords';
+import type { TradeRecords } from '../Trades/tradeRecords';
+import { confirmedLightningTransfers } from '../Lightning/transfers';
 
 /**
  * What Lightning ledgers add to provenance (plan sections 3, 5 and 6), as a plan of events
@@ -49,89 +49,13 @@ export type LightningPoolWorkspace = {
   lightning?: LightningRecords;
   counterparties?: { definitions: readonly Counterparty[] };
   annotations: { bridges?: readonly BridgeLink[] };
-  trades?: { entries: readonly Trade[]; venueAccounts?: readonly VenueAccount[] };
+  /** Exchange trades with a payment hash can be transfer sides (`Lightning/transfers.ts`). */
+  trades?: TradeRecords;
   view?: { prices?: PriceCache };
 };
 
-/** A transfer between own accounts that provenance follows. */
-export interface EffectiveLightningTransfer {
-  /** The stored transfer; absent for a payment-hash pair derived from the ledgers. */
-  id?: string;
-  from: LightningTransferSide;
-  to: LightningTransferSide;
-  basis: LightningTransferBasis;
-  /** A payment-hash pair from the ledgers, not stored. */
-  derived: boolean;
-}
-
 const sideKey = (side: LightningTransferSide) =>
   isTradeTransferSide(side) ? `trade|${side.tradeId}` : `entry|${lightningEntryKey(side)}`;
-
-/**
- * Transfers provenance follows: every confirmed stored transfer, plus each payment-hash pair
- * of two ledgers (`lightningOwnTransfers`) that the user did not reject and whose sides are in
- * no confirmed transfer (decision D3: exact evidence counts without a click).
- */
-export function effectiveLightningTransfers(
-  records: LightningRecords | undefined,
-): EffectiveLightningTransfer[] {
-  if (!records?.ledgers.length && !records?.transfers?.length) return [];
-  const stored: readonly LightningTransfer[] = records.transfers ?? [];
-  const confirmed = stored.filter((transfer) => transfer.status === 'confirmed');
-  const taken = new Set(
-    confirmed.flatMap((transfer) => [sideKey(transfer.from), sideKey(transfer.to)]),
-  );
-  const rejected = new Set(
-    stored
-      .filter((transfer) => transfer.status === 'rejected')
-      .map((transfer) => `${sideKey(transfer.from)}>${sideKey(transfer.to)}`),
-  );
-  const result: EffectiveLightningTransfer[] = confirmed.map((transfer) => ({
-    id: transfer.id,
-    from: transfer.from,
-    to: transfer.to,
-    basis: transfer.basis,
-    derived: false,
-  }));
-  if (records.ledgers.length > 1)
-    for (const pair of paymentHashPairs(records)) {
-      const from = sideKey(pair.from);
-      const to = sideKey(pair.to);
-      if (taken.has(from) || taken.has(to) || rejected.has(`${from}>${to}`)) continue;
-      result.push({ from: pair.from, to: pair.to, basis: 'payment-hash', derived: true });
-    }
-  return result;
-}
-
-/**
- * One payment and one receipt with the same payment hash in two ledgers: the rule of
- * `lightningOwnTransfers` (`Lightning/ledger.ts`), kept here so provenance does not depend on
- * the ledger's edits. An ambiguous hash (more than one payment or receipt) pairs nothing.
- */
-function paymentHashPairs(
-  records: LightningRecords,
-): { from: LightningEntryRef; to: LightningEntryRef }[] {
-  const byHash = new Map<string, { out: LightningEntryRef[]; in: LightningEntryRef[] }>();
-  for (const ledger of records.ledgers)
-    for (const entry of ledger.entries) {
-      if (!entry.paymentHash || !entry.msat) continue;
-      const sides = byHash.get(entry.paymentHash) ?? { out: [], in: [] };
-      sides[entry.msat < 0 ? 'out' : 'in'].push({
-        counterpartyId: ledger.counterpartyId,
-        entryId: entry.id,
-      });
-      byHash.set(entry.paymentHash, sides);
-    }
-  const pairs: { from: LightningEntryRef; to: LightningEntryRef }[] = [];
-  for (const sides of byHash.values())
-    if (
-      sides.out.length === 1 &&
-      sides.in.length === 1 &&
-      sides.out[0].counterpartyId !== sides.in[0].counterpartyId
-    )
-      pairs.push({ from: sides.out[0], to: sides.in[0] });
-  return pairs;
-}
 
 /** Where value enters an own account's pool, and where it comes from. */
 export type LightningEventSource =
@@ -261,39 +185,32 @@ export function planLightningPools(
       const ref = { counterpartyId: ledger.counterpartyId, entryId: entry.id };
       entries.set(lightningEntryKey(ref), { ref, entry, time });
     }
-  const trades = new Map((workspace.trades?.entries ?? []).map((trade) => [trade.id, trade]));
-  const venues = new Map(
-    (workspace.trades?.venueAccounts ?? []).map((account) => [account.id, account.counterpartyId]),
-  );
-  /** Account, time and amount of a transfer side; undefined when it cannot be placed. */
-  const resolveSide = (side: LightningTransferSide, direction: 'out' | 'into') => {
-    if (isTradeTransferSide(side)) {
-      const trade = trades.get(side.tradeId);
-      const account = trade?.accountId ? venues.get(trade.accountId) : undefined;
-      const time = trade?.occurredAt ? Date.parse(trade.occurredAt) : NaN;
-      if (!account || !own.has(account) || !Number.isFinite(time)) return undefined;
-      return { account, time, sats: trade!.sats };
-    }
-    const found = entries.get(lightningEntryKey(side));
-    if (!found || !own.has(side.counterpartyId)) return undefined;
-    if (direction === 'out' ? found.entry.msat >= 0 : found.entry.msat <= 0) return undefined;
-    return {
-      account: side.counterpartyId,
-      time: found.time,
-      sats: Math.abs(msatToSats(found.entry.msat)),
-    };
-  };
-
   type Draft = Omit<LightningEvent, 'index'>;
   const drafts: Draft[] = [];
   const answered = new Set<string>();
   const transfers: LightningTransferEdge[] = [];
-  for (const transfer of effectiveLightningTransfers(records)) {
-    const from = resolveSide(transfer.from, 'out');
-    const to = resolveSide(transfer.to, 'into');
+  // Transfers in force (`Lightning/transfers.ts`): derived payment-hash pairs nobody rejected
+  // and confirmed decisions.
+  for (const match of records ? confirmedLightningTransfers(workspace) : []) {
+    const transfer = {
+      from: match.from.side,
+      to: match.to.side,
+      basis: match.basis,
+      derived: match.transferId === undefined,
+      ...(match.transferId ? { id: match.transferId } : {}),
+    };
     for (const side of [transfer.from, transfer.to])
       if (!isTradeTransferSide(side)) answered.add(lightningEntryKey(side));
-    if (!from || !to || from.account === to.account) continue;
+    const fromAccount = match.from.counterpartyId;
+    const toAccount = match.to.counterpartyId;
+    if (!fromAccount || !toAccount || fromAccount === toAccount) continue;
+    if (!own.has(fromAccount) || !own.has(toAccount)) continue;
+    const from = { account: fromAccount, sats: match.from.sats };
+    const to = {
+      account: toAccount,
+      time: Math.max(match.from.time, match.to.time),
+      sats: match.to.sats,
+    };
     const key = `transfer:${sideKey(transfer.from)}>${sideKey(transfer.to)}`;
     const time = to.time;
     const sats = to.sats ?? from.sats;

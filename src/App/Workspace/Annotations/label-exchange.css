@@ -488,3 +488,9 @@
     gap: var(--space-xs);
   }
 }
+
+/* The take-over offer sits low, clear of the linked-lookup banner above and the toast below. */
+.deep-link-banner.imported-notes-offer {
+  top: auto;
+  bottom: 96px;
+}

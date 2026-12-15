@@ -18,8 +18,9 @@ BTC-Tracker licence is in [`BTC-Tracker.LICENSE.txt`](BTC-Tracker.LICENSE.txt) a
 
 Written here without an upstream: `csv.ts` (RFC 4180 reader), `drafts.ts`, `registry.ts`,
 `mapped.ts` (user-mapped columns and values), `entityLinks.ts`, `templateRecords.ts`,
-`templates.ts`, the Kraken ledger importer and the Coinbase transaction
-history importer.
+`templates.ts`, the Kraken ledger importer, the Coinbase transaction
+history importer and the Bisq 1 importer (`bisq.ts`, from the column, status and label
+definitions in Bisq's source, bisq-network/bisq @ `c277a8a`, AGPL-3.0; no code copied).
 
 ## What was adapted
 
@@ -47,21 +48,22 @@ history importer.
 
 ## Coverage and gaps
 
-| Importer           | Layout                                              | Notes                                           |
-| ------------------ | --------------------------------------------------- | ----------------------------------------------- |
-| `kraken-ledger`    | Ledger export                                       | Pairs trade legs by `refid`; skips pending rows |
-| `kraken-trades`    | Trades export                                       |                                                 |
-| `binance`          | Trade history and order history                     | Trade history rows carry no id                  |
-| `coinbase-fills`   | Coinbase Advanced fills                             |                                                 |
-| `coinbase-history` | App transaction history                             | Takes a withdrawal address from the notes       |
-| `cashapp`          | Bitcoin transactions CSV                            | US zone abbreviations converted to UTC          |
-| `strike`           | Both statement layouts, any account currency        | Numeric dates month or day first, from evidence |
-| `21bitcoin`        | Transaction export                                  | Local times read as UTC                         |
-| `river`            | Account activity                                    | No row id; local times read as UTC              |
-| `revolutx`         | Account statement (English, Polish)                 | No row id; local times read as UTC              |
-| `bitpanda`         | Trade history                                       | Rewards (`transfer`) skipped                    |
-| `bitstamp`         | Transactions export (Type, Datetime, ..., Sub Type) | No row id; the newer layout is not covered      |
-| `csv`              | Any CSV through a column mapping                    | Never auto-detected                             |
+| Importer           | Layout                                                                          | Notes                                                                                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kraken-ledger`    | Ledger export                                                                   | Pairs trade legs by `refid`; skips pending rows                                                                                                                         |
+| `kraken-trades`    | Trades export                                                                   |                                                                                                                                                                         |
+| `binance`          | Trade history and order history                                                 | Trade history rows carry no id                                                                                                                                          |
+| `coinbase-fills`   | Coinbase Advanced fills                                                         |                                                                                                                                                                         |
+| `coinbase-history` | App transaction history                                                         | Takes a withdrawal address from the notes                                                                                                                               |
+| `cashapp`          | Bitcoin transactions CSV                                                        | US zone abbreviations converted to UTC                                                                                                                                  |
+| `strike`           | Both statement layouts, any account currency                                    | Numeric dates month or day first, from evidence                                                                                                                         |
+| `21bitcoin`        | Transaction export                                                              | Local times read as UTC                                                                                                                                                 |
+| `river`            | Account activity                                                                | No row id; local times read as UTC                                                                                                                                      |
+| `revolutx`         | Account statement (English, Polish)                                             | No row id; local times read as UTC                                                                                                                                      |
+| `bitpanda`         | Trade history                                                                   | Rewards (`transfer`) skipped                                                                                                                                            |
+| `bitstamp`         | Transactions export (Type, Datetime, ..., Sub Type)                             | No row id; the newer layout is not covered                                                                                                                              |
+| `bisq`             | Bisq 1 `tradeHistory.csv` (English, German), optionally with `transactions.csv` | Local times without zone: the user picks it. Cancelled offers ignored; mediated, arbitrated, disputed, BSQ and altcoin trades reported. Not checked against a real file |
+| `csv`              | Any CSV through a column mapping                                                | Never auto-detected                                                                                                                                                     |
 
 Not covered by a venue importer: Relai, Pocket and Bison (no permissive reference or public
 column specification was found) and Bitstamp's newer export. Use the column mapping for them.

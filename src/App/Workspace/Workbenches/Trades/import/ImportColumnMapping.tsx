@@ -48,7 +48,7 @@ const FIXED_KINDS: { value: NonNullable<ColumnMapping['fixedKind']>; label: stri
   { value: 'deposit', label: 'Every row is a deposit' },
 ];
 
-const TIME_ZONES: readonly string[] = [
+export const TIME_ZONES: readonly string[] = [
   'UTC',
   ...(typeof Intl.supportedValuesOf === 'function'
     ? Intl.supportedValuesOf('timeZone').filter((zone) => zone !== 'UTC')

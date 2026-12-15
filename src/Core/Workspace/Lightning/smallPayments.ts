@@ -72,16 +72,33 @@ export function lightningEntryEurCents(
   return (Math.abs(entry.msat) * price.cents) / 1e11;
 }
 
+/**
+ * The one threshold rule (also used by the tax method line, `Trades/lightningPaymentTrades.ts`):
+ * an amount of `msat` (fee excluded) is small when its EUR value at `centsPerBtc` is strictly
+ * under `thresholdEur`. Without a price, a zero amount or with the threshold off it is not.
+ */
+export function underSmallPaymentThreshold(
+  msat: number,
+  centsPerBtc: number | undefined,
+  thresholdEur: number,
+): boolean {
+  if (!(thresholdEur > 0) || centsPerBtc === undefined || !(centsPerBtc > 0) || !msat) return false;
+  // msat / 1e11 BTC at `centsPerBtc`, against the threshold in cents.
+  return Math.abs(msat) * centsPerBtc < thresholdEur * 100 * 1e11;
+}
+
 /** Below the threshold at the price of the entry's time. Kinds other than receipts and
  * payments, zero entries and entries without a price are never small. */
 export function isSmallLightningEntry(
   entry: Pick<LightningEntry, 'kind' | 'msat' | 'time'>,
   rule: SmallPaymentRule,
 ): boolean {
-  if (!rule.thresholdEur || !rule.series || !SMALL_KINDS.has(entry.kind) || !entry.msat)
-    return false;
-  const cents = lightningEntryEurCents(entry, rule.series);
-  return cents !== undefined && cents < rule.thresholdEur * 100;
+  if (!rule.thresholdEur || !rule.series || !SMALL_KINDS.has(entry.kind)) return false;
+  return underSmallPaymentThreshold(
+    entry.msat,
+    priceAt(rule.series, entry.time)?.cents,
+    rule.thresholdEur,
+  );
 }
 
 export interface SmallPaymentSummary {

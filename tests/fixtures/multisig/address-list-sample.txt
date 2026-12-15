@@ -1,0 +1,4 @@
+# address-list wallet sample: one address per line, '#' comments
+bc1qrgc6p3kylfztu06ysl752gwwuekhvtfh9vr7zg43jvu60mutamcsv948ej
+bc1qadzwxa64npxwe889lp6ndfcfr56ucd44s5m0kxn4vsdv4ah6zefqdf83yp
+bc1q0m35ecmgf3qsg82rmdj29p5fx378z2aphmca86cl75lm0925ekasdreazs

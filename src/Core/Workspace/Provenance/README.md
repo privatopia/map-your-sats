@@ -12,8 +12,9 @@ workspace document: decisions about possible own wallets in
 the immutable workspace
 reference (or on `chainData.transactions`, `chainData.liquid`,
 `wallets.definitions`, `wallets.liquid`, `annotations.entities`,
-`annotations.tags`, `annotations.ownWallets`, `annotations.bridges` and
-`counterparties`). Derived provenance is inherited context from
+`annotations.tags`, `annotations.ownWallets`, `annotations.bridges`,
+`counterparties` and, since version 11, `lightning`, `trades` while ledgers
+exist and the EUR prices while the small-payment threshold is on). Derived provenance is inherited context from
 the user's own labels plus verified wallet membership. Present it as derived,
 never as proof of ownership. Missing evidence is reported as unknown or
 incomplete, never as an empty set or zero.
@@ -251,6 +252,84 @@ through a bridge (`bridgeProvenance.ts`, a pure step called from
   joins a pool, is never offered as a link candidate and needs no recipient. A
   link stored before its output was confirmed as own keeps working: the inflow
   inherits that own output's provenance.
+
+## Lightning between own accounts (version 11)
+
+`lightningPools.ts` turns Lightning records into a plan of events between own
+accounts; `bridgeProvenance.ts` resolves it. With no ledgers, no transfers, no
+answers and no Lightning link sides the plan is empty and every result is
+exactly what it was before (`provenanceRegression.test.ts`, and a test that a
+workspace with plain ledgers derives the same result as without them). The
+result then has no `lightning` field.
+
+- **Transfers.** Transfers in force come from `Lightning/transfers.ts`
+  (`confirmedLightningTransfers`: payment-hash pairs nobody rejected, plus
+  confirmed `amount-time` and `manual` decisions; a side may be an exchange
+  trade on a venue account). Both accounts must be own accounts. At the later
+  of the two sides' times the receiving account gains a member: what the paying
+  account held just before, that is the paying account as a source with its
+  tags, its deposits of known block time up to then and its own earlier
+  members. Chains (A -> B -> C) and cycles (A -> B -> A) resolve in event
+  order: a member only reads members of earlier events. Transfers are never a
+  tax event and ask nothing.
+- **Explained receipts.** `lightning.explanations` with a `senderId`: the
+  sender is a source of the account, like an inflow sender (its tags classify
+  it; untagged it is unclassified). A sender that is an own account is a
+  transfer from it.
+- **Explained payments.** A `recipientId` is reached by what the account held
+  at the payment (`reachedRecipientIds`, `recipients`); an own-account
+  recipient is a transfer into it (`depositedOwnAccountIds`, `deposits`).
+  `sentToSomeoneElse` alone moves nothing here (tax: W10).
+- **Withdrawals.** A pooled inflow from an account with Lightning members
+  inherits, besides its deposits, the members up to its block time; all of
+  them while unconfirmed; while a confirmed one has no block time, missing
+  data. Deposits whose block time is unknown are missing data for a member
+  that reads them. The plan adds the deposits a withdrawal reads through
+  other accounts to its ordering dependencies.
+- **Small payments** (`Lightning/smallPayments.ts`). `lightning.settings.
+ignoreBelowEur` (0 or absent: off; a workspace's first ledger writes 100,
+  decision T3). A receipt or payment whose amount (fee excluded) is under the
+  threshold at the EUR price of its time, and that is no transfer or link side
+  and has no answer, is ignored: it asks nothing, counts in full in every
+  balance, adds no source and reaches no recipient. Without a price an entry is
+  never small. Guard: once ignored receipts exceed 5 % of everything that
+  entered the account by its ledger, the account and withdrawals from that
+  point carry the unclassified pseudo-source `small:<account>` ("Small
+  unclassified Lightning receipts", kind `small-receipts`); below 5 % again,
+  later withdrawals do not. `underSmallPaymentThreshold` is the one rule; the
+  tax method line uses it too.
+- **Worklist.** `lightningEntriesToExplain(workspace)` lists, per account,
+  receipts and payments that are not small, not a transfer or link side and
+  not answered, plus the small-payment summary. Answers are edited with
+  `Lightning/explanations.ts` (`explainLightningEntries`, which keeps
+  Lightning sale trades current).
+- **Result.** `lightning.entries` (by `lightningEntryKey`: role, sources,
+  class, recipients), `lightning.accounts` (what Lightning adds to each
+  account in the end, with `smallPayments`) and `lightning.transfers` (edges
+  for Flow). Black boxes add the class of `lightning.accounts` and show
+  `smallPayments`.
+
+## Round trips (version 11)
+
+A link with a `medium` (`monero`, `other-asset`, `ecash`, `custodial`,
+`other`) is a round trip; `Annotations/roundTrips.ts` saves and edits one
+(`saveRoundTrip`, `setRoundTripOptions`, `removeRoundTrip`,
+`roundTripMarker` for "via Monero").
+
+- **Inherit** (default): the inflow inherits like any link; its bridge carries
+  `medium`, `mediumName` and `tagId`. With a tag, the inflow carries that tag
+  on top (a noKYC tag on KYC value makes it mixed, never noKYC).
+- **Do not inherit** (`inherit: false`): the inflows are fresh and ask for a
+  sender and class like any other inflow; the payments still need no
+  recipient.
+- **Lightning sides.** `outflowEntries` carry their account's pool at the
+  payment into the link; `inflowEntries` add the link's provenance to their
+  account at the receipt (unless the link does not inherit). A Lightning side
+  that is not in a ledger is missing data.
+- **Search.** `searchLinkCandidates` finds any earlier payable outflow by date
+  range, amount, txid or label, without the fee band and window of
+  `rankLinkCandidates`; `searchLightningLinkCandidates` does the same for
+  Lightning payments and receipts.
 
 ## Known limitations
 

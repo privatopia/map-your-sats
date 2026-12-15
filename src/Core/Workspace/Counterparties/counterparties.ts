@@ -1,10 +1,11 @@
 import { z } from 'zod';
+import { withCurrentLightningTrades } from '../Trades/taxSources';
 import { counterpartyReference } from '../annotationReferences';
 import { canonicalEntityReference } from '../entityReferences';
 import { emptyAnnotation } from '../Annotations/emptyAnnotation';
 import { MAX_ANNOTATION_LABEL_LENGTH } from '../Annotations/annotations';
 import type { Workspace } from '../workspace';
-import { keepsLightningRecords } from '../Lightning/explanations';
+import { withoutLightningLedger } from '../Lightning/transfers';
 import {
   MAX_COUNTERPARTIES,
   assertCounterpartyBudget,
@@ -201,18 +202,14 @@ export function removeCounterparty(workspace: Workspace, counterpartyId: string)
   const reference = counterpartyReference(id);
   const entities = { ...workspace.annotations.entities };
   delete entities[reference];
-  // The account's Lightning ledger goes with it; a ledger always names an existing account.
+  // The account's Lightning ledger goes with it (a ledger always names an existing account),
+  // and so do the answers and transfer decisions about its entries. Settings and everything
+  // about other accounts stay.
   const { lightning, ...rest } = workspace;
-  const ledgers = lightning?.ledgers.filter((ledger) => ledger.counterpartyId !== id);
-  // The small-payment setting, answers and transfers (version 11) stay: references to the
-  // removed account are ignored by their readers.
-  const keep =
-    lightning && ledgers!.length === lightning.ledgers.length
-      ? { lightning }
-      : ledgers?.length || (lightning && keepsLightningRecords(lightning))
-        ? { lightning: { ...lightning!, ledgers: ledgers! } }
-        : {};
-  return {
+  const remaining = withoutLightningLedger(lightning, id, true);
+  const keep = remaining ? { lightning: remaining } : {};
+  // Trades confirmed from the ledger's entries leave the tax pool with them.
+  return withCurrentLightningTrades({
     ...rest,
     ...keep,
     counterparties: {
@@ -235,7 +232,7 @@ export function removeCounterparty(workspace: Workspace, counterpartyId: string)
         }),
       }),
     },
-  };
+  });
 }
 
 export type CounterpartyRelationshipQuery = Pick<

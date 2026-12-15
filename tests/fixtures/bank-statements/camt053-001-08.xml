@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic camt.053.001.08 statement. All names, IBANs and references are fake. -->
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08">
+  <BkToCstmrStmt>
+    <GrpHdr>
+      <MsgId>SYNTH-MSG-0001</MsgId>
+      <CreDtTm>2026-03-10T06:00:00+01:00</CreDtTm>
+    </GrpHdr>
+    <Stmt>
+      <Id>SYNTH-STMT-0001</Id>
+      <ElctrncSeqNb>42</ElctrncSeqNb>
+      <CreDtTm>2026-03-10T06:00:00+01:00</CreDtTm>
+      <FrToDt>
+        <FrDtTm>2026-03-03T00:00:00+01:00</FrDtTm>
+        <ToDtTm>2026-03-05T23:59:59+01:00</ToDtTm>
+      </FrToDt>
+      <Acct>
+        <Id><IBAN>DE00000000000000000005</IBAN></Id>
+        <Ccy>EUR</Ccy>
+        <Ownr><Nm>Testkunde Muster</Nm></Ownr>
+        <Svcr><FinInstnId><BICFI>TESTDEFFXXX</BICFI></FinInstnId></Svcr>
+      </Acct>
+      <Bal>
+        <Tp><CdOrPrtry><Cd>PRCD</Cd></CdOrPrtry></Tp>
+        <Amt Ccy="EUR">1734.56</Amt>
+        <CdtDbtInd>CRDT</CdtDbtInd>
+        <Dt><Dt>2026-03-02</Dt></Dt>
+      </Bal>
+      <Bal>
+        <Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp>
+        <Amt Ccy="EUR">2435.06</Amt>
+        <CdtDbtInd>CRDT</CdtDbtInd>
+        <Dt><Dt>2026-03-05</Dt></Dt>
+      </Bal>
+      <!-- Outgoing SEPA credit transfer: the P2P buyer pays the seller. Amount is always positive; direction is CdtDbtInd. -->
+      <Ntry>
+        <Amt Ccy="EUR">500.00</Amt>
+        <CdtDbtInd>DBIT</CdtDbtInd>
+        <Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><Dt>2026-03-03</Dt></BookgDt>
+        <ValDt><Dt>2026-03-03</Dt></ValDt>
+        <AcctSvcrRef>SYNTH-REF-0001</AcctSvcrRef>
+        <BkTxCd>
+          <Domn><Cd>PMNT</Cd><Fmly><Cd>ICDT</Cd><SubFmlyCd>ESCT</SubFmlyCd></Fmly></Domn>
+          <Prtry><Cd>NTRF+116+9310</Cd><Issr>DK</Issr></Prtry>
+        </BkTxCd>
+        <NtryDtls>
+          <TxDtls>
+            <Refs>
+              <EndToEndId>NOTPROVIDED</EndToEndId>
+            </Refs>
+            <Amt Ccy="EUR">500.00</Amt>
+            <CdtDbtInd>DBIT</CdtDbtInd>
+            <RltdPties>
+              <Dbtr><Pty><Nm>Testkunde Muster</Nm></Pty></Dbtr>
+              <DbtrAcct><Id><IBAN>DE00000000000000000005</IBAN></Id></DbtrAcct>
+              <Cdtr><Pty><Nm>Max Mustermann</Nm></Pty></Cdtr>
+              <CdtrAcct><Id><IBAN>DE00000000000000000001</IBAN></Id></CdtrAcct>
+            </RltdPties>
+            <RmtInf><Ustrd>Order 7f3a</Ustrd></RmtInf>
+            <AddtlTxInf>SEPA Ueberweisung</AddtlTxInf>
+          </TxDtls>
+        </NtryDtls>
+        <AddtlNtryInf>SEPA Ueberweisung</AddtlNtryInf>
+      </Ntry>
+      <!-- Incoming SEPA instant credit transfer: a P2P buyer pays you for bitcoin you sold. -->
+      <Ntry>
+        <Amt Ccy="EUR">1200.50</Amt>
+        <CdtDbtInd>CRDT</CdtDbtInd>
+        <Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><DtTm>2026-03-05T14:22:31+01:00</DtTm></BookgDt>
+        <ValDt><Dt>2026-03-05</Dt></ValDt>
+        <AcctSvcrRef>SYNTH-REF-0002</AcctSvcrRef>
+        <BkTxCd>
+          <Domn><Cd>PMNT</Cd><Fmly><Cd>RCDT</Cd><SubFmlyCd>ESCT</SubFmlyCd></Fmly></Domn>
+          <Prtry><Cd>NTRF+166+9310</Cd><Issr>DK</Issr></Prtry>
+        </BkTxCd>
+        <NtryDtls>
+          <TxDtls>
+            <Refs>
+              <EndToEndId>SYNTH-E2E-0002</EndToEndId>
+            </Refs>
+            <Amt Ccy="EUR">1200.50</Amt>
+            <CdtDbtInd>CRDT</CdtDbtInd>
+            <RltdPties>
+              <Dbtr><Pty><Nm>Erika Beispiel</Nm></Pty></Dbtr>
+              <DbtrAcct><Id><IBAN>DE00000000000000000002</IBAN></Id></DbtrAcct>
+              <Cdtr><Pty><Nm>Testkunde Muster</Nm></Pty></Cdtr>
+              <CdtrAcct><Id><IBAN>DE00000000000000000005</IBAN></Id></CdtrAcct>
+            </RltdPties>
+            <RmtInf><Ustrd>Miete Anteil</Ustrd></RmtInf>
+          </TxDtls>
+        </NtryDtls>
+      </Ntry>
+    </Stmt>
+  </BkToCstmrStmt>
+</Document>

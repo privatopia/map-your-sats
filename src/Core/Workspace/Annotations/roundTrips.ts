@@ -13,6 +13,8 @@ import {
   type BridgeProvider,
 } from './bridges';
 import type { Network } from '../../Bitcoin';
+import { withCurrentAssetSwapTrades } from '../Trades/taxSources';
+import type { TradeRecords } from '../Trades/tradeRecords';
 
 /**
  * Round trips through something the app cannot see (plan section 6, version 11): the user picks
@@ -71,7 +73,12 @@ function withBridges<T extends WithBridges>(workspace: T, bridges: BridgeLink[])
   const annotations = { ...workspace.annotations };
   if (bridges.length) annotations.bridges = validateBridges(workspace.network, bridges);
   else delete annotations.bridges;
-  return { ...workspace, annotations };
+  const next = { ...workspace, annotations };
+  // Asset-swap trades of a changed round trip lose or regain their tax source, as with every
+  // link edit (`bridges.ts`).
+  return 'trades' in next
+    ? (withCurrentAssetSwapTrades(next as T & { trades?: TradeRecords }) as T)
+    : next;
 }
 
 /**

@@ -1,4 +1,5 @@
 import { counterpartyReference } from '../annotationReferences';
+import { withCurrentLightningTrades } from '../Trades/taxSources';
 import type { Workspace } from '../workspace';
 import {
   MAX_LIGHTNING_EXPLANATIONS,
@@ -21,14 +22,6 @@ import {
 export type LightningAnswer =
   { senderId: string } | { recipientId?: string; sentToSomeoneElse?: boolean };
 
-/** Version 11 records that outlive the last ledger: the threshold, answers and transfers. */
-export const keepsLightningRecords = (
-  lightning: Pick<LightningRecords, 'settings' | 'explanations' | 'transfers'>,
-): boolean =>
-  lightning.settings?.ignoreBelowEur !== undefined ||
-  !!lightning.explanations?.length ||
-  !!lightning.transfers?.length;
-
 const canonical = (ref: LightningEntryRef): LightningEntryRef => ({
   counterpartyId: counterpartyReference(ref.counterpartyId).slice(6),
   entryId: ref.entryId,
@@ -43,7 +36,8 @@ function withExplanations(workspace: Workspace, explanations: LightningExplanati
   const lightning: LightningRecords = explanations.length ? { ...rest, explanations } : rest;
   const ids = new Set((workspace.counterparties?.definitions ?? []).map((party) => party.id));
   validateLightningRecords(lightning, ids);
-  return { ...workspace, lightning };
+  // Sales confirmed from an answer keep their tax source only while the answer holds.
+  return withCurrentLightningTrades({ ...workspace, lightning });
 }
 
 /**

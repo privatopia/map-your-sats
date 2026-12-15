@@ -1,8 +1,5 @@
 import { useMemo } from 'react';
-import {
-  isTradeTransferSide,
-  smallPaymentThresholdEur,
-} from '../../Core/Workspace/Lightning/lightningRecords';
+import { smallPaymentThresholdEur } from '../../Core/Workspace/Lightning/lightningRecords';
 import {
   computeProvenance,
   type ProvenanceResult,
@@ -76,13 +73,9 @@ export function useWorkspaceProvenance(
   const liquid = workspace?.chainData.liquid;
   const liquidWallets = workspace?.wallets.liquid;
   const lightning = workspace?.lightning;
-  // Trades matter only for a transfer with an exchange side, prices only for the small-payment
-  // threshold: other trade or price edits keep the cached result.
-  const trades = lightning?.transfers?.some(
-    (transfer) => isTradeTransferSide(transfer.from) || isTradeTransferSide(transfer.to),
-  )
-    ? workspace?.trades
-    : undefined;
+  // Trades matter only with ledgers (an exchange trade with a payment hash can be a transfer
+  // side), prices only for the small-payment threshold: other edits keep the cached result.
+  const trades = lightning?.ledgers.length ? workspace?.trades : undefined;
   const prices = smallPaymentThresholdEur(lightning) ? workspace?.view?.prices : undefined;
   return useMemo(
     () =>

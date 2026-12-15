@@ -11,6 +11,7 @@ import {
   columnSamples,
   csvHeaders,
   suggestMapping,
+  valueKey,
   type ColumnMapping,
 } from '../../../../../Core/Workspace/Trades/import/mapped';
 import { detectImporter, importerById } from '../../../../../Core/Workspace/Trades/import/registry';
@@ -66,11 +67,18 @@ export function initialSetup(
     (target) =>
       target.kind === 'venue' && target.label.trim().toLowerCase() === exchange.toLowerCase(),
   );
-  const fallbackTarget = exchange
-    ? matches.length > 1
-      ? ''
-      : (matches[0]?.id ?? NEW_VENUE)
-    : (targets[0]?.id ?? NEW_VENUE);
+  // A P2P platform's trades settle in the user's own wallet, not in an account at the venue.
+  const wallets = targets.filter((target) => target.kind === 'wallet');
+  const fallbackTarget =
+    importer && importer.counterpartyName
+      ? wallets.length === 1
+        ? wallets[0].id
+        : ''
+      : exchange
+        ? matches.length > 1
+          ? ''
+          : (matches[0]?.id ?? NEW_VENUE)
+        : (targets[0]?.id ?? NEW_VENUE);
   const template = ignoreTemplates ? undefined : findImportTemplate(templates, file.headers);
   const format = template?.format;
   if (template && format && ('mapping' in format || importerById(format.importer)))
@@ -132,6 +140,10 @@ export function effectiveLinks(
       field,
       list.map((entry) => entry.value),
     ) as Record<string, never>;
+    // A venue whose rows all have one counterparty (a P2P platform) suggests it for all rows.
+    const platform = field === 'counterparty' && importerCounterparty(setup);
+    if (platform && list.length === 1 && !list[0].value)
+      suggested[valueKey('')] = suggestLinks(known, field, [platform])[valueKey(platform)] as never;
     const chosen = (setup.links[field] ?? {}) as Record<string, never>;
     links[field] = Object.fromEntries(
       Object.keys(suggested).map((key) => [
@@ -141,6 +153,11 @@ export function effectiveLinks(
     );
   }
   return { links, values };
+}
+
+/** The counterparty every row of the chosen venue format is with, such as Bisq. */
+function importerCounterparty(setup: ImportSetup): string | undefined {
+  return setup.formatId === MAPPED ? undefined : importerById(setup.formatId)?.counterpartyName;
 }
 
 /** New entities without a name, which the import cannot create. */

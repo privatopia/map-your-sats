@@ -1,0 +1,9 @@
+# Coldcard Multisig setup file (synthetic sample, BIP-129 test-vector keys)
+#
+Name: SyntheticVault
+Policy: 2 of 2
+Derivation: m/48h/0h/0h/2h
+Format: P2WSH
+
+1CF0BF7E: xpub6FL8FhxNNUVnG64YurPd16AfGyvFLhh7S2uSsDqR3Qfcm6o9jtcMYwh6DvmcBF9qozxNQmTCVvWtxLpKTnhVLN3Pgnu2D3pAoXYFgVyd8Yz
+4FC1DD4A: xpub6EebMbEps7ZcV3FYEnddRsvrFWDrt2tiPmCeM7pPXQEmphvq9ZfJ1LWFUDjf3vxCeBuPrfyGrMazWUsYsetrnHatQZVLJH7LsgCjtMqdzgj

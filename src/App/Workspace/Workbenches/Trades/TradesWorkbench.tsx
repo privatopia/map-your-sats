@@ -1,5 +1,8 @@
 import { liquidSwaps } from '../../../../Core/Workspace/Trades/liquidSwapTrades';
 import { LiquidSwapSales, swapTradeReceipts } from './LiquidSwapSales';
+import { TaxEventSuggestions } from './TaxEventSuggestions';
+import { lightningPaymentsOutsideFifo } from '../../../../Core/Workspace/Trades/lightningPaymentTrades';
+import { countTradeForTax } from '../../../../Core/Workspace/Trades/taxSources';
 import { useTranslation, useLocale } from '../../../i18n';
 import { isBtcCredit, isFiatMovement } from '../../../../Core/Workspace/Trades/tradeKinds';
 import {
@@ -405,6 +408,14 @@ export function TradesWorkbenchView({
   );
   const lots = method === 'fifo' ? overviewFifo : otherLots;
   // Liquid swaps the user confirmed as trades, with what the other side was, for the EUR questions.
+  // Lightning payments German FIFO leaves out, per tax year, for the method block (decision T4).
+  const lightningOutside = useMemo(
+    () =>
+      shown && workspace.lightning?.ledgers.length
+        ? lightningPaymentsOutsideFifo(workspace, priceAt)
+        : undefined,
+    [shown, workspace, priceAt],
+  );
   const swapReceipts = useMemo(
     () =>
       workspace.chainData.liquid ? swapTradeReceipts(liquidSwaps(workspace), locale) : undefined,
@@ -748,8 +759,19 @@ export function TradesWorkbenchView({
         renderReference={renderReference}
         questions={eurQuestions}
         swapReceipts={swapReceipts}
+        lightningPayments={lightningOutside}
         actions={{
           disabled: !active,
+          countForTax: (row) => {
+            try {
+              countTradeForTax(workspace, row.id, row.kind);
+            } catch (cause) {
+              onNotice(t(cause instanceof Error ? cause.message : 'Could not count the trade.'));
+              return;
+            }
+            onChange((current) => countTradeForTax(current, row.id, row.kind));
+            onNotice(t('The trade now counts for tax.'));
+          },
           answerEurValues: (answers) => onChange((current) => answerEurValues(current, answers)),
           importCsv: () => setImportRequest((count) => count + 1),
           acknowledge: (sale) =>
@@ -894,6 +916,18 @@ export function TradesWorkbenchView({
         <LiquidSwapSales
           swaps={ledger.liquidSwaps}
           workspace={workspace}
+          active={active}
+          priceAt={priceAt}
+          onChange={onChange}
+          onNotice={onNotice}
+        />
+      )}
+      {(ledger.lightningPayments || ledger.assetSwaps) && (
+        <TaxEventSuggestions
+          lightning={ledger.lightningPayments}
+          assetSwaps={ledger.assetSwaps}
+          workspace={workspace}
+          provenance={provenance}
           active={active}
           priceAt={priceAt}
           onChange={onChange}

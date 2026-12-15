@@ -220,5 +220,9 @@ describe('Strike Lightning payments', () => {
     expect(send.address).toBeUndefined();
     expect(send.note).toBe(`Lightning payment hash ${PAYMENT_HASH}`);
     expect(chain).toMatchObject({ txid: HASH, address: 'bc1qexampledestination' });
+    // The payment hash also gets a field of its own, for matching with an own Lightning ledger.
+    expect(receive.paymentHash).toBe(PAYMENT_HASH);
+    expect(send.paymentHash).toBe(PAYMENT_HASH);
+    expect(chain.paymentHash).toBeUndefined();
   });
 });

@@ -16,6 +16,7 @@ import type { Workspace } from '../workspace';
 import { counterpartyLabel, type LedgerRow } from './ledger';
 import type { FiatAmountSource } from './tradeRecords';
 import type { FifoStep, FifoTrace } from './fifoSteps';
+import type { LightningPaymentsOutsideFifo } from './lightningPaymentTrades';
 
 /**
  * Plain-text exports of the ledger. Every file is unencrypted; the UI says so before saving.
@@ -116,6 +117,7 @@ export const LEDGER_CSV_COLUMNS = [
   'trade_id',
   'paired_transfer_id',
   'transfer_match',
+  'source',
 ] as const;
 
 /** A fee recorded in fiat, in its own currency (which may differ from the trade's). */
@@ -126,7 +128,9 @@ export function fiatFee(row: LedgerRow) {
     : { amount: feeAmount, currency: feeCurrency };
 }
 
-/** Every column of the ledger table; the payment account by name, never its IBAN digits. */
+/** Every column of the ledger table; the payment account by name, never its IBAN digits.
+ * `source` names the importer, or how a trade came to count for tax (`manual`, `liquid-swap`,
+ * `bank-match`, `tax-confirmed`, `lightning-payment`, `asset-swap`); empty: entered by hand. */
 export function exportLedgerCsv(rows: readonly LedgerRow[], names: TradeNames): string {
   return csv([
     LEDGER_CSV_COLUMNS,
@@ -157,6 +161,7 @@ export function exportLedgerCsv(rows: readonly LedgerRow[], names: TradeNames): 
       row.id,
       row.transferPeerId,
       row.transferPeerId && (row.trade.pairedTransferId ? 'confirmed' : 'automatic'),
+      row.trade.source ?? '',
     ]),
   ]);
 }
@@ -444,6 +449,31 @@ export interface FifoYearExportOptions {
   appVersion?: string;
   /** The price source, by name, for the method block. */
   priceSource?: string;
+  /** Lightning payments left out of FIFO per tax year (`lightningPaymentsOutsideFifo`), for the
+   * method block's line on them; absent without Lightning ledgers. */
+  lightningPayments?: ReadonlyMap<number, LightningPaymentsOutsideFifo>;
+}
+
+const eurText = (value: number) =>
+  'EUR ' + value.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** One year of Lightning payments left out of FIFO, in words. */
+export function lightningOutsideFifoText(year: number, summary?: LightningPaymentsOutsideFifo) {
+  if (!summary?.count) return `${year}: none`;
+  const parts = [
+    summary.ignored ? `${summary.ignored} under the threshold, not answered` : '',
+    summary.unanswered ? `${summary.unanswered} not answered` : '',
+    summary.unconfirmed
+      ? `${summary.unconfirmed} sent to someone else, sale not confirmed yet`
+      : '',
+  ].filter(Boolean);
+  return (
+    `${year}: ${summary.count} payments, ${summary.sats.toLocaleString('en')} sats, ` +
+    `${eurText(summary.eur)} at market price` +
+    (summary.unpriced ? ` (${summary.unpriced} without a price)` : '') +
+    `, threshold ${summary.thresholdEur ? 'EUR ' + summary.thresholdEur.toLocaleString('en') : 'off'}` +
+    (parts.length ? ` (${parts.join('; ')})` : '')
+  );
 }
 
 const UNCOVERED_ACCEPTED = 'Cost 0 accepted by user';
@@ -461,7 +491,7 @@ function methodRows(years: readonly number[], options: FifoYearExportOptions): [
     ],
     [
       'Trades',
-      "Only buys and sells from imported files count, plus purchases entered to answer a 'sold more than bought' question.",
+      "Only buys and sells from imported files count, plus purchases entered to answer a 'sold more than bought' question, and trades the user confirmed: Liquid swaps (liquid-swap), outside payments matched to a transaction or Lightning payment (bank-match), purchases and sales typed on a transaction and counted with one click (tax-confirmed), Lightning payments to someone else (lightning-payment) and round trips through another asset (asset-swap). A matched outside payment without its transaction does not count.",
     ],
     [
       'Holding period',
@@ -484,6 +514,22 @@ function methodRows(years: readonly number[], options: FifoYearExportOptions): [
       'Sent to someone else',
       "Withdrawals marked 'sent to someone else' are counted as disposals at market price, gifts included (owner's reporting convention; a gift can produce a gain or a loss).",
     ],
+    [
+      'Round trips',
+      'A round trip through Monero or another coin counts, once confirmed, as a sale at market price when the bitcoin left and a purchase at market price when it came back; the holding period starts again. Gains or losses while holding the other asset are not part of this report. A round trip through ecash or a custodial bitcoin service is no disposal.',
+    ],
+    ...(options.lightningPayments
+      ? [
+          [
+            'Lightning payments',
+            'A Lightning payment explained as sent to someone else counts, once confirmed, as a sale at market price. Payments ignored under the small-payment threshold and payments not answered are not counted (they stay in the balances). Not counted: ' +
+              years
+                .map((year) => lightningOutsideFifoText(year, options.lightningPayments!.get(year)))
+                .join(' | ') +
+              '.',
+          ] as [string, string],
+        ]
+      : []),
     [
       'Cost 0',
       'BTC sold beyond the recorded purchases counts at cost 0, held within one year: provisional until the user enters the purchase or accepts cost 0.',

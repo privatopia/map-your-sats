@@ -12,16 +12,25 @@ import { outpointReference } from '../entityReferences';
 import { verifiedWalletAddresses } from '../Wallets/walletRecords';
 import type { Workspace } from '../workspace';
 import { findDuplicateEntries } from './duplicateEntries';
-import { keepsLightningRecords } from './explanations';
+import { withCurrentLightningTrades } from '../Trades/taxSources';
 import { withFirstLedgerThreshold } from './smallPayments';
 import {
   MAX_LIGHTNING_ENTRIES,
   MAX_LIGHTNING_LEDGERS,
+  isTradeTransferSide,
+  lightningEntryKey,
   lightningEntrySchema,
   type LightningEntry,
   type LightningEntryKind,
+  type LightningEntryRef,
   type LightningLedger,
 } from './lightningRecords';
+import {
+  confirmedLightningTransfers,
+  lightningTransferState,
+  withoutLightningLedger,
+  type TransferWorkspace,
+} from './transfers';
 
 /**
  * A Lightning ledger inside its black box. The ledger tells what happened inside the account;
@@ -256,15 +265,10 @@ function depositOutputs(
   };
 }
 
-export interface LightningTransferSide {
-  counterpartyId: string;
-  entryId: string;
-}
-
 export interface LightningOwnTransferSuggestion {
   paymentHash: string;
-  from: LightningTransferSide;
-  to: LightningTransferSide;
+  from: LightningEntryRef;
+  to: LightningEntryRef;
   /** Amount that arrived, in sats. */
   sats: number;
   /** Time of the payment, in milliseconds. */
@@ -272,41 +276,31 @@ export interface LightningOwnTransferSuggestion {
 }
 
 /**
- * Payments that left one own ledger and arrived in another under the same payment hash: a
- * transfer between the user's own accounts, not a payment to someone else. Only an unambiguous
- * pair (one payment, one receipt, two ledgers) is suggested.
+ * Payments that left one own ledger and arrived in another under the same payment hash, and
+ * that the user did not reject: a transfer between the user's own accounts, in force without a
+ * click (decision D3). Only an unambiguous pair (one payment, one receipt, two ledgers) counts.
+ * The whole ladder, with exchange trades, amount-and-time matches and stored decisions, is
+ * `lightningTransferState` (`transfers.ts`).
  */
 export function lightningOwnTransfers(
-  workspace: LightningWorkspace,
+  workspace: TransferWorkspace,
 ): LightningOwnTransferSuggestion[] {
-  type Side = LightningTransferSide & { entry: LightningEntry };
-  const byHash = new Map<string, { out: Side[]; in: Side[] }>();
-  for (const ledger of workspace.lightning?.ledgers ?? [])
-    for (const entry of ledger.entries) {
-      if (!entry.paymentHash || !entry.msat) continue;
-      const sides = byHash.get(entry.paymentHash) ?? { out: [], in: [] };
-      sides[entry.msat < 0 ? 'out' : 'in'].push({
-        counterpartyId: ledger.counterpartyId,
-        entryId: entry.id,
-        entry,
-      });
-      byHash.set(entry.paymentHash, sides);
-    }
-  const transfers: LightningOwnTransferSuggestion[] = [];
-  for (const [paymentHash, sides] of byHash) {
-    if (sides.out.length !== 1 || sides.in.length !== 1) continue;
-    const [from] = sides.out;
-    const [to] = sides.in;
-    if (from.counterpartyId === to.counterpartyId) continue;
-    transfers.push({
-      paymentHash,
-      from: { counterpartyId: from.counterpartyId, entryId: from.entryId },
-      to: { counterpartyId: to.counterpartyId, entryId: to.entryId },
-      sats: Number(toSats(BigInt(to.entry.msat))),
-      time: Date.parse(from.entry.time),
-    });
-  }
-  return transfers.sort((a, b) => a.time - b.time || a.paymentHash.localeCompare(b.paymentHash));
+  return lightningTransferState(workspace).confirmed.flatMap(({ basis, from, to }) =>
+    basis === 'payment-hash' &&
+    from.paymentHash &&
+    !isTradeTransferSide(from.side) &&
+    !isTradeTransferSide(to.side)
+      ? [
+          {
+            paymentHash: from.paymentHash,
+            from: from.side,
+            to: to.side,
+            sats: to.sats,
+            time: from.time,
+          },
+        ]
+      : [],
+  );
 }
 
 export interface LightningPaymentHint {
@@ -323,10 +317,13 @@ export interface LightningPaymentHint {
 /**
  * Lightning payments per account, for a hint beside Buys & sells. Only recorded buys and
  * sells enter the cost basis; a payment becomes a sale only when the user records one.
+ * Payments in a transfer between own accounts in force are left out.
  */
-export function lightningPaymentHints(workspace: LightningWorkspace): LightningPaymentHint[] {
+export function lightningPaymentHints(workspace: TransferWorkspace): LightningPaymentHint[] {
   const own = new Set(
-    lightningOwnTransfers(workspace).map(({ from }) => `${from.counterpartyId}|${from.entryId}`),
+    confirmedLightningTransfers(workspace).flatMap(({ from }) =>
+      isTradeTransferSide(from.side) ? [] : [lightningEntryKey(from.side)],
+    ),
   );
   const hints: LightningPaymentHint[] = [];
   for (const ledger of workspace.lightning?.ledgers ?? []) {
@@ -336,7 +333,8 @@ export function lightningPaymentHints(workspace: LightningWorkspace): LightningP
     let until = Number.NEGATIVE_INFINITY;
     for (const entry of ledger.entries) {
       if (entry.kind !== 'payment' || entry.msat >= 0) continue;
-      if (own.has(`${ledger.counterpartyId}|${entry.id}`)) continue;
+      if (own.has(lightningEntryKey({ counterpartyId: ledger.counterpartyId, entryId: entry.id })))
+        continue;
       const time = Date.parse(entry.time);
       payments++;
       spent += BigInt(-entry.msat) + BigInt(entry.feeMsat);
@@ -415,15 +413,13 @@ export function importLightningEntries(
   };
 }
 
-/** Remove an account's ledger. The account and its other records stay, and so do the
- * small-payment setting, answers and transfers (version 11): their references to the removed
- * entries are ignored, and a later import of the same entries finds them again. */
+/** Remove an account's ledger. The account and its other records stay, and so do the Lightning
+ * settings, answers and transfer decisions (`withoutLightningLedger`). */
 export function removeLightningLedger(workspace: Workspace, counterpartyId: string): Workspace {
   const id = canonicalId(counterpartyId);
   const { lightning, ...rest } = workspace;
   if (!lightning?.ledgers.some((ledger) => ledger.counterpartyId === id)) return workspace;
-  const ledgers = lightning.ledgers.filter((ledger) => ledger.counterpartyId !== id);
-  return ledgers.length || keepsLightningRecords(lightning)
-    ? { ...rest, lightning: { ...lightning, ledgers } }
-    : rest;
+  const next = withoutLightningLedger(lightning, id);
+  // Trades confirmed from its entries leave the tax pool with them.
+  return withCurrentLightningTrades(next ? { ...rest, lightning: next } : rest);
 }
