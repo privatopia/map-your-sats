@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createWorkspacePersistence } from '../../Core/Workspace/Persistence';
 import { createWorkspace } from '../../Core/Workspace/createWorkspace';
+import type { Workspace } from '../../Core/Workspace/workspace';
 import { TEST_WORKSPACE_ID, TEST_WORKSPACE_PASSWORD } from '../../../tests/fixtures/test-workspace';
 import {
   DEMO_WORKSPACE_ID,
@@ -9,11 +10,16 @@ import {
   loadDemoWorkspace,
 } from './demoWorkspace';
 import { HOSTED_DEMO_FILE } from '../../../scripts/hostedSite';
+import { createPublicChainConsent } from '../../Core/ChainData/esplora/consent';
 
 const persistence = createWorkspacePersistence();
 
-async function demoFile(id = DEMO_WORKSPACE_ID, password = DEMO_WORKSPACE_PASSWORD) {
-  const workspace = { ...createWorkspace('Demo', 'testnet4'), id };
+async function demoFile(
+  id = DEMO_WORKSPACE_ID,
+  password = DEMO_WORKSPACE_PASSWORD,
+  extra: Partial<Workspace> = {},
+) {
+  const workspace = { ...createWorkspace('Demo', 'testnet4'), id, ...extra };
   return (await persistence.exportFile(workspace, password)).contents;
 }
 
@@ -40,5 +46,20 @@ describe('demo workspace', () => {
     await expect(
       loadDemoWorkspace(persistence, undefined, async () => new Response(other)),
     ).rejects.toThrow(/demo workspace/);
+  });
+
+  it('opens the demo file without any stored public server consent', async () => {
+    const consent = createPublicChainConsent('blockstream', new Date('2026-12-15T08:00:00Z'));
+    const contents = await demoFile(DEMO_WORKSPACE_ID, DEMO_WORKSPACE_PASSWORD, {
+      publicChainAccess: consent,
+      description: 'Demo description',
+    });
+    const workspace = await loadDemoWorkspace(
+      persistence,
+      undefined,
+      async () => new Response(contents),
+    );
+    expect('publicChainAccess' in workspace).toBe(false);
+    expect(workspace).toMatchObject({ id: DEMO_WORKSPACE_ID, description: 'Demo description' });
   });
 });

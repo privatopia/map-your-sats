@@ -96,7 +96,7 @@ describe('version 10 workspaces', () => {
     expect(reopened.publicChainAccess).toBeUndefined();
   });
 
-  it('keep the public server consent and esplora observations through save and load', async () => {
+  it('keep esplora observations through export and import, without the consent', async () => {
     const workspace = liquidLightningWorkspace();
     workspace.publicChainAccess = createPublicChainConsent(
       'blockstream',
@@ -112,8 +112,15 @@ describe('version 10 workspaces', () => {
         observedAt: '2026-12-11T09:00:00.000Z',
       },
     };
-    const reopened = await saveAndOpen(workspace, 'public-chain-fixture');
-    expect(reopened).toEqual(workspace);
+    const file = await persistence.exportFile(workspace, 'public-chain-fixture');
+    // The file still carries the consent; opening a file drops it, so whoever opens it must agree.
+    expect(await decryptWorkspace(JSON.parse(file.contents), 'public-chain-fixture')).toMatchObject(
+      { publicChainAccess: workspace.publicChainAccess },
+    );
+    const reopened = await open(file.contents, 'public-chain-fixture');
+    const { publicChainAccess: _consent, ...withoutConsent } = workspace;
+    expect(reopened).toEqual(withoutConsent);
+    expect('publicChainAccess' in reopened).toBe(false);
     expect(reopened.version).toBe(10);
   });
 });

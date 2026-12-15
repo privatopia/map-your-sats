@@ -25,6 +25,7 @@ export interface WorkspacePersistence {
     hooks?: WorkspaceSaveHooks,
   ): Promise<SavedWorkspace[]>;
   remove(id: string, precondition?: () => void): Promise<SavedWorkspace[]>;
+  /** Opens a workspace file without its public chain consent (see `withoutPublicChainConsent`). */
   readFile(input: Blob, password: string, signal?: AbortSignal): Promise<Workspace>;
   exportFile(workspace: Workspace, password: string): Promise<WorkspaceExport>;
 }
@@ -33,6 +34,17 @@ export interface WorkspacePersistence {
 export interface WorkspacePersistenceOptions extends WorkspaceStorageOptions {
   encrypt?: typeof encryptWorkspace;
   decrypt?: typeof decryptWorkspace;
+}
+
+/**
+ * A workspace read from a file may come from someone else: whoever opens it must agree to public
+ * chain access themselves. Every file import drops the stored consent; unlocking a workspace saved
+ * in this browser (`load`) keeps it. Nothing else in the workspace changes.
+ */
+export function withoutPublicChainConsent(workspace: Workspace): Workspace {
+  if (!('publicChainAccess' in workspace)) return workspace;
+  const { publicChainAccess: _consent, ...rest } = workspace;
+  return rest;
 }
 
 /** Owns document processing and publication without giving file callers a storage dependency. */
@@ -86,8 +98,8 @@ export class WorkspacePersistenceImplementation implements WorkspacePersistence 
   remove(id: string, precondition?: () => void): Promise<SavedWorkspace[]> {
     return this.storage().remove(id, precondition);
   }
-  readFile(input: Blob, password: string, signal?: AbortSignal): Promise<Workspace> {
-    return decryptWorkspaceOffThread(input, password, signal);
+  async readFile(input: Blob, password: string, signal?: AbortSignal): Promise<Workspace> {
+    return withoutPublicChainConsent(await decryptWorkspaceOffThread(input, password, signal));
   }
   async exportFile(workspace: Workspace, password: string): Promise<WorkspaceExport> {
     const envelope = await this.encode(workspace, password);
