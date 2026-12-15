@@ -17,3 +17,5 @@ The account zpub and receive/change addresses are the published [BIP84 test vect
 `liquidLightningWorkspace.ts` builds a version 10 workspace with a Liquid wallet from the fake Liquid primitives, Liquid observations, a Lightning ledger, a Liquid link and a swap trade. Its blinding key is made up.
 
 `liquidPegSwapWorkspace.ts` builds a mainnet workspace with one Bitcoin and one Liquid wallet: a payment to the federation, the Liquid peg-in that claims it and a swap of L-BTC into EURx, with no link or trade recorded yet. `liquidIndexer.ts` serves transactions of the fake Liquid primitives behind `/api/networks` and `/api/rpc` for unit tests. Both are synthetic.
+
+`bank-statements/` holds synthetic bank exports (Revolut personal CSV, camt.053.001.08, N26, DKB, ING, Sparkasse and Volksbank CSVs) for the outside payments readers. Names, IBANs and references are made up; the column layouts come from public parsers, not from real files.
