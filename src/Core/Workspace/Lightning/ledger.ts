@@ -16,13 +16,17 @@ import { withFirstLedgerThreshold } from './smallPayments';
 import {
   MAX_LIGHTNING_ENTRIES,
   MAX_LIGHTNING_LEDGERS,
+  explanationFitsEntry,
   isTradeTransferSide,
   lightningEntryKey,
   lightningEntrySchema,
+  transferSideFitsEntry,
   type LightningEntry,
   type LightningEntryKind,
   type LightningEntryRef,
   type LightningLedger,
+  type LightningRecords,
+  type LightningTransferSide,
 } from './lightningRecords';
 import {
   confirmedLightningTransfers,
@@ -461,15 +465,57 @@ export function importLightningEntries(
     // The first ledger of a workspace also sets the small-payment threshold (decision T3).
     workspace: withFirstLedgerThreshold(workspace, {
       ...workspace,
-      lightning: {
-        ...workspace.lightning,
-        ledgers: existing
-          ? ledgers.map((entry) => (entry.counterpartyId === id ? ledger : entry))
-          : [...ledgers, ledger],
-      },
+      lightning: withoutStaleDecisions(
+        {
+          ...workspace.lightning,
+          ledgers: existing
+            ? ledgers.map((entry) => (entry.counterpartyId === id ? ledger : entry))
+            : [...ledgers, ledger],
+        },
+        id,
+        added,
+      ),
     }),
     added: added.length,
     duplicates,
+  };
+}
+
+/**
+ * Answers and transfer decisions kept from a removed ledger apply again when the same entries
+ * return. An added entry whose ID comes back the other way round (another export reusing the
+ * ID, as Alby Hub's row numbers can) is another payment: what was kept about the old one goes,
+ * so the workspace still saves.
+ */
+function withoutStaleDecisions(
+  lightning: LightningRecords,
+  counterpartyId: string,
+  added: readonly LightningEntry[],
+): LightningRecords {
+  const entries = new Map(
+    added.map((entry) => [lightningEntryKey({ counterpartyId, entryId: entry.id }), entry]),
+  );
+  const fits = (side: LightningTransferSide, role: 'from' | 'to') => {
+    const entry = isTradeTransferSide(side) ? undefined : entries.get(lightningEntryKey(side));
+    return !entry || transferSideFitsEntry(role, entry);
+  };
+  const explanations = lightning.explanations?.filter((answer) => {
+    const entry = entries.get(lightningEntryKey(answer));
+    return !entry || explanationFitsEntry(answer, entry);
+  });
+  const transfers = lightning.transfers?.filter(
+    (transfer) => fits(transfer.from, 'from') && fits(transfer.to, 'to'),
+  );
+  if (
+    explanations?.length === lightning.explanations?.length &&
+    transfers?.length === lightning.transfers?.length
+  )
+    return lightning;
+  const { explanations: _answers, transfers: _decisions, ...rest } = lightning;
+  return {
+    ...rest,
+    ...(explanations?.length && { explanations }),
+    ...(transfers?.length && { transfers }),
   };
 }
 

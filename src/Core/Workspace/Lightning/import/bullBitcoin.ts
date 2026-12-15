@@ -11,7 +11,10 @@
 // Lightning ledger; on-chain, Liquid, chain-swap and payjoin rows are the wallet's own
 // transactions and are skipped. Each completed swap becomes two entries that cancel out:
 // - lightning_send: the wallet's lockup (`amount_sats`, transaction `txid`) goes into the account
-//   as a swap-in; the Lightning payment leaves it, `total_swap_fees_sats` as its fee.
+//   as a swap-in (`bull:<swap>:lockup`); the Lightning payment (`bull:<swap>:payment`) leaves it,
+//   `total_swap_fees_sats` as its fee.
+// - lightning_receive: the receipt is `bull:<swap>:payment`, the claim `bull:<swap>:swap`. Both
+//   legs of a swap share one time; the entry IDs put the leg that funds the other first.
 // - lightning_receive: the Lightning payment arrives (what reached the wallet plus the swap
 //   fees); the claim (`amount_sats`, transaction `txid`) leaves the account as a swap-out.
 // The payment hash exists only for sends: SHA-256 of `preimage`. The preimage is not kept.
@@ -89,7 +92,9 @@ export const bullBitcoinImporter: LightningImporter = {
         const entries: Omit<LightningEntry, 'source'>[] = send
           ? [
               {
-                id: `bull:${swap}:swap`,
+                // Both legs share the time, and ledgers order equal times by entry ID: the
+                // lockup sorts before the payment it funds, so the balance never dips below 0.
+                id: `bull:${swap}:lockup`,
                 time,
                 msat: amount * 1000,
                 feeMsat: 0,

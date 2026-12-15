@@ -11,6 +11,8 @@
 // - Times are RFC 3339 with offset; the entry takes the settlement time.
 // - The payment hash is kept. Only when a row has no hash but a preimage is the hash computed:
 //   its SHA-256. The preimage itself is never kept.
+// - Entry IDs are `alby:in:<hash>` or `alby:out:<hash>`, and `alby:<id>` for a row without a
+//   hash: `id` is a row number of one hub's database, which another hub reuses.
 // - `invoice`, `metadata` (payer data, comments), `boostagram`, `appId` and the label columns
 //   are never read.
 
@@ -88,7 +90,12 @@ export const albyHubImporter: LightningImporter = {
           }
         }
         out.add(row.line, {
-          id: 'alby:' + id,
+          // The row ID is the hub's database row number, unique only within one hub: a
+          // reinstalled or second hub reuses it, so the payment hash with its direction names
+          // the entry where there is one.
+          id: paymentHash
+            ? `alby:${type === 'incoming' ? 'in' : 'out'}:${paymentHash}`
+            : 'alby:' + id,
           time,
           msat: type === 'incoming' ? amount : -amount,
           feeMsat: fee,

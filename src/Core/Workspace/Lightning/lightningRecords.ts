@@ -204,6 +204,18 @@ export const lightningRecordsSchema: z.ZodType<LightningRecords> = z.object({
 /** Identity of a ledger entry across ledgers. */
 export const lightningEntryKey = (ref: LightningEntryRef) => `${ref.counterpartyId}|${ref.entryId}`;
 
+/** Whether an answer fits its entry: a sender for a receipt, a recipient or "someone else" for a
+ * payment. */
+export const explanationFitsEntry = (
+  answer: Pick<LightningExplanation, 'senderId'>,
+  entry: Pick<LightningEntry, 'msat'>,
+) => (answer.senderId !== undefined ? entry.msat > 0 : entry.msat < 0);
+
+/** Whether a transfer's ledger side fits its entry: the paying side (`from`) pays, the receiving
+ * side (`to`) receives. */
+export const transferSideFitsEntry = (role: 'from' | 'to', entry: Pick<LightningEntry, 'msat'>) =>
+  role === 'from' ? entry.msat < 0 : entry.msat > 0;
+
 const transferSideKey = (side: LightningTransferSide) =>
   isTradeTransferSide(side) ? `trade|${side.tradeId}` : `entry|${lightningEntryKey(side)}`;
 
@@ -274,7 +286,7 @@ export function validateLightningRecords(
     if (explained.has(key)) throw new Error('A Lightning entry has at most one explanation.');
     explained.add(key);
     const entry = entries.get(key);
-    if (entry && (answer.senderId !== undefined ? entry.msat <= 0 : entry.msat >= 0))
+    if (entry && !explanationFitsEntry(answer, entry))
       throw new Error('A Lightning explanation does not fit the direction of its entry.');
   }
   const transferIds = new Set<string>();
@@ -297,7 +309,10 @@ export function validateLightningRecords(
     pairs.add(pair);
     const fromEntry = isTradeTransferSide(transfer.from) ? undefined : entries.get(from.slice(6));
     const toEntry = isTradeTransferSide(transfer.to) ? undefined : entries.get(to.slice(6));
-    if ((fromEntry && fromEntry.msat >= 0) || (toEntry && toEntry.msat <= 0))
+    if (
+      (fromEntry && !transferSideFitsEntry('from', fromEntry)) ||
+      (toEntry && !transferSideFitsEntry('to', toEntry))
+    )
       throw new Error('A transfer goes from a payment to a receipt.');
     if (transfer.status !== 'confirmed') continue;
     for (const side of [from, to]) {

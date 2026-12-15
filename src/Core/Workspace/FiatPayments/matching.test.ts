@@ -677,6 +677,63 @@ describe('collectMatchCandidates', () => {
     expect(keys).toContain(`btc:${id(2)}`);
   });
 
+  it('leaves out every Lightning entry of a transfer in force, also against an exchange', () => {
+    const [own, other] = workspace.lightning!.ledgers;
+    const withTransfers: MatchCandidateWorkspace = {
+      ...workspace,
+      trades: {
+        entries: [
+          ...workspace.trades!.entries,
+          // A Strike Lightning withdrawal paying r1 under the same payment hash.
+          {
+            id: uuid(52),
+            kind: 'withdrawal',
+            sats: 950_000,
+            occurredAt: '2026-05-03T08:59:50Z',
+            paymentHash: 'b'.repeat(64),
+          },
+        ],
+      },
+      lightning: {
+        ledgers: [
+          {
+            ...own,
+            entries: own.entries.map((entry) =>
+              entry.id === 'r1' ? { ...entry, paymentHash: 'b'.repeat(64) } : entry,
+            ),
+          },
+          {
+            ...other,
+            entries: [
+              ...other.entries,
+              {
+                id: 'r3',
+                time: '2026-05-03T10:00:05Z',
+                msat: 20_000_000,
+                feeMsat: 0,
+                kind: 'receipt',
+              },
+            ],
+          },
+        ],
+        // p1 -> r3, confirmed by hand.
+        transfers: [
+          {
+            id: uuid(53),
+            from: { counterpartyId: uuid(60), entryId: 'p1' },
+            to: { counterpartyId: uuid(61), entryId: 'r3' },
+            basis: 'manual',
+            status: 'confirmed',
+          },
+        ],
+      },
+    };
+    const keys = collectMatchCandidates(withTransfers, provenance).map((c) => c.key);
+    for (const key of [`ln:${uuid(60)}:r1`, `ln:${uuid(60)}:p1`, `ln:${uuid(61)}:r3`])
+      expect(keys).not.toContain(key);
+    expect(keys).toContain(`btc:${id(1)}`);
+  });
+
   it('takes a Bisq 1 deposit transaction as a sale at what the user put in', () => {
     const escrowHex = `0020${'cd'.repeat(32)}`;
     const deposit: Transaction = {

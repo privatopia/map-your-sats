@@ -84,10 +84,16 @@ export function GermanFifoYearsOverview({
       germanFifoYears(
         lots.disposals,
         lots.review,
-        pooled.flatMap((row) => (row.time !== undefined && row.occurredAt ? [row.occurredAt] : [])),
+        [
+          ...pooled.flatMap((row) =>
+            row.time !== undefined && row.occurredAt ? [row.occurredAt] : [],
+          ),
+          // A year with only Lightning payments left out still gets its report and method line.
+          ...[...(lightningPayments?.keys() ?? [])].map((year) => `${year}-01-01`),
+        ],
         { marketPriced, acknowledged },
       ),
-    [lots, pooled, marketPriced, acknowledged],
+    [lots, pooled, marketPriced, acknowledged, lightningPayments],
   );
   const report = reports.find((entry) => entry.year === selectedYear) ?? reports[0];
   const sellIds = useMemo(
