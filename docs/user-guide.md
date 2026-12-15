@@ -155,6 +155,27 @@ limit** in **Refresh settings** if activity seems to be missing. Channel opens,
 closes and sweeps appear as transactions with your wallet's inputs or outputs
 next to channel outputs Map Your Sats does not recognise.
 
+### Liquid wallets
+
+In **Add wallet**, switch to **Liquid** and paste the wallet's watch-only CT
+descriptor, for example `ct(slip77(...),elwpkh([fingerprint/84'/1776'/0']xpub.../<0;1>/*))`
+as Blockstream Green or LWK export it. Single-signature `elwpkh` and
+`elsh(wpkh)` with receive and change (`<0;1>/*`) are supported. The blinding
+key is accepted in two forms:
+
+- `slip77(<master blinding key>)`, the standard form. Use it when your wallet
+  offers it.
+- An ELIP-150 extended private view key, either alone (`ct(xprv...,...)`) or
+  per branch and index (`ct(xprv.../<0;1>/*,...)`). The ranged form is a Map
+  Your Sats extension: LWK refuses it. Map Your Sats reads it as BIP 389 does,
+  as `xprv.../0/*` for receive and `xprv.../1/*` for change, and checks its
+  derivation against addresses elements-miniscript derives for that reading
+  (see [references](references.md)). Prefer `slip77` where you have the choice.
+
+The blinding or view key reveals amounts and assets but cannot spend. It stays
+in this browser and in the encrypted workspace and is never sent to the server
+or written to an export. Recognised spending keys are refused.
+
 ### Importing many wallets
 
 New wallets are scanned one after another. A progress panel stays at the
