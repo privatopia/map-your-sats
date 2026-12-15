@@ -180,67 +180,69 @@ export function BlackBoxList({ editing }: { editing: ProvenanceEditing }) {
   const transfers = useLightningTransfers(workspace);
   const taken = new Set(boxes.map((box) => box.name.toLowerCase()));
   return (
-    <section className="black-boxes" aria-labelledby={headingId}>
-      <div className="provenance-section-heading">
-        <h2 id={headingId}>{t('Black boxes')}</h2>
-        <button
-          disabled={!editing.active || editing.busy}
-          aria-haspopup="dialog"
-          aria-expanded={!!anchor}
-          onClick={(event) => setAnchor(event.currentTarget)}
-        >
-          <Plus size={13} aria-hidden="true" /> {t('Add account')}
-        </button>
-      </div>
-      {anchor && (
-        <AnchoredPopover
-          id={popoverId}
-          anchor={anchor}
-          title={t('Add account')}
-          width={340}
-          className="compact-controls"
-          onClose={() => setAnchor(undefined)}
-        >
-          <AddBlackBox
-            taken={taken}
-            onAdd={(template) => {
-              setAnchor(undefined);
-              editing.onChange((current) =>
-                createCounterpartyFromTemplate(
-                  current,
-                  template,
-                  crypto.randomUUID(),
-                  PROVENANCE_CLASS_COLORS,
-                ),
-              );
-              editing.onNotice(t('{name} added.', { name: template.name }));
-            }}
-          />
-        </AnchoredPopover>
-      )}
-      {worklist && <SmallPaymentThreshold editing={editing} worklist={worklist} />}
-      {boxes.length ? (
-        <ul className="black-box-list">
-          {boxes.map((box) => (
-            <BlackBoxCard
-              key={box.counterpartyId}
-              box={box}
-              editing={editing}
-              lightning={lightning}
-              worklist={worklist}
+    <>
+      <section className="black-boxes" aria-labelledby={headingId}>
+        <div className="provenance-section-heading">
+          <h2 id={headingId}>{t('Black boxes')}</h2>
+          <button
+            disabled={!editing.active || editing.busy}
+            aria-haspopup="dialog"
+            aria-expanded={!!anchor}
+            onClick={(event) => setAnchor(event.currentTarget)}
+          >
+            <Plus size={13} aria-hidden="true" /> {t('Add account')}
+          </button>
+        </div>
+        {anchor && (
+          <AnchoredPopover
+            id={popoverId}
+            anchor={anchor}
+            title={t('Add account')}
+            width={340}
+            className="compact-controls"
+            onClose={() => setAnchor(undefined)}
+          >
+            <AddBlackBox
+              taken={taken}
+              onAdd={(template) => {
+                setAnchor(undefined);
+                editing.onChange((current) =>
+                  createCounterpartyFromTemplate(
+                    current,
+                    template,
+                    crypto.randomUUID(),
+                    PROVENANCE_CLASS_COLORS,
+                  ),
+                );
+                editing.onNotice(t('{name} added.', { name: template.name }));
+              }}
             />
-          ))}
-        </ul>
-      ) : (
-        <p className="provenance-empty">
-          {t(
-            'Add your exchange accounts and Lightning, Liquid or ecash wallets to follow what you sent into them and what came back.',
-          )}
-        </p>
-      )}
-      {transfers && <LightningTransferReview editing={editing} state={transfers} />}
+          </AnchoredPopover>
+        )}
+        {worklist && <SmallPaymentThreshold editing={editing} worklist={worklist} />}
+        {boxes.length ? (
+          <ul className="black-box-list">
+            {boxes.map((box) => (
+              <BlackBoxCard
+                key={box.counterpartyId}
+                box={box}
+                editing={editing}
+                lightning={lightning}
+                worklist={worklist}
+              />
+            ))}
+          </ul>
+        ) : (
+          <p className="provenance-empty">
+            {t(
+              'Add your exchange accounts and Lightning, Liquid or ecash wallets to follow what you sent into them and what came back.',
+            )}
+          </p>
+        )}
+        {transfers && <LightningTransferReview editing={editing} state={transfers} />}
+      </section>
       <RoundTrips editing={editing} />
-    </section>
+    </>
   );
 }
 
