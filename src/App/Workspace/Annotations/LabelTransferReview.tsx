@@ -123,9 +123,13 @@ function EntryReference({
 function ChangesTable({
   changes,
   exporting = false,
+  afterHeading = 'After import',
+  showOriginal = true,
 }: {
   changes: LabelChange[];
   exporting?: boolean;
+  afterHeading?: string;
+  showOriginal?: boolean;
 }) {
   const page = usePage(changes.length);
   return (
@@ -140,7 +144,7 @@ function ChangesTable({
             <tr>
               <th scope="col">Entry</th>
               <th scope="col">{exporting ? 'Original' : 'Current'}</th>
-              <th scope="col">{exporting ? 'Exported' : 'After import'}</th>
+              <th scope="col">{exporting ? 'Exported' : afterHeading}</th>
             </tr>
           </thead>
           <tbody>
@@ -169,10 +173,10 @@ function ChangesTable({
                 </td>
                 <td
                   className="label-change-value"
-                  data-field={exporting ? 'Exported' : 'After import'}
+                  data-field={exporting ? 'Exported' : afterHeading}
                 >
                   {change.after ? <TextValue value={change.after} /> : <span>Clear text</span>}
-                  {!exporting && change.original !== change.after && (
+                  {!exporting && showOriginal && change.original !== change.after && (
                     <details className="label-text-source">
                       <summary>Original file text</summary>
                       <TextValue value={change.original} />
@@ -189,8 +193,20 @@ function ChangesTable({
   );
 }
 
-export function ImportChanges({ changes }: { changes: LabelChange[] }) {
-  return changes.length ? <ChangesTable changes={changes} /> : null;
+export function ImportChanges({
+  changes,
+  afterHeading,
+  showOriginal,
+}: {
+  changes: LabelChange[];
+  /** Heading of the new-value column; the label import's by default. */
+  afterHeading?: string;
+  /** Offer the unshortened source text where it differs from the new value. */
+  showOriginal?: boolean;
+}) {
+  return changes.length ? (
+    <ChangesTable changes={changes} afterHeading={afterHeading} showOriginal={showOriginal} />
+  ) : null;
 }
 
 export function ExportFilePreview({
