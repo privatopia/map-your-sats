@@ -19,6 +19,7 @@ import { PossibleOwnWalletList } from './PossibleOwnWallets';
 import { CoinList, CombinedList, SourceList } from './ProvenanceLists';
 import { ProvenanceOverview } from './ProvenanceOverview';
 import { LiquidPegIns } from './LiquidPegIns';
+import { BisqEscrowLinks } from './BisqEscrowLinks';
 import {
   BridgedList,
   InflowWorklist,
@@ -284,6 +285,7 @@ export function ProvenanceWorkbenchView({
       ) : section === 'inflows' ? (
         <>
           <LiquidPegIns editing={editing} />
+          <BisqEscrowLinks editing={editing} />
           <InflowWorklist
             editing={editing}
             progress={progress.inflows}

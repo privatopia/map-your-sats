@@ -16,6 +16,7 @@ import {
   type KindChoice,
 } from '../../../../../Core/Workspace/Trades/import/mapped';
 import {
+  importerById,
   TRADE_IMPORTERS,
   type TradeDraftIdentity,
 } from '../../../../../Core/Workspace/Trades/import/registry';
@@ -23,7 +24,12 @@ import type { TradeImportTemplate } from '../../../../../Core/Workspace/Trades/i
 import type { ImportTemplateInput } from '../../../../../Core/Workspace/Trades/import/templates';
 import { Modal } from '../../../../Dialogs/Modal';
 import { ImportErrorBoundary } from './ImportErrorBoundary';
-import { ImportColumnsTable, ImportFormatFields, ImportTypeValues } from './ImportColumnMapping';
+import {
+  ImportColumnsTable,
+  ImportFormatFields,
+  ImportTypeValues,
+  TIME_ZONES,
+} from './ImportColumnMapping';
 import { ImportLinkTable, LINK_FIELD_LABELS } from './ImportLinkFields';
 import { ImportPreviewTable, leftOutSummary, previewSummary } from './ImportPreviewTable';
 import { ImportTemplateBar, ImportTemplateList } from './ImportTemplates';
@@ -69,6 +75,15 @@ const NO_ENTITIES: KnownEntities = {
 };
 
 type ImportTradesDialogProps = Parameters<typeof ImportTradesDialogBody>[0];
+
+/** The zone this browser runs in, offered first where an export's zone must be chosen. */
+const DEVICE_ZONE = (() => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone ?? '';
+  } catch {
+    return '';
+  }
+})();
 
 /**
  * The import dialog inside an error boundary: an error while a file is read into the preview
@@ -124,7 +139,11 @@ function ImportTradesDialogBody({
   const { privateText } = useTradesFormat();
   const [newVenueId] = useState(() => crypto.randomUUID());
   const fileInput = useRef<HTMLInputElement>(null);
+  const companionInput = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<LoadedFile>();
+  // The zone of local times an importer asks for, and its second file; both start empty.
+  const [timeZone, setTimeZone] = useState('');
+  const [companion, setCompanion] = useState<{ name: string; text: string }>();
   const [setup, setSetup] = useState<ImportSetup>();
   const [overrides, setOverrides] = useState<ReadonlyMap<number, boolean>>(new Map());
   const [showLinks, setShowLinks] = useState(false);
@@ -135,7 +154,7 @@ function ImportTradesDialogBody({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  async function chooseFile(chosen: File) {
+  async function readText(chosen: File): Promise<string | undefined> {
     setError('');
     if (chosen.size > MAX_TRADE_IMPORT_BYTES) {
       setError('The file exceeds 5 MB.');
@@ -149,13 +168,30 @@ function ImportTradesDialogBody({
         .then((bytes) => new TextDecoder('windows-1252').decode(bytes))
         .catch(() => undefined);
     }
-    if (text === undefined) {
-      setError('Could not read the file.');
-      return;
-    }
+    if (text === undefined) setError('Could not read the file.');
+    return text;
+  }
+
+  async function chooseFile(chosen: File) {
+    const text = await readText(chosen);
+    if (text === undefined) return;
     const loaded = loadFile(chosen.name, text);
+    if (!loaded.detected) {
+      const owner = TRADE_IMPORTERS.find((importer) => importer.companion?.detect(text));
+      if (owner?.companion) {
+        setError(
+          t('This is {file} of {venue}. Choose its trade history first, then add this file.', {
+            file: owner.companion.fileName,
+            venue: owner.venueName ?? owner.label,
+          }),
+        );
+        return;
+      }
+    }
     const next = initialSetup(loaded, templates, targets);
     setFile(loaded);
+    setTimeZone('');
+    setCompanion(undefined);
     setVenueClass(undefined);
     setSetup(next);
     setOverrides(new Map());
@@ -165,7 +201,25 @@ function ImportTradesDialogBody({
     setTemplateName(next.template?.name ?? templateNameFor(loaded.name));
   }
 
+  async function chooseCompanion(chosen: File) {
+    const text = await readText(chosen);
+    if (text === undefined || !venueImporter?.companion) return;
+    if (!venueImporter.companion.detect(text)) {
+      setError(
+        t('This file is not {file} of {venue}.', {
+          file: venueImporter.companion.fileName,
+          venue: venueImporter.venueName ?? venueImporter.label,
+        }),
+      );
+      return;
+    }
+    setCompanion({ name: chosen.name, text });
+    setOverrides(new Map());
+  }
+
   const mapped = setup?.formatId === MAPPED;
+  const venueImporter = setup && !mapped ? importerById(setup.formatId) : undefined;
+  const zoneMissing = !!venueImporter?.asksTimeZone && !timeZone;
   const mapping = setup?.mapping;
   const format: TradeImportFormat | undefined =
     setup && (mapped ? { mapping: setup.mapping } : { id: setup.formatId });
@@ -189,10 +243,14 @@ function ImportTradesDialogBody({
         : { walletId: target.id }
       : undefined;
   const preview =
-    file && format && mappingReady && setup
+    file && format && mappingReady && setup && !zoneMissing
       ? previewTradeImport(file.text, format, existing, {
           scopes: (parsed) => draftScopes(parsed, effectiveLinks(setup, parsed, known).links, base),
           covering,
+          importOptions: {
+            ...(venueImporter?.asksTimeZone && timeZone && { timeZone }),
+            ...(venueImporter?.companion && companion && { companion: companion.text }),
+          },
         })
       : undefined;
   const drafts = preview?.result.drafts ?? [];
@@ -392,6 +450,78 @@ function ImportTradesDialogBody({
             )}
             {nameTaken && (
               <p role="status">{t('Choose the existing account or enter another name.')}</p>
+            )}
+          </div>
+        )}
+        {file && venueImporter && (venueImporter.asksTimeZone || venueImporter.companion) && (
+          <div className="trade-import-source">
+            {venueImporter.asksTimeZone && (
+              <label>
+                {t('Time zone of the export')}
+                <select value={timeZone} onChange={(event) => setTimeZone(event.target.value)}>
+                  <option value="">{t('Choose a time zone')}</option>
+                  {[DEVICE_ZONE, ...TIME_ZONES.filter((zone) => zone !== DEVICE_ZONE)]
+                    .filter(Boolean)
+                    .map((zone) => (
+                      <option key={zone} value={zone}>
+                        {zone === DEVICE_ZONE ? `${zone} (${t('this device')})` : zone}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+            {venueImporter.companion && (
+              <span className="trade-import-companion">
+                <input
+                  ref={companionInput}
+                  type="file"
+                  accept=".csv,.txt,text/csv"
+                  hidden
+                  data-testid="trade-import-companion"
+                  onChange={async (event) => {
+                    const picked = event.target.files?.[0];
+                    event.target.value = '';
+                    if (picked) await chooseCompanion(picked);
+                  }}
+                />
+                {companion && (
+                  <span className="trade-import-file mono" title={privateText(companion.name)}>
+                    {privateText(companion.name)}
+                  </span>
+                )}
+                <button type="button" onClick={() => companionInput.current?.click()}>
+                  {companion
+                    ? t('Replace {file}', { file: venueImporter.companion.fileName })
+                    : t('Add {file}', { file: venueImporter.companion.fileName })}
+                </button>
+                {companion && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => {
+                      setCompanion(undefined);
+                      setOverrides(new Map());
+                    }}
+                  >
+                    {t('Remove')}
+                  </button>
+                )}
+              </span>
+            )}
+            {zoneMissing && (
+              <p className="small" role="status">
+                {t(
+                  'The export writes local times without a time zone. Choose the zone of the computer it was made on.',
+                )}
+              </p>
+            )}
+            {venueImporter.companion && !companion && (
+              <p className="small muted">
+                {t(
+                  "Add {file} from the same program to find each trade's transactions and to check payouts after a mediation.",
+                  { file: venueImporter.companion.fileName },
+                )}
+              </p>
             )}
           </div>
         )}

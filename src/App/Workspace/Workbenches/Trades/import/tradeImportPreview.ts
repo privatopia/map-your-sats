@@ -1,5 +1,6 @@
 import type {
   TradeDraft,
+  TradeImportOptions,
   TradeImportResult,
 } from '../../../../../Core/Workspace/Trades/tradeDraft';
 import {
@@ -60,7 +61,8 @@ export const COVERING_PURCHASE_REASON =
  * Every file row with its status. `options.scopes` gives the venue account or wallet each draft
  * goes to (`tradeScope`), so only trades there count as already imported; `options.covering`
  * lists the purchases entered to cover a sale, which an imported buy of the same amount may
- * repeat (`coveringPurchaseMatches`).
+ * repeat (`coveringPurchaseMatches`). `options.importOptions` carries the time zone and second
+ * file an importer asks for (`asksTimeZone`, `companion`).
  */
 export function previewTradeImport(
   text: string,
@@ -69,11 +71,17 @@ export function previewTradeImport(
   options: {
     scopes?: (drafts: readonly TradeDraft[]) => readonly (string | undefined)[];
     covering?: readonly EnteredCoveringPurchase[];
+    /** Time zone and second file for importers that ask for them. */
+    importOptions?: TradeImportOptions;
   } = {},
 ): TradeImportPreview {
   const importer =
     'mapping' in format ? createMappedImporter(format.mapping) : importerById(format.id);
-  const result = importer?.parse(text) ?? { source: '', drafts: [], skipped: [] };
+  const result = importer?.parse(text, options.importOptions) ?? {
+    source: '',
+    drafts: [],
+    skipped: [],
+  };
   const scopes = options.scopes?.(result.drafts) ?? [];
   const duplicates = findDuplicates(result.drafts, existing, scopes);
   const covers = coveringPurchaseMatches(

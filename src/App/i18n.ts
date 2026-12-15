@@ -7,6 +7,7 @@ import { lightningImporterTranslations } from './lightningImporterTranslations';
 import { lightningTranslations } from './lightningTranslations';
 import { publicChainTranslations } from './publicChainTranslations';
 import { importedNotesTranslations } from './importedNotesTranslations';
+import { bisqTranslations } from './bisqTranslations';
 
 export type Locale = 'en' | 'de';
 const storageKey = 'map-your-sats.language';
@@ -48,6 +49,7 @@ function translate(language: Locale, source: string, values?: Values): string {
         lightningImporterTranslations[source] ??
         publicChainTranslations[source] ??
         importedNotesTranslations[source] ??
+        bisqTranslations[source] ??
         source)
       : source;
   return values

@@ -252,8 +252,19 @@ export function applyImportLinks(
     if (known) return known;
     const id = options.createId();
     next = saveCounterparty(next, { id, name: link.name });
-    if (link.rampKind)
-      next = setCounterpartyRamp(next, id, { rampKind: link.rampKind }, options.colors);
+    if (link.rampKind) {
+      // A built-in P2P platform of exactly that name (Bisq, RoboSats, ...) also names its platform.
+      const template = RAMP_TEMPLATES.find(
+        (item) => item.name.toLowerCase() === link.name.trim().toLowerCase(),
+      );
+      const platform = template?.rampKind === link.rampKind ? template.platform : undefined;
+      next = setCounterpartyRamp(
+        next,
+        id,
+        { rampKind: link.rampKind, ...(platform && { platform }) },
+        options.colors,
+      );
+    }
     counterpartyIds.set(key, id);
     resolved.counterparty[key] = { to: 'existing', id };
     return id;
