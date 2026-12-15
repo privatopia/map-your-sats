@@ -103,8 +103,8 @@ Wasabi and Electrum that fix the address type of each account. The field also
 takes a single-signature descriptor (`pkh`, `sh(wpkh)`, `wpkh`, `tr`) ending in
 `/<0;1>/*`, or a receive and change pair. A master key or an unhardened key is
 accepted only through a descriptor or after confirming that it derives receive
-and change addresses directly. Multisig is not supported yet. A pasted private
-key or seed phrase is rejected.
+and change addresses directly. Multisig wallets have their own tab (see
+below). A pasted private key or seed phrase is rejected.
 
 **Several wallets** takes one wallet per line as `Name | key`, `Name<TAB>key`
 or `Name;key`, optionally followed by a script type (`legacy`, `nested`,
@@ -159,6 +159,20 @@ branch, regardless of the gap limit. With account keys only, raise the **Gap
 limit** in **Refresh settings** if activity seems to be missing. Channel opens,
 closes and sweeps appear as transactions with your wallet's inputs or outputs
 next to channel outputs Map Your Sats does not recognise.
+
+### Multisig and address-list wallets
+
+In **Add wallet**, switch to **Multisig** and paste a multisig descriptor or the
+contents of a wallet file: BSMS, a Coldcard or BlueWallet vault export, a Caravan
+or Specter file, or Electrum cosigner keys. `wsh`, `sh(wsh)` and `sh` over
+`sortedmulti` or `multi` are supported. Compare the previewed receive and change
+addresses with your wallet before adding it.
+
+For a wallet that exports only addresses, switch to **Address list** and paste
+the addresses, `addr()` descriptors or a Sparrow or Specter address CSV. Every
+address of the list is checked on each refresh. Both kinds appear under **Your
+wallets** with Refresh, Rename and Stop watching, and their coins count as yours
+in Provenance and Flow like a single-key wallet's.
 
 ### Liquid wallets
 

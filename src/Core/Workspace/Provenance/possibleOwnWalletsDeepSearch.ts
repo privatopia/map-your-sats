@@ -21,6 +21,7 @@ import {
   type DeepSearchOptions,
   type DeepSearchStopReason,
 } from './possibleOwnWalletsDeepSearchRecords';
+import { bitcoinWalletViews } from '../Wallets/walletKinds';
 
 /**
  * Possible own wallets, Tier 1 and Tier 2: hidden transfers between known wallets through
@@ -111,7 +112,9 @@ export function deepSearchFingerprint(
 ): string {
   const parts = [
     workspace.network,
-    ...workspace.wallets.definitions.map((wallet) => `${wallet.id}:${wallet.addresses.length}`),
+    ...bitcoinWalletViews(workspace.wallets).map(
+      (wallet) => `${wallet.id}:${wallet.addresses.length}`,
+    ),
     ...(workspace.annotations.ownWallets ?? [])
       .filter((decision) => decision.status === 'confirmed')
       .map((decision) => `${decision.id}:${decision.addresses.length}`),

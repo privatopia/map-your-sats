@@ -7,11 +7,11 @@ import { addressToScriptHash } from '../../Bitcoin/index';
 import { descriptorChecksum } from '../../Liquid/descriptorChecksum';
 import {
   AddressListError,
-  MAX_ADDRESS_LIST_ADDRESSES,
   mergeAddressLists,
   parseAddressList,
   type AddressListErrorCode,
 } from './addressList';
+import { MAX_ADDRESS_SET_ADDRESSES } from './wallets';
 
 const SAMPLE = readFileSync(
   new URL('../../../../tests/fixtures/multisig/address-list-sample.txt', import.meta.url),
@@ -132,7 +132,7 @@ describe('address-list wallets', () => {
     expect(codeOf(() => parseAddressList(`${A}\n${B}\n${C}`, 'mainnet', { capacity: 2 }))).toBe(
       'too-many',
     );
-    const many = Array.from({ length: MAX_ADDRESS_LIST_ADDRESSES }, (_, index) => ({
+    const many = Array.from({ length: MAX_ADDRESS_SET_ADDRESSES }, (_, index) => ({
       address: `a${index}`,
       scripthash: index.toString(16).padStart(64, '0'),
     }));

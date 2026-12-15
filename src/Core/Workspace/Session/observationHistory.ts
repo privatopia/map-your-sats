@@ -1,7 +1,8 @@
 import { mergeTransactionObservations } from '../../ChainData';
 import { invalidateFindings } from '../Analysis/findingStaleness';
 import { sameWalletDerivation } from '../Wallets/walletDerivation';
-import type { WorkspaceDocument } from '../workspace';
+import type { Workspace, WorkspaceDocument } from '../workspace';
+import { findWalletKind, sameWalletKindBinding } from '../Wallets/walletKinds';
 
 function carryMap<T>(
   snapshot: Record<string, T> | undefined,
@@ -30,7 +31,9 @@ export function carryAcceptedObservations(
     before.chainData.addressHistories === after.chainData.addressHistories &&
     before.chainData.addressBalances === after.chainData.addressBalances &&
     before.chainData.addressUtxos === after.chainData.addressUtxos &&
-    before.wallets.definitions === after.wallets.definitions
+    before.wallets.definitions === after.wallets.definitions &&
+    before.wallets.multisig === after.wallets.multisig &&
+    before.wallets.addressSets === after.wallets.addressSets
   )
     return snapshot;
   let transactions = snapshot.chainData.transactions;
@@ -79,9 +82,39 @@ export function carryAcceptedObservations(
     return { ...wallet, addresses: next.addresses };
   });
   const definitions = changedWallet ? updatedDefinitions : snapshot.wallets.definitions;
+  // Multisig and address-list wallets: the scanned addresses of a wallet the snapshot still
+  // holds with the same keys or list.
+  const carryKind = <K extends 'multisig' | 'addressSets'>(key: K) => {
+    const list = snapshot.wallets[key];
+    if (!list || before.wallets[key] === after.wallets[key]) return list;
+    let changed = false;
+    const next = list.map((wallet) => {
+      const id = wallet.id;
+      const latest = findWalletKind(after.wallets, id);
+      const old = findWalletKind(before.wallets, id);
+      const own = findWalletKind(snapshot.wallets, id);
+      if (
+        !latest ||
+        !own ||
+        !sameWalletKindBinding(latest, own) ||
+        latest.wallet.addresses === old?.wallet.addresses
+      )
+        return wallet;
+      changed = true;
+      return { ...wallet, addresses: latest.wallet.addresses };
+    });
+    return (changed ? next : list) as Workspace['wallets'][K];
+  };
+  const multisig = carryKind('multisig');
+  const addressSets = carryKind('addressSets');
   return invalidateFindings(snapshot, {
     ...snapshot,
     chainData,
-    wallets: { ...snapshot.wallets, definitions },
+    wallets: {
+      ...snapshot.wallets,
+      definitions,
+      ...(multisig && { multisig }),
+      ...(addressSets && { addressSets }),
+    },
   });
 }

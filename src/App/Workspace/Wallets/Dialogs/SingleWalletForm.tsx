@@ -360,8 +360,8 @@ export function SingleWalletForm({
         )}
         {warning && <p className="muted small">{warning}</p>}
         <p className="muted small">
-          Single-signature keys and descriptors only. Confirm the preview against your wallet.
-          Multisig is not supported yet.
+          Single-signature keys and descriptors only. Confirm the preview against your wallet. Add
+          multisig wallets in the Multisig tab.
         </p>
         {error && (
           <p role="alert" className="error-text">

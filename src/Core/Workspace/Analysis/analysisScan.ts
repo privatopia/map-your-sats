@@ -24,7 +24,7 @@ export interface ScanScope {
 export type ScanOptions = Record<string, AnalysisOptions>;
 export type AnalysisScopeWorkspace = Pick<Workspace, 'network'> & {
   chainData: Pick<Workspace['chainData'], 'transactions'>;
-  wallets: Pick<Workspace['wallets'], 'definitions'>;
+  wallets: Pick<Workspace['wallets'], 'definitions' | 'multisig' | 'addressSets'>;
 };
 /** A selected chain subject, independent of how a workbench presents it. */
 export interface AnalysisScopeSelection {

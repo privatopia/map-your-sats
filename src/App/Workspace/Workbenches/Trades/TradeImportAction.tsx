@@ -28,6 +28,7 @@ import {
   type TradeImportExtras,
   type TradeImportTarget,
 } from './import/ImportTradesDialog';
+import { bitcoinWalletViews } from '../../../../Core/Workspace/Wallets/walletKinds';
 
 /** IDs drawn once and handed out again in the same order on each replay, so a dry run and the
  * applied edit create the same records. */
@@ -86,7 +87,7 @@ export function TradeImportAction({
       kind: 'venue' as const,
       kycClass: counterpartyClass(workspace, account.counterpartyId),
     })),
-    ...workspace.wallets.definitions.map((wallet) => ({
+    ...bitcoinWalletViews(workspace.wallets).map((wallet) => ({
       id: wallet.id,
       label: wallet.name,
       kind: 'wallet' as const,

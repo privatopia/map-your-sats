@@ -137,5 +137,7 @@ it('clears pasted private material at once and refuses multisig', () => {
   paste(`wsh(sortedmulti(1,${vector('bisq-legacy').key}/<0;1>/*))`);
   add();
   expect(onAdd).not.toHaveBeenCalled();
-  expect(screen.getByRole('alert').textContent).toBe('Multisig descriptors are not supported yet.');
+  expect(screen.getByRole('alert').textContent).toBe(
+    'Add a multisig descriptor in the Multisig tab.',
+  );
 });

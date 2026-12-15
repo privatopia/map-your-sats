@@ -119,4 +119,20 @@ export const walletKindTranslations: Record<string, string> = {
     'Der Text enthält keine Adresse dieses Netzwerks.',
   'An address-list wallet holds at most 10,000 addresses.':
     'Eine Adresslisten-Wallet fasst höchstens 10.000 Adressen.',
+  // Wallet dialog tabs and the wallet list
+  Multisig: 'Multisig',
+  'Multisig and address-list wallets': 'Multisig- und Adresslisten-Wallets',
+  '{threshold} of {count} multisig': '{threshold}-von-{count}-Multisig',
+  'Address list, {count} addresses': 'Adressliste, {count} Adressen',
+  'Rename {name}': '{name} umbenennen',
+  Rename: 'Umbenennen',
+  'Scan incomplete': 'Scan unvollständig',
+  'The wallet scan failed.': 'Der Wallet-Scan ist fehlgeschlagen.',
+  'Open the workspace to add a wallet.': 'Öffne den Workspace, um eine Wallet hinzuzufügen.',
+  'That wallet is already in this workspace.': 'Diese Wallet ist bereits in diesem Workspace.',
+  'That wallet ID is already in use.': 'Diese Wallet-ID ist bereits vergeben.',
+  'An address of this list is already in another address list.':
+    'Eine Adresse dieser Liste ist bereits in einer anderen Adressliste.',
+  'Add a multisig descriptor in the Multisig tab.':
+    'Füge einen Multisig-Deskriptor im Tab Multisig hinzu.',
 };

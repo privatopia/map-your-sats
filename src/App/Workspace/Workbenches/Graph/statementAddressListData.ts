@@ -8,6 +8,7 @@ import type { OwnWalletDecisionStatus } from '../../../../Core/Workspace/Annotat
 import { verifiedWalletAddresses } from '../../../../Core/Workspace/Wallets/walletRecords';
 import { createWalletOutputEvidenceResolver } from '../../../../Core/Workspace/Wallets/walletOutputEvidence';
 import type { Workspace } from '../../../../Core/Workspace/workspace';
+import { bitcoinWalletViews } from '../../../../Core/Workspace/Wallets/walletKinds';
 
 type ListAddress = ReturnType<typeof statementAddresses>['addresses'][number] & {
   walletIds: Set<string>;
@@ -61,7 +62,7 @@ export function statementAddressListData(
     return node;
   }
   const wallets = new Map<string, string>();
-  for (const wallet of workspace.wallets.definitions) {
+  for (const wallet of bitcoinWalletViews(workspace.wallets)) {
     wallets.set(wallet.id, wallet.name);
     for (const item of verifiedWalletAddresses(wallet, workspace.network)) {
       const node = add(item.address, item.scripthash)!;

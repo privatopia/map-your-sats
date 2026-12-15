@@ -5,6 +5,7 @@ import {
   type ProvenanceResult,
   type ProvenanceWorkspace,
 } from '../../Core/Workspace/Provenance/provenance';
+import { bitcoinWalletViews } from '../../Core/Workspace/Wallets/walletKinds';
 
 /** The immutable snapshot parts `computeProvenance` reads. View, selection and camera
  * changes keep these references, so they never trigger a recomputation. Of the wallets it
@@ -37,6 +38,14 @@ function inputsOf(workspace: ProvenanceWorkspace): readonly unknown[] {
     ...workspace.wallets.definitions.flatMap((wallet) =>
       wallet.addresses.map((address) => observations?.[address.address]),
     ),
+    // Multisig and address-list wallets: their records change only by an edit or a scan.
+    workspace.wallets.multisig,
+    workspace.wallets.addressSets,
+    ...bitcoinWalletViews({
+      definitions: [],
+      multisig: workspace.wallets.multisig,
+      addressSets: workspace.wallets.addressSets,
+    }).flatMap((wallet) => wallet.addresses.map((address) => observations?.[address.address])),
   ];
 }
 
@@ -72,6 +81,8 @@ export function useWorkspaceProvenance(
   const counterparties = workspace?.counterparties;
   const liquid = workspace?.chainData.liquid;
   const liquidWallets = workspace?.wallets.liquid;
+  const multisig = workspace?.wallets.multisig;
+  const addressSets = workspace?.wallets.addressSets;
   const lightning = workspace?.lightning;
   // Trades matter only with ledgers (an exchange trade with a payment hash can be a transfer
   // side), prices only for the small-payment threshold: other edits keep the cached result.
@@ -83,7 +94,12 @@ export function useWorkspaceProvenance(
         ? workspaceProvenance({
             network,
             chainData: { transactions, addressUtxos, ...(liquid && { liquid }) },
-            wallets: { definitions: wallets, ...(liquidWallets && { liquid: liquidWallets }) },
+            wallets: {
+              definitions: wallets,
+              ...(liquidWallets && { liquid: liquidWallets }),
+              ...(multisig && { multisig }),
+              ...(addressSets && { addressSets }),
+            },
             annotations: { entities, tags, ownWallets, bridges },
             counterparties,
             ...(lightning && { lightning }),
@@ -104,6 +120,8 @@ export function useWorkspaceProvenance(
       counterparties,
       liquid,
       liquidWallets,
+      multisig,
+      addressSets,
       lightning,
       trades,
       prices,

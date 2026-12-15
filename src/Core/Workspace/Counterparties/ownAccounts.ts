@@ -12,6 +12,7 @@ import {
 } from './counterpartyRecords';
 import { RAMP_TEMPLATES } from './rampProfiles';
 import { walletTransactionCounterpartySubject } from './walletCounterpartySubjects';
+import { bitcoinWalletViews } from '../Wallets/walletKinds';
 
 /**
  * Own accounts outside the user's on-chain wallets (exchange accounts, Lightning, Liquid,
@@ -165,7 +166,7 @@ export function assignOwnAccountTransaction(
   if (outputIds && (direction !== 'sent' || !outputIds.length))
     throw new Error('Only a deposit can be narrowed to some of its outputs.');
   let next = workspace;
-  for (const wallet of workspace.wallets.definitions) {
+  for (const wallet of bitcoinWalletViews(workspace.wallets)) {
     const subject = walletTransactionCounterpartySubject(next, wallet, txid, direction);
     if (subject)
       next = assignCounterparty(

@@ -9,7 +9,7 @@ export function WalletNameDialog({
   onChange,
   onClose,
 }: {
-  wallet: Wallet;
+  wallet: Pick<Wallet, 'name'> & { key?: string };
   onChange: (name: string) => void;
   onClose: () => void;
 }) {
@@ -38,29 +38,31 @@ export function WalletNameDialog({
         {!name.trim() && (
           <p role="alert">A name is required. The previous name is kept until you enter one.</p>
         )}
-        <div className="wallet-name-key">
-          <div className="wallet-name-key-heading">
-            <label htmlFor={keyId}>Extended public key (read-only)</label>
-            <button
-              type="button"
-              aria-label={`${keyVisible ? 'Hide' : 'Show'} extended public key`}
-              aria-pressed={keyVisible}
-              aria-controls={keyId}
-              onClick={() => setKeyVisible((current) => !current)}
-            >
-              {keyVisible ? <EyeOff size={15} /> : <Eye size={15} />}
-              {keyVisible ? 'Hide' : 'Show'}
-            </button>
+        {wallet.key !== undefined && (
+          <div className="wallet-name-key">
+            <div className="wallet-name-key-heading">
+              <label htmlFor={keyId}>Extended public key (read-only)</label>
+              <button
+                type="button"
+                aria-label={`${keyVisible ? 'Hide' : 'Show'} extended public key`}
+                aria-pressed={keyVisible}
+                aria-controls={keyId}
+                onClick={() => setKeyVisible((current) => !current)}
+              >
+                {keyVisible ? <EyeOff size={15} /> : <Eye size={15} />}
+                {keyVisible ? 'Hide' : 'Show'}
+              </button>
+            </div>
+            <textarea
+              id={keyId}
+              className="mono"
+              rows={3}
+              readOnly
+              spellCheck={false}
+              value={keyVisible && !hidden ? wallet.key : '••••••••••••••••••••••••'}
+            />
           </div>
-          <textarea
-            id={keyId}
-            className="mono"
-            rows={3}
-            readOnly
-            spellCheck={false}
-            value={keyVisible && !hidden ? wallet.key : '••••••••••••••••••••••••'}
-          />
-        </div>
+        )}
         <button className="primary" type="button" onClick={onClose}>
           Done
         </button>

@@ -345,7 +345,7 @@ describe('descriptor lines', () => {
       { line: 1, name: 'Vault', key: `wsh(sortedmulti(1,${xpub}/<0;1>/*))` },
       'mainnet',
     );
-    expect(multisig.error).toBe('Multisig descriptors are not supported yet.');
+    expect(multisig.error).toBe('Add a multisig descriptor in the Multisig tab.');
     expect(multisig.key).toBe('');
   });
 

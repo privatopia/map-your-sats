@@ -2,7 +2,7 @@ import { indexPreviousOutputs, type PreviousOutputIndex } from '../../ChainData'
 import { outputScriptHash } from '../../Bitcoin';
 import { outpointReference } from '../entityReferences';
 import { verifiedWalletAddresses } from '../Wallets/walletRecords';
-import type { Wallet } from '../Wallets/wallets';
+import type { BitcoinWalletView } from '../Wallets/walletKinds';
 import type { Workspace } from '../workspace';
 import type { WalletTransactionSubject } from './counterparties';
 
@@ -14,7 +14,7 @@ export interface CounterpartySubjectContext {
 /** Build explicit receipt/payment anchors from verified wallet scripts and loaded prevouts. */
 export function walletTransactionCounterpartySubject(
   workspace: Pick<Workspace, 'chainData' | 'network'>,
-  wallet: Wallet,
+  wallet: Pick<BitcoinWalletView, 'id' | 'addresses'>,
   transactionId: string,
   direction: WalletTransactionSubject['direction'],
   prepared?: CounterpartySubjectContext,

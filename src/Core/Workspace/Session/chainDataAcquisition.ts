@@ -38,6 +38,18 @@ import { applyWalletScan } from '../Wallets/walletActivity';
 import { sameWalletDerivation } from '../Wallets/walletDerivation';
 import { MAX_WORKSPACE_WALLET_ADDRESSES, type Wallet } from '../Wallets/wallets';
 import {
+  addressSetAddresses,
+  applyWalletKindScan,
+  bitcoinWalletAddressCount,
+  bitcoinWalletViews,
+  findWalletKind,
+  markWalletKindRefreshed,
+  sameWalletKindBinding,
+  scanAddressSetWallet,
+  scanMultisigWallet,
+  type WalletKindRecord,
+} from '../Wallets/walletKinds';
+import {
   addressNeedsCoinCheck,
   fetchWalletUtxos,
   type WalletUtxoBatch,
@@ -112,6 +124,15 @@ export interface ChainDataAcquisition {
       walletId: string,
       options: Omit<LiquidScanOptions, 'otherWallets'>,
     ) => Promise<LiquidScanResult | undefined>;
+    /**
+     * One scan of a multisig or address-list wallet with a check of its coins, accepted in one
+     * edit that is not an Undo step. Resolves to undefined when the wallet is gone or was
+     * replaced meanwhile.
+     */
+    walletKind: (
+      walletId: string,
+      options: Omit<WalletRefreshOptions, 'activeOnly' | 'analysis'>,
+    ) => Promise<WalletKindRefreshResult | undefined>;
     /** One analysis pass over the union of the wallets' loaded transactions, accepted in one edit. */
     walletAnalysis: (
       walletIds: readonly string[],
@@ -163,6 +184,13 @@ export type WalletRefreshResult = Awaited<ReturnType<typeof scanWallet>> & {
   unchangedAddresses?: number;
 };
 
+export interface WalletKindRefreshResult {
+  wallet: WalletKindRecord;
+  transactions: Transaction[];
+  truncated: boolean;
+  coins: WalletUtxoBatch;
+}
+
 /** The same coins with the same placement, regardless of check time or order. */
 export function sameAddressUtxos(
   previous: AddressUtxoObservation | undefined,
@@ -198,10 +226,10 @@ interface Inputs {
 
 /** Wallet addresses a workspace holds, which saving limits to `MAX_WORKSPACE_WALLET_ADDRESSES`. */
 function walletAddressCount(workspace: Workspace): number {
-  return workspace.wallets.definitions.reduce((sum, entry) => sum + entry.addresses.length, 0);
+  return bitcoinWalletAddressCount(workspace.wallets);
 }
 
-function addressLimitError(wallet: Wallet): Error {
+function addressLimitError(wallet: Pick<Wallet, 'name'>): Error {
   return new Error(
     `${wallet.name} was not refreshed: the workspace would exceed its ${MAX_WORKSPACE_WALLET_ADDRESSES.toLocaleString('en-US')} wallet address limit.`,
   );
@@ -342,7 +370,7 @@ export function createChainDataAcquisition({
     const added = changed.filter(([address]) => !existing[address]).length;
     if (added > room) {
       const redundant = new Set<string>();
-      for (const wallet of current.wallets.definitions)
+      for (const wallet of bitcoinWalletViews(current.wallets))
         for (const address of wallet.addresses)
           if (
             address.history &&
@@ -829,6 +857,112 @@ export function createChainDataAcquisition({
           return next;
         }, false);
         return accepted ? result : undefined;
+      },
+      walletKind: async (walletId, options) => {
+        const session = requireSession(options.signal);
+        const found = findWalletKind(session.data.wallets, walletId);
+        if (!found) return undefined;
+        const network = session.data.network;
+        const scanOptions = {
+          ...options,
+          signal: requestSignal(options.signal),
+          fetchHints: { scope: fetchScope },
+        };
+        const scan =
+          found.kind === 'multisig'
+            ? await scanMultisigWallet(
+                found.wallet,
+                network,
+                session.data.chainData.transactions,
+                scanOptions,
+              )
+            : await scanAddressSetWallet(
+                found.wallet,
+                network,
+                session.data.chainData.transactions,
+                scanOptions,
+              );
+        const scanned = { kind: found.kind, wallet: scan.wallet } as WalletKindRecord;
+        const isBound = (current: Workspace) => {
+          const latest = findWalletKind(current.wallets, walletId);
+          return !!latest && sameWalletKindBinding(latest, found);
+        };
+        if (!isBound(requireSession(options.signal).data)) return undefined;
+        // Coins of every address with history, as for a single-key wallet's refresh.
+        const addresses =
+          scanned.kind === 'multisig'
+            ? scanned.wallet.addresses
+            : addressSetAddresses(scanned.wallet);
+        let coins: WalletUtxoBatch = {
+          network,
+          walletId,
+          records: [],
+          observations: {},
+          checkedAt: '',
+          totalAddresses: 0,
+          checkedAddresses: 0,
+          successfulAddresses: 0,
+          errors: [],
+        };
+        let coinsComplete = false;
+        let failure: { error: unknown } | undefined;
+        try {
+          let cursor = 0;
+          for (;;) {
+            const batch = await fetchWalletUtxos(
+              network,
+              { id: walletId, addresses },
+              {
+                cursor,
+                signal: requestSignal(options.signal),
+                readAddressUtxos: getAddressUtxos,
+                onProgress: (loaded, total) =>
+                  options.onProgress?.({
+                    done: loaded,
+                    total,
+                    message: `Checking coins ${loaded}/${total}`,
+                  }),
+              },
+            );
+            coins =
+              cursor > 0
+                ? {
+                    ...batch,
+                    records: [...coins.records, ...batch.records],
+                    observations: { ...coins.observations, ...batch.observations },
+                    successfulAddresses: coins.successfulAddresses + batch.successfulAddresses,
+                    errors: [...coins.errors, ...batch.errors],
+                  }
+                : batch;
+            if (batch.nextCursor === undefined) break;
+            cursor = batch.nextCursor;
+          }
+          coinsComplete = true;
+        } catch (error) {
+          failure = { error };
+        }
+        let accepted = false;
+        currentSession(session.data.id)?.edit((current) => {
+          if (!isBound(current)) return current;
+          let next = applyWalletKindScan(current, scanned, scan.transactions);
+          // A workspace over the address limit could no longer be saved.
+          if (walletAddressCount(next) > MAX_WORKSPACE_WALLET_ADDRESSES) {
+            failure ??= { error: addressLimitError(found.wallet) };
+            return current;
+          }
+          accepted = true;
+          if (Object.keys(coins.observations).length)
+            next = withWalletCoins(next, coins.observations).workspace;
+          if (!failure && coinsComplete && scan.wallet.scanComplete && !coins.errors.length)
+            next = markWalletKindRefreshed(next, walletId, new Date().toISOString());
+          return next;
+        }, false);
+        if (failure) throw failure.error;
+        if (!accepted) return undefined;
+        const latest = findWalletKind(requireSession(options.signal).data.wallets, walletId);
+        return latest
+          ? { wallet: latest, transactions: scan.transactions, truncated: scan.truncated, coins }
+          : undefined;
       },
       walletAnalysis: async (walletIds, options = {}) => {
         const session = requireSession(options.signal);

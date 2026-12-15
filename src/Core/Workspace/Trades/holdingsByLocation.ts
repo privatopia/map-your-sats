@@ -5,6 +5,7 @@ import { readWalletUtxoCheck } from '../Wallets/WalletUtxos/walletUtxoCheck';
 import { reconcileWalletUtxos } from '../Wallets/WalletUtxos/walletUtxoObservation';
 import type { Workspace } from '../workspace';
 import type { VenueAccountSummary } from './venueAccounts';
+import { bitcoinWalletViews } from '../Wallets/walletKinds';
 
 export interface HoldingLocation {
   id: string;
@@ -48,7 +49,7 @@ export function holdingsByLocation(
   workspace: Workspace,
   accounts: readonly VenueAccountSummary[],
 ): HoldingLocation[] {
-  const wallets = workspace.wallets.definitions.map((wallet) => ({
+  const wallets = bitcoinWalletViews(workspace.wallets).map((wallet) => ({
     id: wallet.id,
     name: wallet.name,
     complete: wallet.scanComplete === true && !wallet.historyLimitAddresses?.length,

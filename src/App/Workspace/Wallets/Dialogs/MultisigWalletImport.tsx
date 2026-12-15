@@ -1,10 +1,10 @@
 import { useId, useState } from 'react';
 import type { Network } from '../../../../Core/Bitcoin';
-import { MAX_WALLET_NAME_LENGTH } from '../../../../Core/Workspace/Wallets/wallets';
-import type {
-  MultisigPolicy,
-  MultisigScriptType,
-} from '../../../../Core/Workspace/Wallets/multisig';
+import {
+  MAX_WALLET_NAME_LENGTH,
+  type MultisigScriptType,
+} from '../../../../Core/Workspace/Wallets/wallets';
+import type { MultisigPolicy } from '../../../../Core/Workspace/Wallets/multisig';
 import {
   MULTISIG_IMPORT_NOTE_MESSAGES,
   MultisigImportError,

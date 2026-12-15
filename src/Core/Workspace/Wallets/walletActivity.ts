@@ -46,22 +46,16 @@ export function sameWalletAddresses(
   });
 }
 
-const sameList = (a: readonly string[] | undefined, b: readonly string[] | undefined) =>
+export const sameList = (a: readonly string[] | undefined, b: readonly string[] | undefined) =>
   JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
 
-/** Merge only scan-owned fields into the latest workspace, preserving edits made during I/O. */
-export function applyWalletScan(
+/** Accept a scan's transactions into the latest workspace and promote those its addresses'
+ * histories list out of automatic context. Shared by every Bitcoin wallet kind. */
+export function withScannedTransactions(
   current: Workspace,
-  scanned: Wallet,
+  addresses: readonly Pick<Wallet['addresses'][number], 'history'>[],
   transactions: Transaction[],
 ): Workspace {
-  // A deleted wallet must not be resurrected by a late result.
-  if (
-    !current.wallets.definitions.some(
-      (wallet) => wallet.id === scanned.id && sameWalletDerivation(wallet, scanned),
-    )
-  )
-    return current;
   let mergedTransactions = current.chainData.transactions;
   for (const transaction of transactions) {
     const previous = current.chainData.transactions[transaction.txid];
@@ -77,10 +71,30 @@ export function applyWalletScan(
   // Promote only records observed in this wallet's histories, never unrelated parents.
   const discoveredIds = new Set(transactions.map((transaction) => transaction.txid));
   if (current.view.inputContext || current.chainData.contextTransactionIds?.length)
-    for (const address of scanned.addresses)
+    for (const address of addresses)
       for (const item of address.history ?? [])
         if (current.chainData.transactions[item.tx_hash]) discoveredIds.add(item.tx_hash);
   const promoted = clearContextProvenance(current, discoveredIds);
+  return {
+    ...promoted,
+    chainData: { ...promoted.chainData, transactions: mergedTransactions },
+  };
+}
+
+/** Merge only scan-owned fields into the latest workspace, preserving edits made during I/O. */
+export function applyWalletScan(
+  current: Workspace,
+  scanned: Wallet,
+  transactions: Transaction[],
+): Workspace {
+  // A deleted wallet must not be resurrected by a late result.
+  if (
+    !current.wallets.definitions.some(
+      (wallet) => wallet.id === scanned.id && sameWalletDerivation(wallet, scanned),
+    )
+  )
+    return current;
+  const promoted = withScannedTransactions(current, scanned.addresses, transactions);
   return {
     ...promoted,
     wallets: {
@@ -114,7 +128,6 @@ export function applyWalletScan(
         };
       }),
     },
-    chainData: { ...promoted.chainData, transactions: mergedTransactions },
   };
 }
 

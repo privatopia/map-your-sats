@@ -395,8 +395,9 @@ const hex = (bytes: Uint8Array) =>
  * Cross-record rules for multisig wallets: a threshold the keys can meet, at most the keys the
  * script type allows, each cosigner key once, in its neutral encoding on this network, with an
  * origin that matches it; each slot once, path `account/<branch>/<index>`, and each address of
- * the script type and matching its script hash. That the addresses derive from the keys is not
- * re-checked here; the multisig derivation adds that check.
+ * the script type and matching its script hash. That the addresses derive from the keys is
+ * checked next to it in `validateWorkspace` (`verifyMultisigAddresses`), which keeps the
+ * derivation code out of this module.
  */
 export function validateMultisigWallets(
   wallets: readonly MultisigWallet[],

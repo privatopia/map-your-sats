@@ -52,7 +52,7 @@ const MESSAGES: Record<WalletDescriptorErrorCode, string> = {
   'private-key':
     'The text contains a private key or recovery phrase. Nothing was kept. Use the watch-only descriptor.',
   checksum: 'The descriptor checksum does not match. Copy the descriptor again.',
-  multisig: 'Multisig descriptors are not supported yet.',
+  multisig: 'Add a multisig descriptor in the Multisig tab.',
   'unsupported-script':
     'Only single-signature pkh, sh(wpkh), wpkh and tr descriptors without script paths are supported.',
   'unsupported-key': 'The descriptor must hold one extended public key (xpub or tpub).',

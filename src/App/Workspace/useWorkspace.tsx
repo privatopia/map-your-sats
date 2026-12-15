@@ -45,6 +45,7 @@ import { useWorkspaceOperation } from './useWorkspaceOperation';
 import { useWalletActivity } from './Workbenches/Wallet/useWalletActivity';
 import { usePossibleOwnWalletsDeepSearch } from './usePossibleOwnWalletsDeepSearch';
 import { useLiquidWallets } from './Wallets/useLiquidWallets';
+import { useWalletKinds } from './Wallets/useWalletKinds';
 import { useChainConsent } from '../ChainConsent/useChainConsent';
 import { useChainConsentActions, type ConsentedChainAction } from './useChainConsentActions';
 import { HOSTED_MODE } from '../../buildMode';
@@ -417,6 +418,14 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
     gap: walletDiscovery.gapLimit,
     maxIndex: walletDiscovery.addressesPerBranch,
   });
+  const walletKinds = useWalletKinds({
+    core,
+    transactions: transactionEvidence,
+    canLoadChainData,
+    editable: viewOwner === workspaceId && !lockingWorkspace && !tourStep,
+    gap: walletDiscovery.gapLimit,
+    maxIndex: walletDiscovery.addressesPerBranch,
+  });
   // Hosted: a chain action in a workspace that is not connected asks for consent first.
   const chainConsent = useChainConsent(workspaces.active);
   const chainActions = useChainConsentActions({
@@ -433,6 +442,7 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
   function runConsentedChainAction(action: ConsentedChainAction) {
     if (action.kind === 'liquid-refresh') return liquid.refresh(action.walletId);
     if (action.kind === 'lookup') return void submitGraphLookup(action.text);
+    if (action.kind === 'wallet-kind-refresh') return walletKinds.refresh(action.walletId);
     const target = activeWorkspace?.wallets.definitions.find(
       (entry) => entry.id === action.walletId,
     );
@@ -447,6 +457,15 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
           void chainActions.request({ kind: 'liquid-refresh', walletId }),
       }
     : liquid;
+  /** Hosted, not connected: multisig and address-list Refresh ask for consent first. */
+  const walletKindsController = chainActions.needed
+    ? {
+        ...walletKinds,
+        notConnected: true,
+        refresh: (walletId: string) =>
+          void chainActions.request({ kind: 'wallet-kind-refresh', walletId }),
+      }
+    : walletKinds;
   const possibleOwnWalletSearch = usePossibleOwnWalletsDeepSearch({
     core,
     transactions: transactionEvidence,
@@ -836,6 +855,7 @@ export function useWorkspace(app: ReturnType<typeof useAppState>) {
       sectionRef: walletWorkspaceRef,
       actions: walletActions,
       liquid: liquidWallets,
+      kinds: walletKindsController,
       /** Refresh one wallet now, or ask for consent first on a hosted workspace not connected. */
       refresh: (target: Wallet) => {
         if (canLoadChainData) void walletDiscovery.run(target);

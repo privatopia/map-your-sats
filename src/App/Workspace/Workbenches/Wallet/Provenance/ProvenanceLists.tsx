@@ -30,6 +30,7 @@ import {
 } from './provenanceView';
 import { ArrowUpRight, Network } from 'lucide-react';
 import { unknownWalletId } from '../../../../../Core/Workspace/Annotations/ownWallets';
+import { bitcoinWalletViews } from '../../../../../Core/Workspace/Wallets/walletKinds';
 
 const PAGE = 50;
 const euro = (amount: number) =>
@@ -135,7 +136,7 @@ export function CoinList({
           }}
         >
           <option value="all">All wallets</option>
-          {workspace.wallets.definitions.map((wallet, index) => (
+          {bitcoinWalletViews(workspace.wallets).map((wallet, index) => (
             <option key={wallet.id} value={wallet.id}>
               {privacy ? `Wallet ${index + 1}` : wallet.name}
             </option>

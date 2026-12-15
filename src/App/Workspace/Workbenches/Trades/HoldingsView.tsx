@@ -15,6 +15,7 @@ import { LiquidBalanceTable } from '../../Wallets/LiquidBalanceTable';
 import { displayDay } from './tradesView';
 import { useTradesFormat } from './useTradesFormat';
 import './holdings-view.css';
+import { hasBitcoinWallets } from '../../../../Core/Workspace/Wallets/walletKinds';
 
 type SelectLocation = (location: Pick<HoldingLocation, 'id' | 'kind'>) => void;
 const desktopQuery = '(min-width: 68rem)';
@@ -95,7 +96,7 @@ function HoldingBalances({
   onSelect: SelectLocation;
 }) {
   const t = useTranslation();
-  const provenance = useWorkspaceProvenance(workspace, workspace.wallets.definitions.length > 0);
+  const provenance = useWorkspaceProvenance(workspace, hasBitcoinWallets(workspace.wallets));
   const rows = useMemo(() => {
     const { rows } = buildTradeLedger(workspace, provenance);
     return holdingsByLocation(workspace, venueAccountSummaries(workspace, rows, provenance));

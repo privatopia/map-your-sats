@@ -29,6 +29,7 @@ import {
 } from './ProvenanceWorklists';
 import { worklistProgress, type ProvenanceSection } from './provenanceView';
 import './provenance-workbench.css';
+import { hasBitcoinWallets } from '../../../../../Core/Workspace/Wallets/walletKinds';
 
 const SECTIONS: { id: ProvenanceSection; label: string; description: string }[] = [
   {
@@ -128,14 +129,16 @@ export function ProvenanceWorkbenchView({
   const exportId = useId();
   const descriptionId = useId();
   if (exportAnchor && !active) setExportAnchor(undefined);
-  const hasWallets = workspace.wallets.definitions.length > 0 || !!workspace.wallets.liquid?.length;
+  const hasWallets = hasBitcoinWallets(workspace.wallets) || !!workspace.wallets.liquid?.length;
   const result = useWorkspaceProvenance(workspace, shown && hasWallets);
   const possible = usePossibleOwnWallets(workspace, shown && hasWallets);
   const definitions = workspace.wallets.definitions;
+  const multisig = workspace.wallets.multisig;
+  const addressSets = workspace.wallets.addressSets;
   const network = workspace.network;
   const walletScripthashes = useMemo(
-    () => allWalletScripthashes({ network, wallets: { definitions } }),
-    [network, definitions],
+    () => allWalletScripthashes({ network, wallets: { definitions, multisig, addressSets } }),
+    [network, definitions, multisig, addressSets],
   );
   const progress = useMemo(() => (result ? worklistProgress(result) : undefined), [result]);
   if (!hasWallets)

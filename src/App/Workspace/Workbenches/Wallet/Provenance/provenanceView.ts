@@ -19,6 +19,7 @@ import {
 } from '../../../../Controls/Display/provenanceStatus';
 import { transactionBlockTime } from '../../../../Controls/Display/transactionTime';
 import { transactionStatus } from '../../../../Controls/Display/transactionStatus';
+import { bitcoinWalletViews } from '../../../../../Core/Workspace/Wallets/walletKinds';
 
 /** The sections of the Provenance workbench. */
 export type ProvenanceSection =
@@ -70,7 +71,7 @@ export function walletNames(
   return ids
     .map(
       (id) =>
-        workspace.wallets.definitions.find((wallet) => wallet.id === id)?.name ??
+        bitcoinWalletViews(workspace.wallets).find((wallet) => wallet.id === id)?.name ??
         workspace.wallets.liquid?.find((wallet) => wallet.id === id)?.name ??
         unknownWalletName(workspace.annotations.ownWallets, id) ??
         id,
@@ -131,7 +132,7 @@ export function walletCoinTotals(
     .filter((decision) => decision.status === 'confirmed')
     .map(unknownWalletId)
     .filter((id) => byWallet.has(id));
-  return [...workspace.wallets.definitions.map((wallet) => wallet.id), ...unknownIds].map(
+  return [...bitcoinWalletViews(workspace.wallets).map((wallet) => wallet.id), ...unknownIds].map(
     (walletId) => {
       const walletCoins = byWallet.get(walletId) ?? [];
       return {

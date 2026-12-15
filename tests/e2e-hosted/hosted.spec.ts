@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { buildTestWorkspace, TEST_WORKSPACE_NAME } from '../fixtures/test-workspace';
 
 // The hosted build is a static site: every request must be one of its own files. Anything else,
@@ -151,6 +152,61 @@ test('an own workspace derives wallet addresses offline', async ({ page, baseURL
   await expect(consent).toBeHidden();
   await wallet.getByRole('button', { name: 'Addresses', exact: true }).click();
   await expect(wallet.getByText(first.slice(0, 8)).first()).toBeVisible();
+
+  expect(guard.violations).toEqual([]);
+  expect(guard.problems).toEqual([]);
+});
+
+test('a multisig wallet from a sample file is added offline', async ({ page, baseURL }) => {
+  const guard = guardRequests(page, baseURL!);
+  // Synthetic sample with the public BIP-129 test keys (tests/fixtures/multisig/SOURCE.md).
+  const file = readFileSync('tests/fixtures/multisig/multisig-sparrow-descriptor.txt', 'utf8');
+  const first = 'bc1qrgc6p3kylfztu06ysl752gwwuekhvtfh9vr7zg43jvu60mutamcsv948ej';
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New workspace' }).first().click();
+  const create = page.getByRole('dialog', { name: 'Create a workspace' });
+  await create.getByLabel('Name (public)').fill('Shared vault');
+  await create.getByLabel('Bitcoin network').selectOption('mainnet');
+  await create.getByLabel('Password', { exact: true }).fill('correct horse battery');
+  await create.getByLabel('Confirm password').fill('correct horse battery');
+  await create.getByRole('button', { name: /Create workspace/ }).click();
+  await expect(page.getByRole('navigation', { name: 'Open workspaces' })).toContainText(
+    'Shared vault',
+  );
+
+  await page.getByRole('button', { name: 'Add wallet' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Add a wallet' });
+  await dialog.getByRole('tab', { name: 'Multisig' }).click();
+  await dialog.getByLabel('Wallet name').fill('Vault');
+  await dialog.getByLabel('Multisig descriptor or wallet file').fill(file);
+  const preview = dialog.getByRole('region', { name: 'Wallet preview' });
+  await expect(preview).toContainText('2 of 2');
+  await expect(preview).toContainText(first);
+  await dialog.getByRole('button', { name: 'Add multisig wallet' }).click();
+  await expect(dialog).toBeHidden();
+  const consent = page.getByRole('dialog', { name: 'Connect to a public server?' });
+  await consent.getByRole('button', { name: 'Stay offline' }).click();
+  await expect(consent).toBeHidden();
+
+  // Listed with its kind; Refresh asks for consent first, Stay offline sends nothing.
+  const wallets = page
+    .locator('#wallet-workspace')
+    .getByRole('region', { name: 'Multisig and address-list wallets' });
+  await expect(wallets).toContainText('Vault');
+  await expect(wallets).toContainText('2 of 2 multisig');
+  await wallets.getByRole('button', { name: 'Refresh Vault' }).click();
+  await consent.getByRole('button', { name: 'Stay offline' }).click();
+  await expect(consent).toBeHidden();
+
+  // Rename keeps the wallet; Stop watching removes it.
+  await wallets.getByRole('button', { name: 'Rename Vault' }).click();
+  const rename = page.getByRole('dialog', { name: 'Edit wallet name' });
+  await rename.getByLabel('Wallet name').fill('Family vault');
+  await rename.getByRole('button', { name: 'Done' }).click();
+  await expect(wallets).toContainText('Family vault');
+  await wallets.getByRole('button', { name: 'Stop watching Family vault' }).click();
+  await expect(wallets).toBeHidden();
 
   expect(guard.violations).toEqual([]);
   expect(guard.problems).toEqual([]);

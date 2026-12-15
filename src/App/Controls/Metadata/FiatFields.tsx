@@ -432,10 +432,12 @@ export function TransactionFiatFields({
 }) {
   const network = workspace.network;
   const definitions = workspace.wallets.definitions;
+  const multisig = workspace.wallets.multisig;
+  const addressSets = workspace.wallets.addressSets;
   const transactions = workspace.chainData.transactions;
   const scripts = useMemo(
-    () => allWalletScripthashes({ network, wallets: { definitions } }),
-    [network, definitions],
+    () => allWalletScripthashes({ network, wallets: { definitions, multisig, addressSets } }),
+    [network, definitions, multisig, addressSets],
   );
   const index = useMemo(
     () => prevouts ?? indexPreviousOutputs({ network, transactions }),

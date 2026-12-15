@@ -56,6 +56,7 @@ import type { WalletMatch } from '../../../../../Core/Workspace/Wallets/walletMa
 import { WalletHelp } from '../../../../Controls/Display/WalletHelp';
 import { ResponsiveIdentifier } from '../../../../Controls/Display/ResponsiveIdentifier';
 import { usePrivate } from '../../../../privacyMode';
+import { bitcoinWalletViews } from '../../../../../Core/Workspace/Wallets/walletKinds';
 
 export function AnnotationEditor({
   annotation,
@@ -885,7 +886,7 @@ export function NodeInspector({
                 : 'Address/script match',
             )}
           </span>
-          {activeWorkspace.wallets.definitions
+          {bitcoinWalletViews(activeWorkspace.wallets)
             .filter((wallet) => walletMatch.walletIds.includes(wallet.id))
             .map((wallet) => (
               <button

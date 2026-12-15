@@ -17,6 +17,7 @@ import { counterpartyLabel, type LedgerRow } from './ledger';
 import type { FiatAmountSource } from './tradeRecords';
 import type { FifoStep, FifoTrace } from './fifoSteps';
 import type { LightningPaymentsOutsideFifo } from './lightningPaymentTrades';
+import { bitcoinWalletViews } from '../Wallets/walletKinds';
 
 /**
  * Plain-text exports of the ledger. Every file is unencrypted; the UI says so before saving.
@@ -34,7 +35,9 @@ export interface TradeNames {
 export function tradeNames(
   workspace: Pick<Workspace, 'annotations' | 'trades' | 'wallets'>,
 ): TradeNames {
-  const wallets = new Map(workspace.wallets.definitions.map((wallet) => [wallet.id, wallet.name]));
+  const wallets = new Map(
+    bitcoinWalletViews(workspace.wallets).map((wallet) => [wallet.id, wallet.name]),
+  );
   const accounts = new Map(
     (workspace.trades?.venueAccounts ?? []).map((account) => [
       account.id,

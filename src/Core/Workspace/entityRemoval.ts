@@ -13,6 +13,7 @@ import { bridgeReferences } from './Annotations/bridges';
 import { tradesAfterTransactionRemoval } from './Trades/tradeEdits';
 import { assetSwapTradesAfterLinkChange } from './Trades/taxSources';
 import { withTradeRecords } from './Trades/tradeRecords';
+import { bitcoinWalletViews } from './Wallets/walletKinds';
 
 export interface EntityRemovalPlan {
   nodeId: string;
@@ -58,7 +59,7 @@ function protectedContext(workspace: Workspace): Set<string> {
   for (const decision of workspace.annotations.ownWallets ?? [])
     if (decision.status === 'confirmed')
       for (const address of decision.addresses) addresses.add(canonicalAddress(address));
-  for (const wallet of workspace.wallets.definitions) {
+  for (const wallet of bitcoinWalletViews(workspace.wallets)) {
     for (const address of wallet.addresses) {
       addresses.add(canonicalAddress(address.address));
       for (const item of address.history ?? []) protectedIds.add(item.tx_hash);
@@ -76,7 +77,7 @@ function protectedContext(workspace: Workspace): Set<string> {
       )
         protectedIds.add(id);
     }
-  if (workspace.wallets.definitions.some((wallet) => wallet.addresses.length)) {
+  if (bitcoinWalletViews(workspace.wallets).some((wallet) => wallet.addresses.length)) {
     const nodes = [...contextIds(workspace)].map((id) => ({
       id: transactionReference(id),
       txid: id,

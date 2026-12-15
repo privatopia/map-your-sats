@@ -47,6 +47,7 @@ import {
   percent,
 } from './tradesView';
 import { useTradesFormat } from './useTradesFormat';
+import { bitcoinWalletViews } from '../../../../Core/Workspace/Wallets/walletKinds';
 
 const REASON_TEXT: Record<MatchReason, string> = {
   txid: 'reported txid',
@@ -507,7 +508,7 @@ export function TradeEditor({
                 </optgroup>
               )}
               <optgroup label="Wallets">
-                {workspace.wallets.definitions.map((wallet) => (
+                {bitcoinWalletViews(workspace.wallets).map((wallet) => (
                   <option key={wallet.id} value={`wallet:${wallet.id}`}>
                     {privateText(wallet.name)}
                   </option>
@@ -528,7 +529,7 @@ export function TradeEditor({
                 onChange={(event) => update({ walletId: event.target.value || undefined })}
               >
                 <option value="">{t('Choose wallet or link transaction')}</option>
-                {workspace.wallets.definitions.map((wallet) => (
+                {bitcoinWalletViews(workspace.wallets).map((wallet) => (
                   <option key={wallet.id} value={wallet.id}>
                     {privateText(wallet.name)}
                   </option>

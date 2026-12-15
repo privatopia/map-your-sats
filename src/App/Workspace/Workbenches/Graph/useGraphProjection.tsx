@@ -53,7 +53,7 @@ function completeGraphFromEvidence(input: GraphEvidenceInput | undefined): Graph
 }
 type WalletMatchInput = Pick<Workspace, 'network'> & {
   chainData: Pick<Workspace['chainData'], 'transactions'>;
-  wallets: Pick<Workspace['wallets'], 'definitions'>;
+  wallets: Pick<Workspace['wallets'], 'definitions' | 'multisig' | 'addressSets'>;
 };
 function walletMatchesFromEvidence(input: WalletMatchInput | undefined, graph: GraphData) {
   return input ? buildWalletMatches(input, graph.nodes) : new Map();
@@ -122,6 +122,8 @@ export function useGraphProjection({
     () => walletEvidence.pass(allWallets),
     [walletEvidence, allWallets],
   );
+  const workspaceMultisig = activeWorkspace?.wallets.multisig;
+  const workspaceAddressSets = activeWorkspace?.wallets.addressSets;
   const workspaceWatchedAddresses = activeWorkspace?.chainData.watchedAddresses;
   const workspaceAddressBalances = activeWorkspace?.chainData.addressBalances;
   // Controls commit first; expensive list projection can yield to newer input.
@@ -187,9 +189,19 @@ export function useGraphProjection({
     return {
       network: workspaceNetwork,
       chainData: { transactions: workspaceTransactions },
-      wallets: { definitions: workspaceWallets },
+      wallets: {
+        definitions: workspaceWallets,
+        multisig: workspaceMultisig,
+        addressSets: workspaceAddressSets,
+      },
     };
-  }, [workspaceNetwork, workspaceTransactions, workspaceWallets]);
+  }, [
+    workspaceNetwork,
+    workspaceTransactions,
+    workspaceWallets,
+    workspaceMultisig,
+    workspaceAddressSets,
+  ]);
   const walletMatches = useMemo(
     () => walletMatchesFromEvidence(walletMatchInput, completeGraph),
     [walletMatchInput, completeGraph],

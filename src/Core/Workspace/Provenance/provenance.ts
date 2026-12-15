@@ -30,6 +30,7 @@ import {
   type LightningTransferEdge,
 } from './lightningPools';
 import { activeTransactions, transactionRank } from './activeTransactions';
+import { bitcoinWalletViews } from '../Wallets/walletKinds';
 
 /** The single place that decides which tag names express a KYC classification. */
 export const PROVENANCE_TAG_CLASSES = Object.freeze({
@@ -363,7 +364,7 @@ export interface ProvenanceResult {
 
 export type ProvenanceWorkspace = Pick<Workspace, 'network' | 'counterparties'> & {
   chainData: Pick<Workspace['chainData'], 'transactions' | 'addressUtxos' | 'liquid'>;
-  wallets: Pick<Workspace['wallets'], 'definitions' | 'liquid'>;
+  wallets: Pick<Workspace['wallets'], 'definitions' | 'liquid' | 'multisig' | 'addressSets'>;
   annotations: Pick<Workspace['annotations'], 'entities' | 'tags' | 'ownWallets' | 'bridges'>;
   /** Version 11: ledgers, the small-payment threshold, answers and transfers. */
   lightning?: Workspace['lightning'];
@@ -806,7 +807,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
   // Verified wallet scripts, as in buildWalletMatches/verifiedWalletAddresses.
   const walletsByScript = new Map<string, string[]>();
   const walletAddressByScript = new Map<string, string>();
-  for (const wallet of workspace.wallets.definitions)
+  for (const wallet of bitcoinWalletViews(workspace.wallets))
     for (const address of verifiedWalletAddresses(wallet, network)) {
       const ids = walletsByScript.get(address.scripthash) ?? [];
       if (!ids.includes(wallet.id)) ids.push(wallet.id);
@@ -1694,7 +1695,9 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       height: number;
     }
   >();
-  const walletsById = [...workspace.wallets.definitions].sort((a, b) => a.id.localeCompare(b.id));
+  const walletsById = bitcoinWalletViews(workspace.wallets).sort((a, b) =>
+    a.id.localeCompare(b.id),
+  );
   for (const wallet of walletsById) {
     const check = readWalletUtxoCheck(workspace, wallet);
     if (!check) continue;
