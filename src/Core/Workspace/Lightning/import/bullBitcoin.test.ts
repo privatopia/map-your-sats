@@ -1,6 +1,8 @@
 // Synthetic rows; the layout follows the Bull Bitcoin wallet's source code (see VENDOR.md), not a
 // real export.
 import { describe, expect, it } from 'vitest';
+import { lightningSteps } from '../ledger';
+import type { LightningEntry } from '../lightningRecords';
 import { bullBitcoinImporter } from './bullBitcoin';
 import { detectLightningImporter } from './registry';
 import { BULL_BITCOIN_SAMPLE } from './walletSamples.fixture';
@@ -18,7 +20,7 @@ describe('Bull Bitcoin wallet CSV', () => {
     const result = bullBitcoinImporter.parse(BULL_BITCOIN_SAMPLE);
     expect(result.entries).toEqual([
       {
-        id: 'bull:fakeSwap01:swap',
+        id: 'bull:fakeSwap01:lockup',
         time: '2026-05-03T10:14:40.000Z',
         msat: 21_180_000,
         feeMsat: 0,
@@ -68,5 +70,21 @@ describe('Bull Bitcoin wallet CSV', () => {
       [6, false],
       [7, false],
     ]);
+  });
+
+  it('orders the funding leg first, so an empty account never looks overdrawn', () => {
+    const text = [
+      HEADER,
+      `2026-05-04T10:00:00Z,lightning_receive,incoming,9900,0.00009900,0,completed,${'ab'.repeat(32)},lightning,,fakeSwap08,${'55'.repeat(32)},100,,,,`,
+      `2026-05-04T11:00:00Z,lightning_send,outgoing,5000,0.00005000,0,completed,${'cd'.repeat(32)},lightning,,fakeSwap09,,50,,,,`,
+    ].join('\n');
+    const entries = bullBitcoinImporter.parse(text).entries as LightningEntry[];
+    expect(entries).toHaveLength(4);
+    let balance = 0;
+    for (const step of lightningSteps(entries)) {
+      balance += step.sats;
+      expect(balance).toBeGreaterThanOrEqual(0);
+    }
+    expect(balance).toBe(0);
   });
 });
