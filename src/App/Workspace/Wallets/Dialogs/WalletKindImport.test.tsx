@@ -16,8 +16,7 @@ afterEach(() => {
   setLocale('en');
 });
 
-const fixture = (name: string) =>
-  readFileSync(new URL(`../../../../../tests/fixtures/multisig/${name}`, import.meta.url), 'utf8');
+const fixture = (name: string) => readFileSync(`tests/fixtures/multisig/${name}`, 'utf8');
 const FIRST = 'bc1qrgc6p3kylfztu06ysl752gwwuekhvtfh9vr7zg43jvu60mutamcsv948ej';
 
 it('previews a multisig file and adds its policy under the file name', () => {
@@ -129,7 +128,7 @@ it('has German for every text of both forms and the parser messages', async () =
   ] as const)
     texts.add(new AddressListError(code).message);
   for (const file of ['MultisigWalletImport.tsx', 'AddressListWalletImport.tsx']) {
-    const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+    const source = readFileSync(`src/App/Workspace/Wallets/Dialogs/${file}`, 'utf8');
     for (const call of source.matchAll(/\bt\(\s*'((?:[^'\\]|\\.)+)'/g)) texts.add(call[1]);
     for (const label of source.matchAll(/^\s+'?[\w-]+'?: '([^']+ \([A-Z0-9-]+\))',$/gm))
       texts.add(label[1]);
