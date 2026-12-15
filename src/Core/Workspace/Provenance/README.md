@@ -13,8 +13,8 @@ the immutable workspace
 reference (or on `chainData.transactions`, `chainData.liquid`,
 `wallets.definitions`, `wallets.liquid`, `annotations.entities`,
 `annotations.tags`, `annotations.ownWallets`, `annotations.bridges`,
-`counterparties` and, since version 11, `lightning`, `trades` while ledgers
-exist and the EUR prices while the small-payment threshold is on). Derived provenance is inherited context from
+`counterparties` and, since version 11, `lightning`, `trades` when there are ledgers
+or links and the EUR prices while the small-payment threshold is on). Derived provenance is inherited context from
 the user's own labels plus verified wallet membership. Present it as derived,
 never as proof of ownership. Missing evidence is reported as unknown or
 incomplete, never as an empty set or zero.
@@ -206,6 +206,12 @@ through a bridge (`bridgeProvenance.ts`, a pure step called from
   (`viaCounterpartyId`, such as Aqua between a peg-in and a peg-out,
   `setBridgeVia`); provenance ignores it, and the account's black box counts
   the linked payments as deposits and the inflows as withdrawals.
+- **Bisq 1 purchases.** A confirmed Bitcoin link from the escrow output to
+  the payout that spends it uses the matching imported buy. Only the wallet
+  inputs of the deposit transaction fund the returned deposit. The trade
+  amount comes from Bisq (noKYC). The difference from the buyer's payout is
+  the deposit. An ambiguous or missing split is incomplete. Only the payout
+  bridge has the breakdown, while spends inherit the combined sources as usual.
 - **Black boxes.** Each own account (exchange, Lightning, Liquid, ecash or
   custodial wallet) is derived as a black box in Trades (`blackBoxes.ts`, see
   its README): its kind and recorded balances live on the `own-account`

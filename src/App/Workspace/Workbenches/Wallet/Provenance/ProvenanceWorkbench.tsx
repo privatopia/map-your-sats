@@ -269,7 +269,9 @@ export function ProvenanceWorkbenchView({
       {result.incomplete && (
         <p className="provenance-notice small">
           {t(
-            'Some funding transactions are not loaded, so some coins may have more sources than shown.',
+            [...result.bridges.values()].some((bridge) => bridge.bisqPurchase === 'unknown')
+              ? 'Some Bisq payouts have no clear split. Check Accounts and swaps.'
+              : 'Some funding transactions are not loaded, so some coins may have more sources than shown.',
           )}
         </p>
       )}

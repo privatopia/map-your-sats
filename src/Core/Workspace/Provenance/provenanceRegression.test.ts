@@ -4,6 +4,7 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { describe, expect, it } from 'vitest';
 import { provenancePerformanceWorkspace } from '../../../../tests/fixtures/provenance-performance';
 import { buildTestWorkspace } from '../../../../tests/fixtures/test-workspace';
+import { parseWorkspace } from '../Persistence';
 import type { Workspace } from '../workspace';
 import { provenanceAttention } from './attention';
 import { rankLinkCandidates } from './bridgeCandidates';
@@ -64,4 +65,17 @@ describe('provenance without Liquid data', () => {
       expect(digest(provenancePerformanceWorkspace(5000), false)).toBe(PINNED.performance);
     },
   );
+});
+
+it('opens the v10 fixture without Bisq with identical provenance across the upgrade', () => {
+  const legacy = JSON.parse(
+    readFileSync(new URL('../../../../tests/fixtures/workspace-v10.json', import.meta.url), 'utf8'),
+  );
+  expect(legacy.version).toBe(10);
+  const opened = parseWorkspace(legacy);
+  expect(opened.trades?.entries.some((trade) => trade.source === 'bisq')).toBe(false);
+  // This fixture has no exchange-side Lightning transfers either. Its trades must have
+  // no effect on any link, coin, source, worklist, or candidate.
+  const baseline = digest({ ...legacy, trades: undefined }, true);
+  expect(digest(opened, true)).toBe(baseline);
 });

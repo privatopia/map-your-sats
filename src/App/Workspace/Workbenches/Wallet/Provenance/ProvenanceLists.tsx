@@ -179,7 +179,7 @@ export function CoinList({
                     {coin.incomplete && (
                       <span
                         className="provenance-badge warning"
-                        title="Some funding transactions are not loaded; more sources may apply"
+                        title="Some amounts or sources are unknown"
                       >
                         Incomplete
                       </span>
@@ -340,7 +340,7 @@ export function SourceList({ viewing }: { viewing: Viewing }) {
   const { workspace, result } = viewing;
   const privacy = usePrivacyMode();
   const [limit, setLimit] = useState(PAGE);
-  const held = useMemo(() => heldBySource(result.coins), [result.coins]);
+  const held = useMemo(() => heldBySource(result), [result]);
   const trades = workspace.trades;
   const paid = useMemo(
     () => fiatPaidBySource(result, transactionFiatRecords({ trades })),

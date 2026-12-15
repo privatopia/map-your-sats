@@ -14,6 +14,13 @@ export const bisqTranslations: Record<string, string> = {
     'Das ist {file} von {venue}. Wähle zuerst den Handelsverlauf und füge dann diese Datei hinzu.',
   'This file is not {file} of {venue}.': 'Diese Datei ist nicht {file} von {venue}.',
   // Provenance
+  'Some Bisq payouts have no clear split. Check Accounts and swaps.':
+    'Bei einigen Bisq-Auszahlungen ist die Aufteilung unklar. Prüfe Konten und Swaps.',
+  'Bisq purchase (noKYC)': 'Bisq-Kauf (noKYC)',
+  'Returned deposit': 'Zurückerhaltene Kaution',
+  'Deposit from': 'Herkunft der Kaution',
+  'Incomplete · Bisq purchase and deposit amounts unknown':
+    'Unvollständig · Beträge für Bisq-Kauf und Kaution unbekannt',
   'Bisq escrows to link ({count})': 'Zu verknüpfende Bisq-Treuhandzahlungen ({count})',
   'Each Bisq payout returns your security deposit from the escrow you paid into. A link keeps that deposit’s provenance.':
     'Jede Bisq-Auszahlung gibt deine Kaution aus der Treuhand zurück, in die du eingezahlt hast. Eine Verknüpfung erhält die Herkunft dieser Kaution.',

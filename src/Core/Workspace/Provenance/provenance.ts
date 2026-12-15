@@ -14,6 +14,7 @@ import { createWalletOutputEvidenceResolver } from '../Wallets/walletOutputEvide
 import { readWalletUtxoCheck } from '../Wallets/WalletUtxos/walletUtxoCheck';
 import { reconcileWalletUtxos } from '../Wallets/WalletUtxos/walletUtxoObservation';
 import type { Workspace } from '../workspace';
+import { BISQ_SOURCE, type Trade } from '../Trades/tradeRecords';
 import { isUnknownWalletId } from '../Annotations/ownWallets';
 import { addConfirmedOwnWallets } from './unknownWallets';
 import type { BridgeChain, BridgeMedium, BridgeProvider } from '../Annotations/bridges';
@@ -235,7 +236,17 @@ export interface ProvenanceBridge {
   /** Outflows whose funding the inflow inherits. */
   fundingTransactionIds: readonly string[];
   fundingOutputIds: readonly string[];
-  /** Some pooled or linked outflow is not derived; more sources may apply. */
+  /** Only a linked Bisq buyer payout. Amounts describe this payout, never later spends. */
+  bisqPurchase?:
+    | {
+        purchaseSourceId: string;
+        purchaseSats: number;
+        depositSats: number;
+        depositSourceIds: readonly string[];
+        depositStatus: ProvenanceStatus;
+      }
+    | 'unknown';
+  /** Some pooled or linked funding, or the payout split, could not be derived. */
   incomplete: boolean;
   /** Own accounts that sent the inflow before anything was paid into them: nothing is
    * inherited from them, so the inflow keeps asking for a class unless it has one. */
@@ -372,7 +383,7 @@ export type ProvenanceWorkspace = Pick<Workspace, 'network' | 'counterparties'> 
   annotations: Pick<Workspace['annotations'], 'entities' | 'tags' | 'ownWallets' | 'bridges'>;
   /** Version 11: ledgers, the small-payment threshold, answers and transfers. */
   lightning?: Workspace['lightning'];
-  /** Trades and venue accounts, for transfers with an exchange side. */
+  /** Trades for Bisq escrow payouts and transfers with an exchange side. */
   trades?: Pick<NonNullable<Workspace['trades']>, 'entries' | 'venueAccounts'>;
   /** The EUR price series, for the small-payment threshold. */
   view?: Pick<Workspace['view'], 'prices'>;
@@ -1127,6 +1138,68 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       return name === undefined ? undefined : profile(NO_SOURCES, [name], false, false);
     },
   });
+  // The trade identifies the purchase. A confirmed one-to-one link must also match
+  // the escrow outpoint the payout actually spends. Never infer a buy from a link note.
+  const bisqBuys = new Map<string, Trade | null>();
+  if (workspace.annotations.bridges?.length)
+    for (const trade of workspace.trades?.entries ?? []) {
+      if (trade.source !== BISQ_SOURCE || trade.kind !== 'buy') continue;
+      const txid = canonicalTransactionId(trade.txid ?? trade.reportedTxid);
+      if (txid) bisqBuys.set(txid, bisqBuys.has(txid) ? null : trade);
+    }
+
+  const bisqPayout = (fact: Facts) => {
+    const trade = bisqBuys.get(fact.txid);
+    if (trade === undefined || fact.transaction?.vin.length !== 1) return;
+    const link = bridgePlan.linkOfInflow(fact.txid, 'bitcoin');
+    const [input] = fact.transaction.vin;
+    const parent = canonicalTransactionId(input.txid);
+    if (
+      !link ||
+      link.provider !== 'other' ||
+      link.medium ||
+      link.outflowChain === 'liquid' ||
+      link.outflowEntries?.length ||
+      link.inflowEntries?.length ||
+      link.inflowTransactionIds.length !== 1 ||
+      link.outflowOutputIds.length !== 1 ||
+      !parent ||
+      !validOutputIndex(input.vout) ||
+      link.outflowOutputIds[0] !== outpointReference(parent, input.vout)
+    )
+      return;
+
+    // The full funding union includes the seller. Follow just the buyer's wallet
+    // inputs, keeping even an earlier collaborative spend in their original history.
+    const escrow = facts.get(parent);
+    const own = escrow?.ownInputs ?? [];
+    const missing = () => profile([missingSource()], EMPTY, true, true);
+    const parts = own.map((input) => outputProfiles.get(input.id) ?? missing());
+    if (!parts.length || escrow?.unknownInputCount) parts.push(missing());
+    const deposit = union(parts);
+    const source = trade?.counterpartyId
+      ? partySource(trade.counterpartyId)
+      : addSource({ id: 'label:bisq', kind: 'label', name: 'Bisq', tags: EMPTY });
+    const purchaseSats = trade?.sats;
+    const total = fact.ownOutputs[0].valueSats;
+    const split: NonNullable<ProvenanceBridge['bisqPurchase']> =
+      fact.ownOutputs.length === 1 &&
+      purchaseSats !== undefined &&
+      Number.isSafeInteger(purchaseSats) &&
+      purchaseSats > 0 &&
+      purchaseSats < total
+        ? {
+            purchaseSourceId: registry[source].id,
+            purchaseSats,
+            depositSats: total - purchaseSats,
+            depositSourceIds: idsOf(deposit),
+            depositStatus: provenanceStatus(deposit),
+          }
+        : 'unknown';
+    const purchase = profile([source], ['noKYC'], split === 'unknown', split === 'unknown');
+    return { deposit, split, purchase };
+  };
+
   // A bridged inflow's senders pass value through: they add their own tags and appear as
   // sources, but leave it unclassified only when nothing is inherited, or when an ordinary
   // (not own-account) sender is unclassified as well.
@@ -1284,15 +1357,32 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       const missingSender: string[] = [];
       let missingClassification = false;
       let bridged: ProvenanceBridge | undefined;
+      const bisq = bisqPayout(fact);
       for (const output of ownOutputs) {
-        const parties = [...new Set([...receivedParties(output), ...inputParties])];
+        const parties = [...new Set([...receivedParties(output), ...(bisq ? [] : inputParties)])];
         assigned.push(...parties);
         const inherited = bridging.inherit(txid, where.rank, parties);
         if (inherited) {
+          if (bisq) {
+            const { deposit, split, purchase } = bisq;
+            const tag = inherited.tagId && tagNames.get(inherited.tagId);
+            inherited.parts = [deposit, union([purchase], tag ? [tag] : EMPTY)];
+            inherited.incomplete ||= deposit.incomplete || split === 'unknown';
+            inherited.merge =
+              deposit.kyc && !deposit.noKyc && split !== 'unknown'
+                ? {
+                    kycInputIds: inherited.fundingOutputIds,
+                    noKycInputIds: EMPTY,
+                    kycSourceIds: idsOf(deposit),
+                    noKycSourceIds: idsOf(purchase),
+                  }
+                : undefined;
+          }
           const derived = bridgedInflowProfile(output, parties, inherited, txTags, txIncomplete);
           if (!derived.kyc && !derived.noKyc) missingClassification = true;
           outputProfiles.set(output.id, derived);
           bridged = mergeBridge(txid, bridged, inherited);
+          if (bisq) bridged.bisqPurchase = bisq.split;
           if (inherited.merge)
             contaminationEvents.push({
               transactionId: txid,

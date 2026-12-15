@@ -398,9 +398,8 @@ the counterparty with its kind and class and assigns it in one step.
 **Bisq escrows to link.** After a [Bisq 1 import](#bisq-1) with its
 `transactions.csv`, each Bisq payout that returns your security deposit is
 listed with the deposit transaction it came from. **Link** (or **Link all**)
-links the payout to that escrow, so the returned deposit keeps the provenance
-of the coins you paid in. The purchase itself stays a Bisq trade. The list is
-worked out from loaded transactions; nothing is linked until you press it.
+links the payout to that escrow. Only loaded transactions appear here.
+You decide which links to confirm.
 
 ### Outflows to label
 
@@ -1070,6 +1069,15 @@ deposit (for a purchase) or your deposit (for a sale) is reported, which
 catches trades settled by mediation that Bisq still shows as completed.
 Without `transactions.csv` such trades cannot be detected, trades get no
 transaction ID, and the dialog says so.
+
+After you [link the escrow](#inflows-to-label), open **Provenance > Accounts
+and swaps > Coins that came back**. For a purchase, the amount you bought
+comes from Bisq (P2P, noKYC). The rest of your payout is your security
+deposit and keeps the history of the coins you paid in. The seller's coins
+do not add any other sources to your payout. For example, if you bought
+1,000,000 sats and received 1,150,000 sats, 150,000 sats are your own deposit.
+If the imported trade doesn't tell the app how to split the payout, it shows
+**Incomplete** and leaves both amounts unknown.
 
 Cancelled offers are ignored. Mediated and arbitrated trades, disputes,
 refunds, BSQ swaps and altcoin markets are reported, not imported. Bisq
