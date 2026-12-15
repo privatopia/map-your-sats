@@ -16,7 +16,8 @@ import {
 /**
  * Transfers between the user's own Lightning accounts (version 11, plan section 5). Sides are
  * ledger entries (`{ counterpartyId, entryId }`) and exchange trades with a payment hash
- * (`{ tradeId }`, a Strike or River Lightning withdrawal or deposit). The match ladder,
+ * (`{ tradeId }`, a Strike or River Lightning withdrawal or deposit); every transfer has at
+ * least one ledger side, so it is the same with or without other ledgers. The match ladder,
  * strongest first:
  *
  * 1. Same payment hash: exactly one paying and one receiving side on two accounts. In force
@@ -162,10 +163,12 @@ function transferSides(workspace: TransferWorkspace): Sides {
   return sides;
 }
 
-/** Two sides that can be one transfer: different, and two ledger entries on two accounts. */
+/** Two sides that can be one transfer: at least one ledger entry (plan section 5: an exchange
+ * withdrawal or deposit pairs with a ledger entry, two exchange trades never pair), and two
+ * ledger entries on two accounts. */
 function distinctAccounts(from: LightningTransferEndpoint, to: LightningTransferEndpoint) {
   if (isTradeTransferSide(from.side) || isTradeTransferSide(to.side))
-    return lightningTransferSideKey(from.side) !== lightningTransferSideKey(to.side);
+    return !(isTradeTransferSide(from.side) && isTradeTransferSide(to.side));
   return from.side.counterpartyId !== to.side.counterpartyId;
 }
 

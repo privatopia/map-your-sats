@@ -374,6 +374,38 @@ describe('Exchange Lightning trades in the ladder', () => {
     ]);
   });
 
+  it('never pairs two exchange trades, with or without an unrelated ledger', () => {
+    const exchangeOnly = [
+      trade(uuid(56), {
+        kind: 'withdrawal',
+        occurredAt: '2026-05-03T10:00:00Z',
+        sats: 70_000,
+        paymentHash: hash(16),
+      }),
+      trade(uuid(57), {
+        kind: 'deposit',
+        occurredAt: '2026-05-03T10:00:03Z',
+        sats: 70_000,
+        paymentHash: hash(16),
+      }),
+    ];
+    for (const workspace of [
+      workspaceWith({}, exchangeOnly),
+      workspaceWith(
+        { [A]: [entry('a1', '2026-01-01T10:00:00Z', 5_000_000, { paymentHash: hash(17) })] },
+        exchangeOnly,
+      ),
+    ]) {
+      const state = lightningTransferState(workspace);
+      expect(state.confirmed).toEqual([]);
+      expect(state.likely).toEqual([]);
+      expect(state.ambiguous).toEqual([]);
+      expect(() =>
+        confirmLightningTransfer(workspace, { tradeId: uuid(56) }, { tradeId: uuid(57) }, 'manual'),
+      ).toThrow();
+    }
+  });
+
   it('matches a hashed exchange deposit with an unhashed ledger payment by amount and time', () => {
     const workspace = workspaceWith({ [C]: [entry('c1', '2026-05-03T10:00:00Z', -50_000_000)] }, [
       trade(uuid(53), {
