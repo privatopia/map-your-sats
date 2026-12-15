@@ -649,22 +649,24 @@ function CandidateCard({
         )}
       </dl>
       {depositAssumed && (
-        <label className="outside-payment-trade-amount">
-          {t('Trade amount in BTC, as Bisq shows it')}
-          <input
-            inputMode="decimal"
-            value={typedAmount}
-            placeholder={btcInput(match.tradeSats)}
-            disabled={disabled}
-            aria-describedby={depositNote}
-            onChange={(event) => setTypedAmount(event.target.value)}
-          />
+        <div className="outside-payment-trade-amount">
+          <label>
+            {t('Trade amount in BTC, as Bisq shows it')}
+            <input
+              inputMode="decimal"
+              value={typedAmount}
+              placeholder={btcInput(match.tradeSats)}
+              disabled={disabled}
+              aria-describedby={depositNote}
+              onChange={(event) => setTypedAmount(event.target.value)}
+            />
+          </label>
           <span id={depositNote} className="small muted">
             {t(
               'The security deposit in this transaction is an estimate. Enter the trade amount without the deposit; it is what counts for tax.',
             )}
           </span>
-        </label>
+        </div>
       )}
       <ul className="outside-payment-reasons">
         {match.factors.map((factor) => (
