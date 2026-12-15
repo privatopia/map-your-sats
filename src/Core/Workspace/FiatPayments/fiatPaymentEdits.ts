@@ -187,18 +187,24 @@ export function markFiatPaymentMatched(
   list: readonly FiatPayment[],
   id: string,
   tradeId: string,
+  senderAssigned = false,
 ): FiatPayment[] {
-  const payment = find(list, id);
+  const { senderAssigned: _before, ...payment } = find(list, id);
   if (payment.status === 'matched' && payment.tradeId !== tradeId)
     throw new Error('This payment is already matched.');
   if (list.some((entry) => entry.id !== id && entry.tradeId === tradeId))
     throw new Error('This trade is already matched to another payment.');
-  return replace(list, { ...payment, status: 'matched', tradeId });
+  return replace(list, {
+    ...payment,
+    status: 'matched',
+    tradeId,
+    ...(senderAssigned && { senderAssigned: true as const }),
+  });
 }
 
 /** Undoes a match on the payment's side; the caller removes the trade in the same edit. */
 export function unmatchFiatPayment(list: readonly FiatPayment[], id: string): FiatPayment[] {
-  const { tradeId: _trade, ...payment } = find(list, id);
+  const { tradeId: _trade, senderAssigned: _sender, ...payment } = find(list, id);
   return payment.status === 'matched' ? replace(list, { ...payment, status: 'open' }) : [...list];
 }
 

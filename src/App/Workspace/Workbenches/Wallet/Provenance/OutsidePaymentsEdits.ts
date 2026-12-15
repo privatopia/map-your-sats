@@ -131,22 +131,28 @@ export function confirmFiatPaymentMatch(
       'A trade already records this transaction, such as an imported Bisq trade. Link that trade instead.',
     );
   const trade = matchTrade(payment, match, tradeId);
+  const ref = match.candidate.ref;
+  const partyId = payment.counterpartyId;
+  // A sender the user assigned before stays theirs: the match records only one it sets itself.
+  const assignSender =
+    payment.direction === 'paid' &&
+    ref.kind === 'bitcoin' &&
+    knownCounterparty(workspace, partyId) &&
+    !match.candidate.counterpartyIds.includes(partyId);
   const records = workspace.trades ?? { entries: [] };
   let next = withTradeRecords(workspace, {
     ...records,
     entries: [...records.entries, trade],
-    fiatPayments: markFiatPaymentMatched(fiatPaymentsOf(workspace), paymentId, tradeId),
+    fiatPayments: markFiatPaymentMatched(
+      fiatPaymentsOf(workspace),
+      paymentId,
+      tradeId,
+      assignSender,
+    ),
   });
-  const ref = match.candidate.ref;
-  const partyId = payment.counterpartyId;
-  if (
-    payment.direction === 'paid' &&
-    ref.kind === 'bitcoin' &&
-    knownCounterparty(next, partyId) &&
-    !match.candidate.counterpartyIds.includes(partyId)
-  )
+  if (assignSender && ref.kind === 'bitcoin')
     for (const subject of receiptSubjects(result, ref.txid))
-      next = setCounterpartySelection(next, partyId, subject, 'all');
+      next = setCounterpartySelection(next, partyId!, subject, 'all');
   return next;
 }
 
@@ -159,7 +165,7 @@ export function matchedTrade(workspace: Workspace, payment: FiatPayment): Trade 
 
 /**
  * Undoes a match: removes the trade it created, opens the payment again and takes back the
- * sender the match assigned on chain. One edit. Returns whether a sender was taken back.
+ * sender the match assigned on chain (`senderAssigned`), never one the user assigned before. One edit. Returns whether a sender was taken back.
  */
 export function undoFiatPaymentMatch(
   workspace: Workspace,
@@ -177,8 +183,10 @@ export function undoFiatPaymentMatch(
   });
   let senderRemoved = false;
   // The sender the match set is the trade's counterparty; the payment's may have changed since.
+  // A sender the user had assigned before the match is left alone.
   const partyId = trade?.counterpartyId;
   if (
+    payment.senderAssigned &&
     trade?.source === BANK_MATCH_SOURCE &&
     trade.txid &&
     trade.kind === 'buy' &&
