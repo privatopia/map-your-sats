@@ -193,11 +193,15 @@ export function TaxEventSuggestions({
               <li key={assetSwapLegKey(leg)}>
                 <span>{legText(leg)}</span>
                 <span className="muted">
-                  {leg.blocked === 'own-transfer'
-                    ? t('This payment is a transfer between your accounts.')
-                    : leg.blocked === 'has-trade'
-                      ? t('Another purchase or sale is recorded on this payment.')
-                      : t('The amount of this payment is not known.')}
+                  {leg.blocked === 'bisq-import'
+                    ? t('An imported Bisq trade already lists this transaction.')
+                    : leg.blocked === 'own-answer'
+                      ? t('You marked this payment as your own. Review the Lightning entry first.')
+                      : leg.blocked === 'own-transfer'
+                        ? t('This payment is a transfer between your accounts.')
+                        : leg.blocked === 'has-trade'
+                          ? t('Another purchase or sale is recorded on this payment.')
+                          : t('The amount of this payment is not known.')}
                 </span>
                 {legReference(leg)}
               </li>

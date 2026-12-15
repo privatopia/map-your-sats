@@ -1,5 +1,5 @@
 import { outputScriptType, type OutputScriptType, type TxOutputDetails } from '../../Bitcoin';
-import { indexPreviousOutputs, resolvePreviousOutput } from '../../ChainData';
+import { indexPreviousOutputs, observedFeeSats, resolvePreviousOutput } from '../../ChainData';
 import type { FiatCurrency } from '../Annotations/fiat';
 import type { Counterparty } from '../Counterparties/counterpartyRecords';
 import type { ProvenanceResult, TransactionProvenance } from '../Provenance/provenance';
@@ -13,7 +13,7 @@ import {
 import type { Trade } from '../Trades/tradeRecords';
 import type { Workspace } from '../workspace';
 import { confirmedLightningTransfers } from '../Lightning/transfers';
-import { isTradeTransferSide } from '../Lightning/lightningRecords';
+import { isTradeTransferSide, ownLightningAnswer } from '../Lightning/lightningRecords';
 import {
   effectivePremiumBand,
   PLATFORM_PROFILES,
@@ -110,6 +110,8 @@ export interface MatchCandidate {
   counterpartyIds: readonly string[];
   /** On-chain Bitcoin only. */
   shape?: CandidateShape;
+  /** A mixed Bitcoin sale may include two mining fees in the seller's contribution. */
+  mixedSale?: { transactionFeeSats: number | undefined };
 }
 
 export type MatchCandidateWorkspace = Pick<Workspace, 'network' | 'lightning' | 'trades'> &
@@ -189,7 +191,7 @@ function bitcoinShape(
  * Lightning legs of round trips, transfers between own Lightning accounts (every confirmed
  * one, and entries the user answered with an own account or "still mine"), transactions
  * without a time, and every Liquid transaction whose L-BTC amount is hidden. A candidate
- * keeps its assigned counterparties and only matches a payment with the same counterparty.
+ * keeps its non-own counterparties. When both sides name one, they must agree.
  * A transaction with inputs of both traders (a Bisq 1 deposit) is a sale candidate only when
  * it pays a script output, at the user's own inputs less their change.
  */
@@ -215,6 +217,16 @@ export function collectMatchCandidates(
       return entry ? [matchCandidateKey({ kind: 'lightning', ...entry })] : [];
     }),
   );
+  const ownAccounts = new Set(
+    (workspace.counterparties?.definitions ?? []).flatMap((party) =>
+      party.rampKind === 'own-account' ? [party.id.toLowerCase()] : [],
+    ),
+  );
+  const returns = new Set(
+    (workspace.annotations?.bridges ?? []).flatMap((link) =>
+      link.inflowTransactionIds.map((txid) => (link.inflowChain ?? 'bitcoin') + ':' + txid),
+    ),
+  );
   const candidates: MatchCandidate[] = [];
   const index = indexPreviousOutputs({
     network: workspace.network,
@@ -235,7 +247,11 @@ export function collectMatchCandidates(
     const ref: MatchCandidateRef = { kind: liquid ? 'liquid' : 'bitcoin', txid };
 
     if (transaction.kind === 'inflow') {
-      if (provenance.bridges.has(txid)) continue;
+      if (provenance.bridges.has(txid) || returns.has(ref.kind + ':' + txid)) continue;
+      const senders = transaction.assignedSenderIds.filter(
+        (id) => !ownAccounts.has(id.toLowerCase()),
+      );
+      if (transaction.assignedSenderIds.length && !senders.length) continue;
       // A hidden L-BTC amount is no amount: never a candidate.
       if (transaction.unknownOwnOutputCount) continue;
       let sats = 0;
@@ -250,7 +266,7 @@ export function collectMatchCandidates(
         direction: 'in',
         time,
         sats,
-        counterpartyIds: transaction.assignedSenderIds,
+        counterpartyIds: senders,
         shape: liquid ? undefined : bitcoinShape(workspace, transaction, index),
       });
     } else if (transaction.kind === 'outflow' || transaction.kind === 'mixed') {
@@ -265,7 +281,7 @@ export function collectMatchCandidates(
         paid += output.valueSats;
         for (const id of output.recipientIds) recipients.add(id);
       }
-      if (hidden) continue;
+      if (hidden || [...recipients].some((id) => ownAccounts.has(id.toLowerCase()))) continue;
       let sats = paid;
       const shape = liquid ? undefined : bitcoinShape(workspace, transaction, index);
       if (transaction.kind === 'mixed') {
@@ -294,6 +310,16 @@ export function collectMatchCandidates(
         time,
         sats,
         counterpartyIds: [...recipients].sort(),
+        ...(transaction.kind === 'mixed' &&
+          !liquid && {
+            mixedSale: {
+              transactionFeeSats: observedFeeSats(
+                { network: workspace.network, transactions: workspace.chainData.transactions },
+                workspace.chainData.transactions[txid],
+                index,
+              ),
+            },
+          }),
         shape,
       });
     }
@@ -317,11 +343,6 @@ export function collectMatchCandidates(
   }
   // The user's answers for single entries: a named sender or recipient, as on chain, and a
   // payment that stayed the user's.
-  const ownAccounts = new Set(
-    (workspace.counterparties?.definitions ?? []).flatMap((party) =>
-      party.rampKind === 'own-account' ? [party.id.toLowerCase()] : [],
-    ),
-  );
   const answers = new Map(
     (workspace.lightning?.explanations ?? []).map((answer) => [
       matchCandidateKey({ kind: 'lightning', ...answer }),
@@ -341,10 +362,8 @@ export function collectMatchCandidates(
       const key = matchCandidateKey(ref);
       if (linkedEntries.has(key) || tradeEntries.has(key)) continue;
       const answer = answers.get(key);
-      if (!incoming && answer?.sentToSomeoneElse === false) continue;
+      if (ownLightningAnswer(answer, incoming, ownAccounts)) continue;
       const party = incoming ? answer?.senderId : answer?.recipientId;
-      // A sender or recipient that is an own account makes the entry a transfer of the user's.
-      if (party && ownAccounts.has(party.toLowerCase())) continue;
       const time = Date.parse(entry.time);
       const sats = msToSats(entry.msat);
       if (!Number.isFinite(time) || !(sats > 0)) continue;
@@ -484,7 +503,7 @@ export interface MatchOptions {
   /** Local price series; the one in the payment's currency is used. */
   prices: PriceSeries | readonly PriceSeries[] | undefined;
   /** Counterparty records, for the platform of a payment that names only its counterparty. */
-  counterparties?: readonly Pick<Counterparty, 'id' | 'platform'>[];
+  counterparties?: readonly Pick<Counterparty, 'id' | 'platform' | 'rampKind'>[];
   /** Time zone of a payment that has a date only (default `Europe/Berlin`). */
   timeZone?: string;
   /** Candidates per payment (default 5). */
@@ -553,17 +572,20 @@ export function fitsSecurityDeposit(
   platform: string | undefined,
   total: number,
   net: number,
+  mixedSale?: MatchCandidate['mixedSale'],
 ): boolean {
   return platformProfilesFor(platform).some((profile) =>
-    profile.variants.some(({ deposit }) => {
+    profile.variants.some((variant) => {
+      const { deposit } = variant;
       if (!deposit) return false;
       const largest = tradeSatsWithDeposit(total, deposit.minPercent, deposit);
-      const smallest = tradeSatsWithDeposit(total, deposit.maxPercent, deposit);
+      const smallest = tradeSatsWithDeposit(
+        total - sellerFeeLimit(variant, net, mixedSale),
+        deposit.maxPercent,
+        deposit,
+      );
       return (
-        largest !== undefined &&
-        smallest !== undefined &&
-        net >= Math.round(smallest) &&
-        net <= Math.round(largest)
+        largest !== undefined && net >= Math.round(smallest ?? 0) && net <= Math.round(largest)
       );
     }),
   );
@@ -598,11 +620,25 @@ function splitDeposit(
   return { tradeSats, usual: Math.abs(tradeSats - usualTrade) <= usualTrade * 0.005 };
 }
 
+function sellerFeeLimit(
+  variant: SettlementVariant,
+  tradeSats: number,
+  mixedSale?: MatchCandidate['mixedSale'],
+) {
+  // A Bisq 1 maker funds just the sale and deposit. A taker also funds the deposit
+  // and payout fees in equal amounts. Bound the split without assuming the seller's role.
+  return mixedSale
+    ? mixedSale.transactionFeeSats === undefined
+      ? Math.round((tradeSats * variant.feePercent.max) / 100)
+      : 2 * mixedSale.transactionFeeSats
+    : 0;
+}
+
 /** Recheck the actual trade amount against the same variant and price as the suggestion. */
 export function checkDepositSplit(
   match: ScoredMatch,
   tradeSats: number,
-  mixedSale?: { transactionFeeSats: number | undefined },
+  mixedSale = match.candidate.mixedSale,
 ) {
   const variant = PLATFORM_PROFILES[match.platform].variants.find(
     (entry) => entry.id === match.variant,
@@ -618,14 +654,11 @@ export function checkDepositSplit(
   const depositSats = match.candidate.sats - tradeSats;
   const atPercent = (percent: number) =>
     Math.max(deposit.minSats, Math.round((tradeSats * percent) / 100));
-  // A Bisq 1 maker funds just the sale and deposit. A taker also funds the deposit
-  // and payout fees in equal amounts. Bound the split without assuming the seller's role.
-  const feeLimit =
-    mixedSale && match.candidate.direction === 'out'
-      ? mixedSale.transactionFeeSats === undefined
-        ? Math.round((tradeSats * variant.feePercent.max) / 100)
-        : 2 * mixedSale.transactionFeeSats
-      : 0;
+  const feeLimit = sellerFeeLimit(
+    variant,
+    tradeSats,
+    match.candidate.direction === 'out' ? mixedSale : undefined,
+  );
   const minDepositSats = Math.max(atPercent(deposit.minPercent), depositSats - feeLimit);
   const maxDepositSats = Math.min(atPercent(deposit.maxPercent), depositSats);
   const premiumPercent = (match.marketSats / tradeSats - 1) * 100;
@@ -875,6 +908,15 @@ interface Prepared {
   evaluations: { candidate: MatchCandidate; evaluation: Evaluation }[];
 }
 
+/** An unnamed side is compatible with any external party. A named one must be among them. */
+export function matchesPaymentParty(counterparty: string | undefined, parties: readonly string[]) {
+  return (
+    !counterparty ||
+    !parties.length ||
+    parties.some((id) => id.toLowerCase() === counterparty.toLowerCase())
+  );
+}
+
 function prepare(
   payment: FiatPaymentInput,
   sorted: readonly MatchCandidate[],
@@ -918,6 +960,13 @@ function prepare(
   const rejected = new Set(payment.rejectedCandidates ?? []);
   const counterparty = payment.counterpartyId?.toLowerCase();
 
+  if (
+    counterparty &&
+    options.counterparties?.some(
+      (party) => party.id.toLowerCase() === counterparty && party.rampKind === 'own-account',
+    )
+  )
+    return { payment, result: base, evaluations: [] };
   let earliest = Infinity;
   let latest = -Infinity;
   for (const profile of profiles) {
@@ -931,12 +980,7 @@ function prepare(
     if (candidate.time > latest) break;
     if (candidate.direction !== direction || rejected.has(candidate.key)) continue;
     if (!(candidate.sats > 0)) continue;
-    // A sender or recipient the user already chose rules out every other counterparty.
-    if (
-      candidate.counterpartyIds.length &&
-      !(counterparty && candidate.counterpartyIds.some((id) => id.toLowerCase() === counterparty))
-    )
-      continue;
+    if (!matchesPaymentParty(counterparty, candidate.counterpartyIds)) continue;
     let best: Evaluation | undefined;
     for (const profile of profiles) {
       const evaluation = evaluate(payment, time, coarse, marketSats, candidate, profile);

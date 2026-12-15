@@ -1,10 +1,4 @@
-import {
-  indexPreviousOutputs,
-  resolvePreviousOutput,
-  type Transaction,
-} from '../../../Core/ChainData';
-import { transactionStatus } from './transactionStatus';
-import { sats } from '../../../Core/Bitcoin';
+import { indexPreviousOutputs, observedFeeSats, type Transaction } from '../../../Core/ChainData';
 
 import type { Workspace } from '../../../Core/Workspace/workspace';
 
@@ -49,30 +43,9 @@ export function transactionFeeSats(
   workspace: FeeWorkspace,
   transaction?: Transaction,
 ): number | undefined {
-  if (
-    !transaction ||
-    transactionStatus(transaction).kind !== 'confirmed' ||
-    !transaction.vin.length ||
-    transaction.vin.some((input) => input.coinbase !== undefined)
-  )
-    return undefined;
-
-  const prevouts = previousOutputs(workspace);
-  let inputTotal = 0;
-  for (const input of transaction.vin) {
-    if (input.txid === undefined || input.vout === undefined) return undefined;
-    const resolution = resolvePreviousOutput(
-      { network: workspace.network, transactions: workspace.chainData.transactions },
-      input,
-      prevouts,
-    );
-    if (resolution.status !== 'loaded' && resolution.status !== 'attached') return undefined;
-    inputTotal += sats(resolution.output.value);
-    if (!Number.isSafeInteger(inputTotal)) return undefined;
-  }
-  const outputTotal = transaction.vout.reduce((total, output) => total + sats(output.value), 0);
-  if (!Number.isSafeInteger(outputTotal)) return undefined;
-  const feeSats = inputTotal - outputTotal;
-  if (feeSats < 0 || !Number.isSafeInteger(feeSats)) return undefined;
-  return feeSats;
+  return observedFeeSats(
+    { network: workspace.network, transactions: workspace.chainData.transactions },
+    transaction,
+    previousOutputs(workspace),
+  );
 }

@@ -63,6 +63,57 @@ function mount(initial: Workspace) {
 }
 
 describe('Buys & sells workbench', () => {
+  it('explains both blocked legs without offering to book either one', () => {
+    const w = createWorkspace('Blocked round trip', 'mainnet');
+    const account = crypto.randomUUID();
+    const ref = { counterpartyId: account, entryId: 'sent' };
+    const txid = 'a'.repeat(64);
+    const time = '2025-03-03T10:00:00Z';
+    w.counterparties = {
+      definitions: [{ id: account, rampKind: 'own-account', boxKind: 'lightning' }],
+      links: [],
+    };
+    w.lightning = {
+      ledgers: [
+        {
+          counterpartyId: account,
+          entries: [{ id: ref.entryId, time, kind: 'payment', msat: -50000000, feeMsat: 0 }],
+        },
+      ],
+      explanations: [{ ...ref, sentToSomeoneElse: false }],
+    };
+    w.annotations.bridges = [
+      {
+        id: crypto.randomUUID(),
+        kind: 'link',
+        provider: 'other',
+        medium: 'monero',
+        outflowOutputIds: [],
+        outflowEntries: [ref],
+        inflowTransactionIds: [txid],
+      },
+    ];
+    w.trades = {
+      entries: [
+        {
+          id: crypto.randomUUID(),
+          kind: 'buy',
+          occurredAt: time,
+          sats: 40000,
+          source: 'bisq',
+          externalRef: 'synthetic-order',
+          reportedTxid: txid,
+        },
+      ],
+    };
+    mount(w);
+    for (const reason of [/imported Bisq trade/i, /marked this payment as your own/i]) {
+      const row = screen.getByText(reason).closest('li')!;
+      expect(within(row).queryByRole('button')).toBeNull();
+    }
+    expect(screen.queryByRole('button', { name: /record the whole round trip/i })).toBeNull();
+  });
+
   it('switches the open ledger to German, keeping the active editor and explaining disposals', () => {
     const state = mount(story.workspace);
     fireEvent.click(screen.getByRole('button', { name: /Next missing/ }));

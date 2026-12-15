@@ -16,6 +16,7 @@ export {
   type PreviousOutputIndex,
   type PreviousOutputResolution,
   indexPreviousOutputs,
+  observedFeeSats,
   resolvePreviousOutput,
 } from './prevouts';
 export { mergeTransactionObservations } from './transactionObservations';

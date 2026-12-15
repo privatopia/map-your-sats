@@ -1,4 +1,8 @@
 export const taxTranslations: Record<string, string> = {
+  'An imported Bisq trade already lists this transaction.':
+    'Ein importierter Bisq-Handel enthält bereits diese Transaktion.',
+  'You marked this payment as your own. Review the Lightning entry first.':
+    'Du hast diese Zahlung als eigene markiert. Prüfe zuerst den Lightning-Eintrag.',
   'This payment is a transfer between your accounts.':
     'Diese Zahlung ist ein Transfer zwischen deinen Konten.',
   'Review the original match or round trip first.':

@@ -378,7 +378,14 @@ describe('matchFiatPayment: scoring factors', () => {
     );
     expect(rejected.candidates).toEqual([]);
     const assigned = candidate(1, 960_000, 6, { counterpartyIds: [uuid(5)] });
-    expect(matchFiatPayment(payment(), [assigned], PRICES).candidates).toEqual([]);
+    expect(matchFiatPayment(payment(), [assigned], PRICES).candidates).toHaveLength(1);
+    expect(
+      matchFiatPayment(payment({ counterpartyId: uuid(6) }), [assigned], PRICES).candidates,
+    ).toEqual([]);
+    const several = { ...assigned, counterpartyIds: [uuid(6), uuid(5)] };
+    expect(
+      matchFiatPayment(payment({ counterpartyId: uuid(5) }), [several], PRICES).candidates,
+    ).toHaveLength(1);
     const same = matchFiatPayment(payment({ counterpartyId: uuid(5) }), [assigned], PRICES);
     expect(factorIds(same.candidates[0])).toContain('same-counterparty');
   });
@@ -864,10 +871,13 @@ describe('collectMatchCandidates', () => {
       [`ln:${uuid(60)}:r1`, []],
       [`ln:${uuid(61)}:r5`, [uuid(63)]],
     ]);
-    // A receipt from a named sender is offered only for a payment with that counterparty.
+    // A named sender only rules out a different named counterparty.
     const r5 = lightning[1];
     const robo = { platform: 'RoboSats' };
-    expect(matchFiatPayment(payment(robo), [r5], PRICES).candidates).toEqual([]);
+    expect(matchFiatPayment(payment(robo), [r5], PRICES).candidates).toHaveLength(1);
+    expect(
+      matchFiatPayment(payment({ ...robo, counterpartyId: uuid(64) }), [r5], PRICES).candidates,
+    ).toEqual([]);
     expect(
       matchFiatPayment(payment({ ...robo, counterpartyId: uuid(63) }), [r5], PRICES).candidates,
     ).toHaveLength(1);

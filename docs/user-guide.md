@@ -693,7 +693,11 @@ or without a price for that date, the payment shows **No price** and asks you
 to load or import prices in **Buys & sells**. Prices are never fetched for a
 single date. Transactions a trade already records, linked swaps, CoinJoins,
 transfers between your own accounts, Lightning payments and receipts linked
-in round trips, and hidden Liquid amounts are not offered.
+in round trips, and hidden Liquid amounts are not offered. A returning
+payment stays out of matching even if you turn off inheritance for the link.
+If the bank payment names a seller and you have labelled the receipt, that
+seller must be among its external senders. If the payment names no seller,
+you can label the receipt later without losing the match.
 
 For a Bisq 1 escrow, enter the BTC trade amount shown in Bisq without the
 security deposit. Check the resulting deposit and premium before confirming.
@@ -1089,6 +1093,12 @@ do not add any other sources to your payout. For example, if you bought
 If the imported trade doesn't tell the app how to split the payout, it shows
 **Incomplete** and leaves both amounts unknown.
 
+Correcting a Bisq purchase or sale keeps it in FIFO at the corrected amount.
+The original trade ID still identifies duplicates when you import the file
+again, even if you edit the displayed reference. If you clear the BTC amount,
+enter it again to complete the calculation. The app leaves the payout split
+incomplete and never uses the full payout as the purchase amount.
+
 Cancelled offers are ignored. Mediated and arbitrated trades, disputes,
 refunds, BSQ swaps and altcoin markets are reported, not imported. Bisq
 trades count for tax like other imported trades. The importer was built from
@@ -1169,8 +1179,11 @@ column.
   purchase at the market price when it came back, per payment or for the whole
   round trip. The holding period starts again with the purchase. Gains or
   losses while you held the other coin are not part of this report. Amounts
-  that are not known are never guessed, and a payment that already has a trade
-  is not offered. Round trips through ecash, a custodial service or
+  that are not known are never guessed. **Link again** reuses a purchase or
+  sale you previously confirmed for that transaction. A transaction already
+  reported by Bisq cannot count a second time. If you marked a Lightning
+  payment as still yours, review that answer before recording the sale.
+  Round trips through ecash, a custodial service or
   **Something else** create no tax event.
 
 Liquid swaps into EURx or USDt are offered the same way, as before. Recorded

@@ -23,7 +23,6 @@ import { ownLightningEntries } from '../../../../../Core/Workspace/Trades/curren
 import { lightningEntryKey } from '../../../../../Core/Workspace/Lightning/lightningRecords';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { Amount } from '../../../../Controls/Display/Amount';
-import { transactionFeeSats } from '../../../../Controls/Display/transactionFee';
 import { useTranslation } from '../../../../i18n';
 import { usePrivate } from '../../../../privacyMode';
 import { btcInput, fiat, parseBtcAmount } from '../../Trades/tradesView';
@@ -550,25 +549,10 @@ function Candidates({
   );
 }
 
-function readDepositSplit(text: string, match: ScoredMatch, editing: ProvenanceEditing) {
-  const { ref, direction } = match.candidate;
+function readDepositSplit(text: string, match: ScoredMatch) {
   try {
     const sats = parseBtcAmount(text);
-    if (sats === undefined) return undefined;
-    if (
-      direction === 'out' &&
-      ref.kind === 'bitcoin' &&
-      editing.result.transactions.get(ref.txid)?.kind === 'mixed'
-    ) {
-      const { workspace } = editing;
-      return checkDepositSplit(match, sats, {
-        transactionFeeSats: transactionFeeSats(
-          workspace,
-          workspace.chainData.transactions[ref.txid],
-        ),
-      });
-    }
-    return checkDepositSplit(match, sats);
+    return sats === undefined ? undefined : checkDepositSplit(match, sats);
   } catch {
     return undefined;
   }
@@ -634,7 +618,7 @@ function CandidateCard({
   const [typedAmount, setTypedAmount] = useState('');
   const depositNote = useId();
   const depositAssumed = match.depositSats !== undefined;
-  const split = depositAssumed ? readDepositSplit(typedAmount, match, editing) : undefined;
+  const split = depositAssumed ? readDepositSplit(typedAmount, match) : undefined;
   const error = depositAssumed && typedAmount.trim() ? splitError(t, split) : undefined;
   const facts = split ?? match;
   const sellerDeposit = split?.depositFits && candidate.direction === 'out' ? split : undefined;

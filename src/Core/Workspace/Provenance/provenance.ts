@@ -14,7 +14,7 @@ import { createWalletOutputEvidenceResolver } from '../Wallets/walletOutputEvide
 import { readWalletUtxoCheck } from '../Wallets/WalletUtxos/walletUtxoCheck';
 import { reconcileWalletUtxos } from '../Wallets/WalletUtxos/walletUtxoObservation';
 import type { Workspace } from '../workspace';
-import { BISQ_SOURCE, type Trade } from '../Trades/tradeRecords';
+import { isBisqImport, type Trade } from '../Trades/tradeRecords';
 import { isUnknownWalletId } from '../Annotations/ownWallets';
 import { addConfirmedOwnWallets } from './unknownWallets';
 import type { BridgeChain, BridgeMedium, BridgeProvider } from '../Annotations/bridges';
@@ -1143,9 +1143,9 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
   const bisqBuys = new Map<string, Trade | null>();
   if (workspace.annotations.bridges?.length)
     for (const trade of workspace.trades?.entries ?? []) {
-      if (trade.source !== BISQ_SOURCE || trade.kind !== 'buy') continue;
-      const txid = canonicalTransactionId(trade.txid ?? trade.reportedTxid);
-      if (txid) bisqBuys.set(txid, bisqBuys.has(txid) ? null : trade);
+      if (!isBisqImport(trade) || (trade.taxEvidence?.kind ?? trade.kind) !== 'buy') continue;
+      const txid = canonicalTransactionId(trade.reportedTxid ?? trade.txid);
+      if (txid) bisqBuys.set(txid, bisqBuys.has(txid) || trade.kind !== 'buy' ? null : trade);
     }
 
   const bisqPayout = (fact: Facts) => {

@@ -1,12 +1,18 @@
+import { address } from 'bitcoinjs-lib';
+import { bytesToHex } from '@noble/hashes/utils.js';
 import { describe, expect, it, vi } from 'vitest';
-import { saveRoundTrip } from '../Annotations/roundTrips';
+import { removeRoundTrip, saveRoundTrip } from '../Annotations/roundTrips';
 import { saveCounterparty } from '../Counterparties/counterparties';
 import { createWorkspace } from '../createWorkspace';
 import { importLightningEntries, removeLightningLedger } from '../Lightning/ledger';
 import type { LightningEntry } from '../Lightning/lightningRecords';
 import { confirmLightningTransfer, enableLightningHashTransfers } from '../Lightning/transfers';
 import { parseWorkspace } from '../Persistence';
-import { importTradeDrafts } from '../Trades/addTradeDrafts';
+import { collectMatchCandidates } from '../FiatPayments/matching';
+import { computeProvenance, provenanceSubjects } from '../Provenance/provenance';
+import { parseAddressList } from '../Wallets/addressList';
+import { createAddressSetWallet } from '../Wallets/walletKinds';
+import { addTradeDrafts, importTradeDrafts } from '../Trades/addTradeDrafts';
 import {
   assetSwapLegKey,
   assetSwapSuggestions,
@@ -15,8 +21,8 @@ import {
 import { withCurrentTaxSources } from '../Trades/currentTaxSources';
 import { buildTradeLedger } from '../Trades/ledger';
 import { confirmLightningPaymentSale } from '../Trades/lightningPaymentTrades';
-import { countsForTax } from '../Trades/pooledFifo';
-import { withBankMatchTrade } from '../Trades/taxSources';
+import { computePooledFifo, countsForTax } from '../Trades/pooledFifo';
+import { countTradeForTax, withBankMatchTrade } from '../Trades/taxSources';
 import { removeTrade, saveTrade } from '../Trades/tradeEdits';
 import type { Workspace } from '../workspace';
 import { WorkspaceStore } from './WorkspaceStore';
@@ -133,6 +139,126 @@ function exchange(w: Workspace, kind: 'withdrawal' | 'deposit', legacy = false) 
     },
     { createId: () => EXCHANGE, colors: { kyc: '#444444', noKyc: '#555555' } },
   ).workspace;
+}
+
+const funding = '1'.repeat(64);
+const outgoing = '2'.repeat(64);
+const returning = '3'.repeat(64);
+const trip = {
+  id: id(30),
+  medium: 'monero' as const,
+  outflowOutputIds: [`out:${outgoing}:0`],
+  inflowTransactionIds: [returning],
+};
+
+function chainFixture() {
+  const w = createWorkspace('Round trip', 'mainnet');
+  const mine = address.toBech32(new Uint8Array(20).fill(7), 0, 'bc');
+  w.wallets.addressSets = [
+    createAddressSetWallet(parseAddressList(mine, 'mainnet').addresses, {
+      id: id(20),
+      name: 'Wallet',
+      color: '#555555',
+    }),
+  ];
+  const own = { hex: bytesToHex(address.toOutputScript(mine)) };
+  const outside = { hex: '0014' + '99'.repeat(20) };
+  const receipt = (txid: string, value: number, height: number) => ({
+    txid,
+    vin: [
+      {
+        txid: String(height).padStart(64, 'a'),
+        vout: 0,
+        prevout: { value: value + 0.00001, scriptPubKey: outside },
+      },
+    ],
+    vout: [{ n: 0, value, scriptPubKey: own }],
+    status: {
+      kind: 'confirmed' as const,
+      blockHeight: height,
+      blocktime: 1700000000 + height * 600,
+    },
+  });
+  w.chainData.transactions = {
+    [funding]: receipt(funding, 0.0098, 100),
+    [outgoing]: {
+      txid: outgoing,
+      vin: [{ txid: funding, vout: 0 }],
+      vout: [{ n: 0, value: 0.0097, scriptPubKey: outside }],
+      status: { kind: 'confirmed', blockHeight: 101, blocktime: 1700000000 + 101 * 600 },
+    },
+    [returning]: receipt(returning, 0.0096, 102),
+  };
+  return w;
+}
+
+function fifo(w: Workspace) {
+  return computePooledFifo(buildTradeLedger(w, computeProvenance(w)).rows);
+}
+
+function legacyMatches() {
+  const w = chainFixture();
+  const sale = w.chainData.transactions[outgoing];
+  // Seller contributes 81,000 sats including the 30,000 floor and two fees of 500.
+  sale.vin.push({
+    txid: '4'.repeat(64),
+    vout: 0,
+    prevout: { value: 0.0003, scriptPubKey: sale.vout[0].scriptPubKey },
+  });
+  sale.vout = [
+    { n: 0, value: 0.001105, scriptPubKey: { hex: '0020' + 'bb'.repeat(32) } },
+    { ...w.chainData.transactions[funding].vout[0], n: 1, value: 0.00899 },
+  ];
+  const [subject] = provenanceSubjects(funding, 'received', [
+    { id: `out:${funding}:0`, walletIds: [id(20)] },
+  ]);
+  const named = saveCounterparty(w, { id: id(21), name: 'Seller' }, subject);
+  named.trades = {
+    entries: [
+      {
+        id: TRADE,
+        source: 'bank-match',
+        kind: 'buy',
+        txid: funding,
+        sats: 980000,
+        fiatAmount: 490,
+        fiatCurrency: 'EUR',
+      },
+      {
+        id: EXCHANGE,
+        source: 'bank-match',
+        kind: 'sell',
+        txid: outgoing,
+        sats: 50000,
+        fiatAmount: 25,
+        fiatCurrency: 'EUR',
+      },
+    ],
+    fiatPayments: [
+      {
+        id: PAYMENT,
+        tradeId: TRADE,
+        status: 'matched',
+        source: 'manual',
+        date: '2023-11-15',
+        direction: 'paid',
+        currency: 'EUR',
+        amount: 490,
+      },
+      {
+        id: id(22),
+        tradeId: EXCHANGE,
+        status: 'matched',
+        source: 'manual',
+        date: '2023-11-15',
+        direction: 'received',
+        currency: 'EUR',
+        amount: 25,
+        platform: 'Bisq 1',
+      },
+    ],
+  };
+  return named;
 }
 
 describe('tax evidence at workspace publication', () => {
@@ -306,29 +432,204 @@ describe('tax evidence at workspace publication', () => {
     expect(session.counts()).toBe(false);
   });
 
-  it('checks the original Bisq booking when its amount or direction is edited', () => {
-    const w = base();
-    w.trades = {
-      entries: [
-        {
-          id: TRADE,
-          kind: 'buy',
-          source: 'bisq',
-          sats: 50000,
-          occurredAt: time,
-          externalRef: 'synthetic-order',
-        },
-      ],
-    };
-    const session = open(w);
-    expect(session.counts()).toBe(true);
-    for (const edit of [{ kind: 'sell' as const }, { sats: 51000 }, { externalRef: 'other' }]) {
-      session.edit((current) => saveTrade(current, { ...current.trades!.entries[0], ...edit }));
-      expect(session.counts()).toBe(false);
-      session.undo();
-      expect(session.counts()).toBe(true);
-    }
+  it('opens v11 with a named seller and a legacy Bisq taker sale without changing FIFO', () => {
+    const fixture = legacyMatches();
+    expect(computeProvenance(fixture).transactions.get(funding)?.assignedSenderIds).toEqual([
+      id(21),
+    ]);
+    const before = fifo(fixture);
+    expect(before.disposals).toMatchObject([{ sats: 50000, cost: 25, proceeds: 25 }]);
+    expect(before.open).toMatchObject([{ sats: 930000 }]);
+    const opened = open(
+      parseWorkspace(JSON.parse(JSON.stringify({ ...fixture, version: 11 }))),
+    ).current();
+    expect(fifo(opened)).toEqual(before);
+    expect(opened.trades!.entries[1].taxEvidence?.observedSats).toBe(81000);
+    const invalid = legacyMatches();
+    invalid.trades!.entries[1].sats = 49999;
+    expect(fifo(open(invalid).current()).disposals).toHaveLength(0);
   });
+
+  it('accepts a named seller among several senders, but not a different counterparty', () => {
+    const [subject] = provenanceSubjects(funding, 'received', [
+      { id: `out:${funding}:0`, walletIds: [id(20)] },
+    ]);
+    const w = saveCounterparty(legacyMatches(), { id: id(23), name: 'Other sender' }, subject);
+    expect(computeProvenance(w).transactions.get(funding)?.assignedSenderIds).toHaveLength(2);
+    w.trades!.fiatPayments![0].counterpartyId = id(23);
+    expect(open(w).counts()).toBe(true);
+    w.trades!.fiatPayments![0].counterpartyId = id(24);
+    expect(open(w).counts()).toBe(false);
+  });
+
+  it('keeps an unnamed Lightning match when the seller is named, but excludes own and conflicting senders', () => {
+    const session = open(saveCounterparty(purchase(), { id: id(7), name: 'Seller' }));
+    const explain = (senderId: string) =>
+      session.edit((w) => ({
+        ...w,
+        lightning: { ...w.lightning!, explanations: [{ ...to, senderId }] },
+      }));
+    explain(id(7));
+    expect(session.counts()).toBe(true);
+    explain(A);
+    expect(session.counts()).toBe(false);
+    explain(id(7));
+    session.edit((w) => ({
+      ...w,
+      trades: {
+        ...w.trades!,
+        fiatPayments: [{ ...w.trades!.fiatPayments![0], counterpartyId: id(8) }],
+      },
+    }));
+    expect(session.counts()).toBe(false);
+  });
+
+  it('keeps the original Bisq duplicate key through edits, clearing the amount and restoring it', () => {
+    const draft = {
+      kind: 'buy' as const,
+      source: 'bisq',
+      sats: 50000,
+      occurredAt: time,
+      externalRef: 'synthetic-order',
+    };
+    const session = open(addTradeDrafts(base(), [draft], {}, { createId: () => TRADE }).workspace);
+    for (const edit of [
+      { sats: 51000 },
+      { kind: 'sell' as const },
+      { externalRef: 'other' },
+      { sats: undefined },
+    ]) {
+      session.edit((current) => saveTrade(current, { ...current.trades!.entries[0], ...edit }));
+      expect(session.counts()).toBe(true);
+      const repeated = addTradeDrafts(session.current(), [draft]);
+      expect(repeated.duplicates).toEqual([draft]);
+      expect(repeated.added).toEqual([]);
+      session.edit(() => repeated.workspace);
+    }
+    session.edit((w) => saveTrade(w, { ...w.trades!.entries[0], kind: 'buy', sats: draft.sats }));
+    expect(fifo(session.current()).open).toMatchObject([{ sats: 50000 }]);
+    expect(pool(session.current())).toEqual([TRADE]);
+  });
+
+  it.each(['monero', 'other-asset'] as const)(
+    'reuses both manual bookings for a %s round trip exactly once',
+    (medium) => {
+      const w = chainFixture();
+      w.trades = {
+        entries: [
+          { id: TRADE, txid: outgoing, kind: 'sell', sats: 970000 },
+          { id: EXCHANGE, txid: returning, kind: 'buy', sats: 960000 },
+        ],
+      };
+      const session = open(countTradeForTax(countTradeForTax(w, TRADE), EXCHANGE));
+      expect(fifo(session.current()).disposals).toHaveLength(1);
+      session.edit((current) => saveRoundTrip(current, { ...trip, medium }));
+      expect(fifo(session.current()).disposals).toHaveLength(0);
+      const result = computeProvenance(session.current());
+      const { relinks } = assetSwapSuggestions(session.current(), result);
+      expect(relinks.map((leg) => leg.unlinkedTradeId)).toEqual([TRADE, EXCHANGE]);
+      session.edit((current) =>
+        confirmAssetSwapTrades(current, result, relinks.map(assetSwapLegKey)),
+      );
+      expect(session.current().trades!.entries.map((t) => t.source)).toEqual([
+        'asset-swap',
+        'asset-swap',
+      ]);
+      expect(fifo(session.current()).disposals).toMatchObject([{ sats: 970000 }]);
+      expect(fifo(session.current()).open).toMatchObject([{ sats: 960000 }]);
+    },
+  );
+
+  it('reserves an imported Bisq payout in either booking order', () => {
+    const w = saveRoundTrip(chainFixture(), trip);
+    const draft = {
+      kind: 'buy' as const,
+      source: 'bisq',
+      txid: returning,
+      sats: 800000,
+      occurredAt: time,
+      externalRef: 'synthetic-payout',
+    };
+    const add = (current: Workspace) =>
+      addTradeDrafts(current, [draft], {}, { createId: () => EXCHANGE }).workspace;
+    const result = computeProvenance(w);
+    const key = 'buy:bitcoin:' + returning;
+    const first = open(add(w)).current();
+    expect(assetSwapSuggestions(first, result).blocked).toMatchObject([
+      { txid: returning, blocked: 'bisq-import' },
+    ]);
+    expect(() => confirmAssetSwapTrades(first, result, [key])).toThrow(/Bisq/);
+    const second = open(confirmAssetSwapTrades(w, result, [key], [TRADE]));
+    expect(fifo(second.current()).open).toMatchObject([{ sats: 960000 }]);
+    second.edit(add);
+    expect(fifo(second.current()).open).toMatchObject([{ sats: 800000 }]);
+    second.undo();
+    expect(fifo(second.current()).open).toMatchObject([{ sats: 960000 }]);
+  });
+
+  it.each([{ sentToSomeoneElse: false }, { recipientId: B }])(
+    'refuses to record a Lightning payment answered as own (%o)',
+    (answer) => {
+      const w = importLightningEntries(base(), A, [sent]).workspace;
+      w.lightning!.explanations = [{ ...from, ...answer }];
+      const linked = saveRoundTrip(w, {
+        id: trip.id,
+        medium: trip.medium,
+        outflowEntries: [from],
+        inflowTransactionIds: [returning],
+      });
+      const suggestions = assetSwapSuggestions(linked, undefined);
+      expect(suggestions.sales).toEqual([]);
+      const leg = suggestions.blocked.find((leg) => leg.entry)!;
+      expect(leg.blocked).toBe('own-answer');
+      expect(() => confirmAssetSwapTrades(linked, undefined, [assetSwapLegKey(leg)])).toThrow(
+        /Lightning/,
+      );
+    },
+  );
+
+  it.each([true, false])(
+    'excludes a returning bank purchase with inheritance set to %s',
+    (inherit) => {
+      const w = chainFixture();
+      w.trades = {
+        entries: [],
+        fiatPayments: [
+          {
+            id: PAYMENT,
+            status: 'open',
+            source: 'manual',
+            date: '2023-11-15',
+            direction: 'paid',
+            amount: 480,
+            currency: 'EUR',
+          },
+        ],
+      };
+      const link = (current: Workspace) =>
+        saveRoundTrip(current, { ...trip, medium: 'ecash', inherit });
+      const linked = link(w);
+      expect(
+        collectMatchCandidates(linked, computeProvenance(linked)).some(
+          (c) => c.key === 'btc:' + returning,
+        ),
+      ).toBe(false);
+      const session = open(
+        withBankMatchTrade(
+          w,
+          PAYMENT,
+          { kind: 'bitcoin', txid: returning },
+          { sats: 960000 },
+          TRADE,
+        ).workspace,
+      );
+      expect(session.counts()).toBe(true);
+      session.edit(link);
+      expect(session.counts()).toBe(false);
+      session.edit((current) => removeRoundTrip(current, trip.id));
+      expect(session.counts()).toBe(true);
+    },
+  );
 
   it('agrees with a fresh projection after every prefix of different import, edit and removal orders', () => {
     type Edit = (w: Workspace) => Workspace;

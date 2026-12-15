@@ -8,7 +8,7 @@ import { isFiatFee } from './import/drafts';
 import { saveImportTemplate, type ImportTemplateInput } from './import/templates';
 import { MAX_PREMIUM_PERCENT, MIN_PREMIUM_PERCENT } from '../Annotations/fiat';
 import { germanDate } from './lots';
-import { parseTradeRecords, withTradeRecords, type Trade } from './tradeRecords';
+import { BISQ_SOURCE, parseTradeRecords, withTradeRecords, type Trade } from './tradeRecords';
 
 /**
  * The entry point for importers: persist drafts the user reviewed as trades, in one undoable
@@ -33,8 +33,24 @@ export interface TradeDraftResult<T> {
  * point. Trades entered by hand have no source and never count as duplicates.
  */
 export function ledgerTradeIdentities(workspace: Pick<Workspace, 'trades'>): TradeDraftIdentity[] {
-  return (workspace.trades?.entries ?? []).flatMap((trade) =>
-    trade.source && trade.kind && trade.occurredAt && (trade.sats !== undefined || isFiatFee(trade))
+  return (workspace.trades?.entries ?? []).flatMap<TradeDraftIdentity>((trade) => {
+    // Bisq duplicate keys use only the original reference, even if the editor cleared fields.
+    const original = trade.taxEvidence;
+    if (original?.source === BISQ_SOURCE && original.link)
+      return [
+        {
+          source: BISQ_SOURCE,
+          kind: original.kind,
+          externalRef: original.link,
+          occurredAt: trade.occurredAt ?? '',
+          sats: original.sats ?? 0,
+          scope: tradeScope(trade),
+        },
+      ];
+    return trade.source &&
+      trade.kind &&
+      trade.occurredAt &&
+      (trade.sats !== undefined || isFiatFee(trade))
       ? [
           {
             source: trade.source,
@@ -52,8 +68,8 @@ export function ledgerTradeIdentities(workspace: Pick<Workspace, 'trades'>): Tra
             scope: tradeScope(trade),
           },
         ]
-      : [],
-  );
+      : [];
+  });
 }
 
 /** A purchase the user entered to answer a "sold more than bought" question, as an import

@@ -12,7 +12,7 @@ import {
   type TransactionProvenance,
 } from '../Provenance/provenance';
 import type { Workspace } from '../workspace';
-import type { Trade, TradeKind } from './tradeRecords';
+import { isBisqImport, type Trade, type TradeKind } from './tradeRecords';
 import { dayAveragePrice, priceAt as lookupPrice, type PriceSeries } from './prices/priceSeries';
 import {
   activeLiquidTxids,
@@ -269,7 +269,8 @@ export function ledgerRow(
   const sats =
     (trade.kind === 'withdrawal' ? transferPeer?.sats : undefined) ??
     trade.sats ??
-    (transaction && provenance
+    // A Bisq payout includes the returned deposit. Never infer a cleared trade amount from it.
+    (transaction && provenance && !isBisqImport(trade)
       ? incoming(kind)
         ? receivedSats(provenance, transaction) || undefined
         : paidSats(transaction) || undefined

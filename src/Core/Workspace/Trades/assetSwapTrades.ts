@@ -3,6 +3,7 @@ import { confirmedLightningTransfers } from '../Lightning/transfers';
 import {
   isTradeTransferSide,
   lightningEntryKey,
+  ownLightningAnswer,
   type LightningEntryRef,
 } from '../Lightning/lightningRecords';
 import type { ProvenanceResult } from '../Provenance/provenance';
@@ -11,6 +12,8 @@ import { liquidTransactionTime } from './liquidSwapTrades';
 import { isAssetSwapMedium, lightningPaymentSats } from './taxSources';
 import {
   ASSET_SWAP_SOURCE,
+  TAX_CONFIRMED_SOURCE,
+  isBisqImport,
   isTransactionTrade,
   withTradeRecords,
   type Trade,
@@ -30,7 +33,10 @@ import {
  * when the workspace store publishes the change.
  */
 
-export type AssetSwapWorkspace = Pick<Workspace, 'trades' | 'lightning' | 'chainData'> & {
+export type AssetSwapWorkspace = Pick<
+  Workspace,
+  'trades' | 'lightning' | 'chainData' | 'counterparties'
+> & {
   annotations: Pick<Workspace['annotations'], 'bridges'>;
 };
 
@@ -59,7 +65,7 @@ export interface AssetSwapLeg {
   unlinkedTradeId?: string;
   /** Why the leg cannot be confirmed: its amount is unknown, or another purchase or sale is
    * recorded on the same transaction or entry. */
-  blocked?: 'amount-unknown' | 'has-trade' | 'own-transfer';
+  blocked?: 'amount-unknown' | 'has-trade' | 'own-transfer' | 'bisq-import' | 'own-answer';
 }
 
 /** Stable key of a leg within the workspace. */
@@ -222,9 +228,22 @@ export function assetSwapLegs(
       ),
     ),
   );
+  const answers = new Map(
+    workspace.lightning?.explanations?.map((answer) => [
+      lightningEntryKey(canonicalRef(answer)),
+      answer,
+    ]),
+  );
+  const accounts = new Set(
+    workspace.counterparties?.definitions
+      .filter((party) => party.rampKind === 'own-account')
+      .map((party) => party.id.toLowerCase()),
+  );
+  const reported = new Set<string>();
   const matched = new Set(workspace.trades?.fiatPayments?.map((payment) => payment.tradeId));
   const trades = new Map<string, Trade>();
   for (const trade of workspace.trades?.entries ?? []) {
+    if (isBisqImport(trade) && trade.reportedTxid) reported.add(trade.reportedTxid);
     const key = linkKeyOfTrade(trade);
     if (key) trades.set(key, trade);
   }
@@ -248,6 +267,17 @@ export function assetSwapLegs(
   const legs: AssetSwapLeg[] = [];
   for (const { leg, bridgeIds } of merged.values()) {
     const trade = trades.get(linkKeyOfLeg(leg));
+    if (leg.chain === 'bitcoin' && leg.txid && reported.has(leg.txid)) {
+      legs.push({ ...leg, blocked: 'bisq-import' });
+      continue;
+    }
+    if (
+      leg.entry &&
+      ownLightningAnswer(answers.get(lightningEntryKey(leg.entry)), leg.kind === 'buy', accounts)
+    ) {
+      legs.push({ ...leg, blocked: 'own-answer' });
+      continue;
+    }
     if (leg.entry && own.has(lightningEntryKey(leg.entry))) {
       legs.push({ ...leg, blocked: 'own-transfer' });
       continue;
@@ -268,6 +298,7 @@ export function assetSwapLegs(
       !matched.has(trade.id) &&
       trade.kind === leg.kind &&
       (trade.bridgeId !== undefined ||
+        (leg.chain === 'bitcoin' && trade.taxEvidence?.source === TAX_CONFIRMED_SOURCE) ||
         (leg.entry &&
           leg.kind === 'sell' &&
           (!trade.taxEvidence || trade.taxEvidence.source === 'lightning-payment')));
@@ -356,6 +387,12 @@ export function confirmAssetSwapTrades<T extends AssetSwapWorkspace>(
       );
       continue;
     }
+    if (leg.blocked === 'bisq-import')
+      throw new Error('An imported Bisq trade already lists this transaction.');
+    if (leg.blocked === 'own-answer')
+      throw new Error('You marked this payment as your own. Review the Lightning entry first.');
+    if (leg.blocked === 'own-transfer')
+      throw new Error('This payment is a transfer between your accounts.');
     if (leg.blocked === 'has-trade')
       throw new Error('This transaction already has a purchase or sale.');
     if (leg.blocked || leg.sats === undefined)

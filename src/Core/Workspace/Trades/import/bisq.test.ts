@@ -11,8 +11,9 @@ import { computeProvenance } from '../../Provenance/provenance';
 import { setProvenanceClass } from '../../Provenance/provenanceTags';
 import type { Wallet } from '../../Wallets/wallets';
 import type { Workspace } from '../../workspace';
+import { withCurrentTaxSources } from '../currentTaxSources';
 import { buildTradeLedger } from '../ledger';
-import { createVenueAccount } from '../tradeEdits';
+import { createVenueAccount, saveTrade } from '../tradeEdits';
 import { suggestTradeMatches } from '../tradeMatching';
 import type { Trade } from '../tradeRecords';
 import {
@@ -392,7 +393,7 @@ describe('Bisq escrow links', () => {
     ['equal to the payout', 1_150_000],
     ['above the payout', 1_200_000],
   ] as const)('leaves a %s purchase amount unresolved without inheriting the seller', (_, sats) => {
-    const buy = { ...trade(1, 'buy', id(3)), txid: id(3), sats };
+    const buy = { ...trade(1, 'buy', id(3)), txid: id(3) };
     const workspace = setProvenanceClass(
       escrowWorkspace([buy]),
       [outpointReference(id(1), 0)],
@@ -406,7 +407,12 @@ describe('Bisq escrow links', () => {
       computeProvenance(workspace),
       () => uuid(52),
     );
-    const result = computeProvenance(linked);
+    const imported = withCurrentTaxSources(linked);
+    const edited = withCurrentTaxSources(
+      saveTrade(imported, { ...imported.trades!.entries[0], sats }),
+    );
+    const result = computeProvenance(edited);
+    expect(buildTradeLedger(edited, result).rows[0].sats).toBe(sats);
     expect(result.bridges.get(id(3))).toMatchObject({ incomplete: true, bisqPurchase: 'unknown' });
     expect(result.transactions.get(id(3))?.incomplete).toBe(true);
     const payout = result.outputs.get(outpointReference(id(3), 0))!;

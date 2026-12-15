@@ -207,6 +207,18 @@ export const lightningRecordsSchema: z.ZodType<LightningRecords> = z.object({
 /** Identity of a ledger entry across ledgers. */
 export const lightningEntryKey = (ref: LightningEntryRef) => `${ref.counterpartyId}|${ref.entryId}`;
 
+/** A payment marked as retained or a named own account rules out an external trade. */
+export function ownLightningAnswer(
+  answer: LightningExplanation | undefined,
+  incoming: boolean,
+  own: ReadonlySet<string>,
+) {
+  const party = incoming ? answer?.senderId : answer?.recipientId;
+  return (
+    (!incoming && answer?.sentToSomeoneElse === false) || (!!party && own.has(party.toLowerCase()))
+  );
+}
+
 /** Whether an answer fits its entry: a sender for a receipt, a recipient or "someone else" for a
  * payment. */
 export const explanationFitsEntry = (

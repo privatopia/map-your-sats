@@ -168,6 +168,10 @@ export const LIGHTNING_PAYMENT_SOURCE = 'lightning-payment';
 export const ASSET_SWAP_SOURCE = 'asset-swap';
 export const BISQ_SOURCE = 'bisq';
 
+/** An import keeps its identity even while a conflicting transaction link suspends it. */
+export const isBisqImport = (trade: Trade) =>
+  trade.source === BISQ_SOURCE || trade.taxEvidence?.source === BISQ_SOURCE;
+
 /** Immutable facts of a confirmation or Bisq import. The source on the trade is the
  * currently effective one. This survives loss of evidence so an edit cannot move a
  * confirmation to a different payment, amount or direction. */

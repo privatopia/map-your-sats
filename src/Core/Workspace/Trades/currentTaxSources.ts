@@ -1,12 +1,14 @@
 import {
   collectMatchCandidates,
   fitsSecurityDeposit,
+  matchesPaymentParty,
   type MatchCandidate,
 } from '../FiatPayments/matching';
 import { confirmedLightningTransfers } from '../Lightning/transfers';
 import {
   isTradeTransferSide,
   lightningEntryKey,
+  ownLightningAnswer,
   type LightningEntryRef,
 } from '../Lightning/lightningRecords';
 import { computeProvenance, type ProvenanceResult } from '../Provenance/provenance';
@@ -87,8 +89,15 @@ export function withCurrentTaxSources(workspace: Workspace, previous?: Workspace
     }
   }
   const parties = workspace.counterparties?.definitions ?? [];
-  const own = new Set(parties.filter((p) => p.rampKind === 'own-account').map((p) => p.id));
+  const own = new Set(
+    parties.filter((p) => p.rampKind === 'own-account').map((p) => p.id.toLowerCase()),
+  );
   const links = workspace.annotations.bridges ?? [];
+  const returning = new Set(
+    links
+      .filter((link) => link.inflowChain !== 'liquid')
+      .flatMap((link) => link.inflowTransactionIds),
+  );
   const byId = new Map(links.map((link) => [link.id, link]));
   const bridged = new Set(
     links.flatMap((link) =>
@@ -117,7 +126,12 @@ export function withCurrentTaxSources(workspace: Workspace, previous?: Workspace
     // so the match's own row cannot hide it.
     candidates ??= new Map(
       collectMatchCandidates(
-        { network: workspace.network, chainData: workspace.chainData },
+        {
+          network: workspace.network,
+          chainData: workspace.chainData,
+          annotations: workspace.annotations,
+          counterparties: workspace.counterparties,
+        },
         chain(),
       ).map((candidate) => [candidate.key, candidate]),
     );
@@ -152,7 +166,8 @@ export function withCurrentTaxSources(workspace: Workspace, previous?: Workspace
         const payment = payments.get(trade.id);
         const platform =
           payment?.platform ?? parties.find((p) => p.id === payment?.counterpartyId)?.platform;
-        if (fitsSecurityDeposit(platform, candidate.sats, net)) observedSats = candidate.sats;
+        if (fitsSecurityDeposit(platform, candidate.sats, net, candidate.mixedSale))
+          observedSats = candidate.sats;
       }
     }
     return observedSats ? { ...evidence, observedSats } : evidence;
@@ -161,6 +176,16 @@ export function withCurrentTaxSources(workspace: Workspace, previous?: Workspace
   function holds(trade: Trade, evidence: TaxEvidence): boolean {
     const { source, kind } = evidence;
     const buy = kind === 'buy';
+    // The imported reference identifies a Bisq booking independently of later corrections.
+    // Only its optional link needs corroboration. The escrow amount includes a deposit.
+    if (source === BISQ_SOURCE)
+      return (
+        !trade.lightningEntry &&
+        !trade.liquidTxid &&
+        (!trade.txid ||
+          ((!trade.reportedTxid || trade.txid === trade.reportedTxid) &&
+            !!workspace.chainData.transactions[trade.txid]))
+      );
     if (
       trade.kind !== kind ||
       trade.sats !== evidence.sats ||
@@ -168,25 +193,12 @@ export function withCurrentTaxSources(workspace: Workspace, previous?: Workspace
       trade.bridgeId !== evidence.bridgeId
     )
       return false;
-    // The Bisq history row is itself the evidence. Its optional escrow payment includes a
-    // deposit, and a reported txid is only a suggestion until the user links it.
-    if (source === BISQ_SOURCE)
-      return (
-        !!trade.sats &&
-        !!trade.occurredAt &&
-        !!trade.externalRef &&
-        evidence.link === trade.externalRef &&
-        !trade.lightningEntry &&
-        !trade.liquidTxid &&
-        (!trade.txid ||
-          ((!trade.reportedTxid || trade.txid === trade.reportedTxid) &&
-            !!workspace.chainData.transactions[trade.txid]))
-      );
     if (!evidence.link || linkOf(trade) !== evidence.link) return false;
     const match = payments.get(trade.id);
     if (source === BANK_MATCH_SOURCE) {
       if (
         !match ||
+        (match.counterpartyId && own.has(match.counterpartyId.toLowerCase())) ||
         match.direction !== (buy ? 'paid' : 'received') ||
         match.amount !== trade.fiatAmount ||
         match.currency !== trade.fiatCurrency
@@ -213,14 +225,14 @@ export function withCurrentTaxSources(workspace: Workspace, previous?: Workspace
       if (transfers.has(key)) return false;
       const answer = answers.get(key);
       const party = buy ? answer?.senderId : answer?.recipientId;
-      if ((party && own.has(party)) || (!buy && answer?.sentToSomeoneElse === false)) return false;
+      if (ownLightningAnswer(answer, buy, own)) return false;
       if (source === ASSET_SWAP_SOURCE && bridge) {
         const members = buy ? bridge.inflowEntries : bridge.outflowEntries;
         if (!members?.some((ref) => keyOf(ref) === key)) return false;
       } else if (bridged.has(key)) return false;
       if (source === BANK_MATCH_SOURCE)
         return (
-          (!party || party === match?.counterpartyId) &&
+          matchesPaymentParty(match?.counterpartyId, party ? [party] : []) &&
           Math.round(Math.abs(entry.msat) / 1000) === (trade.matchedSats ?? trade.sats)
         );
       if (
@@ -248,7 +260,7 @@ export function withCurrentTaxSources(workspace: Workspace, previous?: Workspace
         return false;
       legs ??= new Map(assetSwapLegs(workspace, result).map((leg) => [assetSwapLegKey(leg), leg]));
       const leg = legs.get(kind + ':' + evidence.link);
-      return !!leg?.sats && leg.sats === trade.sats;
+      return !!leg?.sats && leg.blocked !== 'bisq-import' && leg.sats === trade.sats;
     }
     if ((claims.get(txid)?.size ?? 0) > 1) return false;
     const expected = evidence.observedSats ?? trade.matchedSats ?? trade.sats;
@@ -256,11 +268,17 @@ export function withCurrentTaxSources(workspace: Workspace, previous?: Workspace
       const candidate = bankCandidate(trade);
       return (
         candidate?.direction === (buy ? 'in' : 'out') &&
-        candidate.counterpartyIds.every((id) => id === match?.counterpartyId && !own.has(id)) &&
+        matchesPaymentParty(match?.counterpartyId, candidate.counterpartyIds) &&
         matches(candidate.sats, expected)
       );
     }
-    if (!trade.txid || result.bridges.has(txid) || tx.likelyCoinJoin) return false;
+    if (
+      !trade.txid ||
+      result.bridges.has(txid) ||
+      (buy && returning.has(txid)) ||
+      tx.likelyCoinJoin
+    )
+      return false;
     if (buy)
       return (
         (tx.kind === 'inflow' || tx.kind === 'mixed') &&
