@@ -189,6 +189,12 @@ export function mergeLiquidTransaction(
   return { ...next, vout, status: next.status ?? previous.status };
 }
 
+/** Whether a saved transaction's status differs from the placement a history gives it. */
+const placementChanged = (saved: LiquidTransaction, height: number) =>
+  saved.status?.blockHeight !== (height > 0 ? height : undefined) ||
+  saved.status?.kind !== (height > 0 ? 'confirmed' : 'mempool') ||
+  (height > 0 && saved.status?.blocktime === undefined);
+
 /**
  * At most `limit` calls of `fn` at a time. A queued call rejects as soon as `signal` aborts, and
  * every finished call hands its slot on, so an abort never leaves a caller waiting.
@@ -286,7 +292,6 @@ async function scan(
   const descriptor = liquidWalletDescriptor(wallet, network, primitives);
   const savedHistories = existing?.histories ?? {};
   const savedTransactions = existing?.transactions ?? {};
-  const previousScripts = new Set(wallet.addresses.map((a) => a.scriptPubKey));
   const limitHistory = createLimiter(HISTORY_CONCURRENCY);
   const historyLimitScripts = new Set<string>();
   const histories: Record<string, AddressHistoryObservation> = {};
@@ -393,35 +398,30 @@ async function scan(
   const heights = new Map<string, number>();
   for (const observation of Object.values(histories))
     for (const entry of observation.history) heights.set(entry.tx_hash, entry.height);
-  const newScripts = new Set(
-    scanned.map((a) => a.scriptPubKey).filter((script) => !previousScripts.has(script)),
-  );
-  // Load unknown transactions, and saved ones with a blinded output paying a script this scan
-  // newly derived: its key was not known when it was first observed.
+  // Load unknown transactions, and saved ones with a blinded output paying a script whose key
+  // this scan knows: the key may not have been known when it was first observed, or an earlier
+  // scan's budget may have stopped reopening it. Unknown ones come first within the budget.
   const toLoad: string[] = [];
+  const toReopen: string[] = [];
   const statusOnly: string[] = [];
   for (const [txid, height] of heights) {
     const saved = savedTransactions[txid];
-    if (
-      !saved ||
+    if (!saved) toLoad.push(txid);
+    else if (
       saved.vout.some(
         (output) =>
           output.kind === 'blinded' &&
           output.scriptPubKey !== undefined &&
-          newScripts.has(output.scriptPubKey),
+          descriptorByScript.has(output.scriptPubKey),
       )
     )
-      toLoad.push(txid);
-    else if (
-      saved.status?.blockHeight !== (height > 0 ? height : undefined) ||
-      saved.status?.kind !== (height > 0 ? 'confirmed' : 'mempool') ||
-      (height > 0 && saved.status?.blocktime === undefined)
-    )
-      statusOnly.push(txid);
+      toReopen.push(txid);
+    else if (placementChanged(saved, height)) statusOnly.push(txid);
   }
   // Per-scan budget, and room for new records within the workspace's Liquid transaction limit.
   let room = MAX_LIQUID_TRANSACTIONS - Object.keys(savedTransactions).length;
   const loading: string[] = [];
+  toLoad.push(...toReopen);
   for (const txid of toLoad) {
     if (loading.length >= MAX_LIQUID_SCAN_TRANSACTIONS) break;
     if (!savedTransactions[txid]) {
@@ -431,6 +431,11 @@ async function scan(
     loading.push(txid);
   }
   const truncated = toLoad.length > loading.length;
+  // A saved transaction the budget left for the next reopening still gets its placement.
+  const reopening = new Set(loading);
+  for (const txid of toReopen)
+    if (!reopening.has(txid) && placementChanged(savedTransactions[txid], heights.get(txid)!))
+      statusOnly.push(txid);
 
   const blockTimes = new Map<number, number | undefined>();
   const blockTime = async (height: number) => {

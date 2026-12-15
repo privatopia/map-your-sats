@@ -622,6 +622,45 @@ describe('Liquid wallet scan', () => {
     );
   });
 
+  it('reopens saved blinded outputs the transaction budget left for a later scan', async () => {
+    const indexer = new FakeIndexer();
+    const txids: string[] = [];
+    for (let i = 0; i <= MAX_LIQUID_SCAN_TRANSACTIONS; i++)
+      txids.push(
+        indexer.add(
+          [
+            { kind: 'explicit', scriptPubKey: script(0, 0).scriptPubKey, asset: lbtc, amount: 1 },
+            {
+              kind: 'blinded',
+              scriptPubKey: script(0, 12).scriptPubKey,
+              asset: lbtc,
+              amount: i + 1,
+              blindedTo: keyOf(0, 12),
+            },
+          ],
+          10,
+          [{ txid: 'cd'.repeat(32), vout: i }],
+        ),
+      );
+    indexer.install();
+    // Two scans that do not derive the second script yet load every transaction blinded.
+    const first = await scanAndApply(newWorkspace().workspace, { maxIndex: 10 });
+    const second = await scanAndApply(first.workspace, { maxIndex: 10 });
+    expect(Object.keys(second.workspace.chainData.liquid!.transactions)).toHaveLength(
+      MAX_LIQUID_SCAN_TRANSACTIONS + 1,
+    );
+    // Deriving it reopens what the budget allows and leaves the scan incomplete.
+    const third = await scanAndApply(second.workspace, { maxIndex: 40, gap: 20 });
+    expect(third.result.truncated).toBe(true);
+    expect(third.result.wallet.scanComplete).toBe(false);
+    // The next scan derives no new script but still reopens the rest.
+    const fourth = await scanAndApply(third.workspace, { maxIndex: 40, gap: 20 });
+    expect(fourth.result.truncated).toBe(false);
+    expect(fourth.result.wallet.scanComplete).toBe(true);
+    const transactions = fourth.workspace.chainData.liquid!.transactions;
+    expect(txids.filter((txid) => transactions[txid].vout[1].kind !== 'unblinded')).toEqual([]);
+  });
+
   it('skips an unreadable transaction and marks the scan incomplete', async () => {
     const indexer = new FakeIndexer();
     const good = indexer.add(
