@@ -340,14 +340,21 @@ export function withoutLightningLedger(
   const id = counterpartyReference(counterpartyId).slice(6);
   const onAccount = (side: LightningTransferSide) =>
     !isTradeTransferSide(side) && side.counterpartyId === id;
-  const { settings, explanations, transfers } = lightning;
+  const { explanations, transfers } = lightning;
+  const ledgers = lightning.ledgers.filter((ledger) => ledger.counterpartyId !== id);
+  // A workspace that had ledgers before the threshold existed (version 10) and never chose one
+  // is off (decision T3). When its last ledger goes, that is written down, so a later import
+  // does not take it for a first ledger and switch the default on.
+  const settings =
+    lightning.ledgers.length && !ledgers.length && lightning.settings?.ignoreBelowEur === undefined
+      ? { ...lightning.settings, ignoreBelowEur: 0 as const }
+      : lightning.settings;
   const answers = forgetAccount
     ? explanations?.filter((answer) => answer.counterpartyId !== id)
     : explanations;
   const decisions = forgetAccount
     ? transfers?.filter((transfer) => !onAccount(transfer.from) && !onAccount(transfer.to))
     : transfers;
-  const ledgers = lightning.ledgers.filter((ledger) => ledger.counterpartyId !== id);
   // Nothing about the account: the same records.
   if (
     ledgers.length === lightning.ledgers.length &&

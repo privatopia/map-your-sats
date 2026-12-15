@@ -145,12 +145,24 @@ describe('the default threshold (decision T3)', () => {
     const chosen = removeCounterparty(setSmallPaymentThreshold(workspace, 10), ACCOUNT);
     expect(chosen.lightning).toEqual({ ledgers: [], settings: { ignoreBelowEur: 10 } });
     validateWorkspace(chosen);
-    expect(
-      removeLightningLedger(
-        { ...base(), lightning: { ledgers: [{ counterpartyId: ACCOUNT, entries: [] }] } },
-        ACCOUNT,
-      ).lightning,
-    ).toBeUndefined();
+  });
+
+  it('keeps a version 10 workspace off when its last ledger goes and comes back', () => {
+    const legacy: Workspace = {
+      ...base(),
+      lightning: { ledgers: [{ counterpartyId: ACCOUNT, entries: [entry('a', 1_000)] }] },
+    };
+    const removed = removeLightningLedger(legacy, ACCOUNT);
+    expect(removed.lightning).toEqual({ ledgers: [], settings: { ignoreBelowEur: 0 } });
+    validateWorkspace(removed);
+    const again = importLightningEntries(removed, ACCOUNT, [entry('a', 1_000)]).workspace;
+    expect(again.lightning!.settings).toEqual({ ignoreBelowEur: 0 });
+    expect(smallPaymentRule(again)).toEqual({ thresholdEur: 0 });
+    // The same when the account itself goes.
+    const forgotten = removeCounterparty(legacy, ACCOUNT);
+    expect(forgotten.lightning).toEqual({ ledgers: [], settings: { ignoreBelowEur: 0 } });
+    const other = importLightningEntries(forgotten, OTHER, [entry('b', 1_000)]).workspace;
+    expect(other.lightning!.settings).toEqual({ ignoreBelowEur: 0 });
   });
 });
 

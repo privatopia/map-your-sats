@@ -436,9 +436,12 @@ describe('Lightning records when a ledger or account goes', () => {
       transfers: workspace.lightning!.transfers,
     });
     valid(removed);
-    // Without anything else to keep, the empty record goes as before.
+    // A ledger from before the threshold existed: off stays written down.
     const bare = workspaceWith({ [A]: [entry('a1', '2026-05-03T10:00:00Z', -1_000_000)] });
-    expect(removeLightningLedger(bare, A)).not.toHaveProperty('lightning');
+    expect(removeLightningLedger(bare, A).lightning).toEqual({
+      ledgers: [],
+      settings: { ignoreBelowEur: 0 },
+    });
   });
 
   it('drops the answers and decisions about a removed account, and keeps the rest', () => {
