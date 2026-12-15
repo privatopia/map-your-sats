@@ -1,4 +1,5 @@
 import type { Transaction } from '../../ChainData';
+import type { LiquidTransaction } from '../../ChainData/liquidTransaction';
 import { outpointReference } from '../entityReferences';
 import {
   canonicalTransactionId,
@@ -7,7 +8,7 @@ import {
 } from '../Wallets/walletRelationships';
 
 /** Block height for confirmed transactions, then mempool, then unplaced. */
-export function transactionRank(transaction: Transaction): number {
+export function transactionRank(transaction: Pick<Transaction, 'status'>): number {
   const height = transaction.status?.blockHeight;
   const mempool = transaction.status?.kind === 'mempool';
   if (Number.isSafeInteger(height) && height! >= 0 && !mempool) return height!;
@@ -72,4 +73,54 @@ export function activeTransactions(workspace: {
   const active = new Map<string, Transaction>();
   for (const [txid, transaction] of loaded) if (!excluded.has(txid)) active.set(txid, transaction);
   return active;
+}
+
+/**
+ * Liquid transactions that can be valid together, by the rule `activeTransactions` applies to
+ * Bitcoin: inactive ones are left out, of several spending one output (or claiming one peg-in)
+ * the first by placement wins, and descendants of a left-out transaction are left out. A Liquid
+ * transaction whose ID is also a loaded Bitcoin transaction is left out, so IDs stay unique.
+ * Provenance, swap detection and the tax pool all read this one resolution, so a transaction
+ * replaced by a conflicting spend is never a swap, a sale or a source, even while a stale
+ * history keeps it from being marked inactive. Its record stays in the workspace.
+ */
+export function activeLiquidTransactions(
+  transactions: Readonly<Record<string, LiquidTransaction>>,
+  bitcoin: Readonly<Record<string, Transaction>>,
+): Map<string, LiquidTransaction> {
+  const claims = (transaction: LiquidTransaction) =>
+    transaction.vin.map((input) =>
+      input.pegin ? `pegin:${input.pegin.txid}:${input.pegin.vout}` : `${input.txid}:${input.vout}`,
+    );
+  const ordered = Object.entries(transactions).sort(
+    ([a, x], [b, y]) => transactionRank(x) - transactionRank(y) || a.localeCompare(b),
+  );
+  const claimed = new Set<string>();
+  const excluded = new Set<string>();
+  for (const [txid, transaction] of ordered) {
+    const spent = claims(transaction);
+    if (
+      transaction.status?.kind === 'inactive' ||
+      Object.hasOwn(bitcoin, txid) ||
+      spent.some((claim) => claimed.has(claim))
+    ) {
+      excluded.add(txid);
+      continue;
+    }
+    for (const claim of spent) claimed.add(claim);
+  }
+  if (excluded.size) {
+    const children = new Map<string, string[]>();
+    for (const [txid, transaction] of ordered)
+      for (const input of transaction.vin)
+        if (!input.pegin) children.set(input.txid, [...(children.get(input.txid) ?? []), txid]);
+    const queue = [...excluded];
+    while (queue.length)
+      for (const child of children.get(queue.pop()!) ?? [])
+        if (!excluded.has(child)) {
+          excluded.add(child);
+          queue.push(child);
+        }
+  }
+  return new Map(ordered.filter(([txid]) => !excluded.has(txid)));
 }
