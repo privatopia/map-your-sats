@@ -6,6 +6,7 @@ import {
   bulkWalletStatuses,
   decideScriptType,
   detectWalletScriptTypes,
+  firstReceiveAddress,
   inspectBulkWalletEntry,
   parseBip329Wallets,
   parseWalletLines,
@@ -13,6 +14,7 @@ import {
 import { containsPrivateMaterial } from './privateMaterial';
 import { deriveAddresses } from './walletDerivation';
 import type { Wallet } from './wallets';
+import vectors from './testVectors/walletPresetVectors.json';
 
 // Public BIP84 and SLIP132 test vectors (see walletDerivation.test.ts and docs/references.md).
 const zpub =
@@ -280,5 +282,72 @@ describe('script type detection', () => {
       candidates: ['p2wpkh', 'p2tr'],
     });
     expect(decideScriptType([])).toEqual({ kind: 'no-activity' });
+  });
+});
+
+describe('descriptor lines', () => {
+  // Synthetic keys from BIP32 test vector 1, addresses from embit (testVectors/).
+  const vector = (name: string) => vectors.cases.find((item) => item.name === name)!;
+  const electrum = vector('electrum-standard');
+  const bisq = vector('bisq-segwit');
+
+  it('keeps <0;1> whole when ; separates the fields', () => {
+    const plain = electrum.descriptor.split('#')[0];
+    const entries = parseWalletLines(
+      [`Electrum;${electrum.descriptor}`, `Bisq | ${bisq.descriptor} | segwit`, plain].join('\n'),
+    );
+    expect(entries).toEqual([
+      { line: 1, name: 'Electrum', key: electrum.descriptor },
+      { line: 2, name: 'Bisq', key: bisq.descriptor, scriptType: 'p2wpkh' },
+      { line: 3, name: '', key: plain },
+    ]);
+  });
+
+  it('takes key, script type and descriptor from the descriptor, also for a master key', () => {
+    const candidate = inspectBulkWalletEntry(
+      { line: 1, name: 'Electrum', key: electrum.descriptor },
+      'mainnet',
+    );
+    expect(candidate).toMatchObject({
+      key: electrum.key,
+      descriptor: electrum.descriptor,
+      scriptType: 'p2pkh',
+      fixedType: 'p2pkh',
+    });
+    expect(candidate.error).toBeUndefined();
+    expect(firstReceiveAddress(candidate.key, 'mainnet', 'p2pkh', candidate.descriptor)).toBe(
+      electrum.receive[0],
+    );
+    expect(firstReceiveAddress(candidate.key, 'mainnet', 'p2pkh')).toBeUndefined();
+    expect(bulkWalletStatuses([candidate], [], 'mainnet')).toEqual([{ kind: 'ready' }]);
+    // A plain master key still needs a descriptor in a list.
+    expect(
+      inspectBulkWalletEntry({ line: 2, name: 'Root', key: electrum.key }, 'mainnet').error,
+    ).toContain('master public key');
+  });
+
+  it('reports a conflicting type field and refuses unsupported descriptors without echoing them', () => {
+    expect(
+      inspectBulkWalletEntry(
+        { line: 1, name: 'Bisq', key: bisq.descriptor, scriptType: 'p2tr' },
+        'mainnet',
+      ).error,
+    ).toBe('The descriptor sets its own script type.');
+    const multisig = inspectBulkWalletEntry(
+      { line: 1, name: 'Vault', key: `wsh(sortedmulti(1,${xpub}/<0;1>/*))` },
+      'mainnet',
+    );
+    expect(multisig.error).toBe('Multisig descriptors are not supported yet.');
+    expect(multisig.key).toBe('');
+  });
+
+  it('finds a descriptor wallet already in the workspace under its plain key', () => {
+    const candidate = inspectBulkWalletEntry(
+      { line: 1, name: 'Bisq again', key: bisq.descriptor },
+      'mainnet',
+    );
+    expect(
+      bulkWalletStatuses([candidate], [wallet('Bisq', bisq.key, 'p2wpkh')], 'mainnet'),
+    ).toEqual([{ kind: 'duplicate', existing: 'Bisq' }]);
   });
 });
