@@ -49,13 +49,85 @@ export interface LightningLedger {
   entries: LightningEntry[];
 }
 
+/** One ledger entry: the account's ledger and the entry's `id` in it. */
+export interface LightningEntryRef {
+  counterpartyId: string;
+  entryId: string;
+}
+
+/**
+ * "Ignore Lightning payments under" in EUR at the market price of the entry's time (version
+ * 11). `0` is "off" as the user chose it. Absent: not chosen, which means off; a workspace's
+ * first ledger import writes `DEFAULT_SMALL_PAYMENT_THRESHOLD_EUR` (decision T3: EUR 100 for
+ * new use, off for existing workspaces until the user chooses).
+ */
+export const SMALL_PAYMENT_THRESHOLDS_EUR = [0, 1, 10, 100, 1000] as const;
+export type SmallPaymentThresholdEur = (typeof SMALL_PAYMENT_THRESHOLDS_EUR)[number];
+export const DEFAULT_SMALL_PAYMENT_THRESHOLD_EUR: SmallPaymentThresholdEur = 100;
+
+export interface LightningSettings {
+  ignoreBelowEur?: SmallPaymentThresholdEur;
+}
+
+/** The threshold in force: the user's choice, otherwise off (0). */
+export const smallPaymentThresholdEur = (records: LightningRecords | undefined): number =>
+  records?.settings?.ignoreBelowEur ?? 0;
+
+/**
+ * The user's answer for one Lightning entry (version 11). A receipt names its sender; a
+ * payment names its recipient, says it went to someone else, or both. No record: not answered.
+ */
+export interface LightningExplanation extends LightningEntryRef {
+  /** Receipts only: the counterparty that paid. */
+  senderId?: string;
+  /** Payments only: the counterparty that was paid. */
+  recipientId?: string;
+  /** Payments only. True: sent to someone else, for tax a disposal at market price (a
+   * `lightning-payment` sale suggestion). False: still the user's. */
+  sentToSomeoneElse?: boolean;
+}
+
+/** One side of a transfer between own accounts: a ledger entry, or an exchange trade with a
+ * payment hash (a Strike or River Lightning withdrawal). */
+export type LightningTransferSide = LightningEntryRef | { tradeId: string };
+
+export const isTradeTransferSide = (side: LightningTransferSide): side is { tradeId: string } =>
+  'tradeId' in side;
+
+export const LIGHTNING_TRANSFER_BASES = ['payment-hash', 'amount-time', 'manual'] as const;
+export type LightningTransferBasis = (typeof LIGHTNING_TRANSFER_BASES)[number];
+
+/**
+ * A stored decision about a payment between two own accounts (version 11). Matches by the
+ * same payment hash are derived and saved only when the user rejects them (`payment-hash`
+ * with `rejected`); `amount-time` and `manual` transfers are saved when confirmed or rejected.
+ */
+export interface LightningTransfer {
+  id: string;
+  /** The paying side. */
+  from: LightningTransferSide;
+  /** The receiving side. */
+  to: LightningTransferSide;
+  basis: LightningTransferBasis;
+  status: 'confirmed' | 'rejected';
+}
+
 export interface LightningRecords {
   ledgers: LightningLedger[];
+  /** Version 11. */
+  settings?: LightningSettings;
+  /** Version 11: answers per entry, at most one per entry. */
+  explanations?: LightningExplanation[];
+  /** Version 11: confirmed and rejected transfers between own accounts. */
+  transfers?: LightningTransfer[];
 }
 
 export const MAX_LIGHTNING_LEDGERS = 100;
 /** Entries across all ledgers of a workspace. */
 export const MAX_LIGHTNING_ENTRIES = 50_000;
+/** Explanations: at most one per entry. */
+export const MAX_LIGHTNING_EXPLANATIONS = MAX_LIGHTNING_ENTRIES;
+export const MAX_LIGHTNING_TRANSFERS = 50_000;
 
 const hex64 = z
   .string()
@@ -76,6 +148,39 @@ export const lightningEntrySchema = z.object({
   source: z.string().trim().min(1).max(60).optional(),
 });
 
+const entryId = z.string().trim().min(1).max(200);
+const entryRefShape = { counterpartyId: uuid, entryId };
+
+export const lightningExplanationSchema = z
+  .object({
+    ...entryRefShape,
+    senderId: uuid.optional(),
+    recipientId: uuid.optional(),
+    sentToSomeoneElse: z.boolean().optional(),
+  })
+  .refine(
+    (answer) =>
+      answer.senderId !== undefined
+        ? answer.recipientId === undefined && answer.sentToSomeoneElse === undefined
+        : answer.recipientId !== undefined || answer.sentToSomeoneElse !== undefined,
+    'An explanation names the sender of a receipt or answers for a payment.',
+  );
+
+const transferSideSchema = z.union([z.object(entryRefShape), z.object({ tradeId: uuid })]);
+
+export const lightningTransferSchema = z
+  .object({
+    id: uuid,
+    from: transferSideSchema,
+    to: transferSideSchema,
+    basis: z.enum(LIGHTNING_TRANSFER_BASES),
+    status: z.enum(['confirmed', 'rejected']),
+  })
+  .refine(
+    (transfer) => transfer.basis !== 'payment-hash' || transfer.status === 'rejected',
+    'A payment-hash match is saved only when rejected.',
+  );
+
 export const lightningRecordsSchema: z.ZodType<LightningRecords> = z.object({
   ledgers: z
     .array(
@@ -85,7 +190,22 @@ export const lightningRecordsSchema: z.ZodType<LightningRecords> = z.object({
       }),
     )
     .max(MAX_LIGHTNING_LEDGERS),
+  settings: z
+    .object({
+      ignoreBelowEur: z
+        .union(SMALL_PAYMENT_THRESHOLDS_EUR.map((value) => z.literal(value)))
+        .optional(),
+    })
+    .optional(),
+  explanations: z.array(lightningExplanationSchema).max(MAX_LIGHTNING_EXPLANATIONS).optional(),
+  transfers: z.array(lightningTransferSchema).max(MAX_LIGHTNING_TRANSFERS).optional(),
 });
+
+/** Identity of a ledger entry across ledgers. */
+export const lightningEntryKey = (ref: LightningEntryRef) => `${ref.counterpartyId}|${ref.entryId}`;
+
+const transferSideKey = (side: LightningTransferSide) =>
+  isTradeTransferSide(side) ? `trade|${side.tradeId}` : `entry|${lightningEntryKey(side)}`;
 
 /** Count raw ledgers and entries before schema allocation, like the other workspace budgets. */
 export function assertLightningBudget(data: unknown): void {
@@ -104,15 +224,34 @@ export function assertLightningBudget(data: unknown): void {
         `Workspace supports at most ${MAX_LIGHTNING_ENTRIES.toLocaleString('en-US')} Lightning entries.`,
       );
   }
+  const { explanations, transfers } = data as { explanations?: unknown; transfers?: unknown };
+  if (Array.isArray(explanations) && explanations.length > MAX_LIGHTNING_EXPLANATIONS)
+    throw new Error(
+      `Workspace supports at most ${MAX_LIGHTNING_EXPLANATIONS.toLocaleString('en-US')} Lightning explanations.`,
+    );
+  if (Array.isArray(transfers) && transfers.length > MAX_LIGHTNING_TRANSFERS)
+    throw new Error(
+      `Workspace supports at most ${MAX_LIGHTNING_TRANSFERS.toLocaleString('en-US')} Lightning transfers.`,
+    );
 }
 
-/** Cross-record rules: one ledger per account, unique entry IDs within a ledger, and every
- * ledger names an account of this workspace. */
+/**
+ * Cross-record rules: one ledger per account, unique entry IDs within a ledger, and every
+ * ledger names an account of this workspace.
+ *
+ * Explanations and transfers (version 11) refer to entries, accounts and trades that may be
+ * gone, after a ledger or account was removed: such references are kept and ignored by their
+ * readers. Where the entry is present, its direction must fit: a sender for a receipt, a
+ * recipient or "someone else" for a payment, a transfer from a payment to a receipt. One
+ * explanation per entry; a side belongs to at most one confirmed transfer; a pair of sides is
+ * decided once; both sides of a transfer differ, and two entry sides are on different accounts.
+ */
 export function validateLightningRecords(
   records: LightningRecords,
   counterpartyIds: ReadonlySet<string>,
 ): LightningRecords {
   const accounts = new Set<string>();
+  const entries = new Map<string, LightningEntry>();
   for (const ledger of records.ledgers) {
     if (accounts.has(ledger.counterpartyId))
       throw new Error('An account has at most one Lightning ledger.');
@@ -123,6 +262,48 @@ export function validateLightningRecords(
     for (const entry of ledger.entries) {
       if (ids.has(entry.id)) throw new Error('A Lightning ledger contains a duplicate entry.');
       ids.add(entry.id);
+      entries.set(
+        lightningEntryKey({ counterpartyId: ledger.counterpartyId, entryId: entry.id }),
+        entry,
+      );
+    }
+  }
+  const explained = new Set<string>();
+  for (const answer of records.explanations ?? []) {
+    const key = lightningEntryKey(answer);
+    if (explained.has(key)) throw new Error('A Lightning entry has at most one explanation.');
+    explained.add(key);
+    const entry = entries.get(key);
+    if (entry && (answer.senderId !== undefined ? entry.msat <= 0 : entry.msat >= 0))
+      throw new Error('A Lightning explanation does not fit the direction of its entry.');
+  }
+  const transferIds = new Set<string>();
+  const confirmedSides = new Set<string>();
+  const pairs = new Set<string>();
+  for (const transfer of records.transfers ?? []) {
+    if (transferIds.has(transfer.id)) throw new Error('Lightning transfers have duplicate IDs.');
+    transferIds.add(transfer.id);
+    const from = transferSideKey(transfer.from);
+    const to = transferSideKey(transfer.to);
+    if (from === to) throw new Error('A transfer needs two different sides.');
+    if (
+      !isTradeTransferSide(transfer.from) &&
+      !isTradeTransferSide(transfer.to) &&
+      transfer.from.counterpartyId === transfer.to.counterpartyId
+    )
+      throw new Error('A transfer between own accounts needs two accounts.');
+    const pair = `${from}>${to}`;
+    if (pairs.has(pair)) throw new Error('A transfer between the same two sides is saved once.');
+    pairs.add(pair);
+    const fromEntry = isTradeTransferSide(transfer.from) ? undefined : entries.get(from.slice(6));
+    const toEntry = isTradeTransferSide(transfer.to) ? undefined : entries.get(to.slice(6));
+    if ((fromEntry && fromEntry.msat >= 0) || (toEntry && toEntry.msat <= 0))
+      throw new Error('A transfer goes from a payment to a receipt.');
+    if (transfer.status !== 'confirmed') continue;
+    for (const side of [from, to]) {
+      if (confirmedSides.has(side))
+        throw new Error('A Lightning entry or trade belongs to at most one confirmed transfer.');
+      confirmedSides.add(side);
     }
   }
   return records;

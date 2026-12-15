@@ -27,6 +27,7 @@ export const BLACK_BOX_KIND_NAMES: Record<BlackBoxKind, string> = {
   liquid: 'Liquid wallet',
   ecash: 'Ecash wallet',
   custodial: 'Custodial wallet',
+  'other-asset': 'Other coin or asset',
 };
 
 /** Templates that name a kind of own account, longest name first so "Kraken account" wins over

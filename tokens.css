@@ -48,6 +48,7 @@
   --color-box-liquid: #0b6e7a;
   --color-box-ecash: #2a7230;
   --color-box-custodial: #8a4b2f;
+  --color-box-other-asset: #a03279;
   --color-backdrop: #00265566;
   --color-shadow: #29333d24;
   --color-shadow-strong: #00265538;
@@ -124,6 +125,7 @@
   --color-box-liquid: #6fd0d8;
   --color-box-ecash: #86dca0;
   --color-box-custodial: #f0a07a;
+  --color-box-other-asset: #f4a6dc;
   --color-backdrop: #000c1fb8;
   --color-shadow: #00000066;
   --color-shadow-strong: #00000080;

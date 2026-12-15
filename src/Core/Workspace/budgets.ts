@@ -7,6 +7,7 @@ import { assertDeepSearchBudget } from './Provenance/possibleOwnWalletsDeepSearc
 
 import {
   assertLiquidWalletBudget,
+  assertMultisigAndAddressSetBudget,
   assertWalletHistoryBudget,
   assertWalletReviewBudget,
   MAX_WORKSPACE_WALLET_ADDRESSES,
@@ -52,7 +53,13 @@ export function assertWorkspaceBudget(data: unknown, validateScanBytes = false) 
       addressUtxos?: unknown;
       liquid?: unknown;
     };
-    wallets?: { definitions?: unknown; reviews?: unknown; liquid?: unknown };
+    wallets?: {
+      definitions?: unknown;
+      reviews?: unknown;
+      liquid?: unknown;
+      multisig?: unknown;
+      addressSets?: unknown;
+    };
     annotations?: { tags?: unknown };
     view?: { inputContext?: unknown };
     counterparties?: unknown;
@@ -66,6 +73,13 @@ export function assertWorkspaceBudget(data: unknown, validateScanBytes = false) 
     !Array.isArray(document.chainData)
       ? document.chainData
       : {};
+  // Multisig and address-list wallets (version 11) share the Bitcoin wallet address and
+  // history limits with single-key wallets.
+  const bitcoinWallets = [
+    document.wallets?.definitions,
+    document.wallets?.multisig,
+    document.wallets?.addressSets,
+  ].flatMap((list) => (Array.isArray(list) ? (list as unknown[]) : []));
   const raw = {
     ...chainData,
     wallets: document.wallets?.definitions,
@@ -159,7 +173,8 @@ export function assertWorkspaceBudget(data: unknown, validateScanBytes = false) 
   assertLightningBudget(document.lightning);
   assertLiquidWalletBudget(document.wallets?.liquid);
   assertLiquidChainBudget(raw.liquid);
-  assertWalletHistoryBudget(raw.wallets);
+  assertMultisigAndAddressSetBudget(document.wallets?.multisig, document.wallets?.addressSets);
+  assertWalletHistoryBudget(bitcoinWallets);
   assertWalletReviewBudget(raw.walletReviews);
   const view = (data as { view?: unknown }).view;
   if (view && typeof view === 'object') {
@@ -190,22 +205,23 @@ export function assertWorkspaceBudget(data: unknown, validateScanBytes = false) 
         );
     }
   }
-  if (Array.isArray(raw.wallets)) {
-    if (raw.wallets.length > 100)
+  if (Array.isArray(raw.wallets) && raw.wallets.length > 100)
+    throw new WorkspaceValidationError(
+      'wallet-identity',
+      'Workspace supports at most 100 wallets.',
+    );
+  let addresses = 0;
+  for (const wallet of bitcoinWallets) {
+    const list =
+      wallet && typeof wallet === 'object'
+        ? (wallet as { addresses?: unknown }).addresses
+        : undefined;
+    if (Array.isArray(list)) addresses += list.length;
+    if (addresses > MAX_WORKSPACE_WALLET_ADDRESSES)
       throw new WorkspaceValidationError(
-        'wallet-identity',
-        'Workspace supports at most 100 wallets.',
+        'wallet-address-limit',
+        'Workspace exceeds the 50,000 wallet address limit.',
       );
-    let addresses = 0;
-    for (const wallet of raw.wallets) {
-      if (wallet && typeof wallet === 'object' && Array.isArray(wallet.addresses))
-        addresses += wallet.addresses.length;
-      if (addresses > MAX_WORKSPACE_WALLET_ADDRESSES)
-        throw new WorkspaceValidationError(
-          'wallet-address-limit',
-          'Workspace exceeds the 50,000 wallet address limit.',
-        );
-    }
   }
 }
 
