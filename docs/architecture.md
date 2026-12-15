@@ -66,6 +66,8 @@ test locations. Source is grouped by product ownership.
 | `src/App/Workspace/Workspace.tsx`, `useWorkspace.tsx`          | Shared state, selection, presentation and workbench switching/focus                 |
 | `src/Core/Workspace/Analysis/`, `Annotations/`, `Wallets/`     | Analysis, metadata and wallet operations                                            |
 | `src/Core/Workspace/ConnectionScan/`                           | Bounded connection scanning                                                         |
+| `src/Core/Workspace/FiatPayments/`                             | Outside payments: records, bank statement readers and the local match engine        |
+| `src/Core/Workspace/Lightning/`                                | Lightning ledgers, importers, small-payment threshold, explanations and transfers   |
 | `src/Core/Formatting/`                                         | Shared exact BTC/satoshi formatting and reference abbreviation                      |
 | `src/Core/Workspace/workspace.ts`, `chainData.ts`, `view.ts`   | Aggregate document, workspace chain collection and saved view                       |
 | `src/Core/Workspace/transactionContext.ts`                     | Context retention, promotion and compact saved input scope                          |
@@ -209,7 +211,7 @@ and results are inside the envelope.
 
 ### Workspace schema and migrations
 
-`CURRENT_WORKSPACE_VERSION` is 10. `WorkspaceDocument` is both the plain encrypted
+`CURRENT_WORKSPACE_VERSION` is 11. `WorkspaceDocument` is both the plain encrypted
 document and the in-memory document. Chain data, wallet definitions/reviews,
 annotations/tags and analysis findings have explicit nested groups; there is no
 second flattened runtime model. `workspaceMigrations.ts` transforms supported
@@ -228,8 +230,21 @@ data on save. Two optional additions stay within version 10 and need no
 migration: `publicChainAccess` (`{ provider, acceptedAt, textVersion }`, the
 hosted site's consent to use a public Esplora server, see below) and the
 observation source `esplora`, which must name its `provider`, so a fact shows
-which public server reported it. A self-hosted build ignores a stored consent. Only versionless/v1 documents may have graph membership seeded
-after validation; v2-v10 require explicit membership. Migration never invents observation timestamps or sources, mutates
+which public server reported it. A self-hosted build ignores a stored consent.
+Version 11 again only raises the version (from 9 or 10); nothing is written by
+the migration and every new field is optional, absent meaning not recorded:
+key origins and the non-standard-key marker on wallets, multisig wallets
+(`wallets.multisig`) and address-list wallets (`wallets.addressSets`) as lists
+of their own beside `definitions` and `liquid`, outside payments
+(`trades.fiatPayments`), the trade fields `lightningEntry`, `paymentHash` and
+`bridgeId` and the trade sources `bank-match`, `tax-confirmed`,
+`lightning-payment`, `asset-swap` and `bisq`, Lightning settings
+(`ignoreBelowEur`), explanations and transfer decisions, round-trip fields and
+Lightning sides on links, and the own-account kind `other-asset`. A v0.1.0
+build refuses a v11 file instead of silently dropping these on save. A frozen
+v10 export (`tests/fixtures/workspace-v10.*`) guards the step. Only
+versionless/v1 documents may have graph membership seeded after validation;
+v2-v11 require explicit membership. Migration never invents observation timestamps or sources, mutates
 the input, or guesses at null, zero or unknown versions. Unlock never writes a
 migration back by itself; the next edited save or export uses the current
 schema and envelope v2. Backward-compatible optional observations can be
@@ -469,6 +484,23 @@ continuation queue of skipped transactions. Fetched addresses must be valid for
 the workspace network and agree with their scripts. The backend never sees a
 whole wallet. See [encryption-and-storage.md](encryption-and-storage.md)
 and [performance-notes.md](performance-notes.md).
+
+Since schema v11 a wallet marked `nonStandardKey` may use a key at any depth,
+such as a master key or one with unhardened steps; it is set only by a
+descriptor import or the user's explicit choice, and `inspectExtendedPublicKey`
+stays strict for every other wallet. `descriptorImport.ts` reads single-key
+descriptors and stores their origin (`KeyOrigin`, checked against the key's
+depth, child number and fingerprint) rather than the descriptor text.
+`walletPresets.ts` fixes path, script type and an optional scan floor per
+source account (Bisq 1, Samourai/Ashigaru, Wasabi, Electrum). Multisig wallets
+(`multisig.ts`, `multisigImport.ts`) keep structured fields (script type,
+threshold, sorted or not, cosigner keys with optional origins), not descriptor
+text, and verify their addresses from the keys. Address-list wallets
+(`addressList.ts`) have no key and rescan every address. Both live in lists
+of their own because about ten code paths derive from `wallet.key` and
+`scriptType` and would misread them; consumers reach every kind through
+`bitcoinWalletViews()` in `walletKinds.ts`. All kinds share one wallet ID space
+and the 50,000-address budget.
 
 #### Decision: per-branch script type and scan floor (LND / Umbrel)
 
@@ -1073,6 +1105,50 @@ order, shared by later withdrawals; with no own accounts or links the step is
 inert and the 5,000-transaction budget is unchanged. Cycles created by
 inconsistent links resolve as missing data, as spend cycles do.
 
+### Lightning pools, transfers and round trips (decision record)
+
+A Lightning account stays a pool, but entries can now be explained. Saved in
+`lightning` (schema v11): `settings.ignoreBelowEur` (0 = off by choice;
+absent = never chosen, treated as off; the first ledger import writes 100),
+`explanations` (a sender for a receipt, or a recipient or
+`sentToSomeoneElse` for a payment) and `transfers` (user decisions only).
+`Lightning/transfers.ts` derives own transfers by a ladder: equal payment
+hash on two accounts counts without a click (exact evidence, rejectable);
+equal amount within 10 minutes, unique both ways, needs one click; anything
+else is manual. A derived hash match is never stored, only its rejection.
+Provenance carries the paying pool into the receiving one along confirmed
+transfers in event order. Explained receipts are sources; an own-account
+sender or recipient acts as a transfer. Payments under the threshold (EUR
+value at the entry's time, fee excluded; no price means never small) ask
+nothing and add no class but count in balances; when small receipts exceed 5%
+of what entered the account, withdrawals carry a `small-receipts`
+unclassified source. Removing a ledger keeps settings, explanations and
+transfers, so a re-import with the same entry IDs restores them.
+
+Round trips are `BridgeLink`s with a `medium` (monero, other-asset, ecash,
+custodial, other), an optional name and tag, `inherit: false` for "do not
+inherit" (inherit is the default and is not stored), and Lightning entries as
+link sides. Either member list may be empty as long as the side has one
+member. `Annotations/roundTrips.ts` owns the edits; they re-derive the
+`asset-swap` tax suggestions.
+
+### Outside payments (decision record)
+
+`trades.fiatPayments` stores fiat payments made or received outside an
+exchange (status open, matched or dismissed; `tradeId` exactly when matched).
+Bank readers in `FiatPayments/import/` (camt.053, Revolut, preset and mapped
+CSV, paste) run in the browser, refuse XML document type declarations, and
+have no field for IBAN, BIC, owner or balance; only ticked rows are saved.
+`FiatPayments/matching.ts` is pure and offline: it collects candidates from
+loaded on-chain, Liquid and Lightning activity, leaves out what a trade
+already records, swaps, CoinJoins and own transfers, and scores by log-odds
+with named factors (premium against the local price series, settlement window
+and rail per platform profile, escrow shape, Bisq 1 deposit). Without a local
+price for the payment date it returns `no-price` and never fetches one.
+Confirming writes a `bank-match` trade and marks the payment matched in one
+edit; undo reverses both. Rejected candidates are stored by a `btc:`,
+`liquid:` or `ln:` key.
+
 ### Buys & sells (decision record)
 
 **Context.** Fiat values were per-transaction records keyed by `tx:<txid>`.
@@ -1558,7 +1634,16 @@ and read-only checks against real services (`npm run test:live`).
 never block the result. Per-wallet and per-account queues needed the user to trace every
 deposit to its source withdrawal and to confirm booking orders; for private
 holdings that effort rarely changes the result and blocked the report. The pool
-takes only buys, sells, BTC credits and BTC fees from the imports; a withdrawal
+takes only buys, sells, BTC credits and BTC fees from the imports, plus trades
+whose `source` records a user confirmation (schema v11): `bank-match` while
+the trade stays linked to its transaction, Liquid txid or Lightning entry (the
+source goes when the link goes and returns on relink), `tax-confirmed` for a
+trade typed on a transaction, `lightning-payment` for a payment explained as
+sent to someone else, and `asset-swap` for each payment of a round trip
+through Monero or another asset (market price out and back; none for ecash or
+custodial). `pooledFifo.ts` needed no change, since `countsForTax` admits any
+non-empty source. Ignored and unanswered Lightning payments stay outside the
+pool and are reported per Berlin year in one method line; a withdrawal
 counts only when the user marks it `sentToSomeoneElse` (a per-trade field on
 the version 9 record, optional, so no version bump or migration), and a
 rejected address decision counts the same way unless the trade says otherwise:

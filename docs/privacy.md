@@ -40,6 +40,15 @@ file name and a SHA-256 fingerprint computed in your browser are kept. Bank
 accounts keep only the last four IBAN characters, and exports never include
 them.
 
+**Bank statements and wallet exports** you import (camt.053, bank CSVs,
+Lightning histories, Bisq trade history) are read in your browser and never
+uploaded. From a bank statement only the rows you tick are saved, with date,
+amount, currency, direction and reference; IBAN, BIC, account owner and
+balance are never read, and the statement text is kept only if you choose to
+keep it as a note. Lightning imports leave out destinations, invoices, node
+keys, user names and wallet IDs, and a preimage is used only to compute a
+missing payment hash and then dropped.
+
 **On the server: nothing.** The server that comes with Map Your Sats has no
 database and keeps no copy of what you look up. It holds each network's
 identity in memory and, when configured, a 10-minute copy of the public price
@@ -129,8 +138,10 @@ and that the requests come from Map Your Sats. It sees every address (as a
 script hash) and transaction it is asked about. A wallet scan asks about many
 addresses in a row, so Blockstream can link all wallets of the workspace to
 each other and to your IP address: Bitcoin and Liquid, KYC and noKYC wallets
-alike. It does not receive your extended public keys, descriptors, blinding
-keys, labels, trades or counterparties. Confidential (hidden) Liquid amounts
+alike. Multisig and address-list wallets, once added, are scanned the same way, and an
+address-list wallet asks about every address on each refresh. It does not
+receive your extended public keys, descriptors, blinding keys, labels, trades,
+outside payments or counterparties. Confidential (hidden) Liquid amounts
 and assets are unblinded in your browser, so Blockstream does not see them.
 Liquid fees and amounts or assets that are not hidden are public on the chain.
 

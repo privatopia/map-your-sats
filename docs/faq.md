@@ -37,6 +37,12 @@ node can be imported directly, and a Lightning wallet such as Phoenix can be
 treated as an **Own account**, so coins you withdraw inherit what you paid in.
 Link swaps and pegs (Boltz, SideSwap) with **Link to outflow…**.
 
+A Lightning wallet's payment history can be imported from Phoenix, LND, Core
+Lightning, Blink, Zeus, Alby Hub and the Bull Bitcoin wallet. You can then say
+who sent a receipt and where a payment went, ignore small payments under a
+threshold, and link payments between your own Lightning wallets and exchange
+accounts. See [Accounts and swaps](user-guide.md#accounts-and-swaps).
+
 ## What do KYC, noKYC and Mixed mean?
 
 - **KYC** coins come only from sources that know your identity, such as an
@@ -132,9 +138,34 @@ Keep your password in a password manager and keep encrypted exports.
 
 ## Does it support multisig or descriptors?
 
-Not yet. Map Your Sats imports single-key wallets from an account-level
-extended public key (legacy, nested SegWit, native SegWit or Taproot), several
-at once, and LND's account list.
+Single-key descriptors, yes: `pkh`, `sh(wpkh)`, `wpkh` and key-path `tr`,
+including master keys and custom paths, next to account-level extended public
+keys and LND's account list. Presets cover Bisq 1, Samourai/Ashigaru, Wasabi
+and Electrum.
+
+Multisig wallets (from a descriptor, BSMS, Coldcard, BlueWallet, Caravan,
+Specter or Electrum) and wallets made of a fixed list of addresses are being
+added to **Add wallet**. See
+[Multisig and address-list wallets](user-guide.md#multisig-and-address-list-wallets).
+
+## I bought bitcoin by bank transfer on Bisq or RoboSats. How do I record it?
+
+Add the bank payment under **Provenance > Outside payments**, by hand, by
+pasting rows or from a bank file. The app suggests the bitcoin that most likely
+arrived for it, scored by premium, timing and the platform's way of settling.
+When you confirm one, it records the purchase on that transaction and, for an
+on-chain purchase, sets the seller as its sender. The purchase then counts for
+tax. Nothing is matched without you. Bisq 1 trades can also be imported from
+Bisq's own trade history. See
+[Outside payments](user-guide.md#outside-payments).
+
+## I sent coins through Monero and back. What happens to their history?
+
+Link the payments out and in under **Round trips**. By default the returning
+coins carry the sources and class of what you sent, marked "via Monero"; you
+can also give them nothing, so they are asked about like any other incoming
+payment. You can record the round trip as a sale and a purchase at market
+price for tax. See [Accounts and swaps](user-guide.md#accounts-and-swaps).
 
 ## Is Map Your Sats proof of where my coins came from?
 
