@@ -4,6 +4,7 @@ import { canonicalEntityReference } from '../entityReferences';
 import { emptyAnnotation } from '../Annotations/emptyAnnotation';
 import { MAX_ANNOTATION_LABEL_LENGTH } from '../Annotations/annotations';
 import type { Workspace } from '../workspace';
+import { keepsLightningRecords } from '../Lightning/explanations';
 import {
   MAX_COUNTERPARTIES,
   assertCounterpartyBudget,
@@ -203,11 +204,13 @@ export function removeCounterparty(workspace: Workspace, counterpartyId: string)
   // The account's Lightning ledger goes with it; a ledger always names an existing account.
   const { lightning, ...rest } = workspace;
   const ledgers = lightning?.ledgers.filter((ledger) => ledger.counterpartyId !== id);
+  // The small-payment setting, answers and transfers (version 11) stay: references to the
+  // removed account are ignored by their readers.
   const keep =
     lightning && ledgers!.length === lightning.ledgers.length
       ? { lightning }
-      : ledgers?.length
-        ? { lightning: { ...lightning, ledgers } }
+      : ledgers?.length || (lightning && keepsLightningRecords(lightning))
+        ? { lightning: { ...lightning!, ledgers: ledgers! } }
         : {};
   return {
     ...rest,

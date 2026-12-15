@@ -12,6 +12,7 @@ import { counterpartyClass } from '../Counterparties/rampProfiles';
 import { outpointReference } from '../entityReferences';
 import { lightningLedger, lightningSteps } from '../Lightning/ledger';
 import type { LightningEntry, LightningEntryKind } from '../Lightning/lightningRecords';
+import type { SmallPaymentSummary } from '../Lightning/smallPayments';
 import {
   provenanceStatus,
   transactionProvenanceStatus,
@@ -147,6 +148,11 @@ export interface BlackBox {
    * on-chain wallet is not a wallet of the workspace. The balance is right; adding that wallet
    * tracks the change on its own. */
   nodeWalletChangeSats?: number;
+  /** Lightning entries under the small-payment threshold (version 11): "37 small payments,
+   * 41,200 sats in, 12,900 out, not classified". They count in the balance in full; `guard`
+   * says the small receipts passed 5 % of what entered, so withdrawals carry "small
+   * unclassified receipts". Present only when the threshold ignores an entry. */
+  smallPayments?: SmallPaymentSummary;
 }
 
 type BoxWorkspace = Pick<Workspace, 'annotations' | 'counterparties' | 'trades' | 'chainData'> &
@@ -670,6 +676,17 @@ function blackBox(
     combined.unclassified ||= !status || status === 'unknown' || status.endsWith('+unknown');
   }
   if (venue) combined.unclassified = false;
+  // Lightning (version 11): transfers from other own accounts, explained and linked receipts,
+  // and small receipts past the guard add their class. A classified venue covers unclassified
+  // members, as it covers deposits, but not the guard.
+  const lightningAccount = provenance?.lightning?.accounts.get(counterpartyId);
+  if (lightningAccount && lightningAccount.sourceIds.length) {
+    combined.kyc ||= lightningAccount.kyc;
+    combined.noKyc ||= lightningAccount.noKyc;
+    combined.unclassified ||= venue
+      ? !!lightningAccount.smallPayments?.guard
+      : lightningAccount.unclassified;
+  }
   const issues: BlackBoxIssue[] = [];
   if (reconciled.beforeDeposit) issues.push('withdrawal-before-deposit');
   if (raw.unknownAmounts) issues.push('unknown-amounts');
@@ -706,6 +723,7 @@ function blackBox(
     ...(lightning.nodeWalletChangeSats
       ? { nodeWalletChangeSats: lightning.nodeWalletChangeSats }
       : {}),
+    ...(lightningAccount?.smallPayments ? { smallPayments: lightningAccount.smallPayments } : {}),
   };
 }
 

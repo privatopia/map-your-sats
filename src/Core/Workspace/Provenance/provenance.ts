@@ -16,12 +16,19 @@ import { reconcileWalletUtxos } from '../Wallets/WalletUtxos/walletUtxoObservati
 import type { Workspace } from '../workspace';
 import { isUnknownWalletId } from '../Annotations/ownWallets';
 import { addConfirmedOwnWallets } from './unknownWallets';
-import type { BridgeChain, BridgeProvider } from '../Annotations/bridges';
+import type { BridgeChain, BridgeMedium, BridgeProvider } from '../Annotations/bridges';
 import type { LiquidTransaction, LiquidTxOutput } from '../../ChainData/liquidTransaction';
 import { isLbtc, type LiquidAssetTicker } from '../../Liquid/assets';
 import { liquidNetworkFor } from '../../Liquid/network';
 import { detectLiquidSwap, type LiquidSwap } from '../../Liquid/swaps';
 import { createBridgeResolver, planBridges, type BridgeInheritance } from './bridgeProvenance';
+import { lightningEntryKey } from '../Lightning/lightningRecords';
+import type { SmallPaymentSummary } from '../Lightning/smallPayments';
+import {
+  planLightningPools,
+  type LightningEventRole,
+  type LightningTransferEdge,
+} from './lightningPools';
 import { activeTransactions, transactionRank } from './activeTransactions';
 
 /** The single place that decides which tag names express a KYC classification. */
@@ -50,10 +57,14 @@ export type ProvenanceSourceKind =
   /** Inputs from non-wallet scripts spent together with wallet inputs. */
   | 'outside-inputs'
   /** A wallet input whose funding transaction is not loaded. */
-  | 'missing-data';
+  | 'missing-data'
+  /** Lightning receipts under the small-payment threshold that passed the guard share of what
+   * entered an own account (version 11): unclassified, never a named sender. */
+  | 'small-receipts';
 
 export interface ProvenanceSource {
-  /** `party:<uuid>`, `label:<lowercase text>`, `unlabeled:<txid>:<vout>`, `outside:<txid>` or `missing`. */
+  /** `party:<uuid>`, `label:<lowercase text>`, `unlabeled:<txid>:<vout>`, `outside:<txid>`,
+   * `small:<account uuid>` or `missing`. */
   id: string;
   kind: ProvenanceSourceKind;
   /** Display name: counterparty name, label text or a short descriptive fallback. */
@@ -210,6 +221,12 @@ export interface ProvenanceBridge {
   counterpartyIds: readonly string[];
   bridgeId?: string;
   provider?: BridgeProvider;
+  /** A round trip (version 11): what the value was in between ("via Monero"), and the user's
+   * name for it. Present only when the link names one. */
+  medium?: BridgeMedium;
+  mediumName?: string;
+  /** A round trip's tag, carried by the inflow on top of what it inherits. */
+  tagId?: string;
   /** Outflows whose funding the inflow inherits. */
   fundingTransactionIds: readonly string[];
   fundingOutputIds: readonly string[];
@@ -274,6 +291,53 @@ export interface ProvenanceRecipient {
   sourceIds: readonly string[];
 }
 
+/** What a Lightning ledger entry moved between pools (version 11). */
+export interface LightningEntryProvenance {
+  counterpartyId: string;
+  entryId: string;
+  /** `transfer-in`, `explained-receipt` and `linked-receipt` brought value into the account;
+   * the others carried value out of it. */
+  role: LightningEventRole;
+  sourceIds: readonly string[];
+  tags: readonly string[];
+  status: ProvenanceStatus;
+  kyc: boolean;
+  noKyc: boolean;
+  unclassified: boolean;
+  incomplete: boolean;
+  /** An explained payment: the counterparties it reached. */
+  recipientIds?: readonly string[];
+  /** A payment into another own account (a transfer, or an answer naming one). */
+  ownAccountId?: string;
+  bridgeId?: string;
+  transferId?: string;
+}
+
+/** What Lightning adds to an own account in the end: its Lightning members and, when the
+ * guard applies, its small unclassified receipts. Deposits are not in it. */
+export interface LightningAccountProvenance {
+  counterpartyId: string;
+  sourceIds: readonly string[];
+  tags: readonly string[];
+  status: ProvenanceStatus;
+  kyc: boolean;
+  noKyc: boolean;
+  unclassified: boolean;
+  incomplete: boolean;
+  /** Ignored small entries of the account's ledger, with the guard at its end. */
+  smallPayments?: SmallPaymentSummary;
+}
+
+/** Version 11; present only when Lightning moves provenance or the threshold ignores entries. */
+export interface ProvenanceLightning {
+  /** By `lightningEntryKey`. */
+  entries: ReadonlyMap<string, LightningEntryProvenance>;
+  /** Own accounts with Lightning members or ignored entries. */
+  accounts: ReadonlyMap<string, LightningAccountProvenance>;
+  /** Transfers between own accounts that provenance follows, in time order (for Flow edges). */
+  transfers: readonly LightningTransferEdge[];
+}
+
 export interface ProvenanceResult {
   network: Workspace['network'];
   /** Every source referenced anywhere, in order of first appearance (deterministic). */
@@ -293,12 +357,20 @@ export interface ProvenanceResult {
   coins: readonly ProvenanceCoin[];
   /** Any output or coin is incomplete. */
   incomplete: boolean;
+  /** Version 11: Lightning between own accounts; absent without it. */
+  lightning?: ProvenanceLightning;
 }
 
 export type ProvenanceWorkspace = Pick<Workspace, 'network' | 'counterparties'> & {
   chainData: Pick<Workspace['chainData'], 'transactions' | 'addressUtxos' | 'liquid'>;
   wallets: Pick<Workspace['wallets'], 'definitions' | 'liquid'>;
   annotations: Pick<Workspace['annotations'], 'entities' | 'tags' | 'ownWallets' | 'bridges'>;
+  /** Version 11: ledgers, the small-payment threshold, answers and transfers. */
+  lightning?: Workspace['lightning'];
+  /** Trades and venue accounts, for transfers with an exchange side. */
+  trades?: Pick<NonNullable<Workspace['trades']>, 'entries' | 'venueAccounts'>;
+  /** The EUR price series, for the small-payment threshold. */
+  view?: Pick<Workspace['view'], 'prices'>;
 };
 
 export const MISSING_SOURCE_ID = 'missing';
@@ -886,6 +958,16 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     return ids;
   };
 
+  const profileFields = (value: Profile) => ({
+    sourceIds: idsOf(value),
+    tags: value.tags,
+    status: provenanceStatus(value),
+    kyc: value.kyc,
+    noKyc: value.noKyc,
+    unclassified: value.unclassified,
+    incomplete: value.incomplete,
+  });
+
   const build = (
     sourceIds: readonly number[],
     tags: readonly string[],
@@ -1013,6 +1095,8 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
 
   const outputProfiles = new Map<string, Profile>();
   const outputChain = (id: string): BridgeChain => (liquidOutputs.has(id) ? 'liquid' : 'bitcoin');
+  // Lightning between own accounts (version 11): empty without ledgers and Lightning links.
+  const lightningPlan = planLightningPools(workspace);
   // Own-account pools and confirmed links add ordering edges: a bridged inflow is derived
   // after the outflows it inherits from.
   const bridgePlan = planBridges({
@@ -1022,6 +1106,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
         .map((party) => party.id),
     ),
     links: workspace.annotations.bridges ?? [],
+    lightning: lightningPlan,
     transactions: function* () {
       for (const fact of facts.values()) {
         const recipientsFor = recipientsOf(
@@ -1051,13 +1136,39 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       }
     },
   });
+  const tagNames = new Map((workspace.annotations.tags ?? []).map((tag) => [tag.id, tag.name]));
   const bridging = createBridgeResolver(bridgePlan, {
     union: (parts) => union(parts),
     missing: () => profile([missingSource()], EMPTY, true, true),
     kyc: (value) => value.kyc,
     noKyc: (value) => value.noKyc,
+    incomplete: (value) => value.incomplete,
     sourceIds: (parts) => idsOfIndexes(sortedIndexes(parts.flatMap((part) => part.sources))),
     output: (id, chain) => (outputChain(id) === chain ? outputProfiles.get(id) : undefined),
+    party: (counterpartyId, inherited) => {
+      const sourceIds = [partySource(counterpartyId)];
+      const tags = tagsOfSources(sourceIds);
+      return profile(sourceIds, tags, !isClassified(tags) && !inherited, false);
+    },
+    small: (counterpartyId) =>
+      profile(
+        [
+          addSource({
+            id: `small:${counterpartyId}`,
+            kind: 'small-receipts',
+            name: `Small unclassified Lightning receipts (${partyName(counterpartyId)})`,
+            counterpartyId,
+            tags: EMPTY,
+          }),
+        ],
+        EMPTY,
+        true,
+        false,
+      ),
+    tag: (tagId) => {
+      const name = tagNames.get(tagId);
+      return name === undefined ? undefined : profile(NO_SOURCES, [name], false, false);
+    },
   });
   // A bridged inflow's senders pass value through: they add their own tags and appear as
   // sources, but leave it unclassified only when nothing is inherited, or when an ordinary
@@ -1091,6 +1202,9 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       ...inherited.counterpartyIds,
     ]),
     ...(inherited.bridgeId ? { bridgeId: inherited.bridgeId, provider: inherited.provider } : {}),
+    ...(inherited.medium ? { medium: inherited.medium } : {}),
+    ...(inherited.mediumName ? { mediumName: inherited.mediumName } : {}),
+    ...(inherited.tagId ? { tagId: inherited.tagId } : {}),
     fundingTransactionIds: [
       ...new Set([...(previous?.fundingTransactionIds ?? []), ...inherited.fundingTransactionIds]),
     ],
@@ -1512,6 +1626,59 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     });
   }
 
+  // Lightning (version 11): what each entry moved, the recipients explained payments reached
+  // and the own accounts value was paid into over Lightning.
+  let lightning: ProvenanceLightning | undefined;
+  if (bridgePlan.lightning.events.length || bridgePlan.lightning.guards.size) {
+    const plan = bridgePlan.lightning;
+    const entries = new Map<string, LightningEntryProvenance>();
+    for (const event of plan.events) {
+      const value = bridging.lightningEvent(event.index);
+      if (event.direction === 'out' && event.role !== 'linked-payment') {
+        const entry = fundingFor(value);
+        for (const recipient of event.recipientIds ?? [])
+          (bridgePlan.isOwnAccount(recipient) ? entry.deposits : entry.recipients).add(recipient);
+        if (event.ownAccountId) entry.deposits.add(event.ownAccountId);
+      }
+      if (!event.entry) continue;
+      const key = lightningEntryKey(event.entry);
+      if (entries.has(key)) continue;
+      entries.set(key, {
+        counterpartyId: event.entry.counterpartyId,
+        entryId: event.entry.entryId,
+        role: event.role,
+        ...profileFields(value),
+        ...(event.recipientIds ? { recipientIds: event.recipientIds } : {}),
+        ...(event.ownAccountId ? { ownAccountId: event.ownAccountId } : {}),
+        ...(event.bridgeId ? { bridgeId: event.bridgeId } : {}),
+        ...(event.transferId ? { transferId: event.transferId } : {}),
+      });
+    }
+    const accounts = new Map<string, LightningAccountProvenance>();
+    for (const account of [
+      ...new Set([...plan.members.keys(), ...plan.smallPayments.keys()]),
+    ].sort()) {
+      const held = bridging.lightningHeld(account);
+      const small = plan.smallPayments.get(account);
+      accounts.set(account, {
+        counterpartyId: account,
+        ...(held
+          ? profileFields(held)
+          : {
+              sourceIds: EMPTY,
+              tags: EMPTY,
+              status: 'unknown' as const,
+              kyc: false,
+              noKyc: false,
+              unclassified: false,
+              incomplete: false,
+            }),
+        ...(small ? { smallPayments: small } : {}),
+      });
+    }
+    lightning = { entries, accounts, transfers: plan.transfers };
+  }
+
   // Current coins: saved coin checks reconciled against loaded spenders (Wallets' rule),
   // plus loaded wallet outputs with no loaded spender whose spend state is not observed.
   const coins: ProvenanceCoin[] = [];
@@ -1695,6 +1862,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
     incomplete:
       [...outputs.values()].some((output) => output.incomplete) ||
       coins.some((coin) => coin.incomplete),
+    ...(lightning ? { lightning } : {}),
   };
 }
 

@@ -1,5 +1,9 @@
 import { useMemo } from 'react';
 import {
+  isTradeTransferSide,
+  smallPaymentThresholdEur,
+} from '../../Core/Workspace/Lightning/lightningRecords';
+import {
   computeProvenance,
   type ProvenanceResult,
   type ProvenanceWorkspace,
@@ -23,6 +27,9 @@ function inputsOf(workspace: ProvenanceWorkspace): readonly unknown[] {
     workspace.counterparties,
     workspace.chainData.liquid,
     workspace.wallets.liquid,
+    workspace.lightning,
+    workspace.trades,
+    workspace.view?.prices,
     workspace.wallets.definitions.length,
     ...workspace.wallets.definitions.flatMap((wallet) => [
       wallet.id,
@@ -68,6 +75,15 @@ export function useWorkspaceProvenance(
   const counterparties = workspace?.counterparties;
   const liquid = workspace?.chainData.liquid;
   const liquidWallets = workspace?.wallets.liquid;
+  const lightning = workspace?.lightning;
+  // Trades matter only for a transfer with an exchange side, prices only for the small-payment
+  // threshold: other trade or price edits keep the cached result.
+  const trades = lightning?.transfers?.some(
+    (transfer) => isTradeTransferSide(transfer.from) || isTradeTransferSide(transfer.to),
+  )
+    ? workspace?.trades
+    : undefined;
+  const prices = smallPaymentThresholdEur(lightning) ? workspace?.view?.prices : undefined;
   return useMemo(
     () =>
       enabled && network && transactions && wallets && entities
@@ -77,6 +93,9 @@ export function useWorkspaceProvenance(
             wallets: { definitions: wallets, ...(liquidWallets && { liquid: liquidWallets }) },
             annotations: { entities, tags, ownWallets, bridges },
             counterparties,
+            ...(lightning && { lightning }),
+            ...(trades && { trades }),
+            ...(prices && { view: { prices } }),
           })
         : undefined,
     [
@@ -92,6 +111,9 @@ export function useWorkspaceProvenance(
       counterparties,
       liquid,
       liquidWallets,
+      lightning,
+      trades,
+      prices,
     ],
   );
 }

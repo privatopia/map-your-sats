@@ -27,6 +27,7 @@ export function provenanceSourceNames(
   const names: string[] = [];
   let unlabeled = 0;
   let outside = false;
+  let small = false;
   let missing = false;
   for (const id of sourceIds) {
     const source = sources.get(id);
@@ -34,10 +35,12 @@ export function provenanceSourceNames(
     if (source.kind === 'counterparty' || source.kind === 'label') names.push(source.name);
     else if (source.kind === 'unlabeled-inflow') unlabeled++;
     else if (source.kind === 'outside-inputs') outside = true;
+    else if (source.kind === 'small-receipts') small = true;
     else missing = true;
   }
   if (unlabeled) names.push(`${unlabeled} unlabelled inflow${unlabeled === 1 ? '' : 's'}`);
   if (outside) names.push('outside inputs');
+  if (small) names.push('small Lightning receipts');
   if (missing) names.push(MISSING_DATA_NAME);
   return names;
 }

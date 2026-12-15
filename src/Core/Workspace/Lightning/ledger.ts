@@ -12,6 +12,8 @@ import { outpointReference } from '../entityReferences';
 import { verifiedWalletAddresses } from '../Wallets/walletRecords';
 import type { Workspace } from '../workspace';
 import { findDuplicateEntries } from './duplicateEntries';
+import { keepsLightningRecords } from './explanations';
+import { withFirstLedgerThreshold } from './smallPayments';
 import {
   MAX_LIGHTNING_ENTRIES,
   MAX_LIGHTNING_LEDGERS,
@@ -398,7 +400,8 @@ export function importLightningEntries(
   const merged = lightningSteps([...(existing?.entries ?? []), ...added]).map(({ entry }) => entry);
   const ledger: LightningLedger = { counterpartyId: id, entries: merged };
   return {
-    workspace: {
+    // The first ledger of a workspace also sets the small-payment threshold (decision T3).
+    workspace: withFirstLedgerThreshold(workspace, {
       ...workspace,
       lightning: {
         ...workspace.lightning,
@@ -406,17 +409,21 @@ export function importLightningEntries(
           ? ledgers.map((entry) => (entry.counterpartyId === id ? ledger : entry))
           : [...ledgers, ledger],
       },
-    },
+    }),
     added: added.length,
     duplicates,
   };
 }
 
-/** Remove an account's ledger. The account and its other records stay. */
+/** Remove an account's ledger. The account and its other records stay, and so do the
+ * small-payment setting, answers and transfers (version 11): their references to the removed
+ * entries are ignored, and a later import of the same entries finds them again. */
 export function removeLightningLedger(workspace: Workspace, counterpartyId: string): Workspace {
   const id = canonicalId(counterpartyId);
   const { lightning, ...rest } = workspace;
   if (!lightning?.ledgers.some((ledger) => ledger.counterpartyId === id)) return workspace;
   const ledgers = lightning.ledgers.filter((ledger) => ledger.counterpartyId !== id);
-  return ledgers.length ? { ...rest, lightning: { ...lightning, ledgers } } : rest;
+  return ledgers.length || keepsLightningRecords(lightning)
+    ? { ...rest, lightning: { ...lightning, ledgers } }
+    : rest;
 }
