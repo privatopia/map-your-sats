@@ -8,6 +8,7 @@ import { saveCounterparty } from '../../Counterparties/counterparties';
 import { createWorkspace } from '../../createWorkspace';
 import { outpointReference } from '../../entityReferences';
 import { computeProvenance } from '../../Provenance/provenance';
+import { setProvenanceClass } from '../../Provenance/provenanceTags';
 import type { Wallet } from '../../Wallets/wallets';
 import type { Workspace } from '../../workspace';
 import { buildTradeLedger } from '../ledger';
@@ -345,24 +346,106 @@ describe('Bisq escrow links', () => {
       escrowWorkspace([{ ...trade(1, 'buy', id(3)), counterpartyId: bisqParty }]),
       { id: bisqParty, name: 'Bisq' },
     );
-    const before = computeProvenance(workspace);
-    const linked = linkBisqEscrows(workspace, suggest(workspace), before, () => uuid(52));
+    workspace.chainData.transactions[id(6)] = chainTx(6, [spend(3)], [output(0, 3, 0.01149)], 105);
+    const funded = setProvenanceClass(workspace, [outpointReference(id(1), 0)], 'kyc', {
+      kyc: '#5d83d4',
+      noKyc: '#a4c977',
+    });
+    const before = computeProvenance(funded);
+    const linked = linkBisqEscrows(funded, suggest(funded), before, () => uuid(52));
     const after = computeProvenance(linked);
-    expect(after.bridges.get(id(3))?.kind).toBe('link');
-    expect(after.transactions.get(id(3))?.assignedSenderIds).toEqual([bisqParty]);
-    const sources = after.outputs.get(outpointReference(id(3), 0))!.sourceIds;
-    // The platform the bitcoin were bought on, and the coins that funded the deposit.
-    expect(sources).toContain(`party:${bisqParty}`);
-    expect(sources).toEqual(
-      expect.arrayContaining([...after.outputs.get(outpointReference(id(1), 0))!.sourceIds]),
+    const depositSources = before.outputs.get(outpointReference(id(1), 0))!.sourceIds;
+    const sourceIds = [...depositSources, `party:${bisqParty}`];
+    expect(after.bridges.get(id(3))).toMatchObject({
+      kind: 'link',
+      incomplete: false,
+      bisqPurchase: {
+        purchaseSourceId: `party:${bisqParty}`,
+        purchaseSats: 1_000_000,
+        depositSats: 150_000,
+        depositSourceIds: depositSources,
+        depositStatus: 'kyc',
+      },
+    });
+    expect(after.transactions.get(id(3))).toMatchObject({
+      assignedSenderIds: [bisqParty],
+      senderSourceIds: sourceIds,
+      incomplete: false,
+    });
+    expect(after.transactions.get(id(2))?.senderSourceIds).toContain(`outside:${id(2)}`);
+    for (const n of [3, 6])
+      expect(after.outputs.get(outpointReference(id(n), 0))).toMatchObject({
+        sourceIds,
+        status: 'mixed',
+        unclassified: false,
+        incomplete: false,
+      });
+    expect(after.contaminationEvents.find((event) => event.transactionId === id(3))).toMatchObject({
+      kycSourceIds: depositSources,
+      noKycSourceIds: [`party:${bisqParty}`],
+    });
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['equal to the payout', 1_150_000],
+    ['above the payout', 1_200_000],
+  ] as const)('leaves a %s purchase amount unresolved without inheriting the seller', (_, sats) => {
+    const buy = { ...trade(1, 'buy', id(3)), txid: id(3), sats };
+    const workspace = setProvenanceClass(
+      escrowWorkspace([buy]),
+      [outpointReference(id(1), 0)],
+      'kyc',
+      { kyc: '#5d83d4', noKyc: '#a4c977' },
     );
-    // A sale's payout only returns the seller's deposit: no sender is assigned.
+    workspace.chainData.transactions[id(6)] = chainTx(6, [spend(3)], [output(0, 3, 0.01149)], 105);
+    const linked = linkBisqEscrows(
+      workspace,
+      suggest(workspace),
+      computeProvenance(workspace),
+      () => uuid(52),
+    );
+    const result = computeProvenance(linked);
+    expect(result.bridges.get(id(3))).toMatchObject({ incomplete: true, bisqPurchase: 'unknown' });
+    expect(result.transactions.get(id(3))?.incomplete).toBe(true);
+    const payout = result.outputs.get(outpointReference(id(3), 0))!;
+    expect(payout.incomplete).toBe(true);
+    expect(payout.status).toBe('mixed');
+    expect(result.contaminationEvents.map((event) => event.transactionId)).toEqual([id(3)]);
+    expect(payout.sourceIds).not.toContain(`outside:${id(2)}`);
+  });
+
+  it('does not choose between competing imported amounts for one payout', () => {
+    const workspace = escrowWorkspace([
+      trade(1, 'buy', id(3)),
+      { ...trade(2, 'buy', id(3)), sats: 950_000 },
+    ]);
+    const linked = linkBisqEscrows(
+      workspace,
+      suggest(workspace),
+      computeProvenance(workspace),
+      () => uuid(52),
+    );
+    const result = computeProvenance(linked);
+    expect(result.bridges.get(id(3))).toMatchObject({ incomplete: true, bisqPurchase: 'unknown' });
+    expect(result.outputs.get(outpointReference(id(3), 0))?.sourceIds).not.toContain(
+      `outside:${id(2)}`,
+    );
+  });
+
+  it("keeps a sale's existing escrow funding without adding a purchase", () => {
+    const bisqParty = uuid(60);
     const sale = saveCounterparty(
       escrowWorkspace([{ ...trade(2, 'sell', id(4)), counterpartyId: bisqParty }]),
       { id: bisqParty, name: 'Bisq' },
     );
     const sold = linkBisqEscrows(sale, suggest(sale), computeProvenance(sale), () => uuid(53));
-    expect(computeProvenance(sold).transactions.get(id(5))?.assignedSenderIds).toEqual([]);
+    const result = computeProvenance(sold);
+    expect(result.transactions.get(id(5))?.assignedSenderIds).toEqual([]);
+    expect(result.bridges.get(id(5))?.bisqPurchase).toBeUndefined();
+    expect(result.outputs.get(outpointReference(id(5), 1))?.sourceIds).toEqual(
+      result.transactions.get(id(4))?.senderSourceIds,
+    );
   });
 
   it("suggests a sale's reported deposit transaction, which has inputs of both traders", () => {

@@ -154,18 +154,32 @@ export function sharePercent(part: number, total: number): string {
   return `${Math.round(percent)}%`;
 }
 
-/** Value and number of current coins carrying each source. */
+interface SourceHolding extends ProvenanceTotals {
+  /** An unknown payout share makes the sum of known holdings a lower bound. */
+  incomplete?: boolean;
+}
+
+/** Only an unspent Bisq payout has exact shares. Later spends carry the union as usual. */
 export function heldBySource(
-  coins: readonly ProvenanceCoin[],
-): ReadonlyMap<string, ProvenanceTotals> {
-  const held = new Map<string, ProvenanceTotals>();
-  for (const coin of coins)
+  result: Pick<ProvenanceResult, 'coins' | 'bridges'>,
+): ReadonlyMap<string, SourceHolding> {
+  const held = new Map<string, SourceHolding>();
+  for (const coin of result.coins) {
+    const split = result.bridges.get(coin.transactionId)?.bisqPurchase;
+    const depositSources =
+      split && split !== 'unknown' ? new Set(split.depositSourceIds) : undefined;
     for (const id of coin.sourceIds) {
       const total = held.get(id) ?? { count: 0, valueSats: 0 };
       total.count++;
-      total.valueSats += coin.valueSats;
+      if (split === 'unknown') total.incomplete = true;
+      else if (!split) total.valueSats += coin.valueSats;
+      else {
+        if (split.purchaseSourceId === id) total.valueSats += split.purchaseSats;
+        if (depositSources?.has(id)) total.valueSats += split.depositSats;
+      }
       held.set(id, total);
     }
+  }
   return held;
 }
 

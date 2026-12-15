@@ -34,7 +34,10 @@ import { usePrivacyMode, usePrivate } from '../../../../privacyMode';
 import { BatchTagEditor, MetadataPopover } from '../../../../Controls/Metadata/MetadataEditors';
 import { CollapsedFiatFields } from '../../../../Controls/Metadata/FiatFields';
 import { CounterpartyPicker } from '../WalletCounterparties';
-import { PROVENANCE_CLASS_COLORS } from '../../../../Controls/Display/provenanceStatus';
+import {
+  PROVENANCE_CLASS_COLORS,
+  PROVENANCE_STATUS_LABELS,
+} from '../../../../Controls/Display/provenanceStatus';
 import {
   counterpartyName,
   paidSats,
@@ -687,6 +690,8 @@ export function BridgeVia({
 }) {
   const { workspace, result } = editing;
   const reveal = usePrivate();
+  const t = useTranslation();
+  const split = bridge.bisqPurchase;
   const outputIds = result.transactions.get(bridge.transactionId)?.ownOutputIds ?? [];
   const classOf = (tags: readonly string[] | undefined) => {
     const own = tags?.map(classifyProvenanceTag).find(Boolean);
@@ -695,9 +700,11 @@ export function BridgeVia({
   const isVenue = (id: string) =>
     bridge.counterpartyIds.includes(result.sources.get(id)?.counterpartyId ?? '');
   // The account itself is named once, in "From"; the rest is what was paid into it.
-  const labels = [
-    ...new Set(outputIds.flatMap((id) => result.outputs.get(id)?.sourceIds ?? [])),
-  ].flatMap((id) => {
+  const sourceIds =
+    split && split !== 'unknown'
+      ? split.depositSourceIds
+      : [...new Set(outputIds.flatMap((id) => result.outputs.get(id)?.sourceIds ?? []))];
+  const labels = sourceIds.flatMap((id) => {
     if (isVenue(id)) return [];
     const source = result.sources.get(id);
     return [`${reveal(source?.name ?? id)}${classOf(source?.tags)}`];
@@ -744,23 +751,46 @@ export function BridgeVia({
           </>
         )}
       </span>
+      {split && split !== 'unknown' && (
+        <>
+          <span className="provenance-field provenance-via">
+            <span className="provenance-field-label">{t('Bisq purchase (noKYC)')}</span>
+            <Amount value={split.purchaseSats} />
+          </span>
+          <span className="provenance-field provenance-via">
+            <span className="provenance-field-label">{t('Returned deposit')}</span>
+            <Amount value={split.depositSats} />
+            <span>{PROVENANCE_STATUS_LABELS[split.depositStatus]}</span>
+          </span>
+        </>
+      )}
       {labels.length > 0 ? (
         <span className="provenance-field provenance-via">
           <span className="provenance-field-label">
-            {bridge.kind === 'own-account' ? 'Deposits from' : 'Funded by'}
+            {split && split !== 'unknown'
+              ? t('Deposit from')
+              : bridge.kind === 'own-account'
+                ? 'Deposits from'
+                : 'Funded by'}
           </span>
           <span title={labels.join(' + ')}>{labels.join(' + ')}</span>
         </span>
       ) : (
         empty && <span className="muted">{empty}</span>
       )}
-      {bridge.incomplete && (
-        <span
-          className="provenance-badge warning"
-          title="A linked or pooled outflow is not loaded; more sources may apply"
-        >
-          Incomplete
+      {split === 'unknown' ? (
+        <span className="provenance-badge warning">
+          {t('Incomplete · Bisq purchase and deposit amounts unknown')}
         </span>
+      ) : (
+        bridge.incomplete && (
+          <span
+            className="provenance-badge warning"
+            title="A linked or pooled outflow is not loaded; more sources may apply"
+          >
+            Incomplete
+          </span>
+        )
       )}
     </>
   );

@@ -4,6 +4,7 @@ import type { CSSProperties } from 'react';
 import { Amount } from '../../../../Controls/Display/Amount';
 import { Private } from '../../../../Controls/Display/Private';
 import { usePrivacyMode, usePrivate } from '../../../../privacyMode';
+import { useTranslation } from '../../../../i18n';
 import {
   ProvenanceMark,
   ProvenanceStatusBadge as StatusBadge,
@@ -179,7 +180,7 @@ export function CoinList({
                     {coin.incomplete && (
                       <span
                         className="provenance-badge warning"
-                        title="Some funding transactions are not loaded; more sources may apply"
+                        title="Some amounts or sources are unknown"
                       >
                         Incomplete
                       </span>
@@ -338,9 +339,10 @@ export function CombinedList({ viewing }: { viewing: Viewing }) {
 
 export function SourceList({ viewing }: { viewing: Viewing }) {
   const { workspace, result } = viewing;
+  const t = useTranslation();
   const privacy = usePrivacyMode();
   const [limit, setLimit] = useState(PAGE);
-  const held = useMemo(() => heldBySource(result.coins), [result.coins]);
+  const held = useMemo(() => heldBySource(result), [result]);
   const trades = workspace.trades;
   const paid = useMemo(
     () => fiatPaidBySource(result, transactionFiatRecords({ trades })),
@@ -391,8 +393,13 @@ export function SourceList({ viewing }: { viewing: Viewing }) {
                     <span className="provenance-held">
                       {total ? (
                         <>
-                          <Amount value={total.valueSats} /> held in {total.count.toLocaleString()}{' '}
-                          coin{total.count === 1 ? '' : 's'}
+                          {total.incomplete && total.valueSats > 0 && <span>{t('At least')} </span>}
+                          <Amount
+                            value={
+                              total.incomplete && !total.valueSats ? undefined : total.valueSats
+                            }
+                          />{' '}
+                          held in {total.count.toLocaleString()} coin{total.count === 1 ? '' : 's'}
                         </>
                       ) : (
                         <span className="muted">No current coins</span>

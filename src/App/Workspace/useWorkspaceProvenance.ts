@@ -84,9 +84,8 @@ export function useWorkspaceProvenance(
   const multisig = workspace?.wallets.multisig;
   const addressSets = workspace?.wallets.addressSets;
   const lightning = workspace?.lightning;
-  // Trades matter only with ledgers (an exchange trade with a payment hash can be a transfer
-  // side), prices only for the small-payment threshold: other edits keep the cached result.
-  const trades = lightning?.ledgers.length ? workspace?.trades : undefined;
+  // A linked Bisq payout reads the imported buy even without a Lightning ledger.
+  const trades = bridges?.length || lightning?.ledgers.length ? workspace?.trades : undefined;
   const prices = smallPaymentThresholdEur(lightning) ? workspace?.view?.prices : undefined;
   return useMemo(
     () =>
