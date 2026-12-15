@@ -316,12 +316,12 @@ describe('descriptor lines', () => {
       scriptType: 'p2pkh',
       fixedType: 'p2pkh',
     });
-    expect(
-      inspectBulkWalletEntry({ line: 1, name: 'Bisq', key: bisq.descriptor }, 'mainnet'),
-    ).toMatchObject({
-      origin: { fingerprint: vectors.fingerprint, path: "44'/0'/1'" },
-      nonStandardKey: undefined,
-    });
+    const account = inspectBulkWalletEntry(
+      { line: 1, name: 'Bisq', key: bisq.descriptor },
+      'mainnet',
+    );
+    expect(account.origin).toEqual({ fingerprint: vectors.fingerprint, path: "44'/0'/1'" });
+    expect(account.nonStandardKey).toBeUndefined();
     expect(candidate.error).toBeUndefined();
     expect(firstReceiveAddress(candidate.key, 'mainnet', 'p2pkh', candidate.nonStandardKey)).toBe(
       electrum.receive[0],
