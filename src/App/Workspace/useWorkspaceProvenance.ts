@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { smallPaymentThresholdEur } from '../../Core/Workspace/Lightning/lightningRecords';
 import {
   computeProvenance,
   type ProvenanceResult,
@@ -23,6 +24,9 @@ function inputsOf(workspace: ProvenanceWorkspace): readonly unknown[] {
     workspace.counterparties,
     workspace.chainData.liquid,
     workspace.wallets.liquid,
+    workspace.lightning,
+    workspace.trades,
+    workspace.view?.prices,
     workspace.wallets.definitions.length,
     ...workspace.wallets.definitions.flatMap((wallet) => [
       wallet.id,
@@ -68,6 +72,11 @@ export function useWorkspaceProvenance(
   const counterparties = workspace?.counterparties;
   const liquid = workspace?.chainData.liquid;
   const liquidWallets = workspace?.wallets.liquid;
+  const lightning = workspace?.lightning;
+  // Trades matter only with ledgers (an exchange trade with a payment hash can be a transfer
+  // side), prices only for the small-payment threshold: other edits keep the cached result.
+  const trades = lightning?.ledgers.length ? workspace?.trades : undefined;
+  const prices = smallPaymentThresholdEur(lightning) ? workspace?.view?.prices : undefined;
   return useMemo(
     () =>
       enabled && network && transactions && wallets && entities
@@ -77,6 +86,9 @@ export function useWorkspaceProvenance(
             wallets: { definitions: wallets, ...(liquidWallets && { liquid: liquidWallets }) },
             annotations: { entities, tags, ownWallets, bridges },
             counterparties,
+            ...(lightning && { lightning }),
+            ...(trades && { trades }),
+            ...(prices && { view: { prices } }),
           })
         : undefined,
     [
@@ -92,6 +104,9 @@ export function useWorkspaceProvenance(
       counterparties,
       liquid,
       liquidWallets,
+      lightning,
+      trades,
+      prices,
     ],
   );
 }

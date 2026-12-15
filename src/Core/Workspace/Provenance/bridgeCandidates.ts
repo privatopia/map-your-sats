@@ -1,6 +1,7 @@
 import type { Transaction } from '../../ChainData';
 import type { LiquidTransaction } from '../../ChainData/liquidTransaction';
-import type { BridgeChain } from '../Annotations/bridges';
+import type { BridgeChain, BridgeLink } from '../Annotations/bridges';
+import { lightningEntryKey, type LightningEntry } from '../Lightning/lightningRecords';
 import type { ProvenanceResult, TransactionProvenance } from './provenance';
 
 /** A swap or peg usually returns the amount sent minus 0.1 to 1 percent. */
@@ -203,4 +204,200 @@ export function suggestPegInLinks(
       });
   }
   return suggestions;
+}
+
+// ---- Search for a round trip (version 11) ---------------------------------------------------
+
+/** Results a search returns at most. */
+export const MAX_LINK_SEARCH_RESULTS = 200;
+
+/**
+ * What the user looks for when linking a round trip: any earlier outflow, weeks apart and with
+ * an amount moved by prices, so no fee band and no 48-hour window. Every field narrows.
+ */
+export interface LinkSearchQuery {
+  /** Block time in Unix seconds, inclusive. An unconfirmed outflow has none and is left out
+   * by a date range. */
+  from?: number;
+  until?: number;
+  /** Amount of the output in sats, inclusive. An output of unknown amount passes. */
+  minSats?: number;
+  maxSats?: number;
+  /** A txid or output ID (or at least 8 leading hex characters of a txid), or text found in the
+   * label of the transaction, the output or a recipient. Case is ignored. */
+  text?: string;
+  /** Only outflows that come before this inflow (by block time, or height on its chain). */
+  beforeTransactionId?: string;
+}
+
+export interface LinkSearchResult {
+  transactionId: string;
+  outputId: string;
+  valueSats: number;
+  /** Liquid only: confidential amount the wallet cannot see; `valueSats` is then 0. */
+  valueUnknown?: true;
+  address?: string;
+  recipientIds: readonly string[];
+  /** Sources the outflow carries, which a link would give the inflow. */
+  sourceIds: readonly string[];
+  /** Block time in Unix seconds, when confirmed and known. */
+  time?: number;
+  height?: number;
+  /** Already in a link (choosing it moves it), or paid into an own account (pooled today). */
+  bridged?: 'own-account' | 'link';
+  linked: boolean;
+  chain?: 'liquid';
+}
+
+const hexOnly = /^[0-9a-f]+$/;
+
+/**
+ * Payable outflow outputs matching `query`, newest first, at most `MAX_LINK_SEARCH_RESULTS`.
+ * Unlike `rankLinkCandidates` nothing is ranked by fee or window: the user searches by date
+ * range, amount, txid or label. `labelOf` reads a label by ID (`tx:<txid>`, `out:...`,
+ * `party:<uuid>`).
+ */
+export function searchLinkCandidates(
+  result: Pick<ProvenanceResult, 'transactions'>,
+  transactions: Readonly<Record<string, Pick<Transaction, 'status'>>>,
+  query: LinkSearchQuery,
+  options: {
+    liquidTransactions?: Readonly<Record<string, Pick<LiquidTransaction, 'status'>>>;
+    labelOf?: (id: string) => string | undefined;
+    linkedOutputIds?: ReadonlySet<string>;
+  } = {},
+): LinkSearchResult[] {
+  const liquidTransactions = options.liquidTransactions ?? {};
+  const statusOf = (transaction: TransactionProvenance) =>
+    transaction.chain === 'liquid'
+      ? liquidTransactions[transaction.transactionId]
+      : transactions[transaction.transactionId];
+  const text = query.text?.trim().toLowerCase() ?? '';
+  const hex = text.length >= 8 && hexOnly.test(text) ? text : undefined;
+  const outputReference = text.startsWith('out:') ? text : undefined;
+  const before = query.beforeTransactionId
+    ? result.transactions.get(query.beforeTransactionId)
+    : undefined;
+  const limit = before ? placementOf(statusOf(before), chainOf(before)) : undefined;
+  const comesBefore = (at: Placement) => {
+    if (!limit) return true;
+    if (limit.time !== undefined && at.time !== undefined) return at.time <= limit.time;
+    if (at.chain === limit.chain && limit.height !== undefined && at.height !== undefined)
+      return at.height <= limit.height;
+    // An unconfirmed inflow comes after everything confirmed.
+    return limit.unconfirmed && !at.unconfirmed;
+  };
+  const found: (LinkSearchResult & { order: number })[] = [];
+  for (const transaction of result.transactions.values()) {
+    if (!transaction.ownInputIds.length || transaction.transactionId === before?.transactionId)
+      continue;
+    const chain = chainOf(transaction);
+    const at = placementOf(statusOf(transaction), chain);
+    if (!comesBefore(at)) continue;
+    if (query.from !== undefined && (at.time === undefined || at.time < query.from)) continue;
+    if (query.until !== undefined && (at.time === undefined || at.time > query.until)) continue;
+    for (const output of transaction.externalOutputs) {
+      if (!output.payable) continue;
+      const unknown = output.valueUnknown === true;
+      if (!unknown && query.minSats !== undefined && output.valueSats < query.minSats) continue;
+      if (!unknown && query.maxSats !== undefined && output.valueSats > query.maxSats) continue;
+      if (text) {
+        const matches =
+          (hex !== undefined && transaction.transactionId.startsWith(hex)) ||
+          (outputReference !== undefined && output.outputId === outputReference) ||
+          [
+            `tx:${transaction.transactionId}`,
+            output.outputId,
+            ...output.recipientIds.map((id) => `party:${id}`),
+          ].some((id) => options.labelOf?.(id)?.toLowerCase().includes(text)) ||
+          (output.address !== undefined && output.address.toLowerCase() === text);
+        if (!matches) continue;
+      }
+      found.push({
+        transactionId: transaction.transactionId,
+        outputId: output.outputId,
+        valueSats: output.valueSats,
+        ...(unknown ? { valueUnknown: true as const } : {}),
+        ...(output.address ? { address: output.address } : {}),
+        recipientIds: output.recipientIds,
+        sourceIds: transaction.senderSourceIds,
+        ...(at.time !== undefined ? { time: at.time } : {}),
+        ...(at.height !== undefined ? { height: at.height } : {}),
+        ...(output.bridged ? { bridged: output.bridged } : {}),
+        linked: output.bridged === 'link' || !!options.linkedOutputIds?.has(output.outputId),
+        ...(chain === 'liquid' ? { chain } : {}),
+        order: at.time ?? (at.unconfirmed ? Number.MAX_SAFE_INTEGER : -1),
+      });
+    }
+  }
+  found.sort((a, b) => b.order - a.order || a.outputId.localeCompare(b.outputId));
+  return found.slice(0, MAX_LINK_SEARCH_RESULTS).map(({ order: _order, ...entry }) => entry);
+}
+
+export interface LightningLinkSearchResult {
+  counterpartyId: string;
+  entryId: string;
+  /** Amount in sats, fee excluded, positive. */
+  sats: number;
+  /** Milliseconds since the epoch. */
+  time: number;
+  note?: string;
+  /** Already on a link's side of this direction. */
+  linked: boolean;
+}
+
+/**
+ * Lightning payments (`direction: 'payment'`, the outgoing side) or receipts (the returning
+ * side) for a round trip, matching `query` (times in Unix seconds, amounts in sats, text in the
+ * note or the entry ID), newest first.
+ */
+export function searchLightningLinkCandidates(
+  workspace: {
+    lightning?: {
+      ledgers: readonly { counterpartyId: string; entries: readonly LightningEntry[] }[];
+    };
+    annotations: { bridges?: readonly BridgeLink[] };
+  },
+  direction: 'payment' | 'receipt',
+  query: Omit<LinkSearchQuery, 'beforeTransactionId'> & { beforeTime?: number },
+): LightningLinkSearchResult[] {
+  const linked = new Set(
+    (workspace.annotations.bridges ?? [])
+      .flatMap(
+        (bridge) => (direction === 'payment' ? bridge.outflowEntries : bridge.inflowEntries) ?? [],
+      )
+      .map(lightningEntryKey),
+  );
+  const text = query.text?.trim().toLowerCase() ?? '';
+  const found: LightningLinkSearchResult[] = [];
+  for (const ledger of workspace.lightning?.ledgers ?? [])
+    for (const entry of ledger.entries) {
+      if (direction === 'payment' ? entry.msat >= 0 : entry.msat <= 0) continue;
+      if (entry.kind !== (direction === 'payment' ? 'payment' : 'receipt')) continue;
+      const time = Date.parse(entry.time);
+      const seconds = time / 1000;
+      if (query.from !== undefined && seconds < query.from) continue;
+      if (query.until !== undefined && seconds > query.until) continue;
+      if (query.beforeTime !== undefined && seconds > query.beforeTime) continue;
+      const sats = Math.round(Math.abs(entry.msat) / 1000);
+      if (query.minSats !== undefined && sats < query.minSats) continue;
+      if (query.maxSats !== undefined && sats > query.maxSats) continue;
+      if (
+        text &&
+        !entry.note?.toLowerCase().includes(text) &&
+        !entry.id.toLowerCase().includes(text) &&
+        !(entry.paymentHash && text.length >= 8 && entry.paymentHash.startsWith(text))
+      )
+        continue;
+      const ref = { counterpartyId: ledger.counterpartyId, entryId: entry.id };
+      found.push({
+        ...ref,
+        sats,
+        time,
+        ...(entry.note ? { note: entry.note } : {}),
+        linked: linked.has(lightningEntryKey(ref)),
+      });
+    }
+  found.sort((a, b) => b.time - a.time || a.entryId.localeCompare(b.entryId));
+  return found.slice(0, MAX_LINK_SEARCH_RESULTS);
 }

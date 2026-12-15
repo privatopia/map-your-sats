@@ -13,6 +13,7 @@ import { verifiedWalletAddresses } from '../Wallets/walletRecords';
 import type { Workspace } from '../workspace';
 import { findDuplicateEntries } from './duplicateEntries';
 import { withCurrentLightningTrades } from '../Trades/taxSources';
+import { withFirstLedgerThreshold } from './smallPayments';
 import {
   MAX_LIGHTNING_ENTRIES,
   MAX_LIGHTNING_LEDGERS,
@@ -397,7 +398,8 @@ export function importLightningEntries(
   const merged = lightningSteps([...(existing?.entries ?? []), ...added]).map(({ entry }) => entry);
   const ledger: LightningLedger = { counterpartyId: id, entries: merged };
   return {
-    workspace: {
+    // The first ledger of a workspace also sets the small-payment threshold (decision T3).
+    workspace: withFirstLedgerThreshold(workspace, {
       ...workspace,
       lightning: {
         ...workspace.lightning,
@@ -405,7 +407,7 @@ export function importLightningEntries(
           ? ledgers.map((entry) => (entry.counterpartyId === id ? ledger : entry))
           : [...ledgers, ledger],
       },
-    },
+    }),
     added: added.length,
     duplicates,
   };

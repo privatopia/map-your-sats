@@ -3,8 +3,17 @@ import {
   outflowChainOf,
   type BridgeChain,
   type BridgeLink,
+  type BridgeMedium,
   type BridgeProvider,
 } from '../Annotations/bridges';
+import { lightningEntryKey } from '../Lightning/lightningRecords';
+import { guardAt } from '../Lightning/smallPayments';
+import {
+  EMPTY_LIGHTNING_PLAN,
+  lightningPlanActive,
+  type LightningEvent,
+  type LightningPoolPlan,
+} from './lightningPools';
 
 /**
  * Bridges carry provenance across value that leaves the wallets and comes back off-chain:
@@ -28,6 +37,14 @@ import {
  * or both unconfirmed) the deposit is not inherited and the withdrawal is incomplete. A
  * deposit that spends the withdrawal's own value (through spends and links) is left out, as
  * inside a chain.
+ *
+ * Lightning (version 11, `lightningPools.ts`): transfers between own accounts, explained
+ * receipts and Lightning link sides add members to an account's pool at the time of their
+ * ledger entry. A withdrawal inherits the members up to its block time (all of them while it
+ * is unconfirmed; none, and it is incomplete, when a confirmed one has no block time). A member
+ * that is a transfer from another account carries that account's pool just before it: its
+ * deposits up to the entry's time and its own earlier members. Without a Lightning plan nothing
+ * here changes.
  */
 
 /** What planning needs to know about one wallet-related transaction. */
@@ -58,6 +75,8 @@ export interface BridgePlan {
   /** Pool members an inflow does not inherit because they spend its own value (a withdrawal
    * deposited again in the same block). */
   poolExclusions: (txid: string) => ReadonlySet<string> | undefined;
+  /** Lightning events between own accounts; empty without Lightning data. */
+  readonly lightning: LightningPoolPlan;
 }
 
 interface PoolMember {
@@ -95,6 +114,21 @@ interface PlanState extends BridgePlan {
   /** Deposits on the other chain that a withdrawal inherits, and those whose order against
    * it cannot be told. Empty without Liquid data. */
   crossChainMembers: (party: string, txid: string) => CrossChainMembers;
+  /** Lightning events a withdrawal or linked inflow can see: those up to its block time. */
+  lightningLimit: (txid: string) => number | 'unordered';
+  /** Block time of a confirmed transaction in ms, when known. */
+  blockTimeMs: (txid: string) => number | undefined;
+  /** Confirmed deposits of known block time per account, both chains, in time order (ms). */
+  timedDeposits: ReadonlyMap<string, readonly TimedDeposit[]>;
+  /** Accounts with a confirmed deposit of unknown block time: not ordered against Lightning. */
+  untimedDeposits: ReadonlySet<string>;
+}
+
+interface TimedDeposit {
+  txid: string;
+  /** Block time in ms. */
+  time: number;
+  outputIds: readonly string[];
 }
 
 interface CrossChainMembers {
@@ -117,9 +151,16 @@ export function planBridges(input: {
   ownAccountIds: ReadonlySet<string>;
   links: readonly BridgeLink[];
   transactions: () => Iterable<BridgeTransactionFacts>;
+  /** Version 11: Lightning events between own accounts. */
+  lightning?: LightningPoolPlan;
 }): PlanState {
   const { ownAccountIds, links } = input;
-  const active = ownAccountIds.size > 0 || links.length > 0;
+  const lightning =
+    input.lightning && lightningPlanActive(input.lightning)
+      ? input.lightning
+      : EMPTY_LIGHTNING_PLAN;
+  const lightningActive = lightning !== EMPTY_LIGHTNING_PLAN;
+  const active = ownAccountIds.size > 0 || links.length > 0 || lightningActive;
   const pools = new Map<string, PoolMember[]>();
   const liquidPools = new Map<string, PoolMember[]>();
   const payments = new Map<string, Set<string>>();
@@ -138,15 +179,23 @@ export function planBridges(input: {
       linkOfInflow: () => undefined,
       linkOfOutput: () => undefined,
       poolExclusions: () => undefined,
+      lightning,
       pools,
       liquidPools,
       payments,
       chainOf,
       crossChainMembers: () => NO_CROSS_CHAIN,
+      lightningLimit: () => 0,
+      blockTimeMs: () => undefined,
+      timedDeposits: new Map(),
+      untimedDeposits: new Set(),
     };
   for (const link of links) {
-    for (const id of link.inflowTransactionIds)
-      linkByInflow.set(chainKey(inflowChainOf(link), id), link);
+    // A link that does not inherit (version 11) leaves its inflows fresh: they ask for a sender
+    // like any other inflow. Its outflows are still linked: they need no recipient.
+    if (link.inherit !== false)
+      for (const id of link.inflowTransactionIds)
+        linkByInflow.set(chainKey(inflowChainOf(link), id), link);
     for (const id of link.outflowOutputIds)
       linkByOutput.set(chainKey(outflowChainOf(link), id), link);
   }
@@ -265,16 +314,127 @@ export function planBridges(input: {
       }
     return false;
   };
+  // Lightning: deposits of known block time per account (both chains), in time order, and
+  // the accounts with a confirmed deposit whose block time is unknown.
+  const timedDeposits = new Map<string, TimedDeposit[]>();
+  const untimedDeposits = new Set<string>();
+  const eventTimes = lightning.events.map((event) => event.time);
+  /** Number of Lightning events at or before `time` (ms). */
+  const eventsUntil = (time: number) => {
+    let low = 0;
+    let high = eventTimes.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (eventTimes[middle] <= time) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  };
+  const lightningLimit = (txid: string): number | 'unordered' => {
+    if (!confirmedRank(ranks.get(txid) ?? UNCONFIRMED_RANK)) return lightning.events.length;
+    const time = times.get(txid);
+    return time === undefined ? 'unordered' : eventsUntil(time * 1000);
+  };
+  const linkById = new Map<string, BridgeLink>(links.map((link) => [link.id, link]));
+  const linkOutflowTransactions = (link: BridgeLink) => {
+    const chain = outflowChainOf(link);
+    return link.outflowOutputIds
+      .map((id) => id.slice(4, 68))
+      .filter((id) => ranks.has(id) && chainOf(id) === chain);
+  };
+  /**
+   * Chain transactions the Lightning members an account holds before `limit` read: deposits
+   * of every account they reach, up to the time each is read at, and the outflows of links
+   * whose receipts they are. Mirrors what the resolver evaluates.
+   */
+  const lightningDependencies = (
+    start: readonly { account: string; limit: number; time?: number }[],
+  ): string[] => {
+    const reach = new Map<string, number>();
+    const cutoff = new Map<string, number>();
+    const linked = new Set<string>();
+    const stack = [...start];
+    while (stack.length) {
+      const { account, limit, time } = stack.pop()!;
+      if (time !== undefined) cutoff.set(account, Math.max(cutoff.get(account) ?? -Infinity, time));
+      const done = reach.get(account) ?? 0;
+      if (limit <= done) continue;
+      reach.set(account, limit);
+      for (const index of lightning.members.get(account) ?? []) {
+        if (index < done) continue;
+        if (index >= limit) break;
+        const event = lightning.events[index];
+        const source = event.source!;
+        if (source.kind === 'account')
+          stack.push({ account: source.counterpartyId, limit: index, time: event.time });
+        else if (source.kind === 'link') {
+          linked.add(source.bridgeId);
+          for (const paid of lightning.linkedPayments.get(source.bridgeId) ?? [])
+            if (paid < index) {
+              const payment = lightning.events[paid];
+              stack.push({ account: payment.account, limit: paid, time: payment.time });
+            }
+        }
+      }
+    }
+    const result: string[] = [];
+    for (const [account, time] of cutoff)
+      for (const deposit of timedDeposits.get(account) ?? []) {
+        if (deposit.time > time) break;
+        result.push(deposit.txid);
+      }
+    for (const id of linked) {
+      const link = linkById.get(id);
+      if (link) result.push(...linkOutflowTransactions(link));
+    }
+    return result;
+  };
+  if (lightningActive) {
+    for (const chainPools of [pools, liquidPools])
+      for (const [party, members] of chainPools)
+        for (const member of members) {
+          if (!confirmedRank(member.rank)) continue;
+          const time = times.get(member.txid);
+          if (time === undefined) {
+            untimedDeposits.add(party);
+            continue;
+          }
+          const list = timedDeposits.get(party) ?? [];
+          list.push({ txid: member.txid, time: time * 1000, outputIds: member.outputIds });
+          timedDeposits.set(party, list);
+        }
+    for (const list of timedDeposits.values())
+      list.sort((a, b) => a.time - b.time || a.txid.localeCompare(b.txid));
+  }
+  /** Lightning dependencies of a withdrawal or linked inflow, without the transaction itself
+   * and the deposits that carry its own value on. */
+  const lightningDependenciesOf = (
+    fact: BridgeTransactionFacts,
+    start: readonly { account: string; limit: number; time?: number }[],
+  ) => {
+    if (!start.length) return [];
+    const time = times.get(fact.txid);
+    const carried =
+      confirmedRank(fact.rank) && time !== undefined ? descendantsOf(fact.txid, time) : undefined;
+    return lightningDependencies(start).filter((txid) => txid !== fact.txid && !carried?.has(txid));
+  };
   for (const fact of facts) {
     const link = linkByInflow.get(chainKey(fact.chain, fact.txid));
     if (link) {
       const chain = outflowChainOf(link);
+      const linkedEntries = lightningActive
+        ? (lightning.linkedPayments.get(link.id) ?? []).map((index) => {
+            const payment = lightning.events[index];
+            return { account: payment.account, limit: index, time: payment.time };
+          })
+        : [];
       dependencies.set(fact.txid, [
-        ...new Set(
-          link.outflowOutputIds
+        ...new Set([
+          ...link.outflowOutputIds
             .map((id) => id.slice(4, 68))
             .filter((id) => id !== fact.txid && ranks.has(id) && chainOf(id) === chain),
-        ),
+          ...lightningDependenciesOf(fact, linkedEntries),
+        ]),
       ]);
       continue;
     }
@@ -293,6 +453,16 @@ export function planBridges(input: {
         } else parents.push(member.txid);
       }
     }
+    if (lightningActive && fact.senderIds.length) {
+      const limit = lightningLimit(fact.txid);
+      if (limit !== 'unordered') {
+        const start = fact.senderIds
+          .filter((party) => ownAccountIds.has(party) && lightning.members.has(party))
+          .map((account) => ({ account, limit }));
+        for (const txid of lightningDependenciesOf(fact, start))
+          if (!parents.includes(txid)) parents.push(txid);
+      }
+    }
     if (parents.length) dependencies.set(fact.txid, parents);
   }
   return {
@@ -302,11 +472,19 @@ export function planBridges(input: {
     linkOfInflow: (txid, chain) => linkByInflow.get(chainKey(chain, txid)),
     linkOfOutput: (id, chain) => linkByOutput.get(chainKey(chain, id)),
     poolExclusions: (txid) => exclusions.get(txid),
+    lightning,
     pools,
     liquidPools,
     payments,
     chainOf,
     crossChainMembers,
+    lightningLimit,
+    blockTimeMs: (txid) => {
+      const time = times.get(txid);
+      return time === undefined ? undefined : time * 1000;
+    },
+    timedDeposits,
+    untimedDeposits,
   };
 }
 
@@ -317,9 +495,17 @@ export interface BridgeProfiles<P> {
   missing: () => P;
   kyc: (profile: P) => boolean;
   noKyc: (profile: P) => boolean;
+  incomplete: (profile: P) => boolean;
   sourceIds: (parts: readonly P[]) => readonly string[];
   /** The derived profile of a wallet output on this chain, when it is one. */
   output: (outputId: string, chain: BridgeChain) => P | undefined;
+  /** A counterparty as a source with its own tags, as an inflow sender. Unclassified unless
+   * tagged, or unless value is `inherited` through it (an own account passing a pool on). */
+  party: (counterpartyId: string, inherited: boolean) => P;
+  /** An account's "small unclassified receipts" pseudo-source (unclassified). */
+  small: (counterpartyId: string) => P;
+  /** A workspace tag as a profile without a source; undefined when the tag is gone. */
+  tag: (tagId: string) => P | undefined;
 }
 
 /** A merge of KYC and noKYC value that happened inside a pool or a link. */
@@ -338,6 +524,11 @@ export interface BridgeInheritance<P> {
   counterpartyIds: readonly string[];
   bridgeId?: string;
   provider?: BridgeProvider;
+  /** A round trip (version 11): what the value was in between, and the user's name for it. */
+  medium?: BridgeMedium;
+  mediumName?: string;
+  /** A round trip's tag, which the inflow carries on top of what it inherits. */
+  tagId?: string;
   fundingTransactionIds: readonly string[];
   fundingOutputIds: readonly string[];
   /** Some linked or pooled outflow could not be derived. */
@@ -376,23 +567,196 @@ export function createBridgeResolver<P>(plan: PlanState, profiles: BridgeProfile
     };
   };
 
+  // ---- Lightning (version 11) ---------------------------------------------------------------
+  const lightning = plan.lightning;
+  const { events } = lightning;
+  /** What each `into` event brought into its account. */
+  const memberValues = new Map<number, P>();
+  /** Running unions of each account's evaluated members, in order. */
+  const memberPrefixes = new Map<string, P[]>();
+  /** Running unions of each account's timed deposits, while derived. */
+  const depositPrefixes = new Map<string, P[]>();
+  /** Linked payments by link and entry. */
+  const linkedPayment = new Map<string, number>();
+  for (const [bridgeId, indexes] of lightning.linkedPayments)
+    for (const index of indexes)
+      linkedPayment.set(`${bridgeId}|${lightningEntryKey(events[index].entry!)}`, index);
+
+  /** How many of an account's members come before event `limit`. */
+  const countBefore = (account: string, limit: number) => {
+    const list = lightning.members.get(account);
+    if (!list) return 0;
+    let low = 0;
+    let high = list.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (list[middle] < limit) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  };
+
+  /** An account's deposits of known block time up to `time` (ms), and missing data for those
+   * whose block time is unknown. */
+  const depositsUntil = (account: string, time: number): P[] => {
+    const parts: P[] = [];
+    const list = plan.timedDeposits.get(account) ?? [];
+    let low = 0;
+    let high = list.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (list[middle].time <= time) low = middle + 1;
+      else high = middle;
+    }
+    const last = low - 1;
+    if (last >= 0) {
+      let cache = depositPrefixes.get(account);
+      if (!cache) depositPrefixes.set(account, (cache = []));
+      while (cache.length <= last) {
+        const profile = funded.get(list[cache.length].txid);
+        if (!profile) break;
+        cache.push(cache.length ? profiles.union([cache[cache.length - 1], profile]) : profile);
+      }
+      parts.push(
+        cache.length > last
+          ? cache[last]
+          : profiles.union(
+              list
+                .slice(0, last + 1)
+                .map((deposit) => funded.get(deposit.txid) ?? profiles.missing()),
+            ),
+      );
+    }
+    if (plan.untimedDeposits.has(account)) parts.push(profiles.missing());
+    return parts;
+  };
+
+  /** The union of the members an account holds before event `limit`; they must be evaluated. */
+  const heldBefore = (account: string, limit: number): P | undefined => {
+    const count = countBefore(account, limit);
+    if (!count) return undefined;
+    const prefix = memberPrefixes.get(account) ?? [];
+    return prefix.length >= count ? prefix[count - 1] : profiles.missing();
+  };
+
+  const smallAt = (account: string, time: number | undefined): P[] =>
+    guardAt(lightning.guards.get(account), time) ? [profiles.small(account)] : [];
+
+  /** What leaves an own account at event `limit` (time in ms): the account as a source with its
+   * tags, its deposits up to then and the members it held before. */
+  const accountValue = (account: string, limit: number, time: number): P => {
+    const held = heldBefore(account, limit);
+    const contents = [
+      ...depositsUntil(account, time),
+      ...(held ? [held] : []),
+      ...smallAt(account, time),
+    ];
+    return profiles.union([profiles.party(account, contents.length > 0), ...contents]);
+  };
+
+  /** Parts a link's Lightning payments carry into it, for a receiver at event `limit`. */
+  const linkedPaymentParts = (bridge: BridgeLink, limit: number): P[] =>
+    (bridge.outflowEntries ?? []).map((ref) => {
+      const index = linkedPayment.get(`${bridge.id}|${lightningEntryKey(ref)}`);
+      // A payment that is not in a ledger, or that does not come first: missing data.
+      if (index === undefined || index >= limit) return profiles.missing();
+      const payment = events[index];
+      return accountValue(payment.account, index, payment.time);
+    });
+
+  const memberValue = (event: LightningEvent): P => {
+    const source = event.source!;
+    if (source.kind === 'party') return profiles.party(source.counterpartyId, false);
+    if (source.kind === 'account')
+      return accountValue(source.counterpartyId, event.index, event.time);
+    const bridge = lightning.links.get(source.bridgeId)!;
+    const parts = [
+      ...chainLinkPartsOf(bridge).parts.map((part) => part.profile),
+      ...linkedPaymentParts(bridge, event.index),
+    ];
+    const tag = bridge.tagId ? profiles.tag(bridge.tagId) : undefined;
+    return profiles.union([
+      ...(parts.length ? parts : [profiles.missing()]),
+      ...(tag ? [tag] : []),
+    ]);
+  };
+
+  /**
+   * Evaluates, in event order, every member the given reads need and no earlier read did. A
+   * member only reads members of earlier events, so each is ready when its turn comes.
+   */
+  const ensure = (start: readonly { account: string; limit: number }[]) => {
+    const needed: number[] = [];
+    const reached = new Map<string, number>();
+    const stack = [...start];
+    while (stack.length) {
+      const { account, limit } = stack.pop()!;
+      const list = lightning.members.get(account);
+      if (!list) continue;
+      const count = countBefore(account, limit);
+      const done = Math.max(reached.get(account) ?? 0, memberPrefixes.get(account)?.length ?? 0);
+      if (count <= done) continue;
+      reached.set(account, count);
+      for (let position = done; position < count; position++) {
+        const index = list[position];
+        needed.push(index);
+        const source = events[index].source!;
+        if (source.kind === 'account') stack.push({ account: source.counterpartyId, limit: index });
+        else if (source.kind === 'link')
+          for (const paid of lightning.linkedPayments.get(source.bridgeId) ?? [])
+            if (paid < index) stack.push({ account: events[paid].account, limit: paid });
+      }
+    }
+    needed.sort((a, b) => a - b);
+    for (const index of needed) {
+      const event = events[index];
+      let prefix = memberPrefixes.get(event.account);
+      if (!prefix) memberPrefixes.set(event.account, (prefix = []));
+      const value = memberValue(event);
+      memberValues.set(index, value);
+      prefix.push(prefix.length ? profiles.union([prefix[prefix.length - 1], value]) : value);
+    }
+  };
+
+  /** What a withdrawal from `party` inherits through Lightning, beyond its deposits. */
+  const lightningParts = (party: string, txid: string): P[] | undefined => {
+    const members = lightning.members.has(party);
+    const guard = lightning.guards.has(party);
+    if (!members && !guard) return undefined;
+    const limit = plan.lightningLimit(txid);
+    // A confirmed withdrawal without a block time cannot be ordered against the ledger.
+    if (limit === 'unordered') return [profiles.missing()];
+    const parts: P[] = [];
+    if (members) {
+      ensure([{ account: party, limit }]);
+      const held = heldBefore(party, limit);
+      if (held) parts.push(held);
+    }
+    parts.push(...smallAt(party, plan.blockTimeMs(txid)));
+    return parts.length ? parts : undefined;
+  };
+
   function pool(party: string, rank: number, txid: string): BridgeInheritance<P> {
     const liquid = plan.chainOf(txid) === 'liquid';
     const members = (liquid ? plan.liquidPools : plan.pools).get(party) ?? [];
     const last = lastAtOrBefore(members, rank);
     const skipped = plan.poolExclusions(txid);
     const crossChain = plan.crossChainMembers(party, txid);
-    if (skipped?.size || crossChain.members.length || crossChain.unordered.length) {
+    const extra = lightningParts(party, txid);
+    if (skipped?.size || crossChain.members.length || crossChain.unordered.length || extra) {
       // Rare: the shared running unions include a member this inflow must not inherit, or
-      // deposits on the other chain take part.
+      // deposits on the other chain or Lightning take part.
       const included = [
         ...members.slice(0, last + 1).filter((member) => !skipped?.has(member.txid)),
         ...crossChain.members,
       ];
-      const all = included.map((member) => ({
-        profile: funded.get(member.txid) ?? profiles.missing(),
-        outputIds: member.outputIds,
-      }));
+      const all = [
+        ...included.map((member) => ({
+          profile: funded.get(member.txid) ?? profiles.missing(),
+          outputIds: member.outputIds,
+        })),
+        ...(extra ?? []).map((profile) => ({ profile, outputIds: NONE })),
+      ];
       // A deposit that cannot be ordered against this withdrawal may or may not be in it:
       // missing data.
       const unordered = crossChain.unordered.length ? [profiles.missing()] : [];
@@ -406,8 +770,11 @@ export function createBridgeResolver<P>(plan: PlanState, profiles: BridgeProfile
         counterpartyIds: [party],
         fundingTransactionIds: included.map((member) => member.txid),
         fundingOutputIds: included.flatMap((member) => member.outputIds),
-        incomplete: unordered.length > 0 || included.some((member) => !funded.has(member.txid)),
-        emptyPoolIds: included.length || unordered.length ? NONE : [party],
+        incomplete:
+          unordered.length > 0 ||
+          included.some((member) => !funded.has(member.txid)) ||
+          (extra ?? []).some(profiles.incomplete),
+        emptyPoolIds: all.length || unordered.length ? NONE : [party],
         merge: union ? mergeOf(`pool:${party}`, union, all) : undefined,
       };
     }
@@ -454,7 +821,8 @@ export function createBridgeResolver<P>(plan: PlanState, profiles: BridgeProfile
     };
   }
 
-  function link(bridge: BridgeLink): BridgeInheritance<P> {
+  /** The chain outflows of a link, grouped by transaction, with their derived funding. */
+  function chainLinkPartsOf(bridge: BridgeLink) {
     const chain = outflowChainOf(bridge);
     const byTransaction = new Map<string, string[]>();
     for (const id of bridge.outflowOutputIds) {
@@ -482,14 +850,37 @@ export function createBridgeResolver<P>(plan: PlanState, profiles: BridgeProfile
         parts.push({ profile: own ?? profiles.missing(), outputIds: [id] });
       }
     }
+    return { parts, incomplete, transactionIds: [...byTransaction.keys()] };
+  }
+
+  function link(bridge: BridgeLink): BridgeInheritance<P> {
+    const chain = chainLinkPartsOf(bridge);
+    const parts = [...chain.parts];
+    let incomplete = chain.incomplete;
+    if (bridge.outflowEntries?.length) {
+      // Lightning payments on the outgoing side carry their account's pool at their time.
+      const starts = (lightning.linkedPayments.get(bridge.id) ?? []).map((index) => ({
+        account: events[index].account,
+        limit: index,
+      }));
+      ensure(starts);
+      for (const profile of linkedPaymentParts(bridge, events.length)) {
+        if (profiles.incomplete(profile)) incomplete = true;
+        parts.push({ profile, outputIds: NONE });
+      }
+    }
+    const tag = bridge.tagId ? profiles.tag(bridge.tagId) : undefined;
     const union = profiles.union(parts.map((part) => part.profile));
     return {
       kind: 'link',
-      parts: parts.map((part) => part.profile),
+      parts: [...parts.map((part) => part.profile), ...(tag ? [tag] : [])],
       counterpartyIds: NONE,
       bridgeId: bridge.id,
       provider: bridge.provider,
-      fundingTransactionIds: [...byTransaction.keys()],
+      ...(bridge.medium ? { medium: bridge.medium } : {}),
+      ...(bridge.mediumName ? { mediumName: bridge.mediumName } : {}),
+      ...(bridge.tagId ? { tagId: bridge.tagId } : {}),
+      fundingTransactionIds: chain.transactionIds,
       fundingOutputIds: bridge.outflowOutputIds,
       incomplete,
       emptyPoolIds: NONE,
@@ -524,6 +915,26 @@ export function createBridgeResolver<P>(plan: PlanState, profiles: BridgeProfile
         emptyPoolIds: pooled.flatMap((entry) => entry.emptyPoolIds),
         merge: pooled.find((entry) => entry.merge)?.merge,
       };
+    },
+    /**
+     * Lightning, read after every transaction was derived: what an event moved (an `into`
+     * event's member, or what an `out` event carried out of its account), and what each
+     * account's Lightning members and small receipts add to it in the end.
+     */
+    lightningEvent: (index: number): P => {
+      const event = events[index];
+      if (event.direction === 'into') {
+        ensure([{ account: event.account, limit: index + 1 }]);
+        return memberValues.get(index) ?? profiles.missing();
+      }
+      ensure([{ account: event.account, limit: index }]);
+      return accountValue(event.account, index, event.time);
+    },
+    lightningHeld: (account: string): P | undefined => {
+      ensure([{ account, limit: events.length }]);
+      const held = heldBefore(account, events.length);
+      const parts = [...(held ? [held] : []), ...smallAt(account, undefined)];
+      return parts.length ? profiles.union(parts) : undefined;
     },
   };
 }

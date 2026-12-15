@@ -7,6 +7,7 @@ import {
   type LightningEntryRef,
 } from '../Lightning/lightningRecords';
 import type { Workspace } from '../workspace';
+import { underSmallPaymentThreshold } from '../Lightning/smallPayments';
 import { germanDate } from './lots';
 import { LIGHTNING_PAYMENT_SOURCE, withTradeRecords, type Trade } from './tradeRecords';
 import { lightningPaymentAnswer, lightningPaymentSats } from './taxSources';
@@ -226,7 +227,9 @@ export interface LightningPaymentsOutsideFifo {
 }
 
 /** Whether a payment of `sats` at `time` is under the threshold: its EUR value at the market
- * price of its time. A payment without a price is never small, and threshold 0 is off. */
+ * price of its time. A payment without a price is never small, and threshold 0 is off. The rule
+ * itself is `underSmallPaymentThreshold` (`Lightning/smallPayments.ts`), shared with provenance
+ * and the worklist. */
 export function isUnderLightningThreshold(
   sats: number,
   time: string,
@@ -235,7 +238,11 @@ export function isUnderLightningThreshold(
 ): boolean {
   if (thresholdEur <= 0) return false;
   const price = priceAt?.(new Date(time));
-  return price !== undefined && price > 0 && (price * sats) / 1e8 < thresholdEur;
+  return underSmallPaymentThreshold(
+    sats * 1000,
+    price === undefined ? undefined : price * 100,
+    thresholdEur,
+  );
 }
 
 /**
@@ -295,9 +302,7 @@ export function lightningPaymentsOutsideFifo(
       if (price !== undefined && price > 0) summary.cents += Math.round((price * sats) / 1e6);
       else summary.unpriced++;
       if (answer === 'someone-else') summary.unconfirmed++;
-      else if (
-        isUnderLightningThreshold(Math.round(-entry.msat / 1000), entry.time, thresholdEur, priceAt)
-      )
+      else if (isUnderLightningThreshold(-entry.msat / 1000, entry.time, thresholdEur, priceAt))
         summary.ignored++;
       else summary.unanswered++;
     }

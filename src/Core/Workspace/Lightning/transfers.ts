@@ -2,6 +2,7 @@ import { counterpartyReference } from '../annotationReferences';
 import type { Trade } from '../Trades/tradeRecords';
 import type { Workspace } from '../workspace';
 import {
+  DEFAULT_SMALL_PAYMENT_THRESHOLD_EUR,
   isTradeTransferSide,
   lightningEntryKey,
   type LightningEntry,
@@ -360,7 +361,11 @@ export function withoutLightningLedger(
     ...(answers?.length && { explanations: answers }),
     ...(decisions?.length && { transfers: decisions }),
   };
-  return next.ledgers.length || next.settings || next.explanations || next.transfers
+  // A threshold still at the default the first import wrote says nothing the next import would
+  // not write again: without anything else the record goes.
+  const choseThreshold =
+    settings !== undefined && settings.ignoreBelowEur !== DEFAULT_SMALL_PAYMENT_THRESHOLD_EUR;
+  return next.ledgers.length || choseThreshold || next.explanations || next.transfers
     ? next
     : undefined;
 }
