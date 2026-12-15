@@ -96,7 +96,17 @@ function reviewDependencies(workspace: Workspace, wallet: Wallet): Dependencies 
     // Confirmed own wallets and bridge links answer sender questions by inheritance.
     workspace.annotations.ownWallets,
     workspace.annotations.bridges,
+    ...ownScriptDependencies(workspace),
+  ];
+}
+
+/** Every wallet kind's scripts decide whether a move stays between own wallets. Multisig and
+ * address-list records are replaced whenever one is added, scanned, renamed or removed. */
+function ownScriptDependencies(workspace: Workspace): Dependencies {
+  return [
     ...findingWalletDependencies(workspace),
+    workspace.wallets.multisig,
+    workspace.wallets.addressSets,
   ];
 }
 
@@ -125,7 +135,8 @@ export class WalletPreparationCache {
     selectionIndex: ReturnType<typeof buildWalletSelectionIndex>;
     findingWalletDependencies: Dependencies;
     findingEvidence: WeakMap<AnalysisFinding, string>;
-    /** Every wallet's verified scripts; rebuilt with `findingWalletDependencies`. */
+    ownScriptDependencies: Dependencies;
+    /** Every wallet's verified scripts, of every kind; rebuilt with `ownScriptDependencies`. */
     allWalletScripthashes?: ReadonlySet<string>;
   };
   private wallets = new Map<string, PreparedWallet>();
@@ -201,6 +212,7 @@ export class WalletPreparationCache {
         selectionIndex: buildWalletSelectionIndex(workspace, evidence),
         findingWalletDependencies: findingWalletDependencies(workspace),
         findingEvidence: new WeakMap(),
+        ownScriptDependencies: ownScriptDependencies(workspace),
       };
     }
     const chain = this.chain!;
@@ -208,6 +220,10 @@ export class WalletPreparationCache {
     if (!same(chain.findingWalletDependencies, findingWallets)) {
       chain.findingWalletDependencies = findingWallets;
       chain.findingEvidence = new WeakMap();
+    }
+    const ownScripts = ownScriptDependencies(workspace);
+    if (!same(chain.ownScriptDependencies, ownScripts)) {
+      chain.ownScriptDependencies = ownScripts;
       chain.allWalletScripthashes = undefined;
     }
     chain.allWalletScripthashes ??= allWalletScripthashes(workspace);
