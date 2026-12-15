@@ -179,7 +179,8 @@ function bitcoinShape(
 
 /**
  * Every transaction and Lightning entry an outside payment could be matched with. Left out:
- * anything a trade already records (a purchase, a sale, an exchange withdrawal), inflows
+ * anything a trade already records or an import reported for a trade (a purchase, a sale, an
+ * exchange withdrawal), inflows
  * inherited through an own account or a link, CoinJoins, Liquid swaps, coinbase outputs,
  * transfers between own Lightning accounts, transactions without a time, and every Liquid
  * transaction whose L-BTC amount is hidden. A candidate keeps the counterparties already
@@ -192,10 +193,17 @@ export function collectMatchCandidates(
   provenance: Pick<ProvenanceResult, 'transactions' | 'outputs' | 'bridges'>,
 ): MatchCandidate[] {
   const trades = workspace.trades?.entries ?? [];
-  const tradeTxids = new Set(trades.flatMap((trade) => (trade.txid ? [trade.txid] : [])));
-  const tradeLiquidTxids = new Set(
-    trades.flatMap((trade) => (trade.liquidTxid ? [trade.liquidTxid] : [])),
-  );
+  // A transaction an import reported (a Bisq payout or deposit) is that trade's until the user
+  // says otherwise: matching a payment with it would record the same purchase or sale twice.
+  const reported = trades.flatMap((trade) => (trade.reportedTxid ? [trade.reportedTxid] : []));
+  const tradeTxids = new Set([
+    ...trades.flatMap((trade) => (trade.txid ? [trade.txid] : [])),
+    ...reported,
+  ]);
+  const tradeLiquidTxids = new Set([
+    ...trades.flatMap((trade) => (trade.liquidTxid ? [trade.liquidTxid] : [])),
+    ...reported,
+  ]);
   const tradeEntries = new Set(
     trades.flatMap((trade) => {
       const entry = tradeLightningEntry(trade);

@@ -82,6 +82,8 @@ export const outsidePaymentsTranslations: Record<string, string> = {
   '{percent} % match': '{percent} % Übereinstimmung',
   'Difference to the market price': 'Abweichung vom Marktpreis',
   'Security deposit returned': 'Zurückerhaltene Kaution',
+  'A trade already records this transaction, such as an imported Bisq trade. Link that trade instead.':
+    'Ein Handel erfasst diese Transaktion bereits, etwa ein importierter Bisq-Handel. Verknüpfe stattdessen diesen Handel.',
   'This is it': 'Das ist sie',
   'Not this one': 'Diese nicht',
   'Matched. The purchase is recorded on this transaction.':

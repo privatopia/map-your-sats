@@ -27,6 +27,7 @@ import {
   ARRIVED_AT,
   INFLOW,
   outsidePaymentsWorkspace,
+  PAID_AT,
   PAYMENT_ID,
   SELLER_ID,
   uuid,
@@ -162,6 +163,28 @@ describe('confirming an outside payment match', () => {
     expect(next.trades!.entries[0].kind).toBe('sell');
     // A sale assigns no sender.
     expect(senderLinks(next)).toHaveLength(0);
+  });
+
+  it('refuses a transaction an imported trade reported, so FIFO never counts it twice', () => {
+    const workspace = outsidePaymentsWorkspace();
+    const { match, result } = best(workspace);
+    // A Bisq buy imported with the payout as its reported transaction, not linked yet.
+    workspace.trades!.entries = [
+      {
+        id: uuid(97),
+        kind: 'buy',
+        sats: 980_000,
+        fiatAmount: 500,
+        fiatCurrency: 'EUR',
+        occurredAt: new Date(PAID_AT).toISOString(),
+        reportedTxid: INFLOW,
+        source: 'bisq',
+      },
+    ];
+    expect(scored(workspace).matches[0].candidates).toEqual([]);
+    expect(() => confirmFiatPaymentMatch(workspace, PAYMENT_ID, match, result, TRADE_ID)).toThrow(
+      'A trade already records this transaction',
+    );
   });
 
   it('refuses a dismissed or already matched payment', () => {

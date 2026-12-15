@@ -71,6 +71,19 @@ const knownCounterparty = (workspace: Workspace, id: string | undefined): id is 
 const clampPremium = (value: number) =>
   Math.min(MAX_PREMIUM_PERCENT, Math.max(MIN_PREMIUM_PERCENT, Math.round(value * 100) / 100));
 
+/** Whether a trade records the candidate already, linked or as the transaction its import
+ * reported: a second trade on it would count the same purchase or sale twice. */
+function recordedByTrade(workspace: Workspace, ref: MatchCandidate['ref']): boolean {
+  return (workspace.trades?.entries ?? []).some((trade) =>
+    ref.kind === 'lightning'
+      ? trade.lightningEntry?.counterpartyId.toLowerCase() === ref.counterpartyId.toLowerCase() &&
+        trade.lightningEntry.entryId === ref.entryId
+      : [trade.txid, trade.liquidTxid, trade.reportedTxid].some(
+          (txid) => txid?.toLowerCase() === ref.txid.toLowerCase(),
+        ),
+  );
+}
+
 /** The trade a confirmed match creates: a buy for a paid payment, a sale for a received one. */
 export function matchTrade(payment: FiatPayment, match: ConfirmedMatch, id: string): Trade {
   const { ref, time } = match.candidate;
@@ -113,6 +126,10 @@ export function confirmFiatPaymentMatch(
   const payment = findPayment(workspace, paymentId);
   if (payment.status !== 'open') throw new Error('Only an open payment can be matched.');
   if (!(match.tradeSats > 0)) throw new Error('The candidate has no bitcoin amount.');
+  if (recordedByTrade(workspace, match.candidate.ref))
+    throw new Error(
+      'A trade already records this transaction, such as an imported Bisq trade. Link that trade instead.',
+    );
   const trade = matchTrade(payment, match, tradeId);
   const records = workspace.trades ?? { entries: [] };
   let next = withTradeRecords(workspace, {

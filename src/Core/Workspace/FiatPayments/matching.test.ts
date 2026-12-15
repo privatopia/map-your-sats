@@ -677,6 +677,23 @@ describe('collectMatchCandidates', () => {
     expect(keys).toContain(`btc:${id(2)}`);
   });
 
+  it('leaves out a transaction an imported trade reported, linked or not', () => {
+    const withImport = {
+      ...workspace,
+      trades: {
+        entries: [
+          // An imported Bisq buy (payout) and sale (deposit), not linked yet.
+          { id: uuid(52), kind: 'buy', sats: 960_000, reportedTxid: id(1), source: 'bisq' },
+          { id: uuid(53), kind: 'sell', sats: 700_000, reportedTxid: id(5), source: 'bisq' },
+        ] as unknown as NonNullable<MatchCandidateWorkspace['trades']>['entries'],
+      },
+    };
+    const keys = collectMatchCandidates(withImport, provenance).map((c) => c.key);
+    expect(keys).not.toContain(`btc:${id(1)}`);
+    expect(keys).not.toContain(`btc:${id(5)}`);
+    expect(keys).toContain(`btc:${id(2)}`);
+  });
+
   it('takes a Bisq 1 deposit transaction as a sale at what the user put in', () => {
     const escrowHex = `0020${'cd'.repeat(32)}`;
     const deposit: Transaction = {
