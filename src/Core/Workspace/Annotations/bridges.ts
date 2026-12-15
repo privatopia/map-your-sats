@@ -2,8 +2,6 @@ import { z } from 'zod';
 import type { Network } from '../../Bitcoin';
 import { canonicalEntityReference } from '../entityReferences';
 import type { LightningEntryRef } from '../Lightning/lightningRecords';
-import { withCurrentAssetSwapTrades } from '../Trades/taxSources';
-import type { TradeRecords } from '../Trades/tradeRecords';
 
 /**
  * Human-confirmed links between the user's own outflows and later inflows that the same value
@@ -232,13 +230,7 @@ function withBridges<T extends WithBridges>(workspace: T, bridges: BridgeLink[])
   const annotations = { ...workspace.annotations };
   if (bridges.length) annotations.bridges = validateBridges(workspace.network, bridges);
   else delete annotations.bridges;
-  const next = { ...workspace, annotations };
-  return 'trades' in next
-    ? (withCurrentAssetSwapTrades(
-        next as T & { trades?: TradeRecords },
-        workspace.annotations.bridges,
-      ) as T)
-    : next;
+  return { ...workspace, annotations };
 }
 
 /**

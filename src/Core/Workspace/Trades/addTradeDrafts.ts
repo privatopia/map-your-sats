@@ -181,7 +181,8 @@ export function addTradeDrafts<T extends Pick<Workspace, 'trades'>>(
     const trade = tradeFromDraft(draft, options.targets?.[index] ?? target, createId());
     try {
       // Each row alone against the record rules; the whole set is checked once when saved.
-      parseTradeRecords({ ...records, entries: [trade] });
+      // Existing matches refer to other rows, which are absent from this single-row check.
+      parseTradeRecords({ ...records, fiatPayments: undefined, entries: [trade] });
       added.push(trade);
     } catch (cause) {
       rejected.push({

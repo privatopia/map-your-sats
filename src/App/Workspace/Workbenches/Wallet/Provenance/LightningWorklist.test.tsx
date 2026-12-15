@@ -281,6 +281,33 @@ describe('Small-payment threshold', () => {
 describe('Transfers between your accounts', () => {
   const section = () => screen.getByRole('region', { name: 'Transfers between your accounts' });
 
+  it('previews the lost sale before enabling automatic matches from a legacy ledger', () => {
+    const initial = fixture();
+    for (const ledger of initial.lightning!.ledgers) ledger.deferHashTransfers = true;
+    const ref = { counterpartyId: PHOENIX, entryId: 'p2' };
+    initial.lightning!.explanations = [{ ...ref, sentToSomeoneElse: true }];
+    initial.trades = {
+      entries: [
+        {
+          id: crypto.randomUUID(),
+          source: 'lightning-payment',
+          kind: 'sell',
+          sats: 10000,
+          lightningEntry: ref,
+          occurredAt: '2024-03-02T10:00:00Z',
+        },
+      ],
+    };
+    open(initial);
+    const proposed = within(section()).getByRole('list', { name: 'Proposed transfers' });
+    expect(within(proposed).getAllByTestId('lightning-transfer-row')).toHaveLength(1);
+    expect(within(section()).getByText(/Sale removed from FIFO/)).toBeTruthy();
+    expect(within(section()).queryByRole('list', { name: 'Confirmed transfers' })).toBeNull();
+    fireEvent.click(within(section()).getByRole('button', { name: /Apply transfers/ }));
+    expect(within(section()).getByRole('list', { name: 'Confirmed transfers' })).toBeTruthy();
+    expect(within(section()).queryByRole('list', { name: 'Proposed transfers' })).toBeNull();
+  });
+
   it('confirms a likely transfer with one click', () => {
     open();
     const likely = within(section()).getByRole('list', { name: 'Likely transfers' });

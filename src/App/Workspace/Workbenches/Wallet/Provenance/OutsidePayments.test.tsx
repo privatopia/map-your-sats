@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fiatPaymentsOf } from '../../../../../Core/Workspace/FiatPayments/fiatPaymentEdits';
+import { withCurrentTaxSources } from '../../../../../Core/Workspace/Trades/currentTaxSources';
 import { computeProvenance } from '../../../../../Core/Workspace/Provenance/provenance';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { setLocale } from '../../../../i18n';
@@ -35,6 +36,56 @@ function renderSection(workspace: Workspace) {
 }
 
 describe('Outside payments in Provenance', () => {
+  it('keeps a conflicting Lightning match visible and explains why it left FIFO', () => {
+    const tradeId = crypto.randomUUID();
+    const workspace = outsidePaymentsWorkspace([{ status: 'matched', tradeId }]);
+    const counterpartyId = crypto.randomUUID();
+    const paymentHash = 'd'.repeat(64);
+    const time = '2025-01-02T12:00:00Z';
+    workspace.counterparties!.definitions.push({
+      id: counterpartyId,
+      rampKind: 'own-account',
+      boxKind: 'lightning',
+    });
+    workspace.lightning = {
+      ledgers: [
+        {
+          counterpartyId,
+          entries: [{ id: 'one', kind: 'receipt', msat: 5000000, feeMsat: 0, time, paymentHash }],
+        },
+      ],
+    };
+    workspace.trades!.entries = [
+      {
+        id: tradeId,
+        kind: 'buy',
+        source: 'bank-match',
+        fiatAmount: 500,
+        fiatCurrency: 'EUR',
+        sats: 5000,
+        occurredAt: time,
+        lightningEntry: { counterpartyId, entryId: 'one' },
+      },
+    ];
+    const matched = withCurrentTaxSources(workspace);
+    expect(matched.trades!.entries[0].source).toBe('bank-match');
+    matched.trades!.entries.push({
+      id: crypto.randomUUID(),
+      source: 'river',
+      kind: 'withdrawal',
+      sats: 5000,
+      occurredAt: time,
+      paymentHash,
+    });
+    const conflict = withCurrentTaxSources(matched);
+    expect(conflict.trades!.entries[0].source).toBeUndefined();
+    renderSection(conflict);
+    expect(
+      screen.getByText(/transfer between your accounts.*does not count for tax/i),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Undo match/ })).toBeTruthy();
+  });
+
   it('lists the candidate with its reasons and confirms it as one edit', () => {
     const workspace = outsidePaymentsWorkspace();
     const { updates, notices } = renderSection(workspace);
@@ -49,7 +100,7 @@ describe('Outside payments in Provenance', () => {
     fireEvent.click(within(card).getByRole('button', { name: /This is it/ }));
     expect(updates).toHaveLength(1);
     expect(notices).toEqual(['Matched. The purchase is recorded on this transaction.']);
-    const next = updates[0](workspace);
+    const next = withCurrentTaxSources(updates[0](workspace));
     expect(fiatPaymentsOf(next)[0].status).toBe('matched');
     expect(next.trades!.entries).toEqual([
       expect.objectContaining({ txid: INFLOW, source: 'bank-match', kind: 'buy' }),
@@ -77,7 +128,8 @@ describe('Outside payments in Provenance', () => {
     expect(confirm.disabled).toBe(false);
     fireEvent.click(confirm);
     expect(updates).toHaveLength(1);
-    const [trade] = updates[0](workspace).trades!.entries;
+    const [trade] = withCurrentTaxSources(updates[0](workspace)).trades!.entries;
+    expect(trade.source).toBe('bank-match');
     expect(trade).toMatchObject({ txid: INFLOW, kind: 'buy', sats: 960_000 });
     // EUR 500 at EUR 50,000 is 1,000,000 sats: 960,000 sats is a premium of 4.17 %.
     expect(trade.premiumPercent).toBeCloseTo(4.17, 2);

@@ -17,6 +17,10 @@ export function decodeWorkspaceDocument(data: unknown, verifyDerivation = true):
   if (parsed.view.graphNodeIds === undefined)
     parsed.view.graphNodeIds = parseGraphNodeIds(legacyGraphNodeIds(parsed), parsed.network);
   const previousVersion = (data as { version?: number }).version;
+  // Mark validated ledgers only. A save in v11 must preserve the pending decision.
+  if (previousVersion === 10 && parsed.lightning)
+    for (const ledger of parsed.lightning.ledgers)
+      if (ledger.entries.some((entry) => entry.paymentHash)) ledger.deferHashTransfers = true;
   return previousVersion === undefined || previousVersion <= 7
     ? initializeLegacyFindingEvidence(parsed)
     : parsed;

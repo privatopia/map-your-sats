@@ -1,4 +1,8 @@
 export const taxTranslations: Record<string, string> = {
+  'This payment is a transfer between your accounts.':
+    'Diese Zahlung ist ein Transfer zwischen deinen Konten.',
+  'Review the original match or round trip first.':
+    'Prüfe zuerst die ursprüngliche Zuordnung oder Rundreise.',
   'Confirmed source from {from} via own wallets to {to}':
     'Bestätigte Herkunft von {from} über eigene Wallets nach {to}',
   'FIFO report from linked wallet bookings': 'FIFO-Bericht aus verknüpften Wallet-Buchungen',

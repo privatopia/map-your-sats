@@ -194,7 +194,11 @@ describe('decrypted workspace schema boundary', () => {
     const current = liquidLightningWorkspace();
     const legacy = { ...structuredClone(current), version: 10 };
     expect(CURRENT_WORKSPACE_VERSION).toBe(11);
-    expect(parseWorkspace(legacy)).toEqual(current);
+    const opened = parseWorkspace(legacy);
+    expect(opened.lightning?.ledgers[0].deferHashTransfers).toBe(true);
+    current.lightning!.ledgers[0].deferHashTransfers = true;
+    expect(opened).toEqual(current);
+    expect(parseWorkspace(opened)).toEqual(opened);
   });
 
   it('requires explicit graph membership in a version 10 document', () => {

@@ -101,6 +101,7 @@ export function matchTrade(payment: FiatPayment, match: ConfirmedMatch, id: stri
     kind: payment.direction === 'paid' ? 'buy' : 'sell',
     ...link,
     sats: match.tradeSats,
+    ...(match.candidate.sats !== match.tradeSats && { matchedSats: match.candidate.sats }),
     fiatAmount: payment.amount,
     fiatCurrency: payment.currency,
     premiumPercent: clampPremium(match.premiumPercent),
@@ -187,7 +188,8 @@ export function undoFiatPaymentMatch(
   const partyId = trade?.counterpartyId;
   if (
     payment.senderAssigned &&
-    trade?.source === BANK_MATCH_SOURCE &&
+    trade &&
+    (trade.source === BANK_MATCH_SOURCE || trade.taxEvidence?.source === BANK_MATCH_SOURCE) &&
     trade.txid &&
     trade.kind === 'buy' &&
     knownCounterparty(next, partyId)

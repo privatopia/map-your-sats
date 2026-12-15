@@ -1,6 +1,10 @@
 /** German copy of Outside payments: the list, the payment form, the bank import and the match
  * candidates in Provenance, and the messages of the bank readers and payment edits. */
 export const outsidePaymentsTranslations: Record<string, string> = {
+  'This Lightning entry is a transfer between your accounts. The match does not count for tax.':
+    'Dieser Lightning-Eintrag ist ein Transfer zwischen deinen Konten. Die Zuordnung zählt steuerlich nicht.',
+  'The linked payment no longer matches. It does not count for tax.':
+    'Die verknüpfte Zahlung passt nicht mehr. Sie zählt steuerlich nicht.',
   // Section
   'Fiat you paid or received for bitcoin outside an exchange, matched with the bitcoin that arrived or left.':
     'Fiatgeld, das du außerhalb einer Börse für Bitcoin gezahlt oder erhalten hast, abgeglichen mit den Bitcoin, die ankamen oder abgingen.',

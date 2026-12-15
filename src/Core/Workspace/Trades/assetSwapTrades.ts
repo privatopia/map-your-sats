@@ -1,5 +1,10 @@
 import type { BridgeLink, BridgeMedium } from '../Annotations/bridges';
-import { lightningEntryKey, type LightningEntryRef } from '../Lightning/lightningRecords';
+import { confirmedLightningTransfers } from '../Lightning/transfers';
+import {
+  isTradeTransferSide,
+  lightningEntryKey,
+  type LightningEntryRef,
+} from '../Lightning/lightningRecords';
 import type { ProvenanceResult } from '../Provenance/provenance';
 import type { Workspace } from '../workspace';
 import { liquidTransactionTime } from './liquidSwapTrades';
@@ -22,7 +27,7 @@ import {
  * Liquid swap. Gains or losses while the value was the other asset are outside this app.
  * Ecash and custodial bitcoin stayed bitcoin: no tax event, nor for a swap, a peg, or a link
  * without a medium. Removing the link, a side or the medium takes the source away again
- * (`withCurrentAssetSwapTrades` in `taxSources.ts`, which every link edit applies).
+ * when the workspace store publishes the change.
  */
 
 export type AssetSwapWorkspace = Pick<Workspace, 'trades' | 'lightning' | 'chainData'> & {
@@ -54,7 +59,7 @@ export interface AssetSwapLeg {
   unlinkedTradeId?: string;
   /** Why the leg cannot be confirmed: its amount is unknown, or another purchase or sale is
    * recorded on the same transaction or entry. */
-  blocked?: 'amount-unknown' | 'has-trade';
+  blocked?: 'amount-unknown' | 'has-trade' | 'own-transfer';
 }
 
 /** Stable key of a leg within the workspace. */
@@ -210,6 +215,14 @@ export function assetSwapLegs(
     isAssetSwapMedium(bridge.medium),
   );
   if (!bridges.length) return [];
+  const own = new Set(
+    confirmedLightningTransfers(workspace).flatMap(({ from, to }) =>
+      [from.side, to.side].flatMap((side) =>
+        isTradeTransferSide(side) ? [] : [lightningEntryKey(canonicalRef(side))],
+      ),
+    ),
+  );
+  const matched = new Set(workspace.trades?.fiatPayments?.map((payment) => payment.tradeId));
   const trades = new Map<string, Trade>();
   for (const trade of workspace.trades?.entries ?? []) {
     const key = linkKeyOfTrade(trade);
@@ -235,6 +248,10 @@ export function assetSwapLegs(
   const legs: AssetSwapLeg[] = [];
   for (const { leg, bridgeIds } of merged.values()) {
     const trade = trades.get(linkKeyOfLeg(leg));
+    if (leg.entry && own.has(lightningEntryKey(leg.entry))) {
+      legs.push({ ...leg, blocked: 'own-transfer' });
+      continue;
+    }
     if (
       trade?.source === ASSET_SWAP_SOURCE &&
       trade.bridgeId !== undefined &&
@@ -246,7 +263,14 @@ export function assetSwapLegs(
     // A trade this round trip recorded earlier, without its source now, of the same kind. It
     // takes the leg's amount when linked again, so an unknown amount blocks it.
     const earlier =
-      trade && !trade.source && trade.bridgeId !== undefined && trade.kind === leg.kind;
+      trade &&
+      !trade.source &&
+      !matched.has(trade.id) &&
+      trade.kind === leg.kind &&
+      (trade.bridgeId !== undefined ||
+        (leg.entry &&
+          leg.kind === 'sell' &&
+          (!trade.taxEvidence || trade.taxEvidence.source === 'lightning-payment')));
     if (earlier && leg.sats !== undefined) legs.push({ ...leg, unlinkedTradeId: trade.id });
     else if (trade && !earlier) legs.push({ ...leg, blocked: 'has-trade' });
     else if (leg.sats === undefined) legs.push({ ...leg, blocked: 'amount-unknown' });
@@ -291,8 +315,9 @@ function relinked(trade: Trade, leg: AssetSwapLeg): Trade {
           } = trade;
           return { ...rest, sats: leg.sats };
         })();
+  const { taxEvidence: _previous, ...confirmed } = base;
   return {
-    ...base,
+    ...confirmed,
     ...(leg.occurredAt && { occurredAt: leg.occurredAt }),
     source: ASSET_SWAP_SOURCE,
     bridgeId: leg.bridgeId,

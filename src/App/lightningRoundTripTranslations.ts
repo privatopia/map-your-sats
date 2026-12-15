@@ -1,6 +1,17 @@
 /** German copy of the Lightning worklist, the small-payment threshold, transfers between own
  * accounts and round trips (version 11). */
 export const lightningRoundTripTranslations: Record<string, string> = {
+  'Review transfers from earlier imports': 'Transfers aus früheren Importen prüfen',
+  'Proposed transfers': 'Vorgeschlagene Transfers',
+  'These transfers carry the origin of your bitcoin between accounts.':
+    'Bei diesen Transfers wird die Herkunft deiner Bitcoin von einem Konto auf das andere übertragen.',
+  'Purchase removed from FIFO': 'Kauf entfällt bei FIFO',
+  'Sale removed from FIFO': 'Verkauf entfällt bei FIFO',
+  'No change to the purchases or sales counted for tax.':
+    'Die steuerlich berücksichtigten Käufe und Verkäufe bleiben gleich.',
+  'Automatic transfers enabled.': 'Automatische Zuordnung von Transfers aktiviert.',
+  'Apply transfers and enable automatic matching':
+    'Transfers übernehmen und automatische Zuordnung aktivieren',
   // Small-payment threshold
   '{amount} EUR': '{amount} EUR',
   Off: 'Aus',

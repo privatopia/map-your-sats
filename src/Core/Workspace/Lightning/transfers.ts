@@ -75,6 +75,8 @@ export interface LightningTransferState {
   /** Transfers in force, each side in at most one, ordered by the paying side's time: derived
    * payment-hash matches nobody rejected and confirmed stored transfers. Provenance input. */
   confirmed: LightningTransferMatch[];
+  /** Hash pairs from older ledgers, preview only until reviewed or refreshed. */
+  pending: LightningTransferMatch[];
   /** Amount-and-time matches unique in both directions, waiting for one click. */
   likely: LightningTransferMatch[];
   /** Pairs that fit but compete with another fit (a hash on several sides, or several amount
@@ -193,7 +195,13 @@ export function lightningTransferState(workspace: TransferWorkspace): LightningT
   const sides = transferSides(workspace);
   const stored = workspace.lightning?.transfers ?? [];
   const rejectedPairs = new Set<string>();
-  const state: LightningTransferState = { confirmed: [], likely: [], ambiguous: [], rejected: [] };
+  const state: LightningTransferState = {
+    confirmed: [],
+    pending: [],
+    likely: [],
+    ambiguous: [],
+    rejected: [],
+  };
   const used = new Set<string>();
   const resolve = (transfer: LightningTransfer) => {
     const from = sides.out.get(lightningTransferSideKey(transfer.from));
@@ -245,7 +253,20 @@ export function lightningTransferState(workspace: TransferWorkspace): LightningT
     if (group.out.length === 1 && group.in.length === 1) derived.push(...live);
     else state.ambiguous.push(...live);
   }
+  const deferred = new Set(
+    workspace.lightning?.ledgers.filter((l) => l.deferHashTransfers).map((l) => l.counterpartyId),
+  );
   for (const pair of derived) {
+    // New data on either participating ledger activates this pair. An exchange row alone
+    // must not activate a legacy ledger, nor may an unrelated ledger import do so.
+    if (
+      [pair.from.side, pair.to.side].every(
+        (side) => isTradeTransferSide(side) || deferred.has(side.counterpartyId),
+      )
+    ) {
+      state.pending.push(pair);
+      continue;
+    }
     used.add(lightningTransferSideKey(pair.from.side));
     used.add(lightningTransferSideKey(pair.to.side));
     state.confirmed.push(pair);
@@ -316,6 +337,7 @@ export function lightningTransferState(workspace: TransferWorkspace): LightningT
     (unique ? state.likely : state.ambiguous).push(pair);
   }
 
+  state.pending.sort(byTime);
   state.confirmed.sort(byTime);
   state.likely.sort(byTime);
   state.ambiguous.sort(byTime);
@@ -383,6 +405,14 @@ export function withoutLightningLedger(
 // ---- Edits ---------------------------------------------------------------------------------
 
 type EditableWorkspace = Pick<Workspace, 'lightning' | 'trades'>;
+
+/** Apply the one-time review to the current ledgers, leaving explicit rejections intact. */
+export function enableLightningHashTransfers<T extends EditableWorkspace>(workspace: T): T {
+  const lightning = workspace.lightning;
+  if (!lightning?.ledgers.some((ledger) => ledger.deferHashTransfers)) return workspace;
+  const ledgers = lightning.ledgers.map(({ deferHashTransfers: _pending, ...ledger }) => ledger);
+  return { ...workspace, lightning: { ...lightning, ledgers } };
+}
 
 function withTransfers<T extends EditableWorkspace>(
   workspace: T,

@@ -11,7 +11,6 @@ import { outpointReference } from '../entityReferences';
 import { verifiedWalletAddresses } from '../Wallets/walletRecords';
 import type { Workspace } from '../workspace';
 import { findDuplicateEntries } from './duplicateEntries';
-import { withCurrentTaxSources } from '../Trades/currentTaxSources';
 import { withFirstLedgerThreshold } from './smallPayments';
 import {
   MAX_LIGHTNING_ENTRIES,
@@ -462,24 +461,20 @@ export function importLightningEntries(
   const merged = lightningSteps([...(existing?.entries ?? []), ...added]).map(({ entry }) => entry);
   const ledger: LightningLedger = { counterpartyId: id, entries: merged };
   return {
-    // The first ledger of a workspace also sets the small-payment threshold (decision T3). The
-    // new entries can bring back a matched payment's evidence or complete a transfer between
-    // own accounts, so the confirmed tax sources are checked again.
-    workspace: withCurrentTaxSources(
-      withFirstLedgerThreshold(workspace, {
-        ...workspace,
-        lightning: withoutStaleDecisions(
-          {
-            ...workspace.lightning,
-            ledgers: existing
-              ? ledgers.map((entry) => (entry.counterpartyId === id ? ledger : entry))
-              : [...ledgers, ledger],
-          },
-          id,
-          added,
-        ),
-      }),
-    ),
+    // Only an import that added entries replaces a legacy ledger and enables hash matches.
+    workspace: withFirstLedgerThreshold(workspace, {
+      ...workspace,
+      lightning: withoutStaleDecisions(
+        {
+          ...workspace.lightning,
+          ledgers: existing
+            ? ledgers.map((entry) => (entry.counterpartyId === id ? ledger : entry))
+            : [...ledgers, ledger],
+        },
+        id,
+        added,
+      ),
+    }),
     added: added.length,
     duplicates,
   };
@@ -530,6 +525,5 @@ export function removeLightningLedger(workspace: Workspace, counterpartyId: stri
   const { lightning, ...rest } = workspace;
   if (!lightning?.ledgers.some((ledger) => ledger.counterpartyId === id)) return workspace;
   const next = withoutLightningLedger(lightning, id);
-  // Trades confirmed from its entries leave the tax pool with them.
-  return withCurrentTaxSources(next ? { ...rest, lightning: next } : rest);
+  return next ? { ...rest, lightning: next } : rest;
 }
