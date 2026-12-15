@@ -330,7 +330,14 @@ function ledgerMovements(
   const movements: AccountMovement[] = [];
   const matched = new Map<
     string,
-    { time: number; sats: number; feeSats: number; entryIds: string[]; kind: LightningEntryKind }
+    {
+      time: number;
+      sats: number;
+      feeSats: number;
+      entryIds: string[];
+      kind: LightningEntryKind;
+      principal: boolean;
+    }
   >();
   for (const { entry, time, sats, feeSats } of steps) {
     if (entry.kind === 'channel-open' && entry.txid && internal.has(entry.txid)) {
@@ -344,21 +351,34 @@ function ledgerMovements(
       continue;
     }
     if (entry.txid && crossed.has(entry.txid)) {
+      // A fee-only entry (a Core Lightning `onchain_fee` row, a Phoenix fee bump) names the
+      // transaction but carries none of its amount.
+      const principal = entry.kind !== 'fee' || entry.msat !== 0;
       const group = matched.get(entry.txid);
       if (group) {
         group.time = time;
         group.sats += sats;
         group.feeSats += feeSats;
         group.entryIds.push(entry.id);
+        group.principal ||= principal;
       } else
-        matched.set(entry.txid, { time, sats, feeSats, entryIds: [entry.id], kind: entry.kind });
+        matched.set(entry.txid, {
+          time,
+          sats,
+          feeSats,
+          entryIds: [entry.id],
+          kind: entry.kind,
+          principal,
+        });
       continue;
     }
     if (sats)
       movements.push(inside(`lightning:${entry.id}`, time, sats, feeSats, [entry.id], entry.kind));
   }
   for (const [txid, group] of matched) {
-    const rest = group.sats - crossed.get(txid)!;
+    // Only entries that carry the transaction's amount stand in for the on-chain movement;
+    // without one the ledger shows just the fee, which is all that is added inside.
+    const rest = group.principal ? group.sats - crossed.get(txid)! : group.sats;
     if (rest)
       movements.push(
         inside(`lightning-tx:${txid}`, group.time, rest, group.feeSats, group.entryIds, group.kind),

@@ -605,6 +605,36 @@ describe('Lightning ledgers in black boxes', () => {
     expect(lightningTransactionSuggestions(workspace)).toEqual([]);
   });
 
+  it('books a fee-only entry on an assigned open or close as the fee alone', () => {
+    // Core Lightning's income file has only the on-chain fee of an open or close, never the
+    // open or close itself; the transactions are assigned by hand.
+    const workspace = withLedger(scenario(), PHOENIX, [
+      lightning('cln:onchain_fee:open', '2026-07-03T12:00:01Z', 0, {
+        kind: 'fee',
+        feeMsat: 10_000_000,
+        txid: txid(3),
+      }),
+      lightning('cln:onchain_fee:close', '2026-07-06T12:00:01Z', 0, {
+        kind: 'fee',
+        feeMsat: 180_000,
+        txid: txid(4),
+      }),
+    ]);
+    const phoenix = boxOf(workspace, PHOENIX);
+    expect(phoenix.movements.map((entry) => [entry.id, entry.kind, entry.sats])).toEqual([
+      [`tx:${txid(3)}`, 'deposit', 20_000_000],
+      [`lightning-tx:${txid(3)}`, 'spent-inside', -10_000],
+      [`tx:${txid(4)}`, 'withdrawal', -5_000_000],
+      [`lightning-tx:${txid(4)}`, 'spent-inside', -180],
+    ]);
+    expect(phoenix).toMatchObject({
+      depositedSats: 20_000_000,
+      feeSats: 10_180,
+      balanceSats: 14_989_820,
+      issues: [],
+    });
+  });
+
   it('suggests assigning a named transaction and never applies it by itself', () => {
     let workspace = scenario();
     workspace.chainData.transactions[txid(7)] = tx(
