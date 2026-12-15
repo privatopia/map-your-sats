@@ -6,12 +6,18 @@
 // Fee Currency, Tag. The tag says Buy, Sell or Interest; an empty tag is a bitcoin deposit
 // (received) or withdrawal (sent). Interest paid in bitcoin is a BTC credit, booked like an
 // affiliate credit. Dates have no zone and are read as UTC.
+// Optional columns read on deposits and withdrawals (names as in Kassiber's River importer,
+// https://github.com/bitcoinaustria/kassiber @ deeafb90, crates/wallets/src/file_import/river.rs):
+// `Payment Hash` of a Lightning row, matched with an own Lightning ledger
+// (`Lightning/transfers.ts`), and `Transaction ID` when it is a chain transaction id (64 hex
+// digits) on a row without a payment hash, kept as the reported txid. Neither column was checked
+// against a file from River itself.
 
 import type { TradeImporter } from '../tradeDraft';
 import { parseCents, parseSats } from './amounts';
 import { hasHeaders, readCsvTable } from './csv';
 import { parseTimestamp } from './dates';
-import { amounts, feeFields, fiatFields, ImportCollector, isBitcoin } from './drafts';
+import { amounts, feeFields, fiatFields, ImportCollector, isBitcoin, isTxid } from './drafts';
 
 const REQUIRED = [
   'date',
@@ -35,6 +41,12 @@ export const riverImporter: TradeImporter = {
         const received = row.get('received currency');
         const occurredAt = parseTimestamp(row.get('date')) ?? '';
         const fee = feeFields(row.get('fee amount'), row.get('fee currency') || sent);
+        // A Lightning row's payment hash; otherwise a chain transaction id, if the row has one.
+        const hash = row.get('payment hash');
+        const paymentHash = isTxid(hash) ? hash.toLowerCase() : undefined;
+        const id = row.get('transaction id');
+        const txid = !paymentHash && isTxid(id) ? id.toLowerCase() : undefined;
+        const transfer = { ...(paymentHash && { paymentHash }), ...(txid && { txid }) };
         if (tag === 'interest') {
           if (!isBitcoin(received)) return out.skip(row.line, 'Interest payment, not a trade');
           // Bitcoin credited as interest: acquired at its value on receipt, like other credits.
@@ -74,6 +86,7 @@ export const riverImporter: TradeImporter = {
             kind: 'deposit',
             occurredAt,
             sats: Math.abs(parseSats(row.get('received amount')) ?? 0),
+            ...transfer,
           });
           return;
         }
@@ -82,6 +95,7 @@ export const riverImporter: TradeImporter = {
             kind: 'withdrawal',
             occurredAt,
             sats: Math.abs(parseSats(row.get('sent amount')) ?? 0),
+            ...transfer,
             ...amounts({}, fee),
           });
           return;

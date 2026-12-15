@@ -29,6 +29,9 @@ export interface TradeDraft {
   feeCurrency?: FiatCurrency | 'BTC';
   /** On-chain transaction id when the export includes it (withdrawals, deposits). */
   txid?: string;
+  /** Payment hash of a Lightning withdrawal or deposit, lowercase hex, when the export includes
+   * it: matched with a ledger entry of an own Lightning account (`Lightning/transfers.ts`). */
+  paymentHash?: string;
   /** Destination (withdrawal) or source (deposit) address when the export includes it. */
   address?: string;
   reportedBankLast4?: string;
