@@ -157,9 +157,18 @@ export function LightningNotices({
         .reduce((sum, entry) => sum + entry.msat, 0),
     );
   };
-  if (!mismatches.length && !transactions.length && !transfers.length) return null;
+  const nodeWalletChange = !!box.nodeWalletChangeSats;
+  if (!mismatches.length && !transactions.length && !transfers.length && !nodeWalletChange)
+    return null;
   return (
     <div className="lightning-notices">
+      {nodeWalletChange && (
+        <p className="small muted">
+          {t(
+            "Add your node's on-chain wallet as a Bitcoin wallet to track this change separately.",
+          )}
+        </p>
+      )}
       {mismatches.map((check) => (
         <p key={check.check.date} className="black-box-issue small">
           {t('The balance recorded on {date} differs from the Lightning history by', {

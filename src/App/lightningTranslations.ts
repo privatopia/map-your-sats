@@ -138,6 +138,8 @@ export const lightningTranslations: Record<string, string> = {
   'Add {label} as a withdrawal from {name}': '{label} als Auszahlung aus {name} hinzufügen',
   'Deposit into {name} added.': 'Einzahlung in {name} hinzugefügt.',
   'Withdrawal from {name} added.': 'Auszahlung aus {name} hinzugefügt.',
+  "Add your node's on-chain wallet as a Bitcoin wallet to track this change separately.":
+    'Füge die On-Chain-Wallet deines Nodes als Bitcoin-Wallet hinzu, um dieses Wechselgeld getrennt zu verfolgen.',
   'Nothing was added: none of your wallets took part in it.':
     'Nichts hinzugefügt: Keine deiner Wallets war daran beteiligt.',
   'This transaction also pays others. Inspect it and choose the outputs that went into the account.':

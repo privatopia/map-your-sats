@@ -827,8 +827,37 @@ describe('Lightning ledgers in black boxes', () => {
     ]);
     expect(phoenix.movements[1]).toMatchObject({ feeSats: 10_000, lightningKind: 'channel-open' });
     expect(phoenix).toMatchObject({ balanceSats: 14_900_000, issues: [] });
+    // The first open's change went into the second channel: no node-wallet change is left.
+    expect(phoenix.nodeWalletChangeSats).toBeUndefined();
     // Neither funding transaction is a wallet's, so there is nothing to assign.
     expect(lightningTransactionSuggestions(workspace)).toEqual([]);
+  });
+
+  it("names the change a channel open keeps in the account when the node's wallet is not added", () => {
+    let workspace = scenario();
+    workspace.chainData.transactions[txid(70)] = tx(
+      70,
+      [spend(3, 0)],
+      [output(0, CHANNEL, 15_000_000), output(1, NODE, 4_990_000)],
+      3,
+    );
+    workspace = withLedger(workspace, PHOENIX, [
+      lightning('open-a', '2026-07-04T12:00:00Z', 15_000_000_000, {
+        kind: 'channel-open',
+        txid: txid(70),
+      }),
+    ]);
+    const phoenix = boxOf(workspace, PHOENIX);
+    // The change stays in the account (the balance keeps it) and is named for the hint.
+    expect(phoenix).toMatchObject({
+      balanceSats: 14_990_000,
+      nodeWalletChangeSats: 4_990_000,
+      issues: [],
+    });
+    // Change to an address of a workspace wallet is that wallet's, not the node's.
+    const tracked = structuredClone(workspace);
+    tracked.chainData.transactions[txid(70)].vout[1] = output(1, 6, 4_990_000);
+    expect(boxOf(tracked, PHOENIX).nodeWalletChangeSats).toBeUndefined();
   });
 
   it('checks recorded balances against the ledger instead of inventing movements', () => {
