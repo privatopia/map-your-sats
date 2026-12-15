@@ -294,6 +294,8 @@ async function scan(
   const savedTransactions = existing?.transactions ?? {};
   const limitHistory = createLimiter(HISTORY_CONCURRENCY);
   const historyLimitScripts = new Set<string>();
+  // Scripts an earlier scan found over the history limit are used, history unknown.
+  const previousLimit = new Set(wallet.historyLimitScripts ?? []);
   const histories: Record<string, AddressHistoryObservation> = {};
   const observedAt = new Date().toISOString();
   // The source is fixed for the whole scan: the indexer it started with.
@@ -318,7 +320,11 @@ async function scan(
     const knownUsed = Math.max(
       -1,
       ...wallet.addresses
-        .filter((a) => a.branch === branch && savedHistories[a.scripthash]?.history.length)
+        .filter(
+          (a) =>
+            a.branch === branch &&
+            (savedHistories[a.scripthash]?.history.length || previousLimit.has(a.scripthash)),
+        )
         .map((a) => a.index),
     );
     let gap = 0;
@@ -488,6 +494,10 @@ async function scan(
   }
   signal.throwIfAborted();
 
+  // A limited script this scan did not read again stays unresolved.
+  for (const scripthash of previousLimit)
+    if (!histories[scripthash] && addresses.some((a) => a.scripthash === scripthash))
+      historyLimitScripts.add(scripthash);
   // Scripts over the history limit were not read: their saved history proves nothing missing.
   const previousIds = new Set(
     wallet.addresses

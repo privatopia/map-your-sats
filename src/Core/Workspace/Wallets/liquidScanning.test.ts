@@ -546,6 +546,28 @@ describe('Liquid wallet scan', () => {
     expect(result.wallet.addresses.filter((a) => a.branch === 0)).toHaveLength(10);
   });
 
+  it('keeps scanning up to a script over the history limit when a later scan has a smaller gap', async () => {
+    const indexer = new FakeIndexer();
+    const limited = script(0, 25).scripthash;
+    indexer.limited.add(limited);
+    indexer.install();
+    const first = await scanAndApply(newWorkspace().workspace, { gap: 30 });
+    expect(first.result.wallet.historyLimitScripts).toEqual([limited]);
+    const second = await scanAndApply(first.workspace, { gap: 10 });
+    expect(second.result.wallet.addresses.some((a) => a.scripthash === limited)).toBe(true);
+    expect(second.result.wallet.historyLimitScripts).toEqual([limited]);
+    expect(second.result.wallet.scanComplete).toBe(false);
+    // An address limit below the script keeps the warning it cannot check.
+    const third = await scanAndApply(second.workspace, { gap: 10, maxIndex: 20 });
+    expect(third.result.wallet.historyLimitScripts).toEqual([limited]);
+    expect(third.result.wallet.scanComplete).toBe(false);
+    // Once the server reads it, the warning goes.
+    indexer.limited.clear();
+    const fourth = await scanAndApply(third.workspace, { gap: 10 });
+    expect(fourth.result.wallet.historyLimitScripts).toBeUndefined();
+    expect(fourth.result.wallet.scanComplete).toBe(true);
+  });
+
   it('ends the scan when it is cancelled during the first history requests', async () => {
     const indexer = new FakeIndexer();
     indexer.historyLatency = 20;
