@@ -142,8 +142,10 @@ export function withCurrentTaxSources(workspace: Workspace, previous?: Workspace
     if (evidence.source === BANK_MATCH_SOURCE) {
       const candidate = bankCandidate(trade);
       const net = evidence.sats;
-      if (candidate && !net) observedSats = candidate.sats;
-      else if (!trade.taxEvidence && candidate && net && candidate.sats > net) {
+      // The wallet can still be absent on first open. Freeze the first compatible
+      // observation, including plain payments with no deposit, once it becomes visible.
+      if (candidate && matches(candidate.sats, net)) observedSats = net ?? candidate.sats;
+      else if (candidate && net && candidate.sats > net) {
         const payment = payments.get(trade.id);
         const platform =
           payment?.platform ?? parties.find((p) => p.id === payment?.counterpartyId)?.platform;

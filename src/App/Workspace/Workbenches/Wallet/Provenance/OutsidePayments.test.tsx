@@ -169,6 +169,16 @@ describe('Outside payments in Provenance', () => {
       taxEvidence: { observedSats: 1116000 },
     });
     expect(withCurrentTaxSources(reopened)).toBe(reopened);
+    const missing = withCurrentTaxSources({
+      ...legacy,
+      wallets: { ...legacy.wallets, definitions: [] },
+    });
+    expect(missing.trades!.entries[0].source).toBeUndefined();
+    const restored = withCurrentTaxSources({ ...missing, wallets: legacy.wallets });
+    expect(restored.trades).toEqual(reopened.trades);
+    const changed = structuredClone(restored);
+    changed.chainData.transactions[INFLOW].vout[0].value = 0.012;
+    expect(withCurrentTaxSources(changed).trades!.entries[0].source).toBeUndefined();
     expect(trade.source).toBe('bank-match');
     expect(trade).toMatchObject({ txid: INFLOW, kind: 'buy', sats: 960_000 });
     // EUR 500 at EUR 50,000 is 1,000,000 sats: 960,000 sats is a premium of 4.17 %.
