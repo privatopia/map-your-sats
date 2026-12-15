@@ -13,14 +13,27 @@ export type CsvDelimiter = ',' | ';' | '\t';
 
 /** Upper bound on the text an importer reads, checked again here for callers without a file. */
 export const MAX_TRADE_IMPORT_BYTES = 5_000_000;
-const MAX_RECORDS = 100_000;
+
+/** How much text and how many records a reader accepts. */
+export interface CsvLimits {
+  maxChars: number;
+  maxRecords: number;
+}
+
+/** Exchange exports. Importers with a larger file budget (Lightning histories) pass their own. */
+const TRADE_CSV_LIMITS: CsvLimits = { maxChars: MAX_TRADE_IMPORT_BYTES, maxRecords: 100_000 };
 
 /**
  * Splits CSV text into records. Quotes may wrap any field; `""` inside quotes is one quote.
  * Blank lines are dropped. An unterminated quote ends at the end of the text.
  */
-export function parseCsv(text: string, delimiter: CsvDelimiter = ','): CsvRecord[] {
-  if (text.length > MAX_TRADE_IMPORT_BYTES) throw new Error('The file exceeds 5 MB.');
+export function parseCsv(
+  text: string,
+  delimiter: CsvDelimiter = ',',
+  limits: CsvLimits = TRADE_CSV_LIMITS,
+): CsvRecord[] {
+  if (text.length > limits.maxChars)
+    throw new Error(`The file exceeds ${limits.maxChars / 1_000_000} MB.`);
   const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   const records: CsvRecord[] = [];
   let cells: string[] = [];
@@ -32,7 +45,7 @@ export function parseCsv(text: string, delimiter: CsvDelimiter = ','): CsvRecord
   const endRecord = () => {
     cells.push(cell);
     if (touched || cells.length > 1 || cell !== '') {
-      if (records.length >= MAX_RECORDS) throw new Error('The file has too many rows.');
+      if (records.length >= limits.maxRecords) throw new Error('The file has too many rows.');
       records.push({ line: recordLine, cells });
     }
     cells = [];
@@ -111,8 +124,9 @@ export function readCsvTable(
   text: string,
   required: readonly string[] = [],
   delimiter: CsvDelimiter = ',',
+  limits?: CsvLimits,
 ): CsvTable | undefined {
-  const records = parseCsv(text, delimiter);
+  const records = parseCsv(text, delimiter, limits);
   const wanted = required.map(normalizeHeader);
   const headerIndex = records.findIndex((record) => {
     const names = record.cells.map(normalizeHeader);

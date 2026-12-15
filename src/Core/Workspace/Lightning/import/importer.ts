@@ -4,6 +4,7 @@
 // invoices, peer node IDs and macaroons in a file stop at this boundary.
 
 import type { Network } from '../../../Bitcoin/network';
+import type { CsvLimits } from '../../Trades/import/csv';
 import {
   lightningEntrySchema,
   MAX_LIGHTNING_ENTRIES,
@@ -51,6 +52,15 @@ export interface LightningImporter {
 
 /** Upper bound on the text an importer reads. `lncli` output with payment attempts is verbose. */
 export const MAX_LIGHTNING_IMPORT_BYTES = 25_000_000;
+
+/** CSV histories (Phoenix, Core Lightning) are read up to the same size as any other file. A
+ * routing node's file can hold far more rows than the entries it becomes. */
+export const LIGHTNING_CSV_LIMITS: CsvLimits = {
+  maxChars: MAX_LIGHTNING_IMPORT_BYTES,
+  maxRecords: 500_000,
+};
+/** File problem when a CSV history has more rows than `LIGHTNING_CSV_LIMITS` allows. */
+export const TOO_MANY_ROWS = 'The file has more than 500,000 rows';
 
 /** A row that cannot become an entry. The message is fixed text and never repeats file content. */
 export class LightningRowProblem extends Error {

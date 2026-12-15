@@ -128,4 +128,14 @@ describe('Phoenix CSV', () => {
     ]);
     expect(result.problems).toEqual([]);
   });
+  it('reads files above the 5 MB of exchange exports, up to the 25 MB the dialog accepts', () => {
+    // 6 MB: a long description, as a busy wallet's export can reach with ordinary rows.
+    const big = [HEADER, VALID[0], VALID[1].replace('"Coffee, black"', 'x'.repeat(6_000_000))];
+    const result = phoenixImporter.parse(big.join('\n'));
+    expect(result.problems).toEqual([]);
+    expect(result.entries.map((entry) => entry.id)).toEqual(['phoenix:r1', 'phoenix:s1']);
+    // Beyond the row limit the file is refused with the reason, not as too large.
+    const rows = phoenixImporter.parse(HEADER + '\n,'.repeat(500_001));
+    expect(rows.problems).toEqual([{ row: 0, reason: 'The file has more than 500,000 rows' }]);
+  });
 });

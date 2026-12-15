@@ -32,12 +32,14 @@ import {
 import {
   hex32,
   isoTime,
+  LIGHTNING_CSV_LIMITS,
   LightningImportCollector,
   LightningRowProblem,
   MAX_LIGHTNING_IMPORT_BYTES,
   noteOf,
   outpointTxid,
   parseBtcMsat,
+  TOO_MANY_ROWS,
   type LightningImporter,
   type LightningImportOptions,
 } from './importer';
@@ -281,10 +283,10 @@ export const clnBkprImporter: LightningImporter = {
     let harmony: CsvTable | undefined;
     let table: CsvTable | undefined;
     try {
-      harmony = readCsvTable(text, HARMONY);
-      table = harmony ?? readCsvTable(text, KOINLY);
+      harmony = readCsvTable(text, HARMONY, ',', LIGHTNING_CSV_LIMITS);
+      table = harmony ?? readCsvTable(text, KOINLY, ',', LIGHTNING_CSV_LIMITS);
     } catch {
-      out.problem(0, 'The file is too large');
+      out.problem(0, TOO_MANY_ROWS);
       return out.result();
     }
     if (!table) {

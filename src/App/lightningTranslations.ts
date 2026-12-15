@@ -103,6 +103,7 @@ export const lightningTranslations: Record<string, string> = {
     'Die Datei stammt aus einem anderen Netzwerk als dieser Arbeitsbereich',
   'The file is not valid JSON': 'Die Datei ist kein gültiges JSON',
   'The file is too large': 'Die Datei ist zu groß',
+  'The file has more than 500,000 rows': 'Die Datei hat mehr als 500.000 Zeilen',
   'Who opened this channel is not stated': 'Wer diesen Kanal eröffnet hat, ist nicht angegeben',
   'Transaction ID not recognised': 'Transaktions-ID nicht erkannt',
 
