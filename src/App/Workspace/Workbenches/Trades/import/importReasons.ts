@@ -55,6 +55,23 @@ const reasons: Record<string, string> = {
     'Währung nicht unterstützt. Der Betrag steht in der Notiz.',
   'Bitcoin amount exceeds the supply.': 'BTC-Betrag übersteigt die maximale Bitcoin-Menge.',
   'Fiat amount is too large.': 'Geldbetrag zu hoch.',
+  // Bisq 1 trade history
+  'Choose the time zone of the computer Bisq ran on':
+    'Zeitzone des Computers wählen, auf dem Bisq lief',
+  'Cancelled offer; no trade took place': 'Abgebrochenes Angebot; kein Handel',
+  'Closed by mediation: the payout may differ from the trade. Enter it by hand.':
+    'Durch Mediation abgeschlossen: Die Auszahlung kann vom Handel abweichen. Bitte von Hand eintragen.',
+  'Closed by arbitration: the payout differs from the trade. Enter it by hand.':
+    'Durch Schlichtung abgeschlossen: Die Auszahlung weicht vom Handel ab. Bitte von Hand eintragen.',
+  'transactions.csv shows a dispute payout for this trade. Enter it by hand if it took place.':
+    'transactions.csv zeigt für diesen Handel eine Auszahlung aus einem Konflikt. Bitte von Hand eintragen, falls er stattfand.',
+  'The payout differs from the trade amount plus deposit, as after a mediation. Enter this trade by hand.':
+    'Die Auszahlung weicht von Handelsbetrag plus Kaution ab, wie nach einer Mediation. Bitte diesen Handel von Hand eintragen.',
+  'BSQ swap: not imported': 'BSQ-Swap: nicht importiert',
+  'Status not recognised': 'Status nicht erkannt',
+  'Offer type not recognised': 'Angebotstyp nicht erkannt',
+  'Market not recognised': 'Markt nicht erkannt',
+  'Not in transactions.csv: no transaction ID': 'Nicht in transactions.csv: keine Transaktions-ID',
 };
 const prefixes: Record<string, string> = {
   'Check transaction status: ': 'Buchungsstatus prüfen: ',
@@ -65,6 +82,8 @@ const prefixes: Record<string, string> = {
   'Unsupported settlement currency: ': 'Nicht unterstützte Abrechnungswährung: ',
   'Review the fee currency: ': 'Gebührenwährung prüfen: ',
   'Unsupported asset: ': 'Nicht unterstützte Währung: ',
+  'Altcoin market, not imported. Enter it by hand: ':
+    'Altcoin-Markt, nicht importiert. Bitte von Hand eintragen: ',
 };
 
 /** Only the application's explanation is translated. Source values keep their statement wording. */

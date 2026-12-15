@@ -6,6 +6,7 @@ import { parseTimestamp } from './dates';
 import { bitcoinDeImporter } from './bitcoinDe';
 import { bitvavoImporter } from './bitvavo';
 import { binanceImporter } from './binance';
+import { bisqImporter } from './bisq';
 import { bitcoin21Importer } from './bitcoin21';
 import { bitpandaImporter } from './bitpanda';
 import { bitstampImporter } from './bitstamp';
@@ -35,6 +36,7 @@ export const TRADE_IMPORTERS: readonly TradeImporter[] = [
   revolutXImporter,
   bitpandaImporter,
   bitstampImporter,
+  bisqImporter,
 ];
 
 /** The importer whose layout `text` has, or undefined when the file needs column mapping. */
