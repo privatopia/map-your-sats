@@ -2,6 +2,7 @@
 import { setLocale } from '../../../../i18n';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { krakenTradesImporter } from '../../../../../Core/Workspace/Trades/import/kraken';
 import { headerFingerprint } from '../../../../../Core/Workspace/Trades/import/templateRecords';
 import { ImportTradesDialog } from './ImportTradesDialog';
 
@@ -312,5 +313,29 @@ describe('ImportTradesDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Import 2$/ }));
     await waitFor(() => expect(onConfirm).toHaveBeenCalled());
     expect(onConfirm.mock.calls[0][2]).toMatchObject({ replace: ['entered'] });
+  });
+
+  it('shows a parser error in the dialog instead of taking the app down, and starts over', async () => {
+    const parse = vi.spyOn(krakenTradesImporter, 'parse').mockImplementation(() => {
+      throw new Error('Bitcoin amount exceeds the supply.');
+    });
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const onClose = vi.fn();
+      render(<ImportTradesDialog targets={targets} onConfirm={vi.fn()} onClose={onClose} />);
+      upload(KRAKEN);
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toBe('Could not read the file. Bitcoin amount exceeds the supply.');
+      fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+      expect(screen.getByRole('button', { name: 'Choose CSV file' })).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
+      upload(KRAKEN);
+      await screen.findByRole('alert');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(onClose).toHaveBeenCalled();
+    } finally {
+      parse.mockRestore();
+      quiet.mockRestore();
+    }
   });
 });

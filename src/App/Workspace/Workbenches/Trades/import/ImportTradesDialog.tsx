@@ -22,6 +22,7 @@ import {
 import type { TradeImportTemplate } from '../../../../../Core/Workspace/Trades/import/templateRecords';
 import type { ImportTemplateInput } from '../../../../../Core/Workspace/Trades/import/templates';
 import { Modal } from '../../../../Dialogs/Modal';
+import { ImportErrorBoundary } from './ImportErrorBoundary';
 import { ImportColumnsTable, ImportFormatFields, ImportTypeValues } from './ImportColumnMapping';
 import { ImportLinkTable, LINK_FIELD_LABELS } from './ImportLinkFields';
 import { ImportPreviewTable, leftOutSummary, previewSummary } from './ImportPreviewTable';
@@ -67,6 +68,20 @@ const NO_ENTITIES: KnownEntities = {
   venueAccounts: [],
 };
 
+type ImportTradesDialogProps = Parameters<typeof ImportTradesDialogBody>[0];
+
+/**
+ * The import dialog inside an error boundary: an error while a file is read into the preview
+ * shows its reason in the dialog instead of taking the app down.
+ */
+export function ImportTradesDialog(props: ImportTradesDialogProps) {
+  return (
+    <ImportErrorBoundary onClose={props.onClose}>
+      <ImportTradesDialogBody {...props} />
+    </ImportErrorBoundary>
+  );
+}
+
 /**
  * Reads an exchange CSV export into trade drafts. A recognised venue is read by its importer;
  * any other file is mapped column by column, with its type values, number and date formats and
@@ -75,7 +90,7 @@ const NO_ENTITIES: KnownEntities = {
  * chosen drafts, target, links and template go to `onConfirm`. The dialog closes after
  * `onConfirm` resolves; a rejection keeps it open.
  */
-export function ImportTradesDialog({
+function ImportTradesDialogBody({
   targets,
   existing = [],
   covering = [],
