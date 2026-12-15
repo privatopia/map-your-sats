@@ -182,7 +182,8 @@ export interface GraphLane {
   box?: GraphBox;
 }
 
-export type GraphBoxKind = 'exchange' | 'lightning' | 'liquid' | 'ecash' | 'custodial';
+export type GraphBoxKind =
+  'exchange' | 'lightning' | 'liquid' | 'ecash' | 'custodial' | 'other-asset';
 
 /** A change of a black box's balance. */
 export interface GraphBoxEvent {

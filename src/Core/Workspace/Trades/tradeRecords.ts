@@ -13,6 +13,7 @@ import {
   type FiatEvidence,
   type FiatMethod,
 } from '../Annotations/fiat';
+import type { LightningEntryRef } from '../Lightning/lightningRecords';
 import {
   IMPORT_PAYMENT_TYPES,
   importTemplatesSchema,
@@ -149,6 +150,24 @@ function withCurrentSource(previous: Trade | undefined, next: Trade): Trade {
   return rest;
 }
 
+/**
+ * Trade sources added in version 11. Each is a non-empty source, so `countsForTax` admits the
+ * buys and sells that carry it.
+ * - `bank-match`: a purchase or sale confirmed from an outside payment matched to an inflow
+ *   (decision T1: always linked to a transaction, a Liquid transaction or a ledger entry).
+ * - `tax-confirmed`: a purchase or sale typed on a transaction that the user chose to count
+ *   for tax with one click (decision T2); it keeps its `txid`.
+ * - `lightning-payment`: a disposal for a Lightning payment the user said went to someone else.
+ * - `asset-swap`: a sale or purchase at market price suggested by a round trip through another
+ *   asset (decision T5), with the link's `bridgeId`.
+ * - `bisq`: imported from a Bisq 1 trade history.
+ */
+export const BANK_MATCH_SOURCE = 'bank-match';
+export const TAX_CONFIRMED_SOURCE = 'tax-confirmed';
+export const LIGHTNING_PAYMENT_SOURCE = 'lightning-payment';
+export const ASSET_SWAP_SOURCE = 'asset-swap';
+export const BISQ_SOURCE = 'bisq';
+
 export interface Trade {
   id: string;
   /** Absent only on a trade linked to a transaction: the transaction's direction decides. */
@@ -227,7 +246,83 @@ export interface Trade {
   /** Transaction ID an import reported: a suggestion until the user links it. */
   reportedTxid?: string;
   reportedBankLast4?: string;
+  /** Lightning ledger entry this trade records, such as a purchase received over Lightning
+   * (version 11). Never together with `txid` or `liquidTxid`; one trade per entry. */
+  lightningEntry?: LightningEntryRef;
+  /** Payment hash of a Lightning withdrawal or deposit at an exchange, lowercase hex
+   * (version 11), to match it with a ledger entry of an own account. */
+  paymentHash?: string;
+  /** The round-trip link (`annotations.bridges`) an `asset-swap` trade was suggested from
+   * (version 11). */
+  bridgeId?: string;
 }
+
+/**
+ * Outside payments (version 11): fiat payments from a bank statement or typed in, the user
+ * ticked as bitcoin trades, to be matched with an inflow (paid: a purchase) or an outflow
+ * (received: a sale). Only ticked rows are saved; never an IBAN, BIC or balance.
+ */
+export const FIAT_PAYMENT_SOURCES = [
+  'manual',
+  'paste',
+  'revolut-csv',
+  'camt053',
+  'mapped',
+] as const;
+export type FiatPaymentSource = (typeof FIAT_PAYMENT_SOURCES)[number];
+export const FIAT_PAYMENT_STATUSES = ['open', 'matched', 'dismissed'] as const;
+export type FiatPaymentStatus = (typeof FIAT_PAYMENT_STATUSES)[number];
+
+/** A candidate the matcher proposed, as saved in `rejectedCandidates`:
+ * `btc:<txid>`, `liquid:<txid>` or `ln:<counterpartyId>:<entryId>`. */
+export type FiatPaymentCandidate =
+  | { kind: 'bitcoin'; txid: string }
+  | { kind: 'liquid'; txid: string }
+  | ({ kind: 'lightning' } & LightningEntryRef);
+
+export function fiatPaymentCandidateKey(candidate: FiatPaymentCandidate): string {
+  if (candidate.kind === 'lightning')
+    return `ln:${candidate.counterpartyId.toLowerCase()}:${candidate.entryId}`;
+  return `${candidate.kind === 'bitcoin' ? 'btc' : 'liquid'}:${candidate.txid.toLowerCase()}`;
+}
+
+export function parseFiatPaymentCandidateKey(key: string): FiatPaymentCandidate | undefined {
+  const chain = /^(btc|liquid):([0-9a-f]{64})$/.exec(key);
+  if (chain) return { kind: chain[1] === 'btc' ? 'bitcoin' : 'liquid', txid: chain[2] };
+  const entry = /^ln:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(.+)$/s.exec(
+    key,
+  );
+  if (entry && entry[2].trim() === entry[2] && entry[2].length <= 200)
+    return { kind: 'lightning', counterpartyId: entry[1], entryId: entry[2] };
+  return undefined;
+}
+
+export interface FiatPayment {
+  id: string;
+  /** `YYYY-MM-DD` or an ISO 8601 timestamp with offset, as the statement gives it. */
+  date: string;
+  /** Positive, at most two decimals. */
+  amount: number;
+  currency: FiatCurrency;
+  /** `paid`: the user paid fiat, a purchase. `received`: the user was paid, a sale. */
+  direction: 'paid' | 'received';
+  /** P2P platform name, such as Bisq or RoboSats; selects the matching profile. */
+  platform?: string;
+  /** The platform or person counterparty, when chosen. */
+  counterpartyId?: string;
+  note?: string;
+  source: FiatPaymentSource;
+  /** The statement's own reference for the row, to find it again on a re-import. */
+  externalRef?: string;
+  status: FiatPaymentStatus;
+  /** The trade a confirmed match created; set exactly when `status` is `matched`. */
+  tradeId?: string;
+  /** Candidates the user said were not this payment (`fiatPaymentCandidateKey`). */
+  rejectedCandidates?: string[];
+}
+
+export const MAX_FIAT_PAYMENTS = 5_000;
+export const MAX_REJECTED_CANDIDATES = 100;
 
 /** A custodial account at an exchange or service: the user's own account, not their wallet.
  * It belongs to a counterparty of kind `own-account`, whose pool provenance already derives. */
@@ -263,6 +358,8 @@ export interface TradeRecords {
   settings?: TradeSettings;
   /** Saved CSV import mappings, found again by the header row of the next file. */
   importTemplates?: TradeImportTemplate[];
+  /** Outside payments (version 11). */
+  fiatPayments?: FiatPayment[];
 }
 
 export const MAX_TRADES = 50_000;
@@ -334,6 +431,11 @@ const tradeSchema = z
       .string()
       .regex(/^[A-Z0-9]{4}$/)
       .optional(),
+    lightningEntry: z
+      .object({ counterpartyId: uuid, entryId: z.string().trim().min(1).max(200) })
+      .optional(),
+    paymentHash: txid.optional(),
+    bridgeId: uuid.optional(),
   })
   .refine(
     (trade) =>
@@ -372,8 +474,22 @@ const tradeSchema = z
     'A trade needs a kind unless it is linked to a transaction.',
   )
   .refine(
-    (trade) => trade.txid === undefined || trade.liquidTxid === undefined,
-    'A trade records either a Bitcoin or a Liquid transaction.',
+    (trade) =>
+      [trade.txid, trade.liquidTxid, trade.lightningEntry].filter((link) => link !== undefined)
+        .length <= 1,
+    'A trade records a Bitcoin transaction, a Liquid transaction or a Lightning entry.',
+  )
+  .refine(
+    (trade) =>
+      trade.source !== BANK_MATCH_SOURCE ||
+      trade.txid !== undefined ||
+      trade.liquidTxid !== undefined ||
+      trade.lightningEntry !== undefined,
+    'A matched outside payment is linked to the transaction or entry it paid for.',
+  )
+  .refine(
+    (trade) => trade.source !== TAX_CONFIRMED_SOURCE || trade.txid !== undefined,
+    'Only a trade on a transaction can be counted for tax this way.',
   )
   .refine(
     (trade) => (trade.feeAmount === undefined) === (trade.feeCurrency === undefined),
@@ -434,6 +550,43 @@ export const tradeRecordsSchema: z.ZodType<TradeRecords> = z.object({
     .optional(),
   settings: z.object({ costBasis: z.enum(COST_BASIS_METHODS).optional() }).optional(),
   importTemplates: importTemplatesSchema.optional(),
+  fiatPayments: z
+    .array(
+      z
+        .object({
+          id: uuid,
+          date: z.string().refine(isTradeTime, 'Use a date such as 2024-03-15.'),
+          amount: fiatAmountSchema.refine((amount) => amount > 0, 'Enter a positive amount.'),
+          currency: z.enum(FIAT_CURRENCIES),
+          direction: z.enum(['paid', 'received']),
+          platform: z.string().trim().min(1).max(100).optional(),
+          counterpartyId: uuid.optional(),
+          note: z.string().trim().min(1).max(1000).optional(),
+          source: z.enum(FIAT_PAYMENT_SOURCES),
+          externalRef: z.string().trim().min(1).max(200).optional(),
+          status: z.enum(FIAT_PAYMENT_STATUSES),
+          tradeId: uuid.optional(),
+          rejectedCandidates: z
+            .array(
+              z
+                .string()
+                .max(300)
+                .refine(
+                  (key) => parseFiatPaymentCandidateKey(key) !== undefined,
+                  'Unknown candidate reference.',
+                ),
+            )
+            .min(1)
+            .max(MAX_REJECTED_CANDIDATES)
+            .optional(),
+        })
+        .refine(
+          (payment) => (payment.status === 'matched') === (payment.tradeId !== undefined),
+          'A matched payment names its trade, and only a matched one.',
+        ),
+    )
+    .max(MAX_FIAT_PAYMENTS)
+    .optional(),
 });
 
 /** Count raw trade records before schema allocation, like the other workspace budgets. */
@@ -445,6 +598,7 @@ export function assertTradeBudget(data: unknown): void {
     venueAccounts?: unknown;
     paymentAccounts?: unknown;
     importTemplates?: unknown;
+    fiatPayments?: unknown;
   };
   if (raw.depositFunding?.answers && typeof raw.depositFunding.answers === 'object') {
     let parts = 0;
@@ -461,6 +615,10 @@ export function assertTradeBudget(data: unknown): void {
     throw new Error(`Workspace supports at most ${MAX_PAYMENT_ACCOUNTS} payment accounts.`);
   if (Array.isArray(raw.importTemplates) && raw.importTemplates.length > MAX_IMPORT_TEMPLATES)
     throw new Error(`Workspace supports at most ${MAX_IMPORT_TEMPLATES} import templates.`);
+  if (Array.isArray(raw.fiatPayments) && raw.fiatPayments.length > MAX_FIAT_PAYMENTS)
+    throw new Error(
+      `Workspace supports at most ${MAX_FIAT_PAYMENTS.toLocaleString('en-US')} outside payments.`,
+    );
 }
 
 /** Whether two trades hold the same values, whatever their key order. */
@@ -547,6 +705,7 @@ export function validateTradeRecords(records: TradeRecords): TradeRecords {
   const entriesById = new Map(records.entries.map((entry) => [entry.id, entry]));
   const transactionTrades = new Set<string>();
   const liquidTrades = new Set<string>();
+  const entryTrades = new Set<string>();
   const movements = new Set<string>();
   for (const trade of records.entries) {
     unique(trade.id, 'trade');
@@ -554,6 +713,11 @@ export function validateTradeRecords(records: TradeRecords): TradeRecords {
       if (liquidTrades.has(trade.liquidTxid))
         throw new Error('A Liquid transaction carries at most one trade.');
       liquidTrades.add(trade.liquidTxid);
+    }
+    if (trade.lightningEntry) {
+      const key = `${trade.lightningEntry.counterpartyId}|${trade.lightningEntry.entryId}`;
+      if (entryTrades.has(key)) throw new Error('A Lightning entry carries at most one trade.');
+      entryTrades.add(key);
     }
     if (trade.accountId && !accounts.has(trade.accountId))
       throw new Error('A trade refers to a venue account that does not exist.');
@@ -576,6 +740,21 @@ export function validateTradeRecords(records: TradeRecords): TradeRecords {
       movements.add(key);
     }
   }
+  const matchedTrades = new Set<string>();
+  for (const payment of records.fiatPayments ?? []) {
+    unique(payment.id, 'outside payment');
+    if (!payment.tradeId) continue;
+    if (!entriesById.has(payment.tradeId))
+      throw new Error('A matched outside payment refers to a trade that does not exist.');
+    if (matchedTrades.has(payment.tradeId))
+      throw new Error('A trade is matched to at most one outside payment.');
+    matchedTrades.add(payment.tradeId);
+    if (
+      payment.rejectedCandidates &&
+      new Set(payment.rejectedCandidates).size !== payment.rejectedCandidates.length
+    )
+      throw new Error('An outside payment lists a rejected candidate twice.');
+  }
   return records;
 }
 
@@ -595,7 +774,8 @@ export function withTradeRecords<T extends { trades?: TradeRecords }>(
     !records.venueAccounts?.length &&
     !records.paymentAccounts?.length &&
     !records.settings?.costBasis &&
-    !records.importTemplates?.length
+    !records.importTemplates?.length &&
+    !records.fiatPayments?.length
   ) {
     delete next.trades;
     return next;
@@ -609,5 +789,15 @@ export function withTradeRecords<T extends { trades?: TradeRecords }>(
   if (records.paymentAccounts?.length) clean.paymentAccounts = records.paymentAccounts;
   if (records.settings?.costBasis) clean.settings = { costBasis: records.settings.costBasis };
   if (records.importTemplates?.length) clean.importTemplates = records.importTemplates;
+  if (records.fiatPayments?.length) {
+    // A matched payment whose trade was deleted is open again, so deleting a trade never
+    // leaves a match without its trade.
+    const tradeIds = new Set(records.entries.map((trade) => trade.id.toLowerCase()));
+    clean.fiatPayments = records.fiatPayments.map((payment) => {
+      if (!payment.tradeId || tradeIds.has(payment.tradeId.toLowerCase())) return payment;
+      const { tradeId: _gone, ...rest } = payment;
+      return { ...rest, status: 'open' };
+    });
+  }
   return { ...next, trades: parseTradeRecords(clean) };
 }

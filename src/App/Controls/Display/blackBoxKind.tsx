@@ -1,4 +1,12 @@
-import { Coins, Droplet, Landmark, Vault, Zap, type LucideProps } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Coins,
+  Droplet,
+  Landmark,
+  Vault,
+  Zap,
+  type LucideProps,
+} from 'lucide-react';
 import type { BlackBoxKind } from '../../../Core/Workspace/Counterparties/ownAccounts';
 import { currentColorTheme, type ColorTheme } from '../../colorTheme';
 
@@ -8,6 +16,7 @@ const ICONS: Record<BlackBoxKind, (props: LucideProps) => React.ReactNode> = {
   liquid: Droplet,
   ecash: Coins,
   custodial: Vault,
+  'other-asset': ArrowLeftRight,
 };
 
 /** The icon of a kind of own account; decorative unless given a label. */
@@ -38,6 +47,7 @@ export const BLACK_BOX_KIND_COLORS: Record<ColorTheme, Record<BlackBoxKind, stri
     liquid: '#0b6e7a',
     ecash: '#2a7230',
     custodial: '#8a4b2f',
+    'other-asset': '#a03279',
   },
   dark: {
     exchange: '#a9b4ff',
@@ -45,6 +55,7 @@ export const BLACK_BOX_KIND_COLORS: Record<ColorTheme, Record<BlackBoxKind, stri
     liquid: '#6fd0d8',
     ecash: '#86dca0',
     custodial: '#f0a07a',
+    'other-asset': '#f4a6dc',
   },
 };
 

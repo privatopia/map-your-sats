@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { exportTestWorkspace } from '../../../../../scripts/generate-test-workspace';
 import { liquidLightningWorkspace } from '../../../../../tests/fixtures/liquidLightningWorkspace';
+import { nextFeaturesWorkspace } from '../../../../../tests/fixtures/nextFeaturesWorkspace';
 import {
   buildTestWorkspace,
   TEST_WORKSPACE_PASSWORD,
@@ -18,6 +19,10 @@ const fixture = (name: string) =>
 const V9_PASSWORD = 'workspace-v9-fixture';
 const V9_FILE = fixture('workspace-v9.chaingraph');
 const V9_DOCUMENT = JSON.parse(fixture('workspace-v9.json')) as Record<string, unknown>;
+// The same for the version 10 release line (v0.1.0): Liquid, Lightning and public chain data.
+const V10_PASSWORD = 'workspace-v10-fixture';
+const V10_FILE = fixture('workspace-v10.chaingraph');
+const V10_DOCUMENT = JSON.parse(fixture('workspace-v10.json')) as Record<string, unknown>;
 
 const persistence = createWorkspacePersistence();
 const open = (contents: string, password: string) =>
@@ -59,7 +64,7 @@ describe('workspaces saved before version 10', () => {
     expect(opened.publicChainAccess).toBeUndefined();
   });
 
-  it('saves a version 9 workspace as version 10 and opens it again unchanged', async () => {
+  it('saves a version 9 workspace in the current version and opens it again unchanged', async () => {
     const opened = await open(V9_FILE, V9_PASSWORD);
     const saved = await persistence.exportFile(opened, V9_PASSWORD);
     expect(await decryptWorkspace(JSON.parse(saved.contents), V9_PASSWORD)).toMatchObject({
@@ -79,7 +84,54 @@ describe('workspaces saved before version 10', () => {
   });
 });
 
-describe('version 10 workspaces', () => {
+describe('workspaces saved by version 10', () => {
+  // Opening a file drops a saved public chain consent: whoever opens the file must agree.
+  const { publicChainAccess: consent, ...V10_WITHOUT_CONSENT } = V10_DOCUMENT;
+
+  it('the committed file is a version 10 document with every kind of version 10 data', async () => {
+    expect(V10_DOCUMENT.version).toBe(10);
+    expect(await decryptWorkspace(JSON.parse(V10_FILE), V10_PASSWORD)).toEqual(V10_DOCUMENT);
+    expect(consent).toMatchObject({ provider: 'blockstream' });
+  });
+
+  it('opens a version 10 file with every wallet, ledger, link, trade and observation intact', async () => {
+    const opened = await open(V10_FILE, V10_PASSWORD);
+    expect(opened.version).toBe(CURRENT_WORKSPACE_VERSION);
+    expectSameContent(opened, V10_WITHOUT_CONSENT);
+    expect(opened.wallets.definitions).toHaveLength(2);
+    expect(opened.wallets.liquid).toHaveLength(1);
+    expect(opened.chainData.liquid?.transactions['1'.repeat(64)].status).toMatchObject({
+      observation: { source: 'esplora', provider: 'blockstream' },
+    });
+    expect(opened.lightning?.ledgers[0].entries).toHaveLength(2);
+    expect(opened.annotations.bridges?.map((bridge) => bridge.outflowChain)).toEqual([
+      undefined,
+      'liquid',
+    ]);
+    expect(opened.trades?.entries.some((trade) => trade.liquidTxid)).toBe(true);
+    // Nothing version 11 adds appears by itself.
+    expect(opened.wallets.multisig).toBeUndefined();
+    expect(opened.wallets.addressSets).toBeUndefined();
+    expect(opened.trades?.fiatPayments).toBeUndefined();
+    expect(opened.lightning?.settings).toBeUndefined();
+    expect(opened.lightning?.explanations).toBeUndefined();
+    expect(opened.lightning?.transfers).toBeUndefined();
+    expect(opened.publicChainAccess).toBeUndefined();
+  });
+
+  it('saves a version 10 workspace in the current version and opens it again unchanged', async () => {
+    const opened = await open(V10_FILE, V10_PASSWORD);
+    const saved = await persistence.exportFile(opened, V10_PASSWORD);
+    expect(await decryptWorkspace(JSON.parse(saved.contents), V10_PASSWORD)).toMatchObject({
+      version: CURRENT_WORKSPACE_VERSION,
+    });
+    const reopened = await open(saved.contents, V10_PASSWORD);
+    expect(reopened).toEqual(opened);
+    expectSameContent(reopened, V10_WITHOUT_CONSENT);
+  });
+});
+
+describe('version 10 data in the current version', () => {
   it('keep Liquid wallets, Liquid chain data, Lightning ledgers, Liquid links and swap trades', async () => {
     const workspace = liquidLightningWorkspace();
     const reopened = await saveAndOpen(workspace, 'liquid-lightning-fixture');
@@ -121,6 +173,24 @@ describe('version 10 workspaces', () => {
     const { publicChainAccess: _consent, ...withoutConsent } = workspace;
     expect(reopened).toEqual(withoutConsent);
     expect('publicChainAccess' in reopened).toBe(false);
-    expect(reopened.version).toBe(10);
+    expect(reopened.version).toBe(CURRENT_WORKSPACE_VERSION);
+  });
+});
+
+describe('version 11 workspaces', () => {
+  it('keep multisig and address-list wallets, outside payments, Lightning answers and round trips', async () => {
+    const workspace = nextFeaturesWorkspace();
+    const reopened = await saveAndOpen(workspace, 'next-features-fixture');
+    expect(reopened).toEqual(workspace);
+    expect(reopened.version).toBe(11);
+    expect(reopened.wallets.multisig?.[0].cosigners).toHaveLength(2);
+    expect(reopened.wallets.addressSets?.[0].addresses).toHaveLength(2);
+    expect(reopened.wallets.definitions[0].origin?.path).toBe("84'/0'/0'");
+    expect(reopened.trades?.fiatPayments?.map((payment) => payment.status)).toEqual([
+      'matched',
+      'open',
+    ]);
+    expect(reopened.lightning?.transfers).toHaveLength(2);
+    expect(reopened.annotations.bridges?.some((bridge) => bridge.medium === 'monero')).toBe(true);
   });
 });

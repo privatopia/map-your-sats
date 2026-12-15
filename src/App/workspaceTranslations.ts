@@ -596,6 +596,7 @@ export const workspaceTranslations: Record<string, string> = {
   'Liquid wallet': 'Liquid-Wallet',
   'Ecash wallet': 'Ecash-Wallet',
   'Custodial wallet': 'Verwahrte Wallet',
+  'Other coin or asset': 'Andere Coins oder Anlagen',
   In: 'Eingang',
   Out: 'Ausgang',
   'Unknown source': 'Unbekannte Quelle',

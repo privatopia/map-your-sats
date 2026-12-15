@@ -17,6 +17,7 @@ import { BUILD_MODE } from '../../buildMode';
 import { chainConsentFor } from '../ChainConsent/chainConsent';
 import type { Workspace } from '../../Core/Workspace/workspace';
 import { LabelExchangeDialog } from './Annotations/LabelExchangeDialog';
+import { ImportedNotesOffer, ImportedNotesReview } from './Annotations/ImportedNotesReview';
 
 type Props = { workspace: WorkspaceController };
 
@@ -58,6 +59,8 @@ export function WorkspaceLabelExchange({ workspace }: Props) {
         }}
       />
       <LabelExchangeDialog workspace={workspace} />
+      <ImportedNotesReview notes={workspace.annotations.importedNotes} />
+      <ImportedNotesOffer notes={workspace.annotations.importedNotes} />
     </>
   );
 }
