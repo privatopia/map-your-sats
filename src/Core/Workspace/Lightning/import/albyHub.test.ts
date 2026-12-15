@@ -17,7 +17,7 @@ describe('Alby Hub CSV', () => {
     const result = albyHubImporter.parse(ALBY_HUB_SAMPLE);
     expect(result.entries).toEqual([
       {
-        id: 'alby:101',
+        id: `alby:in:${H2}`,
         time: '2026-05-08T09:00:06.000Z',
         msat: 50_000_000,
         feeMsat: 0,
@@ -27,7 +27,7 @@ describe('Alby Hub CSV', () => {
         source: 'alby-hub-csv',
       },
       {
-        id: 'alby:102',
+        id: `alby:out:${H4}`,
         time: '2026-05-10T12:00:02.000Z',
         msat: -7_500_000,
         feeMsat: 3_000,
@@ -60,15 +60,41 @@ describe('Alby Hub CSV', () => {
     expect(
       result.entries.map((e) => [e.id, e.time, e.msat, e.feeMsat, e.paymentHash, e.note]),
     ).toEqual([
-      ['alby:7', '2026-05-06T05:12:00.000Z', 10_000_000, 0, H3, '=tip'],
+      [`alby:in:${H3}`, '2026-05-06T05:12:00.000Z', 10_000_000, 0, H3, '=tip'],
       // The stated hash is kept as it is; the preimage is not checked against it.
-      ['alby:8', '2026-05-06T08:00:01.000Z', -5_000, 1_000, 'ab'.repeat(32), undefined],
+      [
+        `alby:out:${'ab'.repeat(32)}`,
+        '2026-05-06T08:00:01.000Z',
+        -5_000,
+        1_000,
+        'ab'.repeat(32),
+        undefined,
+      ],
     ]);
     expect(result.problems).toEqual([
       { row: 4, reason: 'Not settled yet', ignored: true },
       { row: 5, reason: 'No amount' },
     ]);
     expect(JSON.stringify(result)).not.toContain('secret label');
+  });
+
+  it('names entries by payment hash and direction, so another hub reusing a row ID differs', () => {
+    const header = 'id,type,state,paymentHash,createdAt,settledAt,amountMsat';
+    const first = albyHubImporter.parse(
+      [header, `101,incoming,settled,${H2},2026-05-10T12:00:00Z,2026-05-10T12:00:02Z,1000`].join(
+        '\n',
+      ),
+    ).entries;
+    const second = albyHubImporter.parse(
+      [
+        header,
+        `101,outgoing,settled,${H4},2026-06-10T12:00:00Z,2026-06-10T12:00:02Z,1000`,
+        `102,outgoing,settled,,2026-06-11T12:00:00Z,2026-06-11T12:00:02Z,1000`,
+      ].join('\n'),
+    ).entries;
+    expect(first.map((e) => e.id)).toEqual([`alby:in:${H2}`]);
+    // Without a hash the row ID is all there is.
+    expect(second.map((e) => e.id)).toEqual([`alby:out:${H4}`, 'alby:102']);
   });
 
   it('falls back to the older amount and sat columns', () => {
