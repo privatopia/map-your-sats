@@ -56,6 +56,33 @@ describe('Outside payments in Provenance', () => {
     ]);
   });
 
+  it('records a Bisq 1 purchase at the typed trade amount, never at the estimated deposit split', () => {
+    const workspace = outsidePaymentsWorkspace([{ platform: 'Bisq 1' }]);
+    // The payout carries the trade amount and the buyer's deposit: 1,116,000 sats.
+    const inflow = workspace.chainData.transactions[INFLOW];
+    workspace.chainData.transactions[INFLOW] = {
+      ...inflow,
+      vin: [{ ...inflow.vin[0], prevout: { ...inflow.vin[0].prevout!, value: 0.0112 } }],
+      vout: [{ ...inflow.vout[0], value: 0.01116 }],
+    };
+    const { updates } = renderSection(workspace);
+    const card = screen.getByTestId('outside-payment-candidate');
+    const confirm = within(card).getByRole('button', { name: /This is it/ }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    const amount = within(card).getByLabelText('Trade amount in BTC, as Bisq shows it');
+    // More than arrived is not a trade amount.
+    fireEvent.change(amount, { target: { value: '0.02' } });
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(amount, { target: { value: '0.0096' } });
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    expect(updates).toHaveLength(1);
+    const [trade] = updates[0](workspace).trades!.entries;
+    expect(trade).toMatchObject({ txid: INFLOW, kind: 'buy', sats: 960_000 });
+    // EUR 500 at EUR 50,000 is 1,000,000 sats: 960,000 sats is a premium of 4.17 %.
+    expect(trade.premiumPercent).toBeCloseTo(4.17, 2);
+  });
+
   it('rejects a candidate as one edit', () => {
     const workspace = outsidePaymentsWorkspace();
     const { updates } = renderSection(workspace);

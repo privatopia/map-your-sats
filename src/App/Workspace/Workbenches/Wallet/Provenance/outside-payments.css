@@ -86,6 +86,12 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+.outside-payment-trade-amount {
+  display: grid;
+  gap: 4px;
+  max-width: 28rem;
+  font-size: var(--text-sm);
+}
 .outside-payment-match {
   display: grid;
   gap: 8px;
