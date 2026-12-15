@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { TEST_WORKSPACE_NAME } from '../fixtures/test-workspace';
-import { guardRequests } from './blockstreamMock';
+import { createWorkspace as newWorkspace } from '../../src/Core/Workspace/createWorkspace';
+import { createWorkspacePersistence } from '../../src/Core/Workspace/Persistence';
+import { createPublicChainConsent } from '../../src/Core/ChainData/esplora/consent';
+import { BITCOIN_PAYMENT, guardRequests } from './blockstreamMock';
 
 // Consent to ask a public block explorer, per workspace. Blockstream is mocked (blockstreamMock):
 // the test never reaches a real server. Any other outside request is aborted and fails the test.
@@ -147,6 +150,49 @@ test('Disconnect goes offline and Undo does not reconnect', async ({ page, baseU
   ).toBeVisible();
 
   expect(guard.providerRequests).toHaveLength(providerRequestsAtDisconnect);
+  expect(guard.violations).toEqual([]);
+  expect(guard.unknown).toEqual([]);
+  expect(guard.problems).toEqual([]);
+});
+
+test('an imported workspace file asks again before any request', async ({ page, baseURL }) => {
+  const guard = guardRequests(page, baseURL!);
+  // A workspace exported by someone who had connected: the file carries their consent.
+  const shared = newWorkspace('Shared workspace', 'mainnet');
+  shared.publicChainAccess = createPublicChainConsent('blockstream');
+  const file = await createWorkspacePersistence().exportFile(shared, PASSWORD);
+
+  await page.goto('/');
+  await page.locator('input[type="file"][accept=".chaingraph,.json"]').setInputFiles({
+    name: 'shared.chaingraph',
+    mimeType: 'application/json',
+    buffer: Buffer.from(file.contents),
+  });
+  const open = page.getByRole('dialog', { name: 'Open encrypted workspace' });
+  await open.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await open.getByRole('button', { name: 'Open workspace', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Open workspaces' })).toContainText(
+    'Shared workspace',
+  );
+  await expect(offlineIndicator(page)).toBeVisible();
+  await expect(providerIndicator(page)).toHaveCount(0);
+  // Long enough for a tip poll or a refresh to start if the imported consent were used.
+  await page.waitForTimeout(2_000);
+  expect(guard.providerRequests).toEqual([]);
+
+  // The first chain action asks this person; only their own Connect starts requests.
+  await page.getByRole('navigation', { name: 'Workbench' }).getByText('Transaction view').click();
+  await page.locator('.search-form input').fill(BITCOIN_PAYMENT.txid);
+  await page.locator('.search-form .search-go').click();
+  const consent = page.getByRole('dialog', { name: 'Connect to a public server?' });
+  await expect(consent).toContainText('Blockstream will see your IP address');
+  expect(guard.providerRequests).toEqual([]);
+  await consent.getByRole('button', { name: 'Connect to Blockstream' }).click();
+  await expect(providerIndicator(page)).toContainText('Blockstream');
+  await expect
+    .poll(() => guard.providerRequests, { timeout: 30_000 })
+    .toContain(`/api/tx/${BITCOIN_PAYMENT.txid}/hex`);
+
   expect(guard.violations).toEqual([]);
   expect(guard.unknown).toEqual([]);
   expect(guard.problems).toEqual([]);

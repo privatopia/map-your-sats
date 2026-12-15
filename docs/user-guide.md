@@ -1080,7 +1080,8 @@ the workspace offline; the next such action asks again. The header then shows
 **Public server: Blockstream**; click it for details. **Disconnect from
 Blockstream** in the workspace **…** menu or in that dialog turns it off again
 and stops running requests. **Connect to a public server…** in the same menu
-asks again at any time. The site also asks again if the warning text changes.
+asks again at any time. The site also asks again if the warning text changes,
+and after you open a workspace file, even one exported while connected.
 
 Some features stay off on the hosted site: the **Search deeper** panel of
 Possible own wallets, **Find spending txs** and **Refresh prices**; import a

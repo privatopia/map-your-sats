@@ -102,7 +102,9 @@ address that is not loaded yet) shows this text:
 **Connect to Blockstream** turns chain data on for this workspace only, and the
 action that asked continues. The choice is saved inside the encrypted
 workspace. **Stay offline** keeps it off; the next such action asks again. If
-this text or the provider changes, the site asks again. While connected, the
+this text or the provider changes, the site asks again. Opening a workspace
+file (**Open file**) drops a saved choice, so whoever opens a shared file is
+asked before any request; unlocking a workspace saved in this browser keeps it. While connected, the
 header shows **Public server: Blockstream**. **Disconnect from Blockstream**
 (in the workspace **…** menu, or under **Help > About Map Your Sats >
 Connection**) removes the choice and stops running requests; the workspace is
