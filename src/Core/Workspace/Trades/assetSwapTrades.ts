@@ -198,7 +198,9 @@ function bridgeLegs(
 /**
  * Every leg of every round trip through another asset, with the trade that records it, in
  * time order (undated last). Pass the provenance of the loaded transactions for the on-chain
- * amounts; without it on-chain legs have no amount.
+ * amounts; without it on-chain legs have no amount. A transaction whose outgoing outputs are
+ * split over several such links is one sale of all of them (a transaction carries one trade):
+ * its leg sums their amounts and names the first of the links.
  */
 export function assetSwapLegs(
   workspace: AssetSwapWorkspace,
@@ -213,22 +215,43 @@ export function assetSwapLegs(
     const key = linkKeyOfTrade(trade);
     if (key) trades.set(key, trade);
   }
-  const legs: AssetSwapLeg[] = [];
-  for (const bridge of bridges)
+  // One leg per payment and direction, with every link that holds it.
+  const merged = new Map<string, { leg: AssetSwapLeg; bridgeIds: Set<string> }>();
+  for (const bridge of [...bridges].sort((a, b) => a.id.localeCompare(b.id)))
     for (const leg of bridgeLegs(workspace, bridge, provenance)) {
-      const trade = trades.get(linkKeyOfLeg(leg));
-      if (trade?.source === ASSET_SWAP_SOURCE && trade.bridgeId === leg.bridgeId) {
-        legs.push({ ...leg, tradeId: trade.id });
+      const key = assetSwapLegKey(leg);
+      const seen = merged.get(key);
+      if (!seen) {
+        merged.set(key, { leg, bridgeIds: new Set([leg.bridgeId.toLowerCase()]) });
         continue;
       }
-      // A trade this round trip recorded earlier, without its source now, of the same kind.
-      const earlier =
-        trade && !trade.source && trade.bridgeId !== undefined && trade.kind === leg.kind;
-      if (earlier) legs.push({ ...leg, unlinkedTradeId: trade.id });
-      else if (trade) legs.push({ ...leg, blocked: 'has-trade' });
-      else if (leg.sats === undefined) legs.push({ ...leg, blocked: 'amount-unknown' });
-      else legs.push(leg);
+      seen.bridgeIds.add(leg.bridgeId.toLowerCase());
+      const { sats: _sats, ...rest } = seen.leg;
+      seen.leg =
+        seen.leg.sats !== undefined && leg.sats !== undefined
+          ? { ...rest, sats: seen.leg.sats + leg.sats }
+          : rest;
     }
+  const legs: AssetSwapLeg[] = [];
+  for (const { leg, bridgeIds } of merged.values()) {
+    const trade = trades.get(linkKeyOfLeg(leg));
+    if (
+      trade?.source === ASSET_SWAP_SOURCE &&
+      trade.bridgeId !== undefined &&
+      bridgeIds.has(trade.bridgeId.toLowerCase())
+    ) {
+      legs.push({ ...leg, tradeId: trade.id });
+      continue;
+    }
+    // A trade this round trip recorded earlier, without its source now, of the same kind. It
+    // takes the leg's amount when linked again, so an unknown amount blocks it.
+    const earlier =
+      trade && !trade.source && trade.bridgeId !== undefined && trade.kind === leg.kind;
+    if (earlier && leg.sats !== undefined) legs.push({ ...leg, unlinkedTradeId: trade.id });
+    else if (trade && !earlier) legs.push({ ...leg, blocked: 'has-trade' });
+    else if (leg.sats === undefined) legs.push({ ...leg, blocked: 'amount-unknown' });
+    else legs.push(leg);
+  }
   const time = (leg: AssetSwapLeg) =>
     leg.occurredAt ? Date.parse(leg.occurredAt) : Number.POSITIVE_INFINITY;
   return legs.sort(
@@ -252,13 +275,37 @@ export function assetSwapSuggestions(
   };
 }
 
+/** An earlier trade of a leg, linked again: the leg's current amount and time. An amount that
+ * changed drops the EUR value answered for the old one, so the ledger asks again. */
+function relinked(trade: Trade, leg: AssetSwapLeg): Trade {
+  const base: Trade =
+    trade.sats === leg.sats
+      ? trade
+      : (() => {
+          const {
+            fiatAmount: _amount,
+            fiatCurrency: _currency,
+            eurValue: _eur,
+            fiatAmountSource: _answer,
+            ...rest
+          } = trade;
+          return { ...rest, sats: leg.sats };
+        })();
+  return {
+    ...base,
+    ...(leg.occurredAt && { occurredAt: leg.occurredAt }),
+    source: ASSET_SWAP_SOURCE,
+    bridgeId: leg.bridgeId,
+  };
+}
+
 /**
  * Record the suggested trades of round-trip legs, as the user confirmed them, in one undoable
  * edit: for each leg (`assetSwapLegKey`) a sale of what left or a purchase of what arrived,
  * at the payment's time, linked to its transaction or entry, source `asset-swap`, with the
  * link's `bridgeId`. It carries no EUR value, so the ledger asks for one and German FIFO values
  * it at the market price until the user answers. A leg whose earlier trade lost its source
- * links that trade again. `ids` gives the new trades' IDs in order (default: random). Throws
+ * links that trade again, at the leg's current amount. `ids` gives the new trades' IDs in order (default: random). Throws
  * when a leg is gone, already recorded, or blocked.
  */
 export function confirmAssetSwapTrades<T extends AssetSwapWorkspace>(
@@ -280,9 +327,7 @@ export function confirmAssetSwapTrades<T extends AssetSwapWorkspace>(
     if (leg.tradeId) throw new Error('This payment of the round trip is already recorded.');
     if (leg.unlinkedTradeId) {
       entries = entries.map((trade) =>
-        trade.id === leg.unlinkedTradeId
-          ? ({ ...trade, source: ASSET_SWAP_SOURCE, bridgeId: leg.bridgeId } satisfies Trade)
-          : trade,
+        trade.id === leg.unlinkedTradeId ? relinked(trade, leg) : trade,
       );
       continue;
     }

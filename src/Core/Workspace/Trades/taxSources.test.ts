@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { linkInflowToOutflows, unlinkInflow, type BridgeLink } from '../Annotations/bridges';
 import { removeCounterparty } from '../Counterparties/counterparties';
 import { createWorkspace } from '../createWorkspace';
-import { removeLightningLedger } from '../Lightning/ledger';
+import { importLightningEntries, removeLightningLedger } from '../Lightning/ledger';
+import { confirmLightningTransfer } from '../Lightning/transfers';
+import { saveRoundTrip } from '../Annotations/roundTrips';
 import type { LightningEntry } from '../Lightning/lightningRecords';
 import type { ProvenanceResult } from '../Provenance/provenance';
 import type { Workspace } from '../workspace';
 import { assetSwapLegKey, assetSwapSuggestions, confirmAssetSwapTrades } from './assetSwapTrades';
+import { withCurrentTaxSources } from './currentTaxSources';
 import { buildTradeLedger, type PriceAt } from './ledger';
 import {
   confirmLightningPaymentSale,
@@ -703,5 +706,237 @@ describe('exports', () => {
       lightningPayments: left,
     });
     expect(method(none, 'Lightning payments')).toContain('2024: none');
+  });
+});
+
+describe('confirmed tax sources follow their evidence on every edit', () => {
+  const LN2 = id(81);
+  const OWN = id(82);
+  const sale = (entryId = 'large', source = LIGHTNING_PAYMENT_SOURCE): Trade => ({
+    id: TRADE,
+    kind: 'sell',
+    sats: 200_100,
+    occurredAt: '2025-03-03T10:00:00.000Z',
+    lightningEntry: { counterpartyId: LN, entryId },
+    source,
+    ...(source === ASSET_SWAP_SOURCE && { bridgeId: LINK }),
+  });
+  /** `large` answered as sent to someone else, with its sale confirmed. */
+  function soldWorkspace(): Workspace {
+    const workspace = lightningWorkspace();
+    workspace.counterparties!.definitions.push({
+      id: LN2,
+      rampKind: 'own-account',
+      boxKind: 'lightning',
+    });
+    workspace.lightning!.ledgers[0].entries = workspace.lightning!.ledgers[0].entries.map(
+      (entry) => (entry.id === 'large' ? { ...entry, paymentHash: hash('e') } : entry),
+    );
+    workspace.lightning!.explanations = [
+      { counterpartyId: LN, entryId: 'large', sentToSomeoneElse: true },
+    ];
+    return confirmLightningPaymentSale(workspace, { counterpartyId: LN, entryId: 'large' }, TRADE);
+  }
+
+  it('gives a matched purchase its source back when the same ledger is imported again', () => {
+    const payment: FiatPayment = {
+      id: PAYMENT,
+      date: '2025-02-01',
+      amount: 300,
+      currency: 'EUR',
+      direction: 'paid',
+      source: 'manual',
+      status: 'matched',
+      tradeId: TRADE,
+    };
+    const workspace = withTrades(
+      lightningWorkspace(),
+      [
+        {
+          id: TRADE,
+          kind: 'buy',
+          sats: 300_000,
+          occurredAt: '2025-02-01T10:00:00.000Z',
+          lightningEntry: { counterpartyId: LN, entryId: 'in' },
+          source: BANK_MATCH_SOURCE,
+        },
+      ],
+      [payment],
+    );
+    const removed = removeLightningLedger(workspace, LN);
+    expect(removed.trades!.entries[0].source).toBeUndefined();
+    const back = importLightningEntries(removed, LN, workspace.lightning!.ledgers[0].entries);
+    expect(back.workspace.trades!.entries[0].source).toBe(BANK_MATCH_SOURCE);
+    expect(countsForTax(buildTradeLedger(back.workspace, undefined).rows[0])).toBe(true);
+  });
+
+  it('takes a round trip trade on a Lightning entry out with its ledger or account', () => {
+    const workspace = withTrades(lightningWorkspace(), [sale('large', ASSET_SWAP_SOURCE)]);
+    workspace.annotations.bridges = [
+      {
+        id: LINK,
+        kind: 'link',
+        outflowOutputIds: [],
+        inflowTransactionIds: [IN_TX],
+        provider: 'other',
+        medium: 'monero',
+        outflowEntries: [{ counterpartyId: LN, entryId: 'large' }],
+      },
+    ];
+    for (const after of [removeLightningLedger(workspace, LN), removeCounterparty(workspace, LN)])
+      expect(after.trades!.entries[0].source).toBeUndefined();
+  });
+
+  it('takes a sale out when the matching receipt of another own account is imported', () => {
+    const workspace = soldWorkspace();
+    const imported = importLightningEntries(workspace, LN2, [
+      { ...entry('got', 200_000, '2025-03-03T10:00:05.000Z'), paymentHash: hash('e') },
+    ]).workspace;
+    expect(imported.trades!.entries[0].source).toBeUndefined();
+    expect(countsForTax(buildTradeLedger(imported, undefined).rows[0])).toBe(false);
+  });
+
+  it('takes a sale out when the user pairs the payment with an own receipt', () => {
+    const workspace = soldWorkspace();
+    workspace.lightning!.ledgers.push({
+      counterpartyId: LN2,
+      entries: [entry('got', 200_000, '2025-03-03T11:00:00.000Z')],
+    });
+    // Nothing changed for the sale until the pair is confirmed.
+    expect(withCurrentTaxSources(workspace)).toBe(workspace);
+    const paired = withCurrentTaxSources(
+      confirmLightningTransfer(
+        workspace,
+        { counterpartyId: LN, entryId: 'large' },
+        { counterpartyId: LN2, entryId: 'got' },
+        'manual',
+        () => id(83),
+      ),
+    );
+    expect(paired.trades!.entries[0].source).toBeUndefined();
+  });
+
+  it('takes a sale out when its payment joins a round trip', () => {
+    const linked = saveRoundTrip(soldWorkspace(), {
+      id: LINK,
+      outflowEntries: [{ counterpartyId: LN, entryId: 'large' }],
+      inflowTransactionIds: [IN_TX],
+      medium: 'ecash',
+    });
+    expect(linked.trades!.entries[0].source).toBeUndefined();
+  });
+
+  it('forgets the answers that name a removed counterparty', () => {
+    const workspace = lightningWorkspace();
+    workspace.counterparties!.definitions.push({ id: OWN, rampKind: 'own-account' });
+    workspace.lightning!.explanations = [
+      { counterpartyId: LN, entryId: 'large', recipientId: OWN },
+      { counterpartyId: LN, entryId: 'medium', recipientId: MERCHANT, sentToSomeoneElse: true },
+      { counterpartyId: LN, entryId: 'gift', recipientId: MERCHANT },
+      { counterpartyId: LN, entryId: 'in', senderId: OWN },
+    ];
+    const withoutOwn = removeCounterparty(workspace, OWN);
+    expect(withoutOwn.lightning!.explanations).toEqual([
+      { counterpartyId: LN, entryId: 'medium', recipientId: MERCHANT, sentToSomeoneElse: true },
+      { counterpartyId: LN, entryId: 'gift', recipientId: MERCHANT },
+    ]);
+    // The payment to the removed own account asks again instead of becoming a sale.
+    expect(lightningPaymentSuggestions(withoutOwn).sales.map((r) => r.ref.entryId)).toEqual([
+      'medium',
+      'gift',
+    ]);
+    // A sale confirmed for a payment named only by its recipient leaves with the recipient; an
+    // explicit "someone else" stays without the name.
+    const sold = confirmLightningPaymentSale(withoutOwn, { counterpartyId: LN, entryId: 'gift' });
+    const withoutMerchant = removeCounterparty(sold, MERCHANT);
+    expect(withoutMerchant.lightning!.explanations).toEqual([
+      { counterpartyId: LN, entryId: 'medium', sentToSomeoneElse: true },
+    ]);
+    expect(withoutMerchant.trades!.entries[0].source).toBeUndefined();
+  });
+});
+
+describe('round trips through another asset: one sale per transaction', () => {
+  const SECOND = id(91);
+  const out = (vout: number) => `out:${OUT_TX}:${vout}`;
+  const provenance = {
+    transactions: new Map([
+      [
+        OUT_TX,
+        {
+          externalOutputs: [
+            { outputId: out(1), vout: 1, valueSats: 10_000, payable: true },
+            { outputId: out(2), vout: 2, valueSats: 40_000, payable: true },
+          ],
+          ownOutputIds: [],
+        },
+      ],
+      [IN_TX, { externalOutputs: [], ownOutputIds: [] }],
+      [hash('f'), { externalOutputs: [], ownOutputIds: [] }],
+    ]),
+    outputs: new Map(),
+  } as unknown as Pick<ProvenanceResult, 'transactions' | 'outputs'>;
+  const link = (linkId: string, outputs: string[], inflow: string): BridgeLink => ({
+    id: linkId,
+    kind: 'link',
+    outflowOutputIds: outputs,
+    inflowTransactionIds: [inflow],
+    provider: 'other',
+    medium: 'monero',
+  });
+
+  it('records the outputs of every link as one sale when they split one transaction', () => {
+    const workspace = base();
+    workspace.annotations.bridges = [
+      link(SECOND, [out(2)], hash('f')),
+      link(LINK, [out(1)], IN_TX),
+    ];
+    const { sales } = assetSwapSuggestions(workspace, provenance);
+    expect(sales).toHaveLength(1);
+    expect(sales[0]).toMatchObject({ txid: OUT_TX, sats: 50_000, bridgeId: LINK });
+    const recorded = confirmAssetSwapTrades(
+      workspace,
+      provenance,
+      [assetSwapLegKey(sales[0])],
+      [TRADE],
+    );
+    expect(recorded.trades!.entries).toEqual([
+      expect.objectContaining({ id: TRADE, sats: 50_000, bridgeId: LINK }),
+    ]);
+    expect(
+      assetSwapSuggestions(recorded, provenance).blocked.filter((leg) => leg.kind === 'sell'),
+    ).toEqual([]);
+  });
+
+  it('takes the sale out when its outputs change, and links it again at the new amount', () => {
+    const workspace = base();
+    workspace.annotations.bridges = [link(LINK, [out(1), out(2)], IN_TX)];
+    const recorded = confirmAssetSwapTrades(
+      workspace,
+      provenance,
+      [`sell:bitcoin:${OUT_TX}`],
+      [TRADE],
+    );
+    const answered = withTradeRecords(recorded, {
+      entries: [{ ...recorded.trades!.entries[0], eurValue: 25, fiatAmountSource: 'entered' }],
+    });
+    expect(answered.trades!.entries[0].sats).toBe(50_000);
+    const narrowed = saveRoundTrip(answered, {
+      id: LINK,
+      outflowOutputIds: [out(1)],
+      inflowTransactionIds: [IN_TX],
+      medium: 'monero',
+    });
+    expect(narrowed.trades!.entries[0].source).toBeUndefined();
+    // Without the amount of the outputs the earlier sale is not linked again.
+    expect(assetSwapSuggestions(narrowed, undefined).relinks).toEqual([]);
+    const offered = assetSwapSuggestions(narrowed, provenance);
+    expect(offered.relinks).toMatchObject([{ unlinkedTradeId: TRADE, sats: 10_000 }]);
+    const relinked = confirmAssetSwapTrades(narrowed, provenance, [
+      assetSwapLegKey(offered.relinks[0]),
+    ]);
+    const trade = relinked.trades!.entries[0];
+    expect(trade).toMatchObject({ sats: 10_000, source: ASSET_SWAP_SOURCE, bridgeId: LINK });
+    expect(trade.eurValue).toBeUndefined();
   });
 });

@@ -1,11 +1,12 @@
 import { z } from 'zod';
-import { withCurrentLightningTrades } from '../Trades/taxSources';
+import { withCurrentTaxSources } from '../Trades/currentTaxSources';
 import { counterpartyReference } from '../annotationReferences';
 import { canonicalEntityReference } from '../entityReferences';
 import { emptyAnnotation } from '../Annotations/emptyAnnotation';
 import { MAX_ANNOTATION_LABEL_LENGTH } from '../Annotations/annotations';
 import type { Workspace } from '../workspace';
 import { withoutLightningLedger } from '../Lightning/transfers';
+import type { LightningRecords } from '../Lightning/lightningRecords';
 import {
   MAX_COUNTERPARTIES,
   assertCounterpartyBudget,
@@ -194,6 +195,30 @@ export function setCounterpartySelection(
   return selected ? assignCounterparty(next, id, selected) : next;
 }
 
+/**
+ * The Lightning answers without a removed counterparty as sender or recipient: an answer that
+ * only named it goes, so its entry asks again; an explicit "someone else" or "still mine" stays
+ * without the name. The same records when no answer names it.
+ */
+function withoutNamedCounterparty(
+  lightning: LightningRecords | undefined,
+  id: string,
+): LightningRecords | undefined {
+  const names = (party: string | undefined) => party?.toLowerCase() === id;
+  const explanations = lightning?.explanations;
+  if (!explanations?.some((answer) => names(answer.senderId) || names(answer.recipientId)))
+    return lightning;
+  const kept = explanations.flatMap((answer) => {
+    if (names(answer.senderId)) return [];
+    if (!names(answer.recipientId)) return [answer];
+    if (answer.sentToSomeoneElse === undefined) return [];
+    const { recipientId: _removed, ...rest } = answer;
+    return [rest];
+  });
+  const { explanations: _previous, ...rest } = lightning!;
+  return kept.length ? { ...rest, explanations: kept } : rest;
+}
+
 /** Delete a human identity and its links/metadata, preserving all factual chain subjects. */
 export function removeCounterparty(workspace: Workspace, counterpartyId: string): Workspace {
   const id = counterpartyReference(counterpartyId).slice(6);
@@ -203,13 +228,13 @@ export function removeCounterparty(workspace: Workspace, counterpartyId: string)
   const entities = { ...workspace.annotations.entities };
   delete entities[reference];
   // The account's Lightning ledger goes with it (a ledger always names an existing account),
-  // and so do the answers and transfer decisions about its entries. Settings and everything
-  // about other accounts stay.
+  // and so do the answers and transfer decisions about its entries, and the answers that name
+  // it as sender or recipient. Settings and everything else about other accounts stay.
   const { lightning, ...rest } = workspace;
-  const remaining = withoutLightningLedger(lightning, id, true);
+  const remaining = withoutLightningLedger(withoutNamedCounterparty(lightning, id), id, true);
   const keep = remaining ? { lightning: remaining } : {};
-  // Trades confirmed from the ledger's entries leave the tax pool with them.
-  return withCurrentLightningTrades({
+  // Trades confirmed from the ledger's entries or from those answers leave the tax pool.
+  return withCurrentTaxSources({
     ...rest,
     ...keep,
     counterparties: {

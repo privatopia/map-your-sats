@@ -17,6 +17,7 @@ import {
   type LightningTransferMatch,
   type LightningTransferState,
 } from '../../../../../Core/Workspace/Lightning/transfers';
+import { withCurrentTaxSources } from '../../../../../Core/Workspace/Trades/currentTaxSources';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import { Amount } from '../../../../Controls/Display/Amount';
 import { Private } from '../../../../Controls/Display/Private';
@@ -121,7 +122,10 @@ export function LightningTransferReview({
   const any =
     state.confirmed.length + state.likely.length + state.ambiguous.length + state.rejected.length;
   if (!any && accounts.size < 2) return null;
-  const run = (update: (current: Workspace) => Workspace, notice: string) => {
+  const run = (decide: (current: Workspace) => Workspace, notice: string) => {
+    // A transfer decision can turn a payment explained as sent to someone else into a transfer
+    // between own accounts, or back: the confirmed tax sources follow it.
+    const update = (current: Workspace) => withCurrentTaxSources(decide(current));
     try {
       update(workspace);
     } catch (cause) {

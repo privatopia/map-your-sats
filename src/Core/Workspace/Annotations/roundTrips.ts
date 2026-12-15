@@ -77,7 +77,10 @@ function withBridges<T extends WithBridges>(workspace: T, bridges: BridgeLink[])
   // Asset-swap trades of a changed round trip lose or regain their tax source, as with every
   // link edit (`bridges.ts`).
   return 'trades' in next
-    ? (withCurrentAssetSwapTrades(next as T & { trades?: TradeRecords }) as T)
+    ? (withCurrentAssetSwapTrades(
+        next as T & { trades?: TradeRecords },
+        workspace.annotations.bridges,
+      ) as T)
     : next;
 }
 

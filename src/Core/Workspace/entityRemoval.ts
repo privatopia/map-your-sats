@@ -231,7 +231,11 @@ export function removeWorkspaceEntity(workspace: Workspace, reference: string): 
   );
   // A round trip that lost a link or a side takes the tax source of its trades (decision T5).
   const tradesNow = 'trades' in afterTransactions ? afterTransactions.trades : workspace.trades;
-  const tradesAfterLinks = assetSwapTradesAfterLinkChange(tradesNow, bridges ?? undefined);
+  const tradesAfterLinks = assetSwapTradesAfterLinkChange(
+    tradesNow,
+    bridges ?? undefined,
+    workspace.annotations.bridges,
+  );
   const removedTrades =
     tradesAfterLinks === tradesNow
       ? afterTransactions
