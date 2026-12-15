@@ -100,6 +100,19 @@ function lightningWorkspace(): Workspace {
   return workspace;
 }
 
+/** The workspace with these Bitcoin transactions loaded (synthetic, confirmed). */
+function loaded(workspace: Workspace, ...txids: string[]): Workspace {
+  const transactions = { ...workspace.chainData.transactions };
+  for (const txid of txids)
+    transactions[txid] = {
+      txid,
+      vin: [],
+      vout: [],
+      status: { kind: 'confirmed', blockHeight: 800_000, blocktime: 1_700_000_000 },
+    };
+  return { ...workspace, chainData: { ...workspace.chainData, transactions } };
+}
+
 describe('countsForTax and the version 11 sources', () => {
   it('admits a buy or sale with each new source and leaves the same trade by hand out', () => {
     const trades: Trade[] = [
@@ -124,7 +137,12 @@ describe('countsForTax and the version 11 sources', () => {
       { id: id(15), kind: 'buy', txid: hash('4'), sats: 1000 },
       { id: id(16), txid: hash('5'), fiatAmount: 10, fiatCurrency: 'EUR' },
     ];
-    const workspace = withTrades(lightningWorkspace(), trades);
+    const workspace = loaded(
+      withTrades(lightningWorkspace(), trades),
+      hash('1'),
+      hash('2'),
+      hash('3'),
+    );
     const rows = new Map(buildTradeLedger(workspace, undefined).rows.map((row) => [row.id, row]));
     expect([11, 12, 13, 14].map((n) => countsForTax(rows.get(id(n))!))).toEqual([
       true,
@@ -138,6 +156,44 @@ describe('countsForTax and the version 11 sources', () => {
     expect(rows.get(id(13))!.issues).not.toContain('link');
     expect(rows.get(id(13))!.issues).not.toContain('transaction-not-loaded');
     expect(rows.get(id(13))!.link).toBe('transaction');
+  });
+
+  it('leaves out a linked source whose transaction or Lightning entry is not there', () => {
+    const trades: Trade[] = [
+      { id: id(11), kind: 'buy', txid: hash('1'), sats: 1000, source: BANK_MATCH_SOURCE },
+      { id: id(12), kind: 'buy', txid: hash('2'), sats: 1000, source: TAX_CONFIRMED_SOURCE },
+      {
+        id: id(13),
+        kind: 'sell',
+        sats: 1000,
+        occurredAt: '2025-03-03T10:00:00.000Z',
+        lightningEntry: { counterpartyId: LN, entryId: 'gone' },
+        source: LIGHTNING_PAYMENT_SOURCE,
+      },
+      {
+        id: id(14),
+        kind: 'sell',
+        sats: 1000,
+        occurredAt: '2025-03-03T10:00:00.000Z',
+        lightningEntry: { counterpartyId: LN, entryId: 'gone-too' },
+        bridgeId: LINK,
+        source: ASSET_SWAP_SOURCE,
+      },
+      { id: id(15), kind: 'buy', liquidTxid: hash('4'), sats: 1000, source: BANK_MATCH_SOURCE },
+      { id: id(16), kind: 'buy', txid: hash('5'), sats: 1000, source: 'kraken-ledger' },
+    ];
+    const workspace = withTrades(lightningWorkspace(), trades);
+    const rows = buildTradeLedger(workspace, undefined).rows;
+    expect(rows.every((row) => row.issues.includes('transaction-not-loaded'))).toBe(true);
+    expect(Object.fromEntries(rows.map((row) => [row.id, countsForTax(row)]))).toEqual({
+      [id(11)]: false,
+      [id(12)]: false,
+      [id(13)]: false,
+      [id(14)]: false,
+      [id(15)]: false,
+      // An importer's trade is its own evidence.
+      [id(16)]: true,
+    });
   });
 });
 
@@ -277,6 +333,11 @@ describe('a confirmed outside payment (T1)', () => {
       txid: hash('d'),
       source: BANK_MATCH_SOURCE,
     });
+    // A transaction ID typed by hand counts only once the transaction is loaded.
+    expect(countsForTax(buildTradeLedger(relinked, undefined).rows[0])).toBe(false);
+    expect(countsForTax(buildTradeLedger(loaded(relinked, hash('d')), undefined).rows[0])).toBe(
+      true,
+    );
 
     const removed = tradesAfterTransactionRemoval(workspace, (txid) => txid === TX);
     expect(removed.trades!.entries[0].source).toBeUndefined();
