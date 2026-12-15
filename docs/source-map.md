@@ -190,18 +190,21 @@ tests/
 
 ## Common tasks
 
-| Task                         | Start here                                                                                                      | Tests                                                                    |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Creation, import or unlock   | App workspace dialogs, Core `createWorkspace`, Persistence                                                      | Dialog tests and workspace integration tests                             |
-| Autosave, locking or undo    | Core `Session/`, App `Store/`, Persistence `Browser/`                                                           | Colocated history tests and workspace integration tests                  |
-| Wallet discovery or review   | Core `Wallets/`, App Wallet workbench                                                                           | Colocated rules; Bitcoin/wallet integration tests                        |
-| Connection scanning          | Core `ConnectionScan/`, App Graph `ConnectionScan/`                                                             | Colocated engine tests and connection-scan integration tests             |
-| Analysis algorithms          | Core `Analysis/`                                                                                                | Colocated algorithm/recovery tests; format integration tests             |
-| Metadata and labels          | Core `Annotations/labels.ts`, `labelRecords.ts`, `labelScope.ts`; App metadata controls and label dialog/worker | Colocated mutations and workspace integration tests                      |
-| Flow and flow presentation   | App Graph `Explorer/`, `TransactionFlow/`                                                                       | Colocated tests, `tests/integration/graph/flowView.test.tsx`             |
-| Membership or entity removal | App `GraphState/`, Core and App `entityRemoval.ts`                                                              | Colocated tests and graph integration tests                              |
-| Provenance and KYC labelling | Core `Workspace/Provenance/`, App Wallet `Provenance/`                                                          | Colocated engine, export and view tests; wallet review integration tests |
-| Fetch scheduling             | Core `ChainData/`, Core Workspace `Session/`                                                                    | Colocated scheduler tests and Bitcoin integration tests                  |
+| Task                            | Start here                                                                                                      | Tests                                                                                      |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Creation, import or unlock      | App workspace dialogs, Core `createWorkspace`, Persistence                                                      | Dialog tests and workspace integration tests                                               |
+| Autosave, locking or undo       | Core `Session/`, App `Store/`, Persistence `Browser/`                                                           | Colocated history tests and workspace integration tests                                    |
+| Wallet discovery or review      | Core `Wallets/`, App Wallet workbench                                                                           | Colocated rules; Bitcoin/wallet integration tests                                          |
+| Connection scanning             | Core `ConnectionScan/`, App Graph `ConnectionScan/`                                                             | Colocated engine tests and connection-scan integration tests                               |
+| Analysis algorithms             | Core `Analysis/`                                                                                                | Colocated algorithm/recovery tests; format integration tests                               |
+| Metadata and labels             | Core `Annotations/labels.ts`, `labelRecords.ts`, `labelScope.ts`; App metadata controls and label dialog/worker | Colocated mutations and workspace integration tests                                        |
+| Flow and flow presentation      | App Graph `Explorer/`, `TransactionFlow/`                                                                       | Colocated tests, `tests/integration/graph/flowView.test.tsx`                               |
+| Membership or entity removal    | App `GraphState/`, Core and App `entityRemoval.ts`                                                              | Colocated tests and graph integration tests                                                |
+| Provenance and KYC labelling    | Core `Workspace/Provenance/`, App Wallet `Provenance/`                                                          | Colocated engine, export and view tests; wallet review integration tests                   |
+| Fetch scheduling                | Core `ChainData/`, Core Workspace `Session/`                                                                    | Colocated scheduler tests and Bitcoin integration tests                                    |
+| Outside payments and matching   | Core `FiatPayments/`, App Wallet `Provenance/OutsidePayments*`                                                  | Colocated reader, engine and edit tests; bank samples in `tests/fixtures/bank-statements/` |
+| Lightning ledgers and transfers | Core `Lightning/`, App Wallet `Provenance/Lightning*`, `RoundTrips.tsx`                                         | Colocated importer, transfer and provenance tests                                          |
+| Trade importers and tax sources | Core `Trades/import/`, `Trades/taxSources.ts`                                                                   | Colocated importer and tax tests                                                           |
 
 Persistence paths in the table are relative to `src/Core/Workspace/`; App and
 other Core paths are relative to `src/`. Unit tests live beside their

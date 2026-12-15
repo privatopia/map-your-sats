@@ -1,5 +1,96 @@
 # Release notes
 
+## [Unreleased]
+
+### Compatibility
+
+- Workspaces now use format version 11. Workspaces from 0.1.0 (versions 9
+  and 10) and from chaingraph open unchanged. Once this version saves a
+  workspace, Map Your Sats 0.1.0 refuses to open it rather than silently
+  dropping the new data. Keep an export made with 0.1.0 if you may need to go
+  back.
+
+### Wallets
+
+- **Where is this wallet from?** Presets for Bisq 1, Samourai/Ashigaru, Wasabi
+  and Electrum fix each account's path and address type. Bisq, Samourai
+  postmix and Wasabi change get a scan floor that is always checked, because
+  these wallets leave long gaps. The floors are assumptions from source code.
+- **Single-key descriptors** (`pkh`, `sh(wpkh)`, `wpkh`, key-path `tr`) with
+  `/<0;1>/*`, a receive and change pair, or `/0/*` alone. The checksum, key
+  origin and network are checked, and the origin is saved with the wallet.
+- **Master keys and custom paths** are accepted through a descriptor or after
+  you confirm that the key derives receive and change directly, with an
+  address preview.
+- **Multisig and address-list wallets** (in progress): the import of
+  descriptors, BSMS, Coldcard, BlueWallet, Caravan, Specter and Electrum
+  multisig files, and of plain address lists, is built. Adding them from
+  **Add wallet** is still being wired up.
+
+### Outside payments
+
+- New **Provenance > Outside payments** for fiat paid or received for bitcoin
+  outside an exchange, such as on Bisq, RoboSats or Peach. Add payments by
+  hand, paste rows, or import camt.053, Revolut CSV, N26, DKB, ING, Sparkasse
+  and Volksbank CSV, or any CSV with your own column mapping. Only ticked rows
+  are saved; IBAN, BIC and balance are never read. Revolut and the bank
+  presets were not checked against a real file.
+- Each payment is matched against on-chain, Lightning and L-BTC activity,
+  scored by premium, timing, platform and escrow shape, using only the price
+  history saved in the workspace. Confirming records the purchase or sale and,
+  for an on-chain purchase, the sender. Nothing is matched without you.
+
+### Lightning
+
+- **More importers:** Blink, Zeus, Alby Hub and Bull Bitcoin wallet CSV
+  exports. These were checked against the wallets' source code, not against a
+  real file. Times without a time zone ask for one.
+- **Small payments:** ignore Lightning payments under 1, 10, 100 or
+  1,000 EUR. They ask nothing and add no class, but count in balances. New
+  Lightning histories start at 100 EUR; workspaces that already have one stay
+  off until you choose.
+- **Explain payments:** say who sent a receipt and where a payment went
+  (another of your accounts, someone else, or ignore), one by one or in bulk.
+- **Transfers between your accounts:** the same payment hash links two
+  accounts at once; the same amount within 10 minutes is offered for one
+  click; anything else can be paired by hand. The receiving account inherits
+  what the paying one held, and Flow shows the transfer. Strike and River
+  Lightning deposits and withdrawals take part through their payment hash.
+- Removing a Lightning history keeps your answers and transfer decisions.
+
+### Round trips
+
+- **Round trips** through Monero, another coin, ecash, a custodial service or
+  anything else: link the payments out and in, on chain or over Lightning,
+  found by date, amount, txid, label or note. The returning coins carry what
+  was sent, marked "via Monero" (the default), optionally with a tag, or
+  nothing.
+- **Link to outflow…** can search all earlier outflows, beyond 48 hours.
+
+### Buys & sells
+
+- **Bisq 1 import** of `tradeHistory.csv`, optionally with `transactions.csv`
+  to find each trade's transactions and to catch payouts changed by
+  mediation. Built from Bisq's source code, not checked against a real export.
+- **Bisq escrow links:** each payout that returns your security deposit can be
+  linked to its deposit, so the deposit keeps its provenance.
+- **Imported descriptions** from trade and Lightning exports can become
+  transaction labels after a review. Existing labels are never changed.
+
+### Tax view
+
+- A matched outside payment counts as a purchase or sale while it is linked
+  to its transaction or Lightning entry. A payment without a match never
+  counts.
+- **Count for tax** counts a purchase or sale you typed on a transaction.
+- A Lightning payment you explained as sent to someone else can be recorded
+  as a sale at the market price. Ignored and unanswered payments stay outside
+  FIFO and are reported per year in one line.
+- A round trip through Monero or another coin can be recorded as a sale at
+  the market price on the way out and a purchase on the way back. Ecash and
+  custodial round trips are no tax event.
+- These are suggestions; nothing counts until you confirm it.
+
 ## [0.1.0] - Unreleased
 
 Map Your Sats by Privatopia is a hard fork of chaingraph by Remco Ros. It keeps

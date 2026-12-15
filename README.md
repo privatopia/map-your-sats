@@ -34,9 +34,10 @@ The screenshots show the made-up [test workspace](docs/test-workspace.md).
 
 ## What you can do
 
-- **Import watch-only wallets.** Add extended public keys one by one or in
-  bulk, bring in BIP-329 labels from Sparrow and other wallets, and import an
-  Umbrel or LND node's on-chain accounts.
+- **Import watch-only wallets.** Add extended public keys or single-key
+  descriptors one by one or in bulk, with presets for Bisq 1, Samourai,
+  Wasabi and Electrum, bring in BIP-329 labels from Sparrow and other wallets,
+  and import an Umbrel or LND node's on-chain accounts.
 - **Label only the edges.** Record who sent each incoming payment, whether it
   was KYC or noKYC, and who received each outgoing payment. Moves between your
   own wallets inherit their history.
@@ -45,7 +46,10 @@ The screenshots show the made-up [test workspace](docs/test-workspace.md).
   left to label.
 - **Follow coins through accounts and swaps.** Exchange accounts, Lightning
   wallets and swaps such as Boltz or SideSwap carry the history of what you
-  paid in.
+  paid in, and so do round trips through Monero or another coin that you
+  link.
+- **Match bank payments to bitcoin.** Record fiat paid for a P2P purchase on
+  Bisq, RoboSats or Peach and confirm which incoming bitcoin it bought.
 - **Catch privacy mistakes.** See where KYC and noKYC coins were combined and
   where noKYC coins were sent to a KYC service.
 - **Find forgotten wallets.** Possible own wallets suggests outside addresses

@@ -72,7 +72,10 @@ tour only previews panels and never changes your data.
 the whole workspace. Open it in another browser with **Open file** on the
 Workspaces screen and the same password. If that server does not serve the
 workspace's network, it opens for offline inspection and editing. There is no
-password recovery.
+password recovery. Workspaces from earlier versions open unchanged, but once
+saved by this version they no longer open in Map Your Sats 0.1.0, which
+refuses the newer format instead of dropping data. Keep an export from 0.1.0 if
+you may need to go back.
 
 Browser storage belongs to one origin: the development server on port 3001 and
 a production build on port 3000 have separate workspace lists. Small saves live
@@ -87,8 +90,8 @@ workspaces, so keep an export.
 
 Open **Wallet** and choose **Add wallet**. **One wallet** takes an
 account-level extended public key: depth 3 (for example `m/84'/0'/0'`) or, for
-Electrum SegWit wallets, depth 1 (`m/0'`). Receive and change addresses are
-derived directly beneath it.
+Electrum SegWit wallets, depth 1 (`m/0'`), or a descriptor (see below).
+Receive and change addresses are derived directly beneath it.
 
 | Network  | Accepted encodings     |
 | -------- | ---------------------- |
@@ -98,13 +101,43 @@ derived directly beneath it.
 Pick the script type your wallet uses: legacy, nested SegWit, native SegWit or
 Taproot. `ypub`/`upub` and `zpub`/`vpub` fix the choice; `xpub`/`tpub` do not.
 Compare the previewed first receive addresses with your wallet before scanning.
-**Where is this wallet from?** offers presets for Bisq 1, Samourai/Ashigaru,
-Wasabi and Electrum that fix the address type of each account. The field also
-takes a single-signature descriptor (`pkh`, `sh(wpkh)`, `wpkh`, `tr`) ending in
-`/<0;1>/*`, or a receive and change pair. A master key or an unhardened key is
-accepted only through a descriptor or after confirming that it derives receive
-and change addresses directly. Multisig is not supported yet. A pasted private
-key or seed phrase is rejected.
+A pasted private key or seed phrase is rejected and not kept.
+
+**Where is this wallet from?** picks a source. Each source lists its accounts
+with their path and fixes the address type, and a key at the wrong depth or
+index gets a warning:
+
+| Source                         | Accounts                                                                                                | Always checked                   |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| **Bisq 1**                     | BTC segwit `m/44'/0'/1'` (zpub), BTC legacy `m/44'/0'/0'` (xpub), from **Account > Wallet info**        | First 200 receive and change     |
+| **Samourai / Ashigaru**        | Deposit (native, nested, legacy), Whirlpool premix, postmix, bad bank and ricochet, each its own wallet | Postmix: first 40 of each branch |
+| **Wasabi**                     | SegWit `m/84'/0'/0'` and Taproot `m/86'/0'/0'`                                                          | First 114 change addresses       |
+| **Electrum**                   | SegWit seed (zpub, `m/0'`) and standard seed (xpub, master key)                                         |                                  |
+| **Other wallet or descriptor** | Any account key or descriptor                                                                           |                                  |
+
+Bisq reserves addresses per offer and trade, and coinjoins skip change
+addresses, so those floors are checked on every scan regardless of the gap
+limit. The floors for Bisq and Samourai and the wallets' menu names are
+assumptions from their source code, not checked against a real wallet. For
+the Samourai postmix account, **Also add the same key as nested and legacy
+wallets** adds the change those spends can create. PayNym payments use other
+keys and are not found.
+
+**Descriptors.** The key field also takes a single-signature output descriptor:
+`pkh`, `sh(wpkh)`, `wpkh` or key-path `tr`, written with `/<0;1>/*`, as a
+receive and change pair, or with only `/0/*` (change is then taken as `/1/*`).
+Sparrow's text export with its comment lines works too. The checksum, the key
+origin (`[fingerprint/path]`), the network and the key's encoding are checked,
+and the origin is saved with the wallet. Multisig descriptors belong in
+[Multisig and address-list wallets](#multisig-and-address-list-wallets).
+Descriptors with private keys, script trees, single fixed keys or hardened
+steps after the key are refused.
+
+**Master and other non-account keys.** A master key (depth 0) or a key with
+unhardened steps is accepted only through a descriptor, or after you tick
+**This key derives receive branch 0 and change branch 1 directly** (for
+example an Electrum standard wallet). Compare the previewed addresses with your
+wallet before adding it.
 
 **Several wallets** takes one wallet per line as `Name | key`, `Name<TAB>key`
 or `Name;key`, optionally followed by a script type (`legacy`, `nested`,
@@ -180,6 +213,41 @@ key is accepted in two forms:
 The blinding or view key reveals amounts and assets but cannot spend. It stays
 in this browser and in the encrypted workspace and is never sent to the server
 or written to an export. Recognised spending keys are refused.
+
+### Multisig and address-list wallets
+
+> These two wallet kinds are being added to **Add wallet** in this release
+> cycle. The import, address checks and scanning are built; the entries in the
+> dialog are still being wired up. This section describes the intended flow.
+
+A **multisig wallet** takes the watch-only text your coordinator exports: a
+descriptor (Sparrow, Bitcoin Keeper, Bitcoin Core), a BSMS file, a Coldcard or
+BlueWallet vault export, a Caravan or Specter file, or the cosigner keys of an
+Electrum multisig wallet. Supported are native SegWit (`wsh`), nested SegWit
+(`sh(wsh)`) and legacy (`sh`) multisig, with `sortedmulti` or `multi`, up to 20
+keys (15 for legacy). When the file does not say how many signatures are
+required or which script type it uses, you are asked. The preview shows the
+policy (for example **2 of 3 · Native SegWit**), each key's fingerprint and
+the first three receive and change addresses: compare them with your wallet.
+A file that names its first address is checked against it. Checksums, the
+network and the address paths (`/<0;1>/*`, `/**`, `/*`) are checked; a key
+origin that does not fit its key is left out, since addresses do not depend on
+it. Files with private keys or a recovery phrase are refused. A workspace holds
+up to 20 multisig wallets. They scan like single-key wallets, with the same gap
+limit.
+
+An **address-list wallet** is a fixed list of addresses, for a wallet whose
+keys you cannot or do not want to import. Paste one address per line,
+`addr(…)` descriptors, Bitcoin Core's descriptor JSON or the address export of
+Sparrow or Specter. Repeated addresses are merged, and lines that are not an
+address of this network are listed with the reason. A list holds up to 10,000
+addresses, an address can be in one list only, and a workspace holds up to 100
+lists. Every refresh reads every address in the list, since there is no gap to
+stop at. Labels in a Sparrow or Specter export are not read; import them
+afterwards as [BIP-329 labels](#bip-329-labels).
+
+Both kinds count towards the workspace limit of 50,000 wallet addresses, and
+both count as your own wallets in Provenance once they are wired up.
 
 ### Importing many wallets
 
@@ -311,6 +379,13 @@ noKYC), **Bisq** (P2P online, noKYC), **Phoenix** (own Lightning wallet) and
 **Mining** or the merchants **Proton** and **Bitrefill**. A template creates
 the counterparty with its kind and class and assigns it in one step.
 
+**Bisq escrows to link.** After a [Bisq 1 import](#bisq-1) with its
+`transactions.csv`, each Bisq payout that returns your security deposit is
+listed with the deposit transaction it came from. **Link** (or **Link all**)
+links the payout to that escrow, so the returned deposit keeps the provenance
+of the coins you paid in. The purchase itself stays a Bisq trade. The list is
+worked out from loaded transactions; nothing is linked until you press it.
+
 ### Outflows to label
 
 **Outflows to label** lists payments to addresses outside your wallets that
@@ -363,10 +438,13 @@ Flow. Every change is one Undo step.
 
 **Lightning history.** A Lightning wallet's card takes its payment history as a
 file: **Import Lightning history** reads a Phoenix CSV export, LND `lncli`
-JSON (`listpayments`, `listinvoices`, `listchannels`, `closedchannels`) or a
-Core Lightning bookkeeper CSV (`bkpr-dumpincomecsv`, harmony or koinly). The
-preview shows the new entries, those already imported and every row it could
-not read, with the reason. LND channel lists have no dates, so their entries
+JSON (`listpayments`, `listinvoices`, `listchannels`, `closedchannels`), a
+Core Lightning bookkeeper CSV (`bkpr-dumpincomecsv`, harmony or koinly), or the
+CSV export of Blink, Zeus, Alby Hub or the Bull Bitcoin wallet. The preview
+shows the new entries, those already imported and every row it could not read,
+with the reason. When a file writes times without a time zone, choose the zone
+of the device that exported it; nothing is assumed. LND channel lists have no
+dates, so their entries
 take the block time of the channel transaction; **Look up dates** fetches
 transactions that are not loaded from your own node by txid. Imported payments
 then appear inside the account: the balance and chart follow the history, a
@@ -377,7 +455,96 @@ adding, and a payment that arrived in another of your Lightning wallets is
 shown as a transfer between your accounts. Nothing is added without you.
 Payments to others appear as a note beside **Buys & sells**; only recorded
 sales count in the tax calculation. Importing and removing a history are each
-one Undo step.
+one Undo step. Removing a history keeps your answers and transfer decisions, so
+importing the same file again brings them back.
+
+The Blink, Zeus, Alby Hub and Bull Bitcoin formats were checked against
+those wallets' source code, not against a real file. Check the preview
+against your wallet before importing. What each one reads:
+
+- **Blink**: Lightning and on-chain rows of the bitcoin wallet. A fee refund
+  lowers the fee of its payment. Dollar-wallet (Stablesats) rows change no
+  bitcoin balance; they are kept without an amount, with their payment hash
+  and the dollar amount in the note.
+- **Zeus**: export the invoices and the payments file; the on-chain file
+  belongs to the wallet itself. The invoices file does not say whether an
+  invoice was paid, so hide unpaid invoices in Zeus's activity filter before
+  exporting. Zeus does not export payment fees, and invoice times are creation
+  times. Cashu rows without a payment hash are skipped.
+- **Alby Hub**: settled rows only. A missing payment hash is computed from the
+  preimage, and the preimage is not kept.
+- **Bull Bitcoin**: only Lightning payments, which the wallet makes through
+  swaps. Add the wallet itself as a Bitcoin and a Liquid wallet for its other
+  transactions. Received payments carry no payment hash in this export.
+
+Destinations, invoices, node keys, user names and wallet IDs in these files
+are never read.
+
+**Small Lightning payments.** Once any Lightning history exists, **Ignore
+Lightning payments under** appears above the cards: off, 1, 10, 100 or
+1,000 EUR. The first Lightning history imported into a workspace sets 100 EUR;
+a workspace that already had a history keeps it off and shows **Not chosen
+yet** until you pick a value. An ignored payment asks nothing and adds no
+source or class, but counts in every balance in full. Its value is the market
+price at the payment's time, so the threshold needs EUR prices in **Buys &
+sells**; without them nothing is ignored, and a payment without a price is
+never ignored. A card then shows **N small payments under the threshold**
+with the sats in and out. When small receipts make up more than 5% of what
+entered the account, its withdrawals carry **+ small unclassified receipts** as
+an unclassified source.
+
+**Explaining Lightning payments.** Each Lightning card lists **To explain**:
+payments above the threshold that are not a transfer, a link or already
+answered. A receipt asks **From whom?**: another of your accounts (it then
+counts as a transfer) or a sender, whose class the receipt then carries. A
+payment asks **Where did it go?**: **Own account (a transfer)**, **Someone
+else** (optionally with a counterparty), or **Ignore (still mine, no
+recipient)**. Select several receipts or several payments to answer them
+together. Ignored payments are counted in one line with **Ask again**. A
+receipt cannot be ignored; it stays in the list until it has a sender or falls
+under the threshold. An answer counts even when the payment is under the
+threshold.
+
+**Transfers between your accounts.** A payment from one of your Lightning
+wallets or exchange accounts to another links the two accounts, and the
+receiving account inherits what the paying one held at that time. The section
+**Transfers between your accounts** works in steps:
+
+1. The same payment hash on two accounts is linked at once, as exact evidence.
+   **Not mine** undoes it.
+2. Where a wallet exports only the preimage, the hash is computed from it on
+   import, and step 1 applies.
+3. The same amount within 10 minutes on two accounts is listed under **Likely
+   transfers** when it is the only fit both ways; **Confirm** or **Not mine**.
+   When several fit, they are listed together and you pick **This one**;
+   nothing is linked by itself.
+4. **Pair a payment with a receipt by hand…** for anything else.
+
+Strike and River Lightning withdrawals and deposits take part through their
+payment hash. **Confirmed transfers** and **Not transfers** list your
+decisions, each with **Undo**. Flow draws a confirmed transfer as an edge
+between the two account lanes.
+
+**Round trips.** Coins you sent through Monero, another coin, ecash or a
+service and got back are linked under **Round trips** with **Link a round
+trip**:
+
+1. **What went out**: on-chain outputs or Lightning payments, found by date
+   range, BTC amount, txid, label or note.
+2. **What came back**: inflows or Lightning receipts, found the same way.
+3. **In between**: **Monero**, **Another coin or asset**, **Ecash**, **A
+   custodial service** or **Something else**, with an optional name.
+
+Then choose what the returning coins carry: **The sources and class of what
+was sent** (the default; they are marked "via Monero" or "via" the name you
+gave), the same plus a tag, or **Nothing: ask for a sender like any other
+incoming payment**. Each card shows what was sent and returned and the
+difference, and can be edited or removed. **Link to outflow…** on an inflow
+also offers **Search all earlier outflows…** beyond the usual 48 hours, and
+the same choice of what was in between. A round trip through Monero or
+another coin can be recorded as a sale and a purchase for tax (see
+[Tax events you confirm](#tax-events-you-confirm)); one through ecash or a
+custodial service is no tax event.
 
 For a swap or peg whose value sat in one of your accounts between the payment
 and the payout, such as L-BTC in Aqua between a peg-in and a peg-out, choose
@@ -474,6 +641,53 @@ are kept; the file never leaves your device. With a EUR fee the price also
 shows **incl. fee**, and with a premium the implied **market** price. The same
 fields appear in the transaction details in Graph and Wallet, and they edit the
 trade that **Buys & sells** shows for the transaction.
+
+### Outside payments
+
+**Outside payments** holds fiat payments for bitcoin you bought or sold outside
+an exchange, such as a bank transfer to a seller on Bisq, RoboSats or Peach,
+and matches each with the bitcoin that arrived or left. The tab counts the
+open payments; **Buys & sells** links to it.
+
+**Adding payments.** **Add payment** takes the date, amount, currency (EUR,
+USD, CHF or GBP), **I paid (a purchase)** or **I was paid (a sale)**, and
+optionally the platform, counterparty and a note. **Paste rows** takes rows
+from online banking or a spreadsheet: date, amount, optional currency and text.
+**Import bank file** reads a camt.053 XML statement, a Revolut CSV, the CSV
+exports of N26, DKB, ING, Sparkasse and Volksbank, or any CSV whose columns you
+map. Choose the time zone of times in the file; it starts at this device's
+zone. The preview marks rows already saved and lists rows it skipped, such as
+unbooked or reversed bookings. Tick the rows that were bitcoin trades: only
+ticked rows are saved. The statement text is kept only when you tick **Keep as
+note**. IBAN, BIC, account owner and balance columns are never read. The file
+is read in this browser and not sent anywhere. The Revolut and bank formats
+were built from public documentation and were not checked against a real
+file, and the preview says so; check the rows before saving.
+
+**Matching.** Select a payment to see the bitcoin that may have arrived or
+left for it: on-chain inflows and outflows, Lightning receipts and payments,
+and L-BTC. Each candidate has a match score and its reasons, such as the
+premium against the market price, the time between payment and arrival, the
+platform's way of settling and an escrow-shaped transaction. The platform comes
+from the payment or its counterparty and sets the expected premium and time
+window, for example Bisq 1 up to 7 days with a returned security deposit, Bisq
+Easy up to 8 days, Peach 2 to 3% above market, RoboSats on chain 0.8 to 11%.
+These bands are assumptions until real cases tune them. Scoring uses only the
+price history saved in the workspace; without one in the payment's currency,
+or without a price for that date, the payment shows **No price** and asks you
+to load or import prices in **Buys & sells**. Prices are never fetched for a
+single date. Transactions a trade already records, linked swaps, CoinJoins,
+transfers between your own accounts and hidden Liquid amounts are not offered.
+
+**This is it** confirms a candidate. It records a purchase or sale on that
+transaction or Lightning entry with the payment's amount, the premium and the
+counterparty, and for an on-chain purchase sets the counterparty as the
+sender. **Undo match** removes that trade and the sender again. **Not this
+one** hides a candidate; **Offer rejected again** brings them back. **Not a
+bitcoin trade** dismisses a payment, **Open again** reopens it. A matched
+payment's date, amount, currency and direction are locked until you undo the
+match. Each of these is one Undo step. A payment that is not matched is a
+record only and does not count for tax.
 
 ### Export inherited labels
 
@@ -675,6 +889,17 @@ The **Wallet** section below lists imported wallets whose addresses match the
 selected item. For a transaction this means a matching input or output, not
 ownership of the whole transaction.
 
+**Imported descriptions.** Exchange, trade and Lightning exports often carry
+a description, such as a note on a Bisq or Strike trade. These can become
+transaction labels after a review. **Imported descriptions…** in the
+workspace menu (also offered after an import that brings new ones, and linked
+from the BIP-329 import) lists each transaction with its current and new
+label and note. **Take over N descriptions** fills empty labels only; an
+existing label is never changed, and the text goes to the note instead unless
+the note already holds it. Payment hashes, invoices, addresses, amounts, fee
+remarks and generated booking texts are left out. It is one Undo step.
+Descriptions of Liquid transactions are not covered yet.
+
 **Undo** and **Redo** in the header keep up to 15 steps for the current
 session. Chain refreshes keep this history: Undo and Redo restore your edits
 while keeping new observations.
@@ -683,8 +908,9 @@ while keeping new observations.
 
 **Buys & sells** lists every purchase and sale you recorded: the EUR values
 entered in Provenance or a transaction's details, trades on your exchange
-accounts and trades you add by hand. The Tax view counts only trades from
-imported files and purchases you enter to answer **Sold more than bought**; other
+accounts and trades you add by hand. The Tax view counts trades from imported
+files, purchases you enter to answer **Sold more than bought**, and the trades
+you confirm (see [Tax events you confirm](#tax-events-you-confirm)); other
 trades you enter by hand stay in this list and, with their fee bookings, appear
 in the Tax view's notes as not counted. Each row is linked to a transaction (chain
 icon), booked on a venue account (bank icon) or marked **?** when a buy or sale
@@ -735,7 +961,8 @@ account and never include them.
 ### Import CSV
 
 **Import CSV** recognises exports from Kraken, Binance, Coinbase, Strike,
-21bitcoin, River, Cash App, Revolut X, Bitpanda, Bitstamp, Bitcoin.de and Bitvavo. Choose the venue
+21bitcoin, River, Cash App, Revolut X, Bitpanda, Bitstamp, Bitcoin.de and Bitvavo,
+and the trade history of [Bisq 1](#bisq-1). Choose the venue
 account or wallet the rows belong to under **Add to**; **Counterparty and
 payment account** links every row to one of yours or a new one. **Map columns
 instead** treats the file like any other CSV.
@@ -809,6 +1036,32 @@ header row uses it automatically (**Using template**); **Edit mapping** opens
 it again and **Forget template** starts from suggestions. **Saved templates**
 renames or deletes them.
 
+### Bisq 1
+
+**Import CSV** reads Bisq 1's `tradeHistory.csv` (English or German) as
+**Bisq 1 (trade history)**. Each completed trade in a fiat market becomes a
+purchase or sale on a Bisq counterparty (P2P online, noKYC), with the BTC
+amount, the fiat volume, the deviation from the market price as premium, the
+Bisq trade fee, and the short trade ID as reference. A fee paid in BSQ is named
+in the note. Bisq writes local times without a time zone, so choose the zone
+of the computer the export was made on; there is no default.
+
+Add `transactions.csv` from the same Bisq with **Add transactions.csv**. It
+finds each trade's transactions: a purchase gets its payout transaction, a
+sale its deposit transaction, offered as links in the trade's editor. It also
+checks each payout: a payout that is not the trade amount plus your security
+deposit (for a purchase) or your deposit (for a sale) is reported, which
+catches trades settled by mediation that Bisq still shows as completed.
+Without `transactions.csv` such trades cannot be detected, trades get no
+transaction ID, and the dialog says so.
+
+Cancelled offers are ignored. Mediated and arbitrated trades, disputes,
+refunds, BSQ swaps and altcoin markets are reported, not imported. Bisq
+trades count for tax like other imported trades. The importer was built from
+Bisq's source code and was not checked against a real export; other languages
+than English and German may show **Date not recognised**. For the security
+deposits, see [Bisq escrows to link](#inflows-to-label).
+
 ### Prices, totals and charts
 
 Opening the trade overview in the node-enabled app loads missing EUR market prices.
@@ -851,6 +1104,44 @@ belongs to you. This is optional. An address marked as not yours counts its
 withdrawals as sent to someone else, and their checkbox shows as checked.
 Uncheck a withdrawal to keep it as yours; its own checkbox takes precedence. Times entered in the editor use UTC.
 
+### Tax events you confirm
+
+Some trades enter the Tax view only after you confirm them. Each confirmation
+is one Undo step, and the ledger CSV names the trade's source in its `source`
+column.
+
+- **T1, outside payments.** A payment matched in
+  [Outside payments](#outside-payments) counts as a purchase or sale at the
+  paid amount, but only while it is linked to its transaction or Lightning
+  entry. If that link goes, for example because the transaction is removed,
+  the trade stops counting until it is linked again. A payment you only typed
+  in, without a match, never counts.
+- **T2, trades typed on a transaction.** A purchase or sale you entered by
+  hand on a transaction is listed in **Notes on the calculation** as not
+  counted. **Count for tax** there counts it, and Undo takes it back. A trade
+  without a transaction cannot be counted this way.
+- **T3, small Lightning payments.** Payments under the
+  [threshold](#accounts-and-swaps) (100 EUR by default for new Lightning
+  histories) are not tax events.
+- **T4, Lightning payments to someone else.** A Lightning payment you
+  explained as **Someone else** is offered under **Lightning payments to
+  record as sales**. Once you record it, it counts as a sale at the market
+  price, routing fee included. Ignored and unanswered payments stay outside
+  FIFO; **Calculation method** reports them per year in one line with their
+  count, BTC and EUR value at the market price, and the threshold.
+- **T5, round trips through another coin.** For a round trip through
+  **Monero** or **Another coin or asset**, **Round trips through another coin
+  to record** offers a sale at the market price when the bitcoin left and a
+  purchase at the market price when it came back, per payment or for the whole
+  round trip. The holding period starts again with the purchase. Gains or
+  losses while you held the other coin are not part of this report. Amounts
+  that are not known are never guessed, and a payment that already has a trade
+  is not offered. Round trips through ecash, a custodial service or
+  **Something else** create no tax event.
+
+Liquid swaps into EURx or USDt are offered the same way, as before. Recorded
+values use the market price until you enter another amount.
+
 ### Cost basis
 
 Choose **Deutsch** in the header for German ledger and tax labels, help, dates and amounts.
@@ -873,10 +1164,12 @@ sales and other disposals, download the steps as an unencrypted CSV, or choose
 
 FIFO runs over one pool for all your BTC, across every imported exchange. Only
 buys, sales and BTC credits from imported files and the BTC fees of those trades
-count, plus purchases you enter to answer **Sold more than bought** and
-withdrawals sent to someone else. A trade you enter by hand, in Buys & sells or as
-trade details on a transaction, stays in Buys & sells but does not count; the
-notes on the calculation list it and any fee booking tied to it. A fee paid in BTC disposes of those BTC at the
+count, plus purchases you enter to answer **Sold more than bought**, withdrawals
+sent to someone else and the [tax events you confirm](#tax-events-you-confirm).
+Any other trade you enter by hand, in Buys & sells or as trade details on a
+transaction, stays in Buys & sells but does not count; the notes on the
+calculation list it and any fee booking tied to it. A fee paid in BTC disposes
+of those BTC at the
 trade's own EUR price, not at the market price; only a trade without a EUR value
 is valued at the market price, its fee included. A separate fee booking, in BTC or EUR, counts exactly like a
 fee on the trade when it has the trade's reference on the same account or wallet,
@@ -1112,7 +1405,12 @@ and after you open a workspace file, even one exported while connected.
 Some features stay off on the hosted site: the **Search deeper** panel of
 Possible own wallets, **Find spending txs** and **Refresh prices**; import a
 price file instead. Connection scans use only transactions that are already
-loaded. You cannot enter your own server there.
+loaded. You cannot enter your own server there. Matching
+[outside payments](#outside-payments) and the
+[small-payment threshold](#accounts-and-swaps) need EUR prices, so import a
+price file for them too. Wallets with fixed scan floors (Bisq, Wasabi,
+Samourai postmix) and address-list wallets ask Blockstream about more
+addresses.
 For those features and for full privacy, run Map Your Sats yourself next to
 your own node.
 
@@ -1130,8 +1428,8 @@ sync. Reload a transaction when its current state matters.
 
 Address and wallet loading fetch at most 500 transactions per action, and
 funding and spending searches are bounded the same way. Workspaces hold up to
-10,000 transactions, 50,000 graph records, 50,000 wallet addresses and
-32 MiB of data before encryption, and browser quotas apply on top. Export before an investigation
+10,000 transactions, 50,000 graph records, 50,000 wallet addresses (all wallet
+kinds together), 5,000 outside payments and 32 MiB of data before encryption, and browser quotas apply on top. Export before an investigation
 grows large.
 
 Blockchain block times are shown in UTC as `YYYY-MM-DD HH:mm:ss`; other times
