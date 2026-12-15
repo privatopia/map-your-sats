@@ -1,4 +1,4 @@
-import { MAX_SCAN_FLOOR, type Wallet } from './wallets';
+import { MAX_SCAN_FLOOR, type DerivedAddress, type Wallet } from './wallets';
 import { deriveWalletAddresses } from './walletDerivation';
 import type { Network } from '../../Bitcoin';
 import { type Transaction, withHistoryHeight } from '../../ChainData';
@@ -77,22 +77,77 @@ export function walletBranchLimit(
   return Math.max(maxIndex, walletScanFloor(wallet, branch));
 }
 
+export interface WalletScanOptions {
+  gap: number;
+  maxIndex: number;
+  signal?: AbortSignal;
+  onProgress?: (p: ScanProgress) => void;
+  fetchHints?: TransactionFetchHints;
+  /** Recheck only addresses with history and the gap after the last used one.
+   * Unused addresses below it keep their saved empty history. */
+  activeOnly?: boolean;
+}
+
+/** How a wallet's addresses come about: derived per branch, or a fixed list per branch. */
+export interface WalletScanDerivation {
+  derive(branch: 0 | 1, start: number, count: number): DerivedAddress[];
+  /** A fixed list (address-list wallets): the branch holds exactly this many addresses and
+   * every one is checked on each scan, without gap limit, floor or session limit. */
+  fixedLength?(branch: 0 | 1): number;
+}
+
+/** The fields a scan reads from any Bitcoin wallet kind. */
+export type ScannableWallet = Pick<
+  Wallet,
+  'name' | 'addresses' | 'scanFloor' | 'pendingTransactionIds' | 'historyLimitAddresses'
+>;
+
+/** The fields a scan writes. */
+export type WalletScanFields = Required<
+  Pick<
+    Wallet,
+    | 'addresses'
+    | 'scannedAt'
+    | 'scanComplete'
+    | 'scanLimit'
+    | 'scanGap'
+    | 'pendingTransactionIds'
+    | 'lastActivity'
+  >
+> &
+  Pick<Wallet, 'historyLimitAddresses'>;
+
 export async function scanWallet(
   wallet: Wallet,
   network: Network,
   existing: Record<string, Transaction>,
-  options: {
-    gap: number;
-    maxIndex: number;
-    signal?: AbortSignal;
-    onProgress?: (p: ScanProgress) => void;
-    fetchHints?: TransactionFetchHints;
-    /** Recheck only addresses with history and the gap after the last used one.
-     * Unused addresses below it keep their saved empty history. */
-    activeOnly?: boolean;
-  },
+  options: WalletScanOptions,
 ): Promise<{
   wallet: Wallet;
+  transactions: Transaction[];
+  truncated: boolean;
+}> {
+  return scanWalletAddresses(
+    wallet,
+    network,
+    existing,
+    {
+      derive: (branch, start, count) =>
+        deriveWalletAddresses(wallet, network, branch, start, count),
+    },
+    options,
+  );
+}
+
+/** Scan any Bitcoin wallet kind whose addresses `derivation` supplies. */
+export async function scanWalletAddresses<W extends ScannableWallet>(
+  wallet: W,
+  network: Network,
+  existing: Record<string, Transaction>,
+  derivation: WalletScanDerivation,
+  options: WalletScanOptions,
+): Promise<{
+  wallet: W & WalletScanFields;
   transactions: Transaction[];
   truncated: boolean;
 }> {
@@ -142,25 +197,30 @@ export async function scanWallet(
     const branchAddresses: Wallet['addresses'] = [];
     let gap = 0;
     let index = 0;
-    const floor = walletScanFloor(wallet, branch);
-    const limit = walletBranchLimit(wallet, branch, options.maxIndex);
+    const fixed = derivation.fixedLength?.(branch);
+    const floor = fixed ?? walletScanFloor(wallet, branch);
+    const limit = fixed ?? walletBranchLimit(wallet, branch, options.maxIndex);
     const knownUsed = Math.max(
       -1,
       ...wallet.addresses
         .filter((a) => a.branch === branch && a.history?.length)
         .map((a) => a.index),
     );
-    const unfinished = () => gap < options.gap || index <= knownUsed || index < floor;
+    const unfinished = () =>
+      fixed !== undefined
+        ? index < limit
+        : gap < options.gap || index <= knownUsed || index < floor;
     while (index < limit && unfinished()) {
       scanSignal.throwIfAborted();
       const size = Math.min(10, limit - index);
-      const derived = deriveWalletAddresses(wallet, network, branch, index, size);
+      const derived = derivation.derive(branch, index, size);
       const histories = await Promise.all(
         derived.map((d) => {
           const previous = previousBySlot.get(`${branch}/${d.index}`);
           // Saved empty history below the last used address is kept as observed.
           if (
             options.activeOnly &&
+            fixed === undefined &&
             d.index <= knownUsed &&
             previous?.address === d.address &&
             previous.history &&
@@ -302,7 +362,7 @@ export async function scanWallet(
   const { historyLimitAddresses: _previousLimit, ...unchanged } = wallet;
   return {
     wallet: {
-      ...unchanged,
+      ...(unchanged as W),
       ...(skipped.size ? { historyLimitAddresses: [...skipped].sort() } : {}),
       addresses: [...addresses, ...retainedAddresses],
       scannedAt: new Date().toISOString(),
