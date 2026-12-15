@@ -264,15 +264,21 @@ function chainAndTradeMovements(
     if (
       transaction.kind === 'inflow' &&
       (linkIn || transaction.assignedSenderIds.includes(counterpartyId))
-    )
-      movements.push({
-        id: `tx:${txid}`,
-        kind: 'withdrawal',
-        time,
-        sats: -receivedSats(provenance, transaction),
-        txid,
-        ...linkIn,
-      });
+    ) {
+      // Own confidential Liquid outputs whose amount the wallet cannot see: the visible sum is
+      // no total, so the amount is unknown, never left out.
+      if (transaction.unknownOwnOutputCount) unknownAmounts++;
+      const received = receivedSats(provenance, transaction);
+      if (received || !transaction.unknownOwnOutputCount)
+        movements.push({
+          id: `tx:${txid}`,
+          kind: 'withdrawal',
+          time,
+          sats: -received,
+          txid,
+          ...linkIn,
+        });
+    }
   }
   return {
     movements,

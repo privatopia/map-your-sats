@@ -148,6 +148,63 @@ describe('Liquid movements of a black box', () => {
   });
 });
 
+describe('Liquid withdrawals with an own amount the wallet cannot see', () => {
+  /** On day 2 the account sends 200,000 sats visibly plus a confidential output to the wallet
+   * whose amount does not open. */
+  function withHiddenReceipt(assigned: boolean): Workspace {
+    const workspace = scenario();
+    const L3 = ltx(
+      3,
+      [{ txid: 'd'.repeat(64), vout: 0 }],
+      [
+        lbtc(0, own(2), 200_000, 'unblinded'),
+        { n: 1, kind: 'blinded', scriptPubKey: own(0) },
+        fee(2, 100),
+      ],
+      2,
+    );
+    workspace.chainData.liquid!.transactions[L3.txid] = L3;
+    if (assigned)
+      workspace.counterparties!.links.push({
+        kind: 'wallet-transaction',
+        counterpartyId: BOX,
+        walletId: LQ.id,
+        transactionId: lid(3),
+        direction: 'received',
+        walletOutputIds: [outpointReference(lid(3), 0)],
+      });
+    return workspace;
+  }
+
+  it('marks the receipt incomplete and its value unknown in provenance', () => {
+    const provenance = computeProvenance(withHiddenReceipt(false));
+    expect(provenance.transactions.get(lid(3))).toMatchObject({
+      kind: 'inflow',
+      unknownOwnOutputCount: 1,
+      incomplete: true,
+    });
+    expect(
+      provenance.worklists.inflows.find((item) => item.transactionId === lid(3)),
+    ).toMatchObject({ valueSats: 200_000, valueUnknown: true });
+  });
+
+  it('counts the withdrawal amount as unknown in the account check', () => {
+    const workspace = withHiddenReceipt(true);
+    const provenance = computeProvenance(workspace);
+    const box = blackBoxes(
+      workspace,
+      buildTradeLedger(workspace, provenance).rows,
+      provenance,
+    ).find((entry) => entry.counterpartyId === BOX)!;
+    expect(box.movements.find((entry) => entry.txid === lid(3))).toMatchObject({
+      kind: 'withdrawal',
+      sats: -200_000,
+    });
+    expect(box.unknownAmounts).toBe(1);
+    expect(box.issues).toContain('unknown-amounts');
+  });
+});
+
 describe('Bitcoin links of trades', () => {
   function withWithdrawal(): Workspace {
     // An exchange statement reports the txid of an L-BTC withdrawal the Liquid wallet received.

@@ -36,6 +36,7 @@ import {
 import type { LiquidWallet, LiquidWalletAddress } from './wallets';
 import type { Workspace } from '../workspace';
 import { assertWorkspaceBudget } from '../budgets';
+import { unlinkRemovedLiquidTrades } from '../Trades/liquidSwapTrades';
 
 /**
  * Browser-side scan of one Liquid wallet: the Liquid counterpart of `scanning.ts`.
@@ -188,6 +189,12 @@ export function mergeLiquidTransaction(
   return { ...next, vout, status: next.status ?? previous.status };
 }
 
+/** Whether a saved transaction's status differs from the placement a history gives it. */
+const placementChanged = (saved: LiquidTransaction, height: number) =>
+  saved.status?.blockHeight !== (height > 0 ? height : undefined) ||
+  saved.status?.kind !== (height > 0 ? 'confirmed' : 'mempool') ||
+  (height > 0 && saved.status?.blocktime === undefined);
+
 /**
  * At most `limit` calls of `fn` at a time. A queued call rejects as soon as `signal` aborts, and
  * every finished call hands its slot on, so an abort never leaves a caller waiting.
@@ -285,9 +292,10 @@ async function scan(
   const descriptor = liquidWalletDescriptor(wallet, network, primitives);
   const savedHistories = existing?.histories ?? {};
   const savedTransactions = existing?.transactions ?? {};
-  const previousScripts = new Set(wallet.addresses.map((a) => a.scriptPubKey));
   const limitHistory = createLimiter(HISTORY_CONCURRENCY);
   const historyLimitScripts = new Set<string>();
+  // Scripts an earlier scan found over the history limit are used, history unknown.
+  const previousLimit = new Set(wallet.historyLimitScripts ?? []);
   const histories: Record<string, AddressHistoryObservation> = {};
   const observedAt = new Date().toISOString();
   // The source is fixed for the whole scan: the indexer it started with.
@@ -312,7 +320,11 @@ async function scan(
     const knownUsed = Math.max(
       -1,
       ...wallet.addresses
-        .filter((a) => a.branch === branch && savedHistories[a.scripthash]?.history.length)
+        .filter(
+          (a) =>
+            a.branch === branch &&
+            (savedHistories[a.scripthash]?.history.length || previousLimit.has(a.scripthash)),
+        )
         .map((a) => a.index),
     );
     let gap = 0;
@@ -392,35 +404,30 @@ async function scan(
   const heights = new Map<string, number>();
   for (const observation of Object.values(histories))
     for (const entry of observation.history) heights.set(entry.tx_hash, entry.height);
-  const newScripts = new Set(
-    scanned.map((a) => a.scriptPubKey).filter((script) => !previousScripts.has(script)),
-  );
-  // Load unknown transactions, and saved ones with a blinded output paying a script this scan
-  // newly derived: its key was not known when it was first observed.
+  // Load unknown transactions, and saved ones with a blinded output paying a script whose key
+  // this scan knows: the key may not have been known when it was first observed, or an earlier
+  // scan's budget may have stopped reopening it. Unknown ones come first within the budget.
   const toLoad: string[] = [];
+  const toReopen: string[] = [];
   const statusOnly: string[] = [];
   for (const [txid, height] of heights) {
     const saved = savedTransactions[txid];
-    if (
-      !saved ||
+    if (!saved) toLoad.push(txid);
+    else if (
       saved.vout.some(
         (output) =>
           output.kind === 'blinded' &&
           output.scriptPubKey !== undefined &&
-          newScripts.has(output.scriptPubKey),
+          descriptorByScript.has(output.scriptPubKey),
       )
     )
-      toLoad.push(txid);
-    else if (
-      saved.status?.blockHeight !== (height > 0 ? height : undefined) ||
-      saved.status?.kind !== (height > 0 ? 'confirmed' : 'mempool') ||
-      (height > 0 && saved.status?.blocktime === undefined)
-    )
-      statusOnly.push(txid);
+      toReopen.push(txid);
+    else if (placementChanged(saved, height)) statusOnly.push(txid);
   }
   // Per-scan budget, and room for new records within the workspace's Liquid transaction limit.
   let room = MAX_LIQUID_TRANSACTIONS - Object.keys(savedTransactions).length;
   const loading: string[] = [];
+  toLoad.push(...toReopen);
   for (const txid of toLoad) {
     if (loading.length >= MAX_LIQUID_SCAN_TRANSACTIONS) break;
     if (!savedTransactions[txid]) {
@@ -430,6 +437,11 @@ async function scan(
     loading.push(txid);
   }
   const truncated = toLoad.length > loading.length;
+  // A saved transaction the budget left for the next reopening still gets its placement.
+  const reopening = new Set(loading);
+  for (const txid of toReopen)
+    if (!reopening.has(txid) && placementChanged(savedTransactions[txid], heights.get(txid)!))
+      statusOnly.push(txid);
 
   const blockTimes = new Map<number, number | undefined>();
   const blockTime = async (height: number) => {
@@ -482,6 +494,10 @@ async function scan(
   }
   signal.throwIfAborted();
 
+  // A limited script this scan did not read again stays unresolved.
+  for (const scripthash of previousLimit)
+    if (!histories[scripthash] && addresses.some((a) => a.scripthash === scripthash))
+      historyLimitScripts.add(scripthash);
   // Scripts over the history limit were not read: their saved history proves nothing missing.
   const previousIds = new Set(
     wallet.addresses
@@ -514,6 +530,11 @@ async function scan(
  * wallet's name and colour stay as they are now, and a wallet removed or given another
  * descriptor meanwhile is not brought back. Throws when the result would exceed the
  * workspace's Liquid budgets, so a workspace never becomes unsaveable.
+ *
+ * A transaction a re-read script's history listed before, and that no current history lists
+ * any more (replaced or reorganized away), stays as evidence but becomes `inactive`, so it is
+ * no swap, balance or provenance fact any more; a trade confirmed from it loses its link
+ * (`unlinkRemovedLiquidTrades`). A history that lists it again makes it active again.
  */
 export function applyLiquidWalletScan(current: Workspace, result: LiquidScanResult): Workspace {
   const scanned = result.wallet;
@@ -533,6 +554,18 @@ export function applyLiquidWalletScan(current: Workspace, result: LiquidScanResu
       transaction,
     );
   const histories = { ...previous?.histories, ...result.histories };
+  const listed = new Set(
+    Object.values(histories).flatMap((observation) =>
+      observation.history.map((entry) => entry.tx_hash),
+    ),
+  );
+  const left = new Set<string>();
+  for (const scripthash of Object.keys(result.histories))
+    for (const { tx_hash: txid } of previous?.histories?.[scripthash]?.history ?? [])
+      if (!listed.has(txid) && transactions[txid] && transactions[txid].status?.kind !== 'inactive')
+        left.add(txid);
+  for (const txid of left)
+    transactions[txid] = { ...transactions[txid], status: { kind: 'inactive', confirmations: -1 } };
   const liquid: LiquidChainData = { network, transactions, histories };
   const nextWallets = wallets.map((wallet) =>
     wallet.id === scanned.id
@@ -545,9 +578,13 @@ export function applyLiquidWalletScan(current: Workspace, result: LiquidScanResu
       : wallet,
   );
   assertWorkspaceBudget({ chainData: { liquid }, wallets: { liquid: nextWallets } });
+  // Trades read the transactions' dates before they leave.
+  const unlinked = left.size
+    ? unlinkRemovedLiquidTrades(current, (txid) => left.has(txid))
+    : current;
   return {
-    ...current,
-    wallets: { ...current.wallets, liquid: nextWallets },
-    chainData: { ...current.chainData, liquid },
+    ...unlinked,
+    wallets: { ...unlinked.wallets, liquid: nextWallets },
+    chainData: { ...unlinked.chainData, liquid },
   };
 }

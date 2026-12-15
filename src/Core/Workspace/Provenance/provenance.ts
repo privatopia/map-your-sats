@@ -148,6 +148,9 @@ export interface TransactionProvenance {
   foreignInputIds: readonly string[];
   /** Inputs whose previous output is not available; they might be wallet inputs. */
   unknownInputCount: number;
+  /** Liquid only: own confidential outputs whose asset or amount the wallet cannot see. They
+   * are not in `ownOutputIds`, so a sum over those is no total. */
+  unknownOwnOutputCount?: number;
   /** Non-wallet outputs funded with wallet inputs. Empty for inflows (the sender's own outputs). */
   externalOutputs: readonly ProvenanceExternalOutput[];
   /** Derived senders: assigned or fallback inflow sources, or the union of the wallet inputs' sources. */
@@ -225,7 +228,11 @@ export interface InflowWorkItem {
   height?: number;
   walletIds: readonly string[];
   ownOutputIds: readonly string[];
+  /** Sum of the outputs' known values; see `valueUnknown`. */
   valueSats: number;
+  /** Liquid only: the wallets also received confidential outputs whose amount they cannot
+   * see, so `valueSats` is no total. */
+  valueUnknown?: true;
   missingSender: boolean;
   outputsMissingSender: readonly string[];
   missingClassification: boolean;
@@ -344,6 +351,8 @@ interface Facts {
   foreignInputs: { id: string; output?: TxOutput }[];
   unknownInputCount: number;
   ownOutputs: OwnOutput[];
+  /** Liquid: own outputs whose asset or amount the wallet cannot see. */
+  unknownOwnOutputCount?: number;
   externalOutputs: {
     id: string;
     vout: number;
@@ -580,6 +589,7 @@ function addLiquidFacts(
     }
     const ownOutputs: OwnOutput[] = [];
     const outside: LiquidTxOutput[] = [];
+    let unknownOwnOutputCount = 0;
     let lbtcOut = 0;
     let fee = 0;
     for (const output of transaction.vout) {
@@ -589,8 +599,11 @@ function addLiquidFacts(
       }
       const walletIds = ownScript(output.scriptPubKey);
       if (!walletIds) outside.push(output);
-      else if (output.asset === undefined || output.amount === undefined) known = false;
-      else if (isLbtcOutput(output)) {
+      else if (output.asset === undefined || output.amount === undefined) {
+        // The wallet's output, of an asset or amount it could not see: unknown, never zero.
+        unknownOwnOutputCount++;
+        known = false;
+      } else if (isLbtcOutput(output)) {
         const script = addressByScript.get(output.scriptPubKey!)!;
         ownOutputs.push({
           id: outpointReference(txid, output.n),
@@ -657,6 +670,7 @@ function addLiquidFacts(
       foreignInputs,
       unknownInputCount,
       ownOutputs,
+      ...(unknownOwnOutputCount ? { unknownOwnOutputCount } : {}),
       externalOutputs,
       ...(peginOutputIds.length ? { peginOutputIds } : {}),
       ...(detected
@@ -1271,6 +1285,7 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
           walletIds: outputWalletIds,
           ownOutputIds: ownOutputs.map((output) => output.id),
           valueSats: ownOutputs.reduce((sum, output) => sum + output.valueSats, 0),
+          ...(fact.unknownOwnOutputCount ? { valueUnknown: true as const } : {}),
           missingSender: missingSender.length > 0,
           outputsMissingSender: missingSender,
           missingClassification,
@@ -1481,13 +1496,16 @@ export function computeProvenance(workspace: ProvenanceWorkspace): ProvenanceRes
       ownOutputIds: ownOutputs.map((output) => output.id),
       foreignInputIds: fact.foreignInputs.map((input) => input.id),
       unknownInputCount: fact.unknownInputCount,
+      ...(fact.unknownOwnOutputCount ? { unknownOwnOutputCount: fact.unknownOwnOutputCount } : {}),
       externalOutputs,
       senderSourceIds,
       assignedSenderIds,
       recipientIds: sortedUnique(externalOutputs.flatMap((output) => output.recipientIds)),
       likelyCoinJoin,
       ...(coinJoinKind ? { coinJoinKind } : {}),
-      incomplete: txIncomplete,
+      // An own output whose amount is hidden leaves the transaction, not the visible outputs'
+      // sources, incomplete.
+      incomplete: txIncomplete || !!fact.unknownOwnOutputCount,
       ...onChain,
       ...(fact.peginOutputIds ? { peginOutputIds: fact.peginOutputIds } : {}),
       ...(fact.swap ? { swap: fact.swap } : {}),

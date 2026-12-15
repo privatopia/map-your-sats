@@ -480,6 +480,61 @@ describe('Liquid wallet scan', () => {
     );
   });
 
+  it('marks a transaction no history lists any more inactive and unlinks its swap trade', async () => {
+    const indexer = new FakeIndexer();
+    const own = script(0, 0).scriptPubKey;
+    const swap = indexer.add(
+      [
+        { kind: 'blinded', scriptPubKey: own, asset: lbtc, amount: 5_000, blindedTo: keyOf(0, 0) },
+        { kind: 'fee', asset: lbtc, amount: 10 },
+      ],
+      0,
+    );
+    indexer.install();
+    const first = await scanAndApply(newWorkspace().workspace);
+    const linked: Workspace = {
+      ...first.workspace,
+      trades: {
+        entries: [
+          {
+            id: '71000000-0000-4000-8000-0000000000aa',
+            kind: 'sell',
+            sats: 5_000,
+            liquidTxid: swap,
+            source: 'liquid-swap',
+          },
+        ],
+      },
+    };
+
+    // The mempool transaction leaves without a trace.
+    indexer.histories.clear();
+    const second = await scanAndApply(linked);
+    expect(second.result.missingTransactionCount).toBe(1);
+    expect(second.workspace.chainData.liquid!.transactions[swap].status).toEqual({
+      kind: 'inactive',
+      confirmations: -1,
+    });
+    expect(parseWorkspace(JSON.parse(JSON.stringify(second.workspace))).chainData.liquid).toEqual(
+      second.workspace.chainData.liquid,
+    );
+    expect(second.workspace.trades!.entries[0]).toEqual({
+      id: '71000000-0000-4000-8000-0000000000aa',
+      kind: 'sell',
+      sats: 5_000,
+      reportedTxid: swap,
+    });
+
+    // Listed again, it is active again.
+    indexer.histories.set(script(0, 0).scripthash, [{ tx_hash: swap, height: 300 }]);
+    indexer.times.set(300, 1_800_000_000);
+    const third = await scanAndApply(second.workspace);
+    expect(third.workspace.chainData.liquid!.transactions[swap].status).toMatchObject({
+      kind: 'confirmed',
+      blockHeight: 300,
+    });
+  });
+
   it('records a script over the history limit and marks the scan incomplete', async () => {
     const indexer = new FakeIndexer();
     indexer.limited.add(script(0, 2).scripthash);
@@ -489,6 +544,28 @@ describe('Liquid wallet scan', () => {
     expect(result.wallet.scanComplete).toBe(false);
     // The limited script counts as used: the gap restarts after it.
     expect(result.wallet.addresses.filter((a) => a.branch === 0)).toHaveLength(10);
+  });
+
+  it('keeps scanning up to a script over the history limit when a later scan has a smaller gap', async () => {
+    const indexer = new FakeIndexer();
+    const limited = script(0, 25).scripthash;
+    indexer.limited.add(limited);
+    indexer.install();
+    const first = await scanAndApply(newWorkspace().workspace, { gap: 30 });
+    expect(first.result.wallet.historyLimitScripts).toEqual([limited]);
+    const second = await scanAndApply(first.workspace, { gap: 10 });
+    expect(second.result.wallet.addresses.some((a) => a.scripthash === limited)).toBe(true);
+    expect(second.result.wallet.historyLimitScripts).toEqual([limited]);
+    expect(second.result.wallet.scanComplete).toBe(false);
+    // An address limit below the script keeps the warning it cannot check.
+    const third = await scanAndApply(second.workspace, { gap: 10, maxIndex: 20 });
+    expect(third.result.wallet.historyLimitScripts).toEqual([limited]);
+    expect(third.result.wallet.scanComplete).toBe(false);
+    // Once the server reads it, the warning goes.
+    indexer.limited.clear();
+    const fourth = await scanAndApply(third.workspace, { gap: 10 });
+    expect(fourth.result.wallet.historyLimitScripts).toBeUndefined();
+    expect(fourth.result.wallet.scanComplete).toBe(true);
   });
 
   it('ends the scan when it is cancelled during the first history requests', async () => {
@@ -565,6 +642,45 @@ describe('Liquid wallet scan', () => {
     expect(Object.keys(second.workspace.chainData.liquid!.transactions)).toHaveLength(
       MAX_LIQUID_SCAN_TRANSACTIONS + 1,
     );
+  });
+
+  it('reopens saved blinded outputs the transaction budget left for a later scan', async () => {
+    const indexer = new FakeIndexer();
+    const txids: string[] = [];
+    for (let i = 0; i <= MAX_LIQUID_SCAN_TRANSACTIONS; i++)
+      txids.push(
+        indexer.add(
+          [
+            { kind: 'explicit', scriptPubKey: script(0, 0).scriptPubKey, asset: lbtc, amount: 1 },
+            {
+              kind: 'blinded',
+              scriptPubKey: script(0, 12).scriptPubKey,
+              asset: lbtc,
+              amount: i + 1,
+              blindedTo: keyOf(0, 12),
+            },
+          ],
+          10,
+          [{ txid: 'cd'.repeat(32), vout: i }],
+        ),
+      );
+    indexer.install();
+    // Two scans that do not derive the second script yet load every transaction blinded.
+    const first = await scanAndApply(newWorkspace().workspace, { maxIndex: 10 });
+    const second = await scanAndApply(first.workspace, { maxIndex: 10 });
+    expect(Object.keys(second.workspace.chainData.liquid!.transactions)).toHaveLength(
+      MAX_LIQUID_SCAN_TRANSACTIONS + 1,
+    );
+    // Deriving it reopens what the budget allows and leaves the scan incomplete.
+    const third = await scanAndApply(second.workspace, { maxIndex: 40, gap: 20 });
+    expect(third.result.truncated).toBe(true);
+    expect(third.result.wallet.scanComplete).toBe(false);
+    // The next scan derives no new script but still reopens the rest.
+    const fourth = await scanAndApply(third.workspace, { maxIndex: 40, gap: 20 });
+    expect(fourth.result.truncated).toBe(false);
+    expect(fourth.result.wallet.scanComplete).toBe(true);
+    const transactions = fourth.workspace.chainData.liquid!.transactions;
+    expect(txids.filter((txid) => transactions[txid].vout[1].kind !== 'unblinded')).toEqual([]);
   });
 
   it('skips an unreadable transaction and marks the scan incomplete', async () => {

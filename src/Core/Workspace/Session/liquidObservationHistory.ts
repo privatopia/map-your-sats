@@ -1,3 +1,4 @@
+import { assertWorkspaceBudget, WorkspaceValidationError } from '../budgets';
 import type { LiquidChainData } from '../chainData';
 import type { LiquidWallet } from '../Wallets/wallets';
 import type { WorkspaceDocument } from '../workspace';
@@ -67,11 +68,18 @@ function carryChain(
   );
   const held = snapshot?.transactions ?? {};
   const relevant = (txid: string) => listed.has(txid) || Object.hasOwn(held, txid);
-  const transactions = carryRecord(
+  let transactions = carryRecord(
     held,
     only(before?.transactions, relevant),
     only(after.transactions, relevant),
   )!;
+  // A transaction a carried history lists may be one the entry never held although the scan
+  // did not change it (another wallet's scan loaded it first): it comes along as well.
+  for (const txid of listed)
+    if (!Object.hasOwn(transactions, txid) && Object.hasOwn(after.transactions, txid)) {
+      if (transactions === held) transactions = { ...held };
+      transactions[txid] = after.transactions[txid];
+    }
   return {
     network: after.network,
     transactions,
@@ -84,7 +92,9 @@ function carryChain(
  * `carryAcceptedObservations`. Liquid chain data and the scan-owned fields of a Liquid wallet
  * are observations, so Undo and Redo never roll a scan back. Adding or removing a Liquid wallet
  * and its name, colour and descriptor stay human edits: a wallet the entry does not hold, or
- * holds with another descriptor, gets nothing.
+ * holds with another descriptor, gets nothing. An entry the carried data would push over the
+ * workspace's Liquid budgets keeps its own Liquid data instead, so Undo and Redo never restore
+ * a workspace that cannot be saved; its next scan loads what it lacks.
  */
 export function carryLiquidObservations(
   snapshot: WorkspaceDocument,
@@ -123,6 +133,12 @@ export function carryLiquidObservations(
       )
     : snapshot.chainData.liquid;
   if (liquid === snapshot.chainData.liquid && wallets === snapshot.wallets.liquid) return snapshot;
+  try {
+    assertWorkspaceBudget({ chainData: { liquid }, wallets: { liquid: wallets } });
+  } catch (error) {
+    if (error instanceof WorkspaceValidationError) return snapshot;
+    throw error;
+  }
   const { liquid: _dropped, ...otherChainData } = snapshot.chainData;
   return {
     ...snapshot,

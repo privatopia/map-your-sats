@@ -230,8 +230,11 @@ export function ledgerRow(
   const transferPeerId = transferPeer?.id ?? trade.pairedTransferId;
   const transaction = trade.txid ? provenance?.transactions.get(trade.txid) : undefined;
   const loaded = trade.txid ? !!workspace.chainData.transactions[trade.txid] : false;
+  // A Liquid transaction that left the chain (`inactive`) is no evidence for its trade.
   const liquidLoaded =
-    trade.liquidTxid !== undefined && !!workspace.chainData.liquid?.transactions[trade.liquidTxid];
+    trade.liquidTxid !== undefined &&
+    !!workspace.chainData.liquid?.transactions[trade.liquidTxid] &&
+    workspace.chainData.liquid.transactions[trade.liquidTxid].status?.kind !== 'inactive';
   const account = trade.accountId
     ? workspace.trades?.venueAccounts?.find((entry) => entry.id === trade.accountId)
     : undefined;

@@ -3,6 +3,8 @@ import { carryLiquidObservations } from './liquidObservationHistory';
 import { WorkspaceStore } from './WorkspaceStore';
 import type { Workspace } from '../workspace';
 import type { LiquidWallet } from '../Wallets/wallets';
+import { assertWorkspaceBudget } from '../budgets';
+import { MAX_LIQUID_TRANSACTIONS } from '../chainData';
 import {
   LIQUID_WALLET_ID,
   liquidLightningWorkspace,
@@ -139,6 +141,88 @@ describe('Liquid observations in Undo and Redo', () => {
     expect(session().data.chainData.liquid).toEqual(scanned.chainData.liquid);
     expect(session().data.wallets.liquid).toEqual(scanned.wallets.liquid);
     await session().lock();
+  });
+
+  it('carries a transaction a carried history lists even when the scan did not change it', () => {
+    // The entry predates the transaction: another wallet's scan loaded it, and this wallet's
+    // refresh then lists it in a history without changing the transaction itself.
+    const latest = liquidLightningWorkspace();
+    const chain = latest.chainData.liquid!;
+    const [txid] = Object.keys(chain.transactions);
+    const scripthash = Object.entries(chain.histories!).find(([, observation]) =>
+      observation.history.some((entry) => entry.tx_hash === txid),
+    )![0];
+    const { [txid]: _shared, ...withoutShared } = chain.transactions;
+    const listing = chain.histories![scripthash];
+    const snapshot: Workspace = {
+      ...latest,
+      chainData: {
+        ...latest.chainData,
+        liquid: {
+          ...chain,
+          transactions: withoutShared,
+          histories: {
+            ...chain.histories,
+            [scripthash]: {
+              ...listing,
+              history: listing.history.filter((entry) => entry.tx_hash !== txid),
+            },
+          },
+        },
+      },
+    };
+    const before: Workspace = {
+      ...latest,
+      chainData: {
+        ...latest.chainData,
+        liquid: { ...chain, histories: { ...snapshot.chainData.liquid!.histories } },
+      },
+    };
+    const carried = carryLiquidObservations(snapshot, before, latest);
+    expect(carried.chainData.liquid!.histories![scripthash]).toBe(listing);
+    expect(carried.chainData.liquid!.transactions[txid]).toBe(chain.transactions[txid]);
+  });
+
+  it("keeps an entry's own Liquid data when the carried scan would exceed the Liquid budget", () => {
+    const snapshot = liquidLightningWorkspace();
+    const chain = snapshot.chainData.liquid!;
+    // The entry still holds transactions a later edit removed: it is at the limit already.
+    const filler = Object.fromEntries(
+      Array.from(
+        { length: MAX_LIQUID_TRANSACTIONS - Object.keys(chain.transactions).length },
+        (_, i) => {
+          const txid = (i + 1).toString(16).padStart(64, '0');
+          return [txid, { txid, vin: [], vout: [] }];
+        },
+      ),
+    );
+    snapshot.chainData.liquid = { ...chain, transactions: { ...chain.transactions, ...filler } };
+    const before = liquidLightningWorkspace();
+    const [scripthash] = Object.keys(chain.histories!);
+    const newTxid = 'fd'.repeat(32);
+    const after: Workspace = {
+      ...before,
+      chainData: {
+        ...before.chainData,
+        liquid: {
+          ...chain,
+          transactions: { ...chain.transactions, [newTxid]: { txid: newTxid, vin: [], vout: [] } },
+          histories: {
+            ...chain.histories,
+            [scripthash]: {
+              ...chain.histories![scripthash],
+              history: [
+                ...chain.histories![scripthash].history,
+                { tx_hash: newTxid, height: 3_000_100 },
+              ],
+            },
+          },
+        },
+      },
+    };
+    const carried = carryLiquidObservations(snapshot, before, after);
+    expect(carried).toBe(snapshot);
+    expect(() => assertWorkspaceBudget(carried)).not.toThrow();
   });
 
   it('carries only the histories and transactions of the Liquid wallets an entry holds', () => {
