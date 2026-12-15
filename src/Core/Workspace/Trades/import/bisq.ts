@@ -20,7 +20,10 @@
 // keeps (`suggestBisqEscrowLinks`).
 
 import type { Transaction } from '../../../ChainData';
-import type { ProvenanceResult } from '../../Provenance/provenance';
+import { linkInflowToOutflows } from '../../Annotations/bridges';
+import { setCounterpartySelection } from '../../Counterparties/counterparties';
+import { provenanceSubjects, type ProvenanceResult } from '../../Provenance/provenance';
+import type { Workspace } from '../../workspace';
 import type { Trade } from '../tradeRecords';
 import type { TradeImporter, TradeImportOptions, TradeImportResult } from '../tradeDraft';
 import { fiatCurrency, parseCents, parseSats } from './amounts';
@@ -447,4 +450,42 @@ export function suggestBisqEscrowLinks(
     });
   }
   return suggestions;
+}
+
+/**
+ * Confirms escrow links, one per suggestion, as one edit. The link gives the payout the
+ * provenance of the deposit the user paid in. The bitcoin a buy received come from Bisq: the
+ * trade's counterparty is assigned as the payout's sender, so the purchase keeps the platform
+ * as its source beside the returned deposit.
+ */
+export function linkBisqEscrows(
+  workspace: Workspace,
+  suggestions: readonly BisqEscrowSuggestion[],
+  result: Pick<ProvenanceResult, 'transactions' | 'outputs'>,
+  createId: () => string = () => crypto.randomUUID(),
+): Workspace {
+  let next = workspace;
+  for (const suggestion of suggestions) {
+    next = linkInflowToOutflows(next, {
+      id: createId(),
+      inflowTransactionId: suggestion.inflowTransactionId,
+      outflowOutputIds: suggestion.outflowOutputIds,
+      provider: 'other',
+      note: bisqEscrowNote(suggestion.externalRef),
+    });
+    if (suggestion.kind !== 'buy') continue;
+    const partyId = next.trades?.entries.find(
+      (trade) => trade.id === suggestion.tradeId,
+    )?.counterpartyId;
+    if (!partyId || !next.counterparties?.definitions.some((party) => party.id === partyId))
+      continue;
+    const payout = result.transactions.get(suggestion.inflowTransactionId);
+    const anchors = (payout?.ownOutputIds ?? []).map((id) => ({
+      id,
+      walletIds: result.outputs.get(id)?.walletIds ?? [],
+    }));
+    for (const subject of provenanceSubjects(suggestion.inflowTransactionId, 'received', anchors))
+      next = setCounterpartySelection(next, partyId, subject, 'all');
+  }
+  return next;
 }

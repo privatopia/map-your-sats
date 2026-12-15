@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { addressToScriptHash, type TxInput, type TxOutput } from '../../../Bitcoin';
 import type { Transaction } from '../../../ChainData';
 import { linkInflowToOutflows } from '../../Annotations/bridges';
+import { saveCounterparty } from '../../Counterparties/counterparties';
 import { createWorkspace } from '../../createWorkspace';
 import { outpointReference } from '../../entityReferences';
 import { computeProvenance } from '../../Provenance/provenance';
@@ -18,6 +19,7 @@ import {
   bisqImporter,
   bisqShortId,
   isBisqTransactions,
+  linkBisqEscrows,
   parseBisqTradeHistory,
   suggestBisqEscrowLinks,
 } from './bisq';
@@ -335,6 +337,32 @@ describe('Bisq escrow links', () => {
     expect(suggest(escrowWorkspace([withoutTxid]))).toEqual([]);
     // A buy pointing at a transaction that is no payout from a wallet payment.
     expect(suggest(escrowWorkspace([trade(1, 'buy', id(1))]))).toEqual([]);
+  });
+
+  it('links a buy with Bisq as the source of the bitcoin bought, beside the deposit', () => {
+    const bisqParty = uuid(60);
+    const workspace = saveCounterparty(
+      escrowWorkspace([{ ...trade(1, 'buy', id(3)), counterpartyId: bisqParty }]),
+      { id: bisqParty, name: 'Bisq' },
+    );
+    const before = computeProvenance(workspace);
+    const linked = linkBisqEscrows(workspace, suggest(workspace), before, () => uuid(52));
+    const after = computeProvenance(linked);
+    expect(after.bridges.get(id(3))?.kind).toBe('link');
+    expect(after.transactions.get(id(3))?.assignedSenderIds).toEqual([bisqParty]);
+    const sources = after.outputs.get(outpointReference(id(3), 0))!.sourceIds;
+    // The platform the bitcoin were bought on, and the coins that funded the deposit.
+    expect(sources).toContain(`party:${bisqParty}`);
+    expect(sources).toEqual(
+      expect.arrayContaining([...after.outputs.get(outpointReference(id(1), 0))!.sourceIds]),
+    );
+    // A sale's payout only returns the seller's deposit: no sender is assigned.
+    const sale = saveCounterparty(
+      escrowWorkspace([{ ...trade(2, 'sell', id(4)), counterpartyId: bisqParty }]),
+      { id: bisqParty, name: 'Bisq' },
+    );
+    const sold = linkBisqEscrows(sale, suggest(sale), computeProvenance(sale), () => uuid(53));
+    expect(computeProvenance(sold).transactions.get(id(5))?.assignedSenderIds).toEqual([]);
   });
 
   it("suggests a sale's reported deposit transaction, which has inputs of both traders", () => {

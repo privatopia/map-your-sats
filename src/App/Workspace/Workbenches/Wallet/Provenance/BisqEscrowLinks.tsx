@@ -1,9 +1,8 @@
 import { useId, useMemo } from 'react';
 import { Link2 } from 'lucide-react';
 import { short } from '../../../../../Core/Formatting';
-import { linkInflowToOutflows } from '../../../../../Core/Workspace/Annotations/bridges';
 import {
-  bisqEscrowNote,
+  linkBisqEscrows,
   suggestBisqEscrowLinks,
   type BisqEscrowSuggestion,
 } from '../../../../../Core/Workspace/Trades/import/bisq';
@@ -13,24 +12,11 @@ import { useTranslation } from '../../../../i18n';
 import { usePrivate } from '../../../../privacyMode';
 import { transactionDate, type ProvenanceEditing } from './provenanceView';
 
-/** Confirm suggested escrow links, one link per trade. */
-function linkEscrows(workspace: Workspace, suggestions: readonly BisqEscrowSuggestion[]) {
-  let next = workspace;
-  for (const suggestion of suggestions)
-    next = linkInflowToOutflows(next, {
-      id: crypto.randomUUID(),
-      inflowTransactionId: suggestion.inflowTransactionId,
-      outflowOutputIds: suggestion.outflowOutputIds,
-      provider: 'other',
-      note: bisqEscrowNote(suggestion.externalRef),
-    });
-  return next;
-}
-
 /**
  * Imported Bisq trades whose escrow deposit and payout are both loaded. Linking the deposit output
  * to the payout keeps the provenance of the security deposit that comes back with the payout; the
- * bitcoin bought keeps the platform as its source. Nothing is linked until the user confirms one
+ * bitcoin bought get the trade's counterparty (Bisq) as sender, so they keep the platform as a
+ * source. Nothing is linked until the user confirms one
  * or all, each confirmation one Undo step.
  */
 export function BisqEscrowLinks({ editing }: { editing: ProvenanceEditing }) {
@@ -50,15 +36,20 @@ export function BisqEscrowLinks({ editing }: { editing: ProvenanceEditing }) {
   if (!suggestions.length) return null;
   const disabled = !editing.active || editing.busy;
   const confirm = (chosen: readonly BisqEscrowSuggestion[]) => {
+    const ids = chosen.map(() => crypto.randomUUID());
+    const link = (current: Workspace) => {
+      let index = 0;
+      return linkBisqEscrows(current, chosen, result, () => ids[index++]);
+    };
     try {
-      linkEscrows(workspace, chosen);
+      link(workspace);
     } catch (cause) {
       editing.onNotice(
         t(cause instanceof Error ? cause.message : 'Could not link the escrow payouts.'),
       );
       return;
     }
-    editing.onChange((current) => linkEscrows(current, chosen));
+    editing.onChange(link);
     editing.onNotice(
       t(
         chosen.length === 1
