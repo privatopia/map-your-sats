@@ -1,0 +1,17 @@
+Umsatzanzeige;Datei erstellt am: 10.03.2026 10:00
+;Letztes Update: aktuell
+
+IBAN;DE00 0000 0000 0000 0000 04
+Kontoname;Girokonto
+Bank;ING
+Kunde;Testkunde Muster
+Zeitraum;01.03.2026 - 10.03.2026
+Saldo;1.234,56;EUR
+
+Sortierung;Datum absteigend
+
+In der CSV-Datei finden Sie alle bereits gebuchten Umsätze. Die vorgemerkten Umsätze werden nicht aufgenommen, auch wenn sie in Ihrem Internetbanking angezeigt werden.
+
+Buchung;Wertstellungsdatum;Auftraggeber/Empfänger;Buchungstext;Verwendungszweck;Saldo;Währung;Betrag;Währung
+03.03.2026;03.03.2026;Max Mustermann;Ueberweisung;Order 7f3a;1.234,56;EUR;-500,00;EUR
+02.03.2026;02.03.2026;Erika Beispiel;Gutschrift;Miete Anteil;1.734,56;EUR;1.200,50;EUR

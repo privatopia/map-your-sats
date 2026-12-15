@@ -1,0 +1,2 @@
+"Bezeichnung Auftragskonto";"IBAN Auftragskonto";"BIC Auftragskonto";"Bankname Auftragskonto";"Buchungstag";"Valutadatum";"Name Zahlungsbeteiligter";"IBAN Zahlungsbeteiligter";"BIC (SWIFT-Code) Zahlungsbeteiligter";"Buchungstext";"Verwendungszweck";"Betrag";"Waehrung";"Saldo nach Buchung";"Bemerkung";"Gekennzeichneter Umsatz";"Glaeubiger ID";"Mandatsreferenz"
+"Girokonto";"DE00000000000000000006";"TESTDEFFXXX";"Testbank eG";"03.03.2026";"03.03.2026";"Max Mustermann";"DE00000000000000000001";"TESTDEFFXXX";"Überweisung";"Order 7f3a";"-500,00";"EUR";"1.234,56";"";"";"";""
