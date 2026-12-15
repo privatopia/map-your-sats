@@ -9,6 +9,7 @@ import { publicChainTranslations } from './publicChainTranslations';
 import { importedNotesTranslations } from './importedNotesTranslations';
 import { bisqTranslations } from './bisqTranslations';
 import { walletKindTranslations } from './walletKindTranslations';
+import { outsidePaymentsTranslations } from './outsidePaymentsTranslations';
 
 export type Locale = 'en' | 'de';
 const storageKey = 'map-your-sats.language';
@@ -52,6 +53,7 @@ function translate(language: Locale, source: string, values?: Values): string {
         importedNotesTranslations[source] ??
         bisqTranslations[source] ??
         walletKindTranslations[source] ??
+        outsidePaymentsTranslations[source] ??
         source)
       : source;
   return values

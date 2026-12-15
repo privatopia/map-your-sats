@@ -133,6 +133,8 @@ export interface TradesWorkbenchViewProps {
   priceAt?: PriceAt;
   /** Shows every own account, with recorded balances, in Provenance. */
   onOpenBlackBoxes?: () => void;
+  /** Shows the outside payments (bank transfers for P2P trades) in Provenance. */
+  onOpenOutsidePayments?: () => void;
 }
 
 interface Template {
@@ -281,6 +283,7 @@ export function TradesWorkbenchView({
   onView,
   priceAt: priceSource,
   onOpenBlackBoxes,
+  onOpenOutsidePayments,
 }: TradesWorkbenchViewProps) {
   const locale = useLocale();
   const t = useTranslation();
@@ -1085,6 +1088,19 @@ export function TradesWorkbenchView({
         onOpenBlackBoxes={onOpenBlackBoxes}
         onImportCsv={() => setImportRequest((count) => count + 1)}
       />
+      {onOpenOutsidePayments && (
+        <p className="trades-notice small">
+          {t('Bought or sold bitcoin by bank transfer outside an exchange?')}{' '}
+          <button
+            type="button"
+            className="text-button"
+            disabled={!active}
+            onClick={onOpenOutsidePayments}
+          >
+            {t('Open Outside payments')}
+          </button>
+        </p>
+      )}
       {onPrices && (
         <TradePrices
           key={workspace.id}
@@ -2097,6 +2113,7 @@ export function TradesWorkbench({ workspace }: { workspace: WorkspaceController 
         onNotice={setNotice}
         onOpenRecord={(ids) => actions.openRecord(ids, 'show')}
         onOpenBlackBoxes={() => workspace.provenance.actions.openSection('accounts')}
+        onOpenOutsidePayments={() => workspace.provenance.actions.openSection('payments')}
       />
     </section>
   );
