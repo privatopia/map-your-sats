@@ -58,6 +58,7 @@ const text = [
   'color-box-liquid',
   'color-box-ecash',
   'color-box-custodial',
+  'color-box-other-asset',
   'color-chip-ink',
 ];
 

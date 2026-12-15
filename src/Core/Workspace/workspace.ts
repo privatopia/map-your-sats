@@ -42,9 +42,14 @@ const text = z.string().max(10000);
 const timestamp = z.iso.datetime({ offset: true });
 import { chainDataSchema, type ChainDataDocument } from './chainData';
 import {
+  assertKeyOrigin,
+  validateAddressSets,
   validateLiquidWallets,
+  validateMultisigWallets,
   walletsSchema,
+  type AddressSetWallet,
   type LiquidWallet,
+  type MultisigWallet,
   type Wallet,
   type WalletReviewRecords,
 } from './Wallets/wallets';
@@ -64,7 +69,7 @@ import {
 } from './Counterparties/counterpartyRecords';
 
 /** Decrypted workspace schema version, independent of the encrypted envelope version. */
-export const CURRENT_WORKSPACE_VERSION = 10 as const;
+export const CURRENT_WORKSPACE_VERSION = 11 as const;
 
 /** Canonical live and decrypted document. Runtime services belong to the unlocked session. */
 export interface WorkspaceDocument {
@@ -82,22 +87,29 @@ export interface WorkspaceDocument {
     reviews?: WalletReviewRecords;
     /** Watch-only Liquid wallets (version 10). Their descriptors hold the blinding key. */
     liquid?: LiquidWallet[];
+    /** Multisig wallets (version 11). IDs share one space with all other wallets. */
+    multisig?: MultisigWallet[];
+    /** Address-list wallets (version 11). IDs share one space with all other wallets. */
+    addressSets?: AddressSetWallet[];
   };
   annotations: {
     entities: Record<string, Annotation>;
     tags?: WorkspaceTag[];
     /** Confirmed or rejected possible own wallets, keyed by their smallest address. */
     ownWallets?: OwnWalletDecision[];
-    /** Confirmed links from outflows to the inflows their value returned through. */
+    /** Confirmed links from outflows to the inflows their value returned through; since
+     * version 11 also round trips through another asset and Lightning sides. */
     bridges?: BridgeLink[];
   };
   analysis: { findings: AnalysisFinding[] };
   /** Explicit human identities and scoped relationships, independent of wallet lifetime. */
   counterparties?: CounterpartyRecords;
   /** Buys, sells, venue accounts and payment accounts (version 9). Fiat values of purchases
-   * and sales recorded on a transaction are trades linked to it. */
+   * and sales recorded on a transaction are trades linked to it. Outside payments (version
+   * 11) live here too. */
   trades?: TradeRecords;
-  /** Lightning ledgers imported from files, one per own account (version 10). */
+  /** Lightning ledgers imported from files, one per own account (version 10); since version
+   * 11 also the small-payment setting, answers per entry and transfers between own accounts. */
   lightning?: LightningRecords;
   /** Compact scan records and retained path evidence, encrypted with this workspace. */
   connectionScans?: ConnectionScanRecords;
@@ -250,6 +262,7 @@ export function validateWorkspace(data: unknown, verifyDerivation = true): Works
       );
     walletIds.add(wallet.id);
     const key = inspectExtendedPublicKey(wallet.key, parsed.network);
+    if (wallet.origin) assertKeyOrigin(wallet.origin, wallet.key, parsed.network);
     if (key.suggestedScriptType && key.suggestedScriptType !== wallet.scriptType)
       throw new WorkspaceValidationError(
         'wallet-identity',
@@ -303,11 +316,16 @@ export function validateWorkspace(data: unknown, verifyDerivation = true): Works
 }
 
 /** Liquid wallets and chain data belong to the Liquid network paired with the workspace's
- * Bitcoin network; wallet IDs are unique across Bitcoin and Liquid wallets. */
+ * Bitcoin network; wallet IDs are unique across single-key, Liquid, multisig and
+ * address-list wallets. */
 function validateLiquid(workspace: Workspace): void {
   const liquidWallets = workspace.wallets.liquid ?? [];
   const ids = new Set(workspace.wallets.definitions.map((wallet) => wallet.id));
-  for (const wallet of liquidWallets) {
+  for (const wallet of [
+    ...liquidWallets,
+    ...(workspace.wallets.multisig ?? []),
+    ...(workspace.wallets.addressSets ?? []),
+  ]) {
     if (ids.has(wallet.id))
       throw new WorkspaceValidationError(
         'wallet-identity',
@@ -316,6 +334,8 @@ function validateLiquid(workspace: Workspace): void {
     ids.add(wallet.id);
   }
   validateLiquidWallets(liquidWallets, workspace.network);
+  validateMultisigWallets(workspace.wallets.multisig ?? [], workspace.network);
+  validateAddressSets(workspace.wallets.addressSets ?? [], workspace.network);
   const liquid = workspace.chainData.liquid;
   if (!liquid) return;
   if (liquid.network !== liquidNetworkFor(workspace.network))

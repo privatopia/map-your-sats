@@ -24,13 +24,16 @@ export function migrateWorkspace(data: unknown): unknown {
   if (raw.version === CURRENT_WORKSPACE_VERSION) return data;
   if (
     Object.prototype.hasOwnProperty.call(raw, 'version') &&
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(raw.version as number)
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(raw.version as number)
   )
     throw new WorkspaceSchemaVersionError();
   // Version 10 only adds optional data: Liquid, Lightning, the hosted build's public server
-  // consent and `esplora` observations. The bump makes older builds refuse a version 10 file
-  // instead of dropping that data when they save it.
-  if (raw.version === 9) return { ...raw, version: CURRENT_WORKSPACE_VERSION };
+  // consent and `esplora` observations. Version 11 only adds optional data too: multisig and
+  // address-list wallets, key origins, outside payments, Lightning answers, transfers and
+  // settings, round-trip links and their trades. Each bump makes older builds refuse the
+  // newer file instead of dropping that data when they save it.
+  if (raw.version === 9 || raw.version === 10)
+    return { ...raw, version: CURRENT_WORKSPACE_VERSION };
   // Version 8 moves its per-transaction fiat records into trades; nothing else changed.
   if (raw.version === 8) return migrateFiatRecordsToTrades(raw, CURRENT_WORKSPACE_VERSION);
   // Nested versions 5 to 7 carry the same optional fiat records if one was written into them.

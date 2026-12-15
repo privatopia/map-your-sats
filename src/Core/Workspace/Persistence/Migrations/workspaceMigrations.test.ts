@@ -6,6 +6,7 @@ import { migrateWorkspace, WorkspaceSchemaVersionError } from './workspaceMigrat
 import { laboratoryWorkspace } from '../../../../../tests/fixtures/laboratory';
 import { address as bitcoinAddress } from 'bitcoinjs-lib';
 import { legacyWorkspace } from '../../../../../tests/fixtures/legacyWorkspace';
+import { liquidLightningWorkspace } from '../../../../../tests/fixtures/liquidLightningWorkspace';
 import { transactionFiatRecords } from '../../Trades/transactionTrade';
 
 describe('decrypted workspace schema boundary', () => {
@@ -177,13 +178,30 @@ describe('decrypted workspace schema boundary', () => {
     expect(parseWorkspace({ ...current, version: 8 }).trades).toBeUndefined();
   });
 
-  it('opens a version 9 document as version 10 without changing anything else', () => {
-    const current = laboratoryWorkspace();
-    const legacy = { ...current, version: 9 };
-    const before = structuredClone(legacy);
-    expect(migrateWorkspace(legacy)).toEqual(current);
+  it.each([9, 10] as const)(
+    'opens a version %s document in the current version without changing anything else',
+    (version) => {
+      const current = laboratoryWorkspace();
+      const legacy = { ...current, version };
+      const before = structuredClone(legacy);
+      expect(migrateWorkspace(legacy)).toEqual(current);
+      expect(parseWorkspace(legacy)).toEqual(current);
+      expect(legacy).toEqual(before);
+    },
+  );
+
+  it('opens version 10 Liquid and Lightning data as version 11 unchanged', () => {
+    const current = liquidLightningWorkspace();
+    const legacy = { ...structuredClone(current), version: 10 };
+    expect(CURRENT_WORKSPACE_VERSION).toBe(11);
     expect(parseWorkspace(legacy)).toEqual(current);
-    expect(legacy).toEqual(before);
+  });
+
+  it('requires explicit graph membership in a version 10 document', () => {
+    const { graphNodeIds: _members, ...view } = laboratoryWorkspace().view;
+    expect(() => parseWorkspace({ ...laboratoryWorkspace(), version: 10, view })).toThrow(
+      'explicit graph entity membership',
+    );
   });
 
   it.each([5, 6, 7] as const)(
