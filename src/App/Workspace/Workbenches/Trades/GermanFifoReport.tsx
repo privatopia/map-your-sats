@@ -9,6 +9,7 @@ import {
 } from '../../../../Core/Workspace/Trades/germanFifo';
 import { exportFifoAllYears, exportFifoYear } from '../../../../Core/Workspace/Trades/tradeExports';
 import type { LedgerRow } from '../../../../Core/Workspace/Trades/ledger';
+import type { LightningPaymentsOutsideFifo } from '../../../../Core/Workspace/Trades/lightningPaymentTrades';
 import { GermanFifoSales } from './GermanFifoSales';
 import { germanDate, type ReadonlyLotDisposal } from '../../../../Core/Workspace/Trades/lots';
 import { salesWithOwnFees } from './taxYearResult';
@@ -41,6 +42,8 @@ type ReviewReference = {
   acknowledged?: ReadonlySet<string>;
   /** The configured price source by name, for the CSV export. */
   priceSource?: string;
+  /** Lightning payments left out of FIFO per tax year, for the method block. */
+  lightningPayments?: ReadonlyMap<number, LightningPaymentsOutsideFifo>;
 };
 
 export function GermanFifoReport({
@@ -54,6 +57,7 @@ export function GermanFifoReport({
   marketPriced,
   acknowledged,
   priceSource,
+  lightningPayments,
   showStep,
 }: ReviewReference & {
   rows?: readonly LedgerRow[];
@@ -77,7 +81,13 @@ export function GermanFifoReport({
       ),
     [rows],
   );
-  const exportOptions = { acknowledged, location, appVersion: APP_VERSION, priceSource };
+  const exportOptions = {
+    acknowledged,
+    location,
+    appVersion: APP_VERSION,
+    priceSource,
+    lightningPayments,
+  };
   const years = reports.map((entry) => entry.year);
   return (
     <section className="fifo-report" aria-label={t('German FIFO report')}>
@@ -165,7 +175,11 @@ export function GermanFifoReport({
           {t('Download all years, unencrypted (CSV)')}
         </button>
       </div>
-      <CalculationMethod priceSource={priceSource} />
+      <CalculationMethod
+        priceSource={priceSource}
+        lightningPayments={lightningPayments}
+        year={report?.year}
+      />
     </section>
   );
 }
@@ -384,14 +398,25 @@ function YearDetails({
 }
 
 /** The rules the report applies, for the reader of the year and its CSV. */
-function CalculationMethod({ priceSource }: { priceSource?: string }) {
+function CalculationMethod({
+  priceSource,
+  lightningPayments,
+  year,
+}: {
+  priceSource?: string;
+  lightningPayments?: ReadonlyMap<number, LightningPaymentsOutsideFifo>;
+  year?: number;
+}) {
   const t = useTranslation();
+  const locale = useLocale();
+  const { btc, fiat } = useTradesFormat();
+  const left = year === undefined ? undefined : lightningPayments?.get(year);
   const rules = [
     t(
       'One FIFO pool across all exchanges and wallets, deliberately not per wallet as in the BMF letter of 06.03.2025 (Rz. 61): each disposal uses the oldest BTC still held.',
     ),
     t(
-      "Only buys and sells from imported files count, plus purchases entered to answer a 'sold more than bought' question.",
+      "Only buys and sells from imported files count, plus purchases entered to answer a 'sold more than bought' question and trades you confirmed: Liquid swaps, outside payments matched to a transaction or Lightning payment, purchases and sales typed on a transaction that you chose to count, Lightning payments to someone else and round trips through another coin. A matched outside payment without its transaction does not count.",
     ),
     t(
       'Holding period by calendar day in German time (Europe/Berlin): the purchase day does not count, and a sale from the day after the first anniversary is outside the one-year period (§§187, 188 BGB).',
@@ -408,9 +433,36 @@ function CalculationMethod({ priceSource }: { priceSource?: string }) {
       'Withdrawals marked as sent to someone else count as disposals at the market price, gifts included (the chosen reporting convention; a gift can produce a gain or a loss this way).',
     ),
     t(
+      'A round trip through Monero or another coin counts, once you confirm it, as a sale at the market price when the bitcoin left and a purchase at the market price when it came back; the holding period starts again. Gains or losses while you held the other coin are not part of this report. A round trip through ecash or a custodial bitcoin service is no disposal.',
+    ),
+    ...(lightningPayments
+      ? [
+          t(
+            'A Lightning payment you explained as sent to someone else counts, once you confirm it, as a sale at the market price. Payments ignored under the small-payment threshold and payments you have not answered are not counted; they stay in the balances.',
+          ),
+          year === undefined
+            ? undefined
+            : left?.count
+              ? t(
+                  'Not counted in {year}: {count} Lightning payments, {btc} BTC, {amount} at the market price ({unpriced} without a price); threshold {threshold}.',
+                  {
+                    year,
+                    count: left.count,
+                    btc: btc(left.sats, locale),
+                    amount: fiat(left.eur, 'EUR', 2, locale),
+                    unpriced: left.unpriced,
+                    threshold: left.thresholdEur
+                      ? fiat(left.thresholdEur, 'EUR', 0, locale)
+                      : t('off'),
+                  },
+                )
+              : t('No Lightning payments left out in {year}.', { year }),
+        ]
+      : []),
+    t(
       'BTC sold without a matching earlier purchase count with purchase cost 0, within one year, until you enter the purchase.',
     ),
-  ];
+  ].filter((rule): rule is string => rule !== undefined);
   return (
     <details>
       <summary>{t('Calculation method')}</summary>

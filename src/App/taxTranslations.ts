@@ -131,8 +131,8 @@ export const taxTranslations: Record<string, string> = {
   '{priced} of {total} BTC priced': 'Gewinn für {priced} von {total} BTC ermittelt',
   'Known cost for {known} of {total} BTC': 'Anschaffungskosten für {known} von {total} BTC bekannt',
   'Provisional pending review': 'Vorläufig bis zur Klärung offener Buchungen',
-  "Buys, sales and BTC credits from imported files count, together with the fees of those trades, plus purchases you entered to answer a 'sold more than bought' question. Other trades entered by hand are listed in the notes but not counted. Deposits and withdrawals do not change the result: a withdrawal stays yours unless you mark it as sent to someone else; then it counts as a sale at the market price. A withdrawal's network fee is not a disposal, but it uses up the oldest BTC, which can change the gain of later sales. Fee bookings that belong to no buy, sale or BTC credit are left out.":
-    'Es zählen Käufe, Verkäufe und BTC-Gutschriften aus importierten Dateien samt ihrer Gebühren sowie Käufe, die du auf die Frage „Mehr verkauft als gekauft“ hin eingegeben hast. Andere von Hand eingegebene Buchungen stehen in den Hinweisen, zählen aber nicht. Ein- und Auszahlungen ändern das Ergebnis nicht: Eine Auszahlung bleibt dein Bestand, außer du markierst sie als „An andere Person gesendet“. Dann zählt sie als Veräußerung zum Marktpreis. Die Netzwerkgebühr einer Auszahlung ist keine Veräußerung, verbraucht aber die ältesten BTC und kann so den Gewinn späterer Verkäufe verändern. Gebührenbuchungen, die keinem Kauf, Verkauf oder keiner BTC-Gutschrift zugeordnet sind, bleiben außen vor.',
+  "Buys, sales and BTC credits from imported files count, together with the fees of those trades, plus purchases you entered to answer a 'sold more than bought' question and trades you confirmed: Liquid swaps, outside payments matched to a transaction, Lightning payments to someone else and round trips through another coin. Other trades entered by hand are listed in the notes but not counted; one typed on a transaction can be counted there with one click. Deposits and withdrawals do not change the result: a withdrawal stays yours unless you mark it as sent to someone else; then it counts as a sale at the market price. A withdrawal's network fee is not a disposal, but it uses up the oldest BTC, which can change the gain of later sales. Fee bookings that belong to no buy, sale or BTC credit are left out.":
+    'Es zählen Käufe, Verkäufe und BTC-Gutschriften aus importierten Dateien samt ihrer Gebühren, Käufe, die du auf die Frage „Mehr verkauft als gekauft“ hin eingegeben hast, und Buchungen, die du bestätigt hast: Liquid-Swaps, einer Transaktion zugeordnete Zahlungen von außerhalb, Lightning-Zahlungen an andere und Umwege über eine andere Coin. Andere von Hand eingegebene Buchungen stehen in den Hinweisen, zählen aber nicht; eine auf einer Transaktion eingegebene Buchung kannst du dort mit einem Klick zählen lassen. Ein- und Auszahlungen ändern das Ergebnis nicht: Eine Auszahlung bleibt dein Bestand, außer du markierst sie als „An andere Person gesendet“. Dann zählt sie als Veräußerung zum Marktpreis. Die Netzwerkgebühr einer Auszahlung ist keine Veräußerung, verbraucht aber die ältesten BTC und kann so den Gewinn späterer Verkäufe verändern. Gebührenbuchungen, die keinem Kauf, Verkauf oder keiner BTC-Gutschrift zugeordnet sind, bleiben außen vor.',
   'German FIFO report': 'Deutscher FIFO-Bericht',
   'Tax year': 'Steuerjahr',
   'Tax years': 'Steuerjahre',
@@ -197,8 +197,8 @@ export const taxTranslations: Record<string, string> = {
     'Gebühr keinem Kauf, Verkauf oder keiner BTC-Gutschrift zugeordnet. Diese Buchungen sind nicht enthalten.',
   'Fiat fee on a BTC credit. The credit counts at its EUR value; this fee is not included.':
     'Fiat-Gebühr auf einer BTC-Gutschrift. Die Gutschrift zählt mit ihrem EUR-Wert; diese Gebühr ist nicht enthalten.',
-  "Entered by hand, not counted for tax. Only buys and sells from imported files count, plus purchases entered to answer a 'sold more than bought' question.":
-    'Von Hand eingegeben, steuerlich nicht berücksichtigt. Es zählen nur Käufe und Verkäufe aus importierten Dateien sowie Käufe, die auf die Frage „Mehr verkauft als gekauft“ hin eingegeben wurden.',
+  "Entered by hand, not counted for tax. Only buys and sells from imported files count, plus purchases entered to answer a 'sold more than bought' question and trades you confirmed. A purchase or sale typed on a transaction counts once you choose 'Count for tax'.":
+    'Von Hand eingegeben, steuerlich nicht berücksichtigt. Es zählen nur Käufe und Verkäufe aus importierten Dateien, Käufe, die auf die Frage „Mehr verkauft als gekauft“ hin eingegeben wurden, und von dir bestätigte Buchungen. Ein Kauf oder Verkauf auf einer Transaktion zählt, sobald du „Steuerlich zählen“ wählst.',
   'Replace the purchase entered for a sale with the imported buy of the same amount':
     'Den für einen Verkauf eingegebenen Kauf durch den importierten Kauf mit gleichem Betrag ersetzen',
   'Replace the {count} purchases entered for a sale with the imported buys of the same amount':
@@ -321,8 +321,65 @@ export const taxTranslations: Record<string, string> = {
   'Calculation method': 'Berechnungsgrundlagen',
   'One FIFO pool across all exchanges and wallets, deliberately not per wallet as in the BMF letter of 06.03.2025 (Rz. 61): each disposal uses the oldest BTC still held.':
     'Ein FIFO-Pool über alle Börsen und Wallets, bewusst nicht walletbezogen wie im BMF-Schreiben vom 06.03.2025 (Rz. 61): Jede Veräußerung verbraucht die ältesten noch vorhandenen BTC.',
-  "Only buys and sells from imported files count, plus purchases entered to answer a 'sold more than bought' question.":
-    'Es zählen nur Käufe und Verkäufe aus importierten Dateien sowie Käufe, die auf die Frage „Mehr verkauft als gekauft“ hin eingegeben wurden.',
+  "Only buys and sells from imported files count, plus purchases entered to answer a 'sold more than bought' question and trades you confirmed: Liquid swaps, outside payments matched to a transaction or Lightning payment, purchases and sales typed on a transaction that you chose to count, Lightning payments to someone else and round trips through another coin. A matched outside payment without its transaction does not count.":
+    'Es zählen nur Käufe und Verkäufe aus importierten Dateien, Käufe, die auf die Frage „Mehr verkauft als gekauft“ hin eingegeben wurden, und Buchungen, die du bestätigt hast: Liquid-Swaps, einer Transaktion oder Lightning-Zahlung zugeordnete Zahlungen von außerhalb, auf einer Transaktion eingegebene Käufe und Verkäufe, die du zählen lässt, Lightning-Zahlungen an andere und Umwege über eine andere Coin. Eine zugeordnete Zahlung von außerhalb ohne ihre Transaktion zählt nicht.',
+  'A round trip through Monero or another coin counts, once you confirm it, as a sale at the market price when the bitcoin left and a purchase at the market price when it came back; the holding period starts again. Gains or losses while you held the other coin are not part of this report. A round trip through ecash or a custodial bitcoin service is no disposal.':
+    'Ein Umweg über Monero oder eine andere Coin zählt, sobald du ihn bestätigst, als Verkauf zum Marktpreis beim Abgang der Bitcoin und als Kauf zum Marktpreis bei ihrer Rückkehr; die Haltedauer beginnt neu. Gewinne oder Verluste, solange du die andere Coin hieltest, sind nicht Teil dieses Berichts. Ein Umweg über Ecash oder einen verwahrenden Bitcoin-Dienst ist keine Veräußerung.',
+  'A Lightning payment you explained as sent to someone else counts, once you confirm it, as a sale at the market price. Payments ignored under the small-payment threshold and payments you have not answered are not counted; they stay in the balances.':
+    'Eine Lightning-Zahlung, die du als „an andere Person gesendet“ erklärt hast, zählt nach deiner Bestätigung als Verkauf zum Marktpreis. Unter der Kleinbetragsgrenze ignorierte und unbeantwortete Zahlungen zählen nicht; in den Salden bleiben sie enthalten.',
+  'Not counted in {year}: {count} Lightning payments, {btc} BTC, {amount} at the market price ({unpriced} without a price); threshold {threshold}.':
+    'Nicht gezählt {year}: {count} Lightning-Zahlungen, {btc} BTC, {amount} zum Marktpreis ({unpriced} ohne Preis); Grenze {threshold}.',
+  off: 'aus',
+  'No Lightning payments left out in {year}.': 'Keine Lightning-Zahlungen {year} ausgelassen.',
+  'Count for tax': 'Steuerlich zählen',
+  'Count the trade of {date} for tax': 'Buchung vom {date} steuerlich zählen',
+  'Could not count the trade.': 'Die Buchung konnte nicht gezählt werden.',
+  'The trade now counts for tax.': 'Die Buchung zählt jetzt steuerlich.',
+  'Only a purchase or sale on a transaction can be counted this way.':
+    'Nur ein Kauf oder Verkauf auf einer Transaktion lässt sich so zählen.',
+  'This trade already counts for tax.': 'Diese Buchung zählt bereits steuerlich.',
+  'Only a purchase or sale can be counted for tax.':
+    'Nur ein Kauf oder Verkauf lässt sich steuerlich zählen.',
+  'Lightning payments to record as sales ({count})':
+    'Lightning-Zahlungen, als Verkauf zu erfassen ({count})',
+  'You said these Lightning payments went to someone else. For tax that is a sale of bitcoin at market value. Nothing is recorded until you confirm.':
+    'Diese Lightning-Zahlungen gingen laut dir an andere Personen. Steuerlich ist das ein Verkauf von Bitcoin zum Marktwert. Erfasst wird erst, wenn du bestätigst.',
+  'Record the Lightning payment of {date} as a sale':
+    'Lightning-Zahlung vom {date} als Verkauf erfassen',
+  'Linked the payment to its sale again. What you entered for the sale is kept.':
+    'Die Zahlung ist wieder mit ihrem Verkauf verknüpft. Deine Angaben zum Verkauf bleiben erhalten.',
+  'Recorded the Lightning payment as a sale. Its EUR value is the market price until you enter another.':
+    'Die Lightning-Zahlung ist als Verkauf erfasst. Ihr Euro-Wert ist der Marktpreis, bis du einen anderen eingibst.',
+  'Round trips through another coin to record ({count})':
+    'Umwege über eine andere Coin, zu erfassen ({count})',
+  'Leaving bitcoin for Monero or another coin is a sale at market value, and coming back a purchase at market value whose holding period starts again. Nothing is recorded until you confirm.':
+    'Der Wechsel von Bitcoin in Monero oder eine andere Coin ist ein Verkauf zum Marktwert, die Rückkehr ein Kauf zum Marktwert, mit dem die Haltedauer neu beginnt. Erfasst wird erst, wenn du bestätigst.',
+  'Record the payment of {date} as a sale': 'Zahlung vom {date} als Verkauf erfassen',
+  'Record the payment of {date} as a purchase': 'Zahlung vom {date} als Kauf erfassen',
+  'Record the whole round trip into {medium} ({count})':
+    'Ganzen Umweg über {medium} erfassen ({count})',
+  'Recorded the payment of the round trip. Its EUR value is the market price until you enter another.':
+    'Die Zahlung des Umwegs ist erfasst. Ihr Euro-Wert ist der Marktpreis, bis du einen anderen eingibst.',
+  'Recorded the payments of the round trip. Their EUR value is the market price until you enter another.':
+    'Die Zahlungen des Umwegs sind erfasst. Ihr Euro-Wert ist der Marktpreis, bis du einen anderen eingibst.',
+  'Could not record the round trip.': 'Der Umweg konnte nicht erfasst werden.',
+  'Another purchase or sale is recorded on this payment.':
+    'Auf dieser Zahlung ist schon ein anderer Kauf oder Verkauf erfasst.',
+  'The amount of this payment is not known.': 'Der Betrag dieser Zahlung ist nicht bekannt.',
+  'This payment is no longer part of a round trip through another asset.':
+    'Diese Zahlung gehört nicht mehr zu einem Umweg über eine andere Coin.',
+  'This payment of the round trip is already recorded.':
+    'Diese Zahlung des Umwegs ist bereits erfasst.',
+  'This transaction already has a purchase or sale.':
+    'Diese Transaktion hat bereits einen Kauf oder Verkauf.',
+  'This Lightning payment is not marked as sent to someone else.':
+    'Diese Lightning-Zahlung ist nicht als „an andere Person gesendet“ markiert.',
+  'This Lightning payment is already recorded as a sale.':
+    'Diese Lightning-Zahlung ist bereits als Verkauf erfasst.',
+  'into {medium}': 'in {medium}',
+  'back from {medium}': 'zurück aus {medium}',
+  'another coin': 'eine andere Coin',
+  'unknown amount': 'unbekannter Betrag',
   'Holding period by calendar day in German time (Europe/Berlin): the purchase day does not count, and a sale from the day after the first anniversary is outside the one-year period (§§187, 188 BGB).':
     'Haltedauer nach Kalendertagen in deutscher Zeit (Europe/Berlin): Der Kauftag zählt nicht mit, und ein Verkauf ab dem Tag nach dem ersten Jahrestag liegt außerhalb der Jahresfrist (§§ 187, 188 BGB).',
   'EUR values come from your bookings. Where one is missing, the market price from {source} under Market prices is used until you confirm it or enter the amount: interpolated between the neighbouring price points for a booking with a time; for a booking with only a date, the average of that day in German time, or the midday price when the day has too few price points.':

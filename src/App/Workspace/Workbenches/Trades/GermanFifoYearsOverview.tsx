@@ -17,6 +17,8 @@ import {
   type PooledFifoNote,
 } from '../../../../Core/Workspace/Trades/pooledFifo';
 import type { EurValueAnswer } from '../../../../Core/Workspace/Trades/tradeEdits';
+import type { LightningPaymentsOutsideFifo } from '../../../../Core/Workspace/Trades/lightningPaymentTrades';
+import { taxConfirmationBlock } from '../../../../Core/Workspace/Trades/taxSources';
 import { EurValueQuestions } from './EurValueQuestions';
 import { GermanFifoReport } from './GermanFifoReport';
 import { UncoveredSaleWarnings, type UncoveredSaleActions } from './UncoveredSaleWarnings';
@@ -27,6 +29,8 @@ import { useTranslation, useLocale } from '../../../i18n';
 /** The tax area's answers; without them questions and warnings are shown read-only. */
 export interface TaxQuestionActions extends Partial<UncoveredSaleActions> {
   answerEurValues?: (answers: EurValueAnswer[]) => void;
+  /** Counts a purchase or sale typed on a transaction for tax (`countTradeForTax`). */
+  countForTax?: (row: LedgerRow) => void;
 }
 
 export function GermanFifoYearsOverview({
@@ -34,6 +38,7 @@ export function GermanFifoYearsOverview({
   lots,
   location,
   priceSource,
+  lightningPayments,
   selectedYear,
   selectYear,
   renderReference,
@@ -58,6 +63,8 @@ export function GermanFifoYearsOverview({
   location: (id: string) => string;
   /** The configured price source by name, for the CSV export. */
   priceSource?: string;
+  /** Lightning payments left out of FIFO per tax year; absent without Lightning ledgers. */
+  lightningPayments?: ReadonlyMap<number, LightningPaymentsOutsideFifo>;
 }) {
   const t = useTranslation();
   const locale = useLocale();
@@ -103,6 +110,16 @@ export function GermanFifoYearsOverview({
       (note) => note.kind !== 'uncovered-sale' || !openUncoveredIds.has(uncoveredBooking(note.id)),
     );
   }, [answerable, lots.notes, openUncoveredIds]);
+  // Trades typed on a transaction that one click counts for tax (decision T2).
+  const countable = useMemo(
+    () =>
+      new Map(
+        rows.flatMap((row) =>
+          taxConfirmationBlock(row.trade, row.kind) === undefined ? [[row.id, row] as const] : [],
+        ),
+      ),
+    [rows],
+  );
   return (
     <>
       <section className="trades-section" aria-label={t('Tax years')}>
@@ -128,7 +145,7 @@ export function GermanFifoYearsOverview({
               </p>
               <p>
                 {t(
-                  "Buys, sales and BTC credits from imported files count, together with the fees of those trades, plus purchases you entered to answer a 'sold more than bought' question. Other trades entered by hand are listed in the notes but not counted. Deposits and withdrawals do not change the result: a withdrawal stays yours unless you mark it as sent to someone else; then it counts as a sale at the market price. A withdrawal's network fee is not a disposal, but it uses up the oldest BTC, which can change the gain of later sales. Fee bookings that belong to no buy, sale or BTC credit are left out.",
+                  "Buys, sales and BTC credits from imported files count, together with the fees of those trades, plus purchases you entered to answer a 'sold more than bought' question and trades you confirmed: Liquid swaps, outside payments matched to a transaction, Lightning payments to someone else and round trips through another coin. Other trades entered by hand are listed in the notes but not counted; one typed on a transaction can be counted there with one click. Deposits and withdrawals do not change the result: a withdrawal stays yours unless you mark it as sent to someone else; then it counts as a sale at the market price. A withdrawal's network fee is not a disposal, but it uses up the oldest BTC, which can change the gain of later sales. Fee bookings that belong to no buy, sale or BTC credit are left out.",
                 )}
               </p>
             </InfoButton>
@@ -266,7 +283,13 @@ export function GermanFifoYearsOverview({
           onAnswer={(answers) => actions.answerEurValues?.(answers)}
           renderReference={renderReference}
         />
-        <FifoNotes notes={notes} day={day} renderReference={renderReference} />
+        <FifoNotes
+          notes={notes}
+          day={day}
+          renderReference={renderReference}
+          countable={countable}
+          countForTax={actions.disabled ? undefined : actions.countForTax}
+        />
       </section>
       <GermanFifoReport
         rows={pooled}
@@ -279,6 +302,7 @@ export function GermanFifoYearsOverview({
         marketPriced={marketPriced}
         acknowledged={acknowledged}
         priceSource={priceSource}
+        lightningPayments={lightningPayments}
         showStep={showSteps}
       />
     </>
@@ -294,7 +318,7 @@ const NOTE_TEXT: Record<PooledFifoNote['kind'], string> = {
   'credit-fee':
     'Fiat fee on a BTC credit. The credit counts at its EUR value; this fee is not included.',
   'entered-by-hand':
-    "Entered by hand, not counted for tax. Only buys and sells from imported files count, plus purchases entered to answer a 'sold more than bought' question.",
+    "Entered by hand, not counted for tax. Only buys and sells from imported files count, plus purchases entered to answer a 'sold more than bought' question and trades you confirmed. A purchase or sale typed on a transaction counts once you choose 'Count for tax'.",
   'entered-by-hand-fee': 'Fee of a trade entered by hand. Not counted for tax, like that trade.',
 };
 const NOTE_ORDER = Object.keys(NOTE_TEXT) as PooledFifoNote['kind'][];
@@ -313,10 +337,15 @@ function FifoNotes({
   notes,
   day,
   renderReference,
+  countable,
+  countForTax,
 }: {
   notes: readonly PooledFifoNote[];
   day: (at: string) => string;
   renderReference?: (id: string, date?: string) => ReactNode;
+  /** Trades entered by hand that `countForTax` accepts, by ID. */
+  countable?: ReadonlyMap<string, LedgerRow>;
+  countForTax?: (row: LedgerRow) => void;
 }) {
   const t = useTranslation();
   const locale = useLocale();
@@ -347,6 +376,20 @@ function FifoNotes({
                     {note.fiat && ' · ' + fiat(note.fiat.amount, note.fiat.currency, 2, locale)}
                     {' · '}
                     {renderReference?.(note.id) ?? <code>{privateText(note.id)}</code>}
+                    {note.kind === 'entered-by-hand' && countForTax && countable?.has(note.id) && (
+                      <>
+                        {' '}
+                        <button
+                          type="button"
+                          aria-label={t('Count the trade of {date} for tax', {
+                            date: note.at ? day(note.at) : t('Undated'),
+                          })}
+                          onClick={() => countForTax(countable.get(note.id)!)}
+                        >
+                          {t('Count for tax')}
+                        </button>
+                      </>
+                    )}
                   </li>
                 ))}
               </ul>
