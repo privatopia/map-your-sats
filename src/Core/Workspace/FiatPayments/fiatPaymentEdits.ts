@@ -2,7 +2,7 @@
 // edit and leaves the input untouched. Creating the trade of a confirmed match is the matcher's
 // edit; `markFiatPaymentMatched` and `unmatchFiatPayment` only set the payment's side.
 
-import { withTradeRecords, type TradeRecords } from '../Trades/tradeRecords';
+import { withTradeRecords } from '../Trades/tradeRecords';
 import type { Workspace } from '../workspace';
 import {
   isFiatCurrency,
@@ -220,13 +220,11 @@ export function clearRejectedCandidates(list: readonly FiatPayment[], id: string
   return replace(list, payment);
 }
 
-/** Trade records of version 11 carry the payments beside the trades. */
-type RecordsWithPayments = TradeRecords & { fiatPayments?: FiatPayment[] };
 type WithTrades = Pick<Workspace, 'trades'>;
 
 /** The workspace's outside payments. */
 export function fiatPaymentsOf(workspace: WithTrades): FiatPayment[] {
-  return (workspace.trades as RecordsWithPayments | undefined)?.fiatPayments ?? [];
+  return workspace.trades?.fiatPayments ?? [];
 }
 
 /** The workspace with `list` as its outside payments, validated with the other trade records. */
@@ -234,10 +232,9 @@ export function withFiatPayments<T extends WithTrades>(
   workspace: T,
   list: readonly FiatPayment[],
 ): T {
-  const records: RecordsWithPayments = {
+  return withTradeRecords(workspace, {
     entries: [],
     ...workspace.trades,
     fiatPayments: [...list],
-  };
-  return withTradeRecords(workspace, records);
+  });
 }

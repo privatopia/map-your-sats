@@ -2,72 +2,41 @@
 // bank transfer to a P2P seller. The matcher pairs each with an inflow (paid: a purchase) or an
 // outflow (received: a sale).
 //
-// The persisted shape mirrors `trades.fiatPayments` of workspace version 11. These types are kept
-// in this one module so they can be replaced by re-exports of the schema types once the version
-// 11 records are in place; nothing else in this folder declares a payment field.
+// The persisted shape is `trades.fiatPayments` of workspace version 11, declared with the trade
+// records; this module re-exports it with the checks the edits and readers share.
 
-import {
-  FIAT_CURRENCIES,
-  isTradeDate,
-  MAX_FIAT_AMOUNT,
-  type FiatCurrency,
-} from '../Annotations/fiat';
+import { FIAT_CURRENCIES, MAX_FIAT_AMOUNT, type FiatCurrency } from '../Annotations/fiat';
+import { isTradeTime, type FiatPayment } from '../Trades/tradeRecords';
 
-/** Where a payment came from. `mapped`: a bank CSV read through a column mapping or preset. */
-export const FIAT_PAYMENT_SOURCES = [
-  'manual',
-  'paste',
-  'revolut-csv',
-  'camt053',
-  'mapped',
-] as const;
-export type FiatPaymentSource = (typeof FIAT_PAYMENT_SOURCES)[number];
+export {
+  FIAT_PAYMENT_SOURCES,
+  FIAT_PAYMENT_STATUSES,
+  MAX_FIAT_PAYMENTS,
+  MAX_REJECTED_CANDIDATES,
+  fiatPaymentCandidateKey,
+  parseFiatPaymentCandidateKey,
+  type FiatPayment,
+  type FiatPaymentCandidate,
+  type FiatPaymentSource,
+  type FiatPaymentStatus,
+} from '../Trades/tradeRecords';
 
-export const FIAT_PAYMENT_STATUSES = ['open', 'matched', 'dismissed'] as const;
-export type FiatPaymentStatus = (typeof FIAT_PAYMENT_STATUSES)[number];
-
-export const FIAT_PAYMENT_DIRECTIONS = ['paid', 'received'] as const;
+export const FIAT_PAYMENT_DIRECTIONS = [
+  'paid',
+  'received',
+] as const satisfies readonly FiatPayment['direction'][];
 /** `paid`: the user paid fiat, a purchase. `received`: the user was paid, a sale. */
-export type FiatPaymentDirection = (typeof FIAT_PAYMENT_DIRECTIONS)[number];
+export type FiatPaymentDirection = FiatPayment['direction'];
 
-export interface FiatPayment {
-  id: string;
-  /** `YYYY-MM-DD` or an ISO 8601 timestamp with offset. */
-  date: string;
-  /** Positive, at most two decimals. */
-  amount: number;
-  currency: FiatCurrency;
-  direction: FiatPaymentDirection;
-  /** P2P platform name, such as Bisq or RoboSats; selects the matching profile. */
-  platform?: string;
-  /** The platform or person counterparty, when chosen. */
-  counterpartyId?: string;
-  note?: string;
-  source: FiatPaymentSource;
-  /** The statement's own reference for the row, to find it again on a re-import. */
-  externalRef?: string;
-  status: FiatPaymentStatus;
-  /** The trade a confirmed match created; set exactly when `status` is `matched`. */
-  tradeId?: string;
-  /** Candidates the user said were not this payment, as candidate keys. */
-  rejectedCandidates?: string[];
-}
-
-export const MAX_FIAT_PAYMENTS = 5_000;
-export const MAX_REJECTED_CANDIDATES = 100;
 export const MAX_FIAT_PAYMENT_NOTE = 1_000;
 export const MAX_FIAT_PAYMENT_PLATFORM = 100;
 export const MAX_FIAT_PAYMENT_REF = 200;
 
 export { FIAT_CURRENCIES, type FiatCurrency };
 
-const ISO_WITH_OFFSET =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
-
 /** A calendar date or an ISO 8601 timestamp with an offset, as `FiatPayment.date` holds. */
 export function isFiatPaymentDate(value: string): boolean {
-  if (isTradeDate(value)) return true;
-  return ISO_WITH_OFFSET.test(value) && !Number.isNaN(Date.parse(value));
+  return isTradeTime(value);
 }
 
 /** A positive amount with at most two decimals inside the fiat budget. */
