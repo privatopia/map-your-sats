@@ -3,6 +3,7 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 import { describe, expect, it } from 'vitest';
 import { addressToScriptHash } from '../../Bitcoin';
 import type { Transaction } from '../../ChainData';
+import { removeRoundTrip, saveRoundTrip } from '../Annotations/roundTrips';
 import { createWorkspace } from '../createWorkspace';
 import type {
   OutputProvenance,
@@ -13,6 +14,7 @@ import { computeProvenance } from '../Provenance/provenance';
 import type { PricePoint, PriceSeries } from '../Trades/prices/priceSeries';
 import type { Wallet } from '../Wallets/wallets';
 import {
+  checkDepositSplit,
   collectMatchCandidates,
   MATCH_SCORE,
   matchCandidateKey,
@@ -202,6 +204,40 @@ describe('matchFiatPayment: scoring factors', () => {
     expect(factorIds(match)).toContain('premium-inside');
     expect(factorIds(match)).toContain('escrow-input');
     expect(factorIds(match)).not.toContain('deposit-unusual');
+  });
+
+  it('checks both Bisq deposit limits in whole sats and respects the minimum for small trades', () => {
+    const check = (trade: number, deposit: number) => {
+      const [match] = matchFiatPayment(
+        payment({ platform: 'Bisq 1', amount: trade / 2000 }),
+        [candidate(1, trade + deposit, 2)],
+        PRICES,
+      ).candidates;
+      return checkDepositSplit(match, trade)?.depositFits;
+    };
+    expect(check(1_000_000, 149_999)).toBe(false);
+    expect(check(1_000_000, 150_000)).toBe(true);
+    expect(check(1_000_000, 500_000)).toBe(true);
+    expect(check(1_000_000, 500_001)).toBe(false);
+    expect(check(50_000, 30_000)).toBe(true);
+    expect(check(50_000, 29_999)).toBe(false);
+  });
+
+  it('uses the price resolution and sale fees of the scored match for the typed premium', () => {
+    const check = (direction: 'paid' | 'received', date?: string) => {
+      const [match] = matchFiatPayment(
+        payment({ platform: 'Bisq 1', direction, ...(date && { date }) }),
+        [candidate(1, 1_116_000, 2, { direction: direction === 'paid' ? 'in' : 'out' })],
+        PRICES,
+      ).candidates;
+      return (sats: number) => checkDepositSplit(match, sats)?.premiumFits;
+    };
+    // 15.21 % fits the buyer's 15.5 % ceiling, but exceeds the seller's 15 %.
+    expect(check('paid')(868_000)).toBe(true);
+    expect(check('received')(868_000)).toBe(false);
+    // 16.28 % is only in range with the additional date-only margin.
+    expect(check('paid')(860_000)).toBe(false);
+    expect(check('paid', '2026-05-03')(860_000)).toBe(true);
   });
 
   it('assumes a larger Bisq 1 deposit only with a mark', () => {
@@ -661,6 +697,27 @@ describe('collectMatchCandidates', () => {
     const keys = collectMatchCandidates(workspace, provenance).map((c) => c.key);
     expect(keys).not.toContain(`liquid:${id(12)}`);
     expect(keys).not.toContain(`liquid:${id(13)}`);
+  });
+
+  it('excludes both Lightning legs until their round trip is removed', () => {
+    const linked = saveRoundTrip(
+      { ...workspace, annotations: {} },
+      {
+        id: uuid(80),
+        medium: 'ecash',
+        outflowEntries: [{ counterpartyId: uuid(60), entryId: 'p1' }],
+        inflowEntries: [{ counterpartyId: uuid(60), entryId: 'r1' }],
+      },
+    );
+    const lightningKeys = (current: MatchCandidateWorkspace) =>
+      collectMatchCandidates(current, provenance)
+        .filter((entry) => entry.ref.kind === 'lightning')
+        .map((entry) => entry.key);
+    expect(lightningKeys(linked)).toEqual([]);
+    expect(lightningKeys(removeRoundTrip(linked, uuid(80)))).toEqual([
+      `ln:${uuid(60)}:r1`,
+      `ln:${uuid(60)}:p1`,
+    ]);
   });
 
   it('leaves out a Lightning entry a trade records', () => {

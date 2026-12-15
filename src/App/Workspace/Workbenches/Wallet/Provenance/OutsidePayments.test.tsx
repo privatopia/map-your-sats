@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { formatBitcoinAmount } from '../../../../../Core/Formatting';
 import { fiatPaymentsOf } from '../../../../../Core/Workspace/FiatPayments/fiatPaymentEdits';
 import { computeProvenance } from '../../../../../Core/Workspace/Provenance/provenance';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
@@ -70,11 +71,19 @@ describe('Outside payments in Provenance', () => {
     const confirm = within(card).getByRole('button', { name: /This is it/ }) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
     const amount = within(card).getByLabelText('Trade amount in BTC, as Bisq shows it');
-    // More than arrived is not a trade amount.
-    fireEvent.change(amount, { target: { value: '0.02' } });
-    expect(confirm.disabled).toBe(true);
+    // Above the payout, a decimal slip, too little deposit, then a valid deposit but 17.65 % premium.
+    for (const value of ['0.02', '0.00097087', '0.01', '0.0085']) {
+      fireEvent.change(amount, { target: { value } });
+      expect(amount.getAttribute('aria-invalid')).toBe('true');
+      expect(confirm.disabled).toBe(true);
+      fireEvent.click(confirm);
+      expect(updates).toHaveLength(0);
+    }
     fireEvent.change(amount, { target: { value: '0.0096' } });
     expect(confirm.disabled).toBe(false);
+    expect(within(card).getByText('+4.17 %')).toBeTruthy();
+    expect(card.textContent).toContain(formatBitcoinAmount(156_000));
+    expect(card.textContent).toContain(formatBitcoinAmount(-40_000));
     fireEvent.click(confirm);
     expect(updates).toHaveLength(1);
     const [trade] = updates[0](workspace).trades!.entries;

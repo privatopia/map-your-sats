@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { isSavedBankRow } from '../fiatPaymentEdits';
 import { paymentsFromTickedRows } from './bankRows';
 import { decodeBankFile } from './decode';
 import { BANK_FIXTURES, fixtureBytes, NEVER_KEPT } from './fixtures.test-helpers';
@@ -11,6 +12,31 @@ const ids = () => {
 };
 
 describe('ticked rows', () => {
+  it('distinguishes equal payments by reference across statement imports and spacing changes', () => {
+    const statement = readBankText(
+      [
+        'Date;Amount;Reference',
+        '03.03.2026;-500,00;Order  101',
+        '03.03.2026;-500,00;Order\t102',
+        '03.03.2026;-500,00;Order\t 101',
+        '03.03.2026;-500,00;ab12  cdef\t3456 7890 12',
+      ].join('\n'),
+      { mapping: { date: 'Date', amount: 'Amount', reference: 'Reference', decimal: ',' } },
+    )!;
+    expect(statement.rows.map((row) => row.externalRef)).toEqual([
+      'Order 101',
+      'Order 102',
+      'Order 101',
+      undefined,
+    ]);
+    const saved = paymentsFromTickedRows(statement, [{ line: 2 }], ids());
+    const alreadySaved = (row: (typeof statement.rows)[number]) =>
+      isSavedBankRow(saved, row, statement.source);
+    expect(statement.rows.slice(0, 3).map(alreadySaved)).toEqual([true, false, true]);
+    saved[0].externalRef = 'Order\t101';
+    expect(alreadySaved(statement.rows[0])).toBe(true);
+  });
+
   const result = parseRevolutStatement(
     decodeBankFile(fixtureBytes('revolut-personal-statement.csv')),
   );

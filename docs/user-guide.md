@@ -693,7 +693,14 @@ price history saved in the workspace; without one in the payment's currency,
 or without a price for that date, the payment shows **No price** and asks you
 to load or import prices in **Buys & sells**. Prices are never fetched for a
 single date. Transactions a trade already records, linked swaps, CoinJoins,
-transfers between your own accounts and hidden Liquid amounts are not offered.
+transfers between your own accounts, Lightning payments and receipts linked
+in round trips, and hidden Liquid amounts are not offered.
+
+For a Bisq 1 escrow, enter the BTC trade amount shown in Bisq without the
+security deposit. Check the resulting deposit and premium before confirming.
+The deposit must be 15 to 50% of the trade, with a 30,000 sat minimum.
+If the deposit or premium falls outside the allowed range, check the amount
+and the selected transaction. Only the trade amount counts for tax.
 
 **This is it** confirms a candidate. It records a purchase or sale on that
 transaction or Lightning entry with the payment's amount, the premium and the

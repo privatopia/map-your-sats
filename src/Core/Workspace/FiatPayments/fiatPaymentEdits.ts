@@ -12,6 +12,7 @@ import {
   MAX_FIAT_PAYMENT_PLATFORM,
   MAX_FIAT_PAYMENTS,
   MAX_REJECTED_CANDIDATES,
+  normalizeBankReference,
   withoutIban,
   type FiatCurrency,
   type FiatPayment,
@@ -107,13 +108,14 @@ export function isSavedBankRow(
   row: Pick<BankRow, 'date' | 'amount' | 'currency' | 'direction' | 'externalRef'>,
   source: FiatPayment['source'],
 ): boolean {
+  const reference = row.externalRef && normalizeBankReference(row.externalRef);
   return list.some(
     (payment) =>
       payment.amount === row.amount &&
       payment.currency === row.currency &&
       payment.direction === row.direction &&
-      (row.externalRef && payment.externalRef
-        ? payment.externalRef === row.externalRef
+      (reference && payment.externalRef
+        ? normalizeBankReference(payment.externalRef) === reference
         : payment.source === source && payment.date === row.date),
   );
 }

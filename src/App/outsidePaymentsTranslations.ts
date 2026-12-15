@@ -81,12 +81,20 @@ export const outsidePaymentsTranslations: Record<string, string> = {
   'Match score': 'Übereinstimmung',
   '{percent} % match': '{percent} % Übereinstimmung',
   'Difference to the market price': 'Abweichung vom Marktpreis',
-  'Security deposit returned': 'Zurückerhaltene Kaution',
+  '{percent} % match (estimate)': '{percent} % Übereinstimmung (geschätzt)',
+  'Security deposit': 'Kaution',
+  'Estimated security deposit': 'Geschätzte Kaution',
   'Only EUR price history can be loaded so far, so candidates for a {currency} payment cannot be scored.':
     'Bisher lässt sich nur ein EUR-Preisverlauf laden, daher können Kandidaten für eine Zahlung in {currency} nicht bewertet werden.',
   'Trade amount in BTC, as Bisq shows it': 'Handelsbetrag in BTC, wie Bisq ihn anzeigt',
-  'The security deposit in this transaction is an estimate. Enter the trade amount without the deposit; it is what counts for tax.':
-    'Die Kaution in dieser Transaktion ist geschätzt. Gib den Handelsbetrag ohne Kaution ein; er zählt für die Steuer.',
+  'Enter the trade amount without the deposit. Only the trade amount counts for tax.':
+    'Gib den Handelsbetrag ohne Kaution ein. Nur der Handelsbetrag zählt für die Steuer.',
+  'Enter a positive BTC amount below the transaction total, with up to eight decimals.':
+    'Gib einen positiven BTC-Betrag unter dem Gesamtbetrag der Transaktion mit bis zu acht Nachkommastellen ein.',
+  'Check the trade amount. Bisq requires a deposit of {min} to {max} % of the trade, with a minimum of {floor} sats.':
+    'Prüfe den Handelsbetrag. Bisq verlangt eine Kaution von {min} bis {max} % des Handelsbetrags, mindestens {floor} Sats.',
+  'Check the trade amount. The premium must be between {min} and {max} % for this match.':
+    'Prüfe den Handelsbetrag. Für diese Zuordnung muss der Aufpreis zwischen {min} und {max} % liegen.',
   'A trade already records this transaction, such as an imported Bisq trade. Link that trade instead.':
     'Ein Handel erfasst diese Transaktion bereits, etwa ein importierter Bisq-Handel. Verknüpfe stattdessen diesen Handel.',
   'This is it': 'Das ist sie',
