@@ -744,6 +744,52 @@ describe('Lightning ledgers in black boxes', () => {
     ]);
   });
 
+  it('adds only the channel output of a funding transaction that also pays someone else', () => {
+    let workspace = scenario();
+    // Hot funds a 0.01 BTC channel and pays 0.002 BTC to someone else in one transaction.
+    workspace.chainData.transactions[txid(8)] = tx(
+      8,
+      [spend(3, 1)],
+      [output(0, 150, 200_000), output(1, CHANNEL, 1_000_000), output(2, 3, 78_780_000)],
+      9,
+    );
+    workspace = withLedger(workspace, PHOENIX, [
+      lightning('open', '2026-07-10T12:00:00Z', 1_000_000_000, {
+        kind: 'channel-open',
+        txid: txid(8),
+      }),
+    ]);
+    const [suggestion] = lightningTransactionSuggestions(workspace);
+    expect(suggestion).toMatchObject({ txid: txid(8), outputIds: [`out:${txid(8)}:1`] });
+    expect(suggestion.ambiguous).toBeUndefined();
+    const assigned = assignOwnAccountTransaction(
+      workspace,
+      PHOENIX,
+      suggestion.txid,
+      suggestion.direction,
+      suggestion.outputIds,
+    );
+    const phoenix = boxOf(assigned, PHOENIX);
+    expect(phoenix.movements.find((entry) => entry.txid === txid(8))).toMatchObject({
+      kind: 'deposit',
+      sats: 1_000_000,
+    });
+    // The other payment stays a payment to someone else.
+    const outputs = computeProvenance(assigned).transactions.get(txid(8))!.externalOutputs;
+    expect(outputs.find((entry) => entry.outputId === `out:${txid(8)}:0`)!.recipientIds).toEqual(
+      [],
+    );
+    expect(phoenix.balanceSats).toBe(boxOf(workspace, PHOENIX).balanceSats);
+
+    // Without a channel output of the open's capacity the ledger cannot tell which output is
+    // the account's: no one-click assignment.
+    workspace.lightning!.ledgers[0].entries[0].msat = 900_000_000;
+    expect(lightningTransactionSuggestions(workspace)).toMatchObject([
+      { txid: txid(8), ambiguous: true },
+    ]);
+    expect(lightningTransactionSuggestions(workspace)[0].outputIds).toBeUndefined();
+  });
+
   it('adds only the mining fee for a channel opened from coins already in the account', () => {
     // The 0.2 BTC deposit of day 2 went to the node; the node opens a channel from it.
     let workspace = scenario();

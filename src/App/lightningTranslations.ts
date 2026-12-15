@@ -137,6 +137,8 @@ export const lightningTranslations: Record<string, string> = {
   'Add {label} as a withdrawal from {name}': '{label} als Auszahlung aus {name} hinzufügen',
   'Deposit into {name} added.': 'Einzahlung in {name} hinzugefügt.',
   'Withdrawal from {name} added.': 'Auszahlung aus {name} hinzugefügt.',
+  'This transaction also pays others. Inspect it and choose the outputs that went into the account.':
+    'Diese Transaktion zahlt auch an andere. Öffne sie und wähle die Outputs, die in das Konto gingen.',
   'Payments between your own accounts': 'Zahlungen zwischen deinen eigenen Konten',
   'Paid to': 'Bezahlt an',
   'Received from': 'Erhalten von',

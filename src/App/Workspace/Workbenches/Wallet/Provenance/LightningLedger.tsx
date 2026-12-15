@@ -184,7 +184,14 @@ export function LightningNotices({
                       <ArrowUpRight size={14} aria-hidden="true" />
                     </button>
                     <button
-                      disabled={disabled}
+                      disabled={disabled || suggestion.ambiguous}
+                      title={
+                        suggestion.ambiguous
+                          ? t(
+                              'This transaction also pays others. Inspect it and choose the outputs that went into the account.',
+                            )
+                          : undefined
+                      }
                       aria-label={t(
                         deposit
                           ? 'Add {label} as a deposit into {name}'
@@ -198,6 +205,7 @@ export function LightningNotices({
                             suggestion.counterpartyId,
                             suggestion.txid,
                             suggestion.direction,
+                            suggestion.outputIds,
                           ),
                         );
                         editing.onNotice(
@@ -213,6 +221,13 @@ export function LightningNotices({
                       {deposit ? t('Add as deposit') : t('Add as withdrawal')}
                     </button>
                   </span>
+                  {suggestion.ambiguous && (
+                    <p className="small muted">
+                      {t(
+                        'This transaction also pays others. Inspect it and choose the outputs that went into the account.',
+                      )}
+                    </p>
+                  )}
                 </li>
               );
             })}

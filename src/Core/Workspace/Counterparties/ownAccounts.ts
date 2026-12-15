@@ -148,20 +148,30 @@ export function removeBalanceCheck(
  * recipient, as a channel open into a Lightning wallet) or a withdrawal from it (`received`:
  * it becomes the sender, as a cooperative channel close). One subject per involved wallet, as
  * the worklists record them, so provenance pools the movement through the account. A
- * transaction none of the wallets took part in changes nothing.
+ * transaction none of the wallets took part in changes nothing. `outputIds` narrows a deposit
+ * to those payment outputs (a channel's funding output); the other outputs keep their
+ * recipients.
  */
 export function assignOwnAccountTransaction(
   workspace: Workspace,
   counterpartyId: string,
   txid: string,
   direction: WalletTransactionSubject['direction'],
+  outputIds?: readonly string[],
 ): Workspace {
   if (!workspace.counterparties?.definitions.some((party) => party.id === counterpartyId))
     throw new Error('That counterparty is no longer part of this workspace.');
+  if (outputIds && (direction !== 'sent' || !outputIds.length))
+    throw new Error('Only a deposit can be narrowed to some of its outputs.');
   let next = workspace;
   for (const wallet of workspace.wallets.definitions) {
     const subject = walletTransactionCounterpartySubject(next, wallet, txid, direction);
-    if (subject) next = assignCounterparty(next, counterpartyId, subject);
+    if (subject)
+      next = assignCounterparty(
+        next,
+        counterpartyId,
+        outputIds ? { ...subject, outputIds: [...outputIds] } : subject,
+      );
   }
   return next;
 }
