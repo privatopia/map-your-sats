@@ -4,7 +4,15 @@
 // overlays in screen space: the time header along the top (scrolls sideways with the graph,
 // stays put vertically) and lane names at the left edge (stay put sideways, scroll vertically).
 import type { KeyboardEvent, MouseEvent } from 'react';
-import { Coins, Droplet, Landmark, Vault, Zap, type LucideIcon } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Coins,
+  Droplet,
+  Landmark,
+  Vault,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react';
 import { useTranslation } from '../../../lib/i18n';
 import type { GraphBox, GraphBoxKind } from '../../../../explorerContract';
 import { SVG_COLORS, svgTextColor } from '../shared/svgConstants';
@@ -300,6 +308,7 @@ const BOX_ICONS: Record<GraphBoxKind, LucideIcon> = {
   liquid: Droplet,
   ecash: Coins,
   custodial: Vault,
+  'other-asset': ArrowLeftRight,
 };
 
 /** What moved through a black box, in one line. */

@@ -36,7 +36,16 @@ export type RampKind = (typeof RAMP_KINDS)[number];
  * is why the app calls these accounts black boxes. Absent means not chosen: the kind is then
  * derived from the name and the account's records (`blackBoxKind`).
  */
-export const BLACK_BOX_KINDS = ['exchange', 'lightning', 'liquid', 'ecash', 'custodial'] as const;
+export const BLACK_BOX_KINDS = [
+  'exchange',
+  'lightning',
+  'liquid',
+  'ecash',
+  'custodial',
+  // Version 11: a pool of another coin or asset (Monero, an altcoin) the user's bitcoin went
+  // through and came back from.
+  'other-asset',
+] as const;
 export type BlackBoxKind = (typeof BLACK_BOX_KINDS)[number];
 
 /** A balance the user read in the account itself at the end of a day, such as the balance a

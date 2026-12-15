@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Network } from '../../Bitcoin';
 import { canonicalEntityReference } from '../entityReferences';
+import type { LightningEntryRef } from '../Lightning/lightningRecords';
 
 /**
  * Human-confirmed links between the user's own outflows and later inflows that the same value
@@ -31,12 +32,22 @@ export const BRIDGE_PROVIDER_NAMES: Record<BridgeProvider, string> = {
   other: 'Other',
 };
 
+/**
+ * What the value was in between, for a round trip (version 11). `monero` and `other-asset`
+ * left bitcoin (decision T5: a sale out and a purchase back, suggested); `ecash` and
+ * `custodial` stayed bitcoin (no tax event). Absent: a swap or peg as before.
+ */
+export const BRIDGE_MEDIA = ['monero', 'other-asset', 'ecash', 'custodial', 'other'] as const;
+export type BridgeMedium = (typeof BRIDGE_MEDIA)[number];
+
 export interface BridgeLink {
   id: string;
   kind: 'link';
-  /** External outputs (`out:<txid>:<vout>`) of the user's outflows. */
+  /** External outputs (`out:<txid>:<vout>`) of the user's outflows. Empty only when
+   * `outflowEntries` is not (version 11). */
   outflowOutputIds: string[];
-  /** Transactions paying the user's wallets that the linked value returned through. */
+  /** Transactions paying the user's wallets that the linked value returned through. Empty
+   * only when `inflowEntries` is not (version 11). */
   inflowTransactionIds: string[];
   provider: BridgeProvider;
   note?: string;
@@ -46,7 +57,26 @@ export interface BridgeLink {
   outflowChain?: BridgeChain;
   /** Chain of the inflow transactions; absent means Bitcoin. Saved only when `liquid`. */
   inflowChain?: BridgeChain;
+  /** What the value was in between (version 11). */
+  medium?: BridgeMedium;
+  /** The user's name for it, such as "Monero" or a service (version 11). */
+  mediumName?: string;
+  /** Saved only as false (version 11): the inflows do not inherit the outflows' provenance
+   * and ask for a sender like any other inflow. Absent: they inherit (decision D6). */
+  inherit?: false;
+  /** A workspace tag (`annotations.tags`) the inflows carry while inheriting (version 11). */
+  tagId?: string;
+  /** Lightning payments on the outgoing side (version 11). */
+  outflowEntries?: LightningEntryRef[];
+  /** Lightning receipts on the returning side (version 11). */
+  inflowEntries?: LightningEntryRef[];
 }
+
+/** Members on each side, on chain and Lightning together. */
+export const outflowMemberCount = (bridge: BridgeLink) =>
+  bridge.outflowOutputIds.length + (bridge.outflowEntries?.length ?? 0);
+export const inflowMemberCount = (bridge: BridgeLink) =>
+  bridge.inflowTransactionIds.length + (bridge.inflowEntries?.length ?? 0);
 
 export const outflowChainOf = (bridge: Pick<BridgeLink, 'outflowChain'>): BridgeChain =>
   bridge.outflowChain ?? 'bitcoin';
@@ -66,28 +96,62 @@ const txid = z
   .regex(/^[0-9a-f]{64}$/i)
   .transform((value) => value.toLowerCase());
 
-export const bridgeLinkSchema = z.object({
-  id: z.uuid().transform((value) => value.toLowerCase()),
-  kind: z.literal('link'),
-  outflowOutputIds: z.array(z.string().max(200)).min(1).max(MAX_BRIDGE_MEMBERS),
-  inflowTransactionIds: z.array(txid).min(1).max(MAX_BRIDGE_MEMBERS),
-  provider: z.enum(BRIDGE_PROVIDERS),
-  note: z.string().trim().min(1).max(1000).optional(),
-  viaCounterpartyId: z
-    .uuid()
-    .transform((value) => value.toLowerCase())
-    .optional(),
-  outflowChain: z.enum(BRIDGE_CHAINS).optional(),
-  inflowChain: z.enum(BRIDGE_CHAINS).optional(),
-});
+const uuid = z.uuid().transform((value) => value.toLowerCase());
+const entryRefs = z
+  .array(z.object({ counterpartyId: uuid, entryId: z.string().trim().min(1).max(200) }))
+  .min(1)
+  .max(MAX_BRIDGE_MEMBERS);
+
+export const bridgeLinkSchema = z
+  .object({
+    id: uuid,
+    kind: z.literal('link'),
+    outflowOutputIds: z.array(z.string().max(200)).max(MAX_BRIDGE_MEMBERS),
+    inflowTransactionIds: z.array(txid).max(MAX_BRIDGE_MEMBERS),
+    provider: z.enum(BRIDGE_PROVIDERS),
+    note: z.string().trim().min(1).max(1000).optional(),
+    viaCounterpartyId: uuid.optional(),
+    outflowChain: z.enum(BRIDGE_CHAINS).optional(),
+    inflowChain: z.enum(BRIDGE_CHAINS).optional(),
+    medium: z.enum(BRIDGE_MEDIA).optional(),
+    mediumName: z.string().trim().min(1).max(100).optional(),
+    inherit: z.literal(false).optional(),
+    tagId: uuid.optional(),
+    outflowEntries: entryRefs.optional(),
+    inflowEntries: entryRefs.optional(),
+  })
+  .refine(
+    (bridge) =>
+      bridge.outflowOutputIds.length + (bridge.outflowEntries?.length ?? 0) >= 1 &&
+      bridge.inflowTransactionIds.length + (bridge.inflowEntries?.length ?? 0) >= 1,
+    'A link needs at least one outflow and one inflow.',
+  )
+  .refine(
+    (bridge) =>
+      bridge.outflowOutputIds.length + (bridge.outflowEntries?.length ?? 0) <= MAX_BRIDGE_MEMBERS &&
+      bridge.inflowTransactionIds.length + (bridge.inflowEntries?.length ?? 0) <=
+        MAX_BRIDGE_MEMBERS,
+    `A link holds at most ${MAX_BRIDGE_MEMBERS} outflows and ${MAX_BRIDGE_MEMBERS} inflows.`,
+  );
+
+const entryKey = (ref: LightningEntryRef) => `${ref.counterpartyId}|${ref.entryId}`;
+
+/** Entry references in a stable order, each once. */
+function canonicalEntries(refs: readonly LightningEntryRef[] | undefined) {
+  if (!refs?.length) return undefined;
+  const unique = new Map(refs.map((ref) => [entryKey(ref), ref]));
+  return [...unique.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, ref]) => ({ counterpartyId: ref.counterpartyId, entryId: ref.entryId }));
+}
 
 export const bridgesSchema = z.array(bridgeLinkSchema).max(MAX_BRIDGES);
 
 type WithBridges = { network: Network; annotations: { bridges?: BridgeLink[] } };
 
-/** Canonical form and cross-record rules: each output and each inflow belongs to at most one
- * link, and an inflow is never one of its own linked outflows on the same chain. Unloaded
- * subjects are fine. */
+/** Canonical form and cross-record rules: each output, inflow and Lightning entry belongs to
+ * at most one link on its side, and an inflow is never one of its own linked outflows on the
+ * same chain. Unloaded subjects and entries are fine. */
 export function validateBridges(
   network: Network,
   bridges: readonly BridgeLink[] | undefined,
@@ -96,6 +160,8 @@ export function validateBridges(
   const ids = new Set<string>();
   const outputs = new Set<string>();
   const inflows = new Set<string>();
+  const outflowEntryKeys = new Set<string>();
+  const inflowEntryKeys = new Set<string>();
   return bridges.map((original) => {
     const bridge = bridgeLinkSchema.parse(original);
     if (ids.has(bridge.id)) throw new Error('Workspace contains duplicate bridge IDs.');
@@ -128,6 +194,17 @@ export function validateBridges(
       )
         throw new Error('A transaction cannot bridge to itself.');
     }
+    const outflowEntries = canonicalEntries(bridge.outflowEntries);
+    const inflowEntries = canonicalEntries(bridge.inflowEntries);
+    for (const [refs, seen] of [
+      [outflowEntries, outflowEntryKeys],
+      [inflowEntries, inflowEntryKeys],
+    ] as const)
+      for (const ref of refs ?? []) {
+        if (seen.has(entryKey(ref)))
+          throw new Error('A Lightning entry belongs to more than one link.');
+        seen.add(entryKey(ref));
+      }
     return {
       id: bridge.id,
       kind: 'link',
@@ -137,6 +214,12 @@ export function validateBridges(
       ...(bridge.note ? { note: bridge.note } : {}),
       ...(bridge.viaCounterpartyId ? { viaCounterpartyId: bridge.viaCounterpartyId } : {}),
       ...chainFields(outflowChain, inflowChain),
+      ...(bridge.medium ? { medium: bridge.medium } : {}),
+      ...(bridge.mediumName ? { mediumName: bridge.mediumName } : {}),
+      ...(bridge.inherit === false ? { inherit: false as const } : {}),
+      ...(bridge.tagId ? { tagId: bridge.tagId } : {}),
+      ...(outflowEntries ? { outflowEntries } : {}),
+      ...(inflowEntries ? { inflowEntries } : {}),
     };
   });
 }
@@ -182,7 +265,7 @@ export function linkInflowToOutflows<T extends WithBridges>(
           }
         : bridge,
     )
-    .filter((bridge) => bridge.inflowTransactionIds.length);
+    .filter((bridge) => inflowMemberCount(bridge));
   const joined = current.filter(
     (bridge) =>
       outflowChainOf(bridge) === outflowChain &&
@@ -192,6 +275,14 @@ export function linkInflowToOutflows<T extends WithBridges>(
     throw new Error('The inflows of one link are on one chain.');
   const note = change.note?.trim() || joined.find((bridge) => bridge.note)?.note;
   const via = joined.find((bridge) => bridge.viaCounterpartyId)?.viaCounterpartyId;
+  // Round-trip details (version 11) of the links joined here carry over.
+  const first = <K extends 'medium' | 'mediumName' | 'tagId'>(key: K) =>
+    joined.find((bridge) => bridge[key] !== undefined)?.[key];
+  const medium = first('medium');
+  const mediumName = first('mediumName');
+  const tagId = first('tagId');
+  const outflowEntries = canonicalEntries(joined.flatMap((b) => b.outflowEntries ?? []));
+  const inflowEntries = canonicalEntries(joined.flatMap((b) => b.inflowEntries ?? []));
   const merged: BridgeLink = {
     id: joined[0]?.id ?? change.id,
     kind: 'link',
@@ -201,10 +292,16 @@ export function linkInflowToOutflows<T extends WithBridges>(
     ...(note ? { note } : {}),
     ...(via ? { viaCounterpartyId: via } : {}),
     ...chainFields(outflowChain, inflowChain),
+    ...(medium ? { medium } : {}),
+    ...(mediumName ? { mediumName } : {}),
+    ...(joined.some((bridge) => bridge.inherit === false) ? { inherit: false as const } : {}),
+    ...(tagId ? { tagId } : {}),
+    ...(outflowEntries ? { outflowEntries } : {}),
+    ...(inflowEntries ? { inflowEntries } : {}),
   };
   if (
-    merged.outflowOutputIds.length > MAX_BRIDGE_MEMBERS ||
-    merged.inflowTransactionIds.length > MAX_BRIDGE_MEMBERS
+    outflowMemberCount(merged) > MAX_BRIDGE_MEMBERS ||
+    inflowMemberCount(merged) > MAX_BRIDGE_MEMBERS
   )
     throw new Error(`A link holds at most ${MAX_BRIDGE_MEMBERS} outputs and inflows.`);
   const next = [...current.filter((bridge) => !joined.includes(bridge)), merged];
@@ -237,7 +334,7 @@ export function unlinkInflow<T extends WithBridges>(
             }
           : bridge,
       )
-      .filter((bridge) => bridge.inflowTransactionIds.length),
+      .filter((bridge) => inflowMemberCount(bridge)),
   );
 }
 

@@ -83,6 +83,7 @@ const KIND_COLORS = {
   liquid: '#333333',
   ecash: '#444444',
   custodial: '#555555',
+  'other-asset': '#666666',
 };
 const COINBASE = uuid(10);
 const PARENTS = uuid(11);
