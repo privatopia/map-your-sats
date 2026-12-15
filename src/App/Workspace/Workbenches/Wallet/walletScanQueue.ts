@@ -69,6 +69,9 @@ function failureReason(error: unknown): string {
   return error instanceof Error && error.message ? error.message : 'Refresh failed.';
 }
 
+const droppedFindingsMessage = (count: number) =>
+  `Finding limit reached: ${count.toLocaleString('en-US')} analysis ${count === 1 ? 'finding was' : 'findings were'} not saved`;
+
 /** A wallet whose refresh completed, described for its status row and the wallet header. */
 function completedState(result: WalletRefreshResult): {
   state: WalletScanState;
@@ -84,10 +87,17 @@ function completedState(result: WalletRefreshResult): {
     ...(result.coins.errors.length ? [`${result.coins.errors.length} address checks failed`] : []),
     ...(failedTools ? [`${failedTools} analysis tools failed`] : []),
   ];
-  const warning = skipped
-    ? `${skipped} ${skipped === 1 ? 'address' : 'addresses'} skipped: history exceeds the server limit`
-    : undefined;
-  const message = [summary, ...reasons, ...(warning ? [warning] : [])].join(' · ');
+  const dropped = result.analysis?.droppedFindings ?? 0;
+  const warnings = [
+    ...(skipped
+      ? [
+          `${skipped} ${skipped === 1 ? 'address' : 'addresses'} skipped: history exceeds the server limit`,
+        ]
+      : []),
+    ...(dropped ? [droppedFindingsMessage(dropped)] : []),
+  ];
+  const warning = warnings.length ? warnings.join(' · ') : undefined;
+  const message = [summary, ...reasons, ...warnings].join(' · ');
   return {
     state: reasons.length
       ? { status: 'partial', summary, reason: reasons.join(' · ') }
@@ -329,8 +339,10 @@ export class WalletScanQueue {
     const current = { id: '', controller, pausing: false };
     this.current = current;
     try {
-      await environment.analyze(ids, controller.signal);
+      const analysis = await environment.analyze(ids, controller.signal);
       for (const id of ids) this.analysisDue.delete(id);
+      if (analysis?.droppedFindings)
+        environment.notify(droppedFindingsMessage(analysis.droppedFindings));
       this.updateRun((value) => ({ ...value, analysis: 'done' }));
     } catch {
       // Pause keeps the analysis due and runs it again on resume.

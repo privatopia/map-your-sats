@@ -50,7 +50,8 @@ import {
   analysisScanMatches,
   scanAnalysis,
   scanDefaults,
-  mergeScanFindings,
+  mergeScanFindingsWithLimit,
+  reviewLinkedFindingIds,
   type AnalysisScan,
 } from '../Analysis/analysisScan';
 
@@ -726,6 +727,7 @@ export function createChainDataAcquisition({
         }
         let accepted = false;
         let analysisAccepted = false;
+        let droppedFindings = 0;
         const committed = currentSession(session.data.id);
         committed?.edit((current) => {
           if (!isBound(current)) return current;
@@ -755,13 +757,13 @@ export function createChainDataAcquisition({
           const completed = analysis;
           if (completed && analysisScanMatches(completed, next)) {
             analysisAccepted = true;
-            next = {
-              ...next,
-              analysis: {
-                ...next.analysis,
-                findings: mergeScanFindings(next.analysis.findings, completed),
-              },
-            };
+            const merged = mergeScanFindingsWithLimit(
+              next.analysis.findings,
+              completed,
+              reviewLinkedFindingIds(next),
+            );
+            droppedFindings = merged.dropped;
+            next = { ...next, analysis: { ...next.analysis, findings: merged.findings } };
           }
           if (
             !failure &&
@@ -786,9 +788,11 @@ export function createChainDataAcquisition({
         if (!accepted) throw new DOMException('Wallet was removed or replaced.', 'AbortError');
         // Findings for evidence that changed meanwhile are dropped and the next refresh
         // analyses again; failed tools are likewise retried rather than marked complete.
+        // Findings dropped at the workspace limit are retried too, once space is available.
         if (
           analysis &&
           analysisAccepted &&
+          !droppedFindings &&
           !analysis.reports.some((report) => report.status === 'error')
         )
           analyzedInputs.set(wallet.id, analysis.inputFingerprint ?? '');
@@ -797,7 +801,7 @@ export function createChainDataAcquisition({
           ...result,
           wallet: completedSnapshot.wallets.definitions.find((entry) => entry.id === wallet.id)!,
           coins,
-          analysis: analysisAccepted ? analysis : undefined,
+          analysis: analysisAccepted && analysis ? { ...analysis, droppedFindings } : undefined,
           unchangedAddresses,
           snapshot: completedSnapshot,
         };
@@ -855,6 +859,7 @@ export function createChainDataAcquisition({
           requestSignal(options.signal),
         );
         let accepted = false;
+        let droppedFindings = 0;
         const fingerprints = new Map<string, string>();
         requireSession(options.signal).edit((current) => {
           if (!analysisScanMatches(analysis, current)) return current;
@@ -867,19 +872,19 @@ export function createChainDataAcquisition({
               entry.id,
               analysisInputFingerprint(current, analysisScanScope(current, undefined, entry).txids),
             );
-          return {
-            ...current,
-            analysis: {
-              ...current.analysis,
-              findings: mergeScanFindings(current.analysis.findings, analysis),
-            },
-          };
+          const merged = mergeScanFindingsWithLimit(
+            current.analysis.findings,
+            analysis,
+            reviewLinkedFindingIds(current),
+          );
+          droppedFindings = merged.dropped;
+          return { ...current, analysis: { ...current.analysis, findings: merged.findings } };
         }, false);
         if (!accepted)
           throw new DOMException('Wallet evidence changed during analysis.', 'AbortError');
-        if (!analysis.reports.some((report) => report.status === 'error'))
+        if (!droppedFindings && !analysis.reports.some((report) => report.status === 'error'))
           for (const [id, fingerprint] of fingerprints) analyzedInputs.set(id, fingerprint);
-        return analysis;
+        return { ...analysis, droppedFindings };
       },
       watchedAddresses: async (addresses, options = {}) => {
         const session = requireSession(options.signal);

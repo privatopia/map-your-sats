@@ -199,7 +199,10 @@ export function walletReviewCategoryScanState(
         : 'not-scanned',
     runAt: scan?.runAt,
     partial:
-      !scan || scan.scope.kind !== 'workspace' || tools.some((tool) => tool.status !== 'complete'),
+      !scan ||
+      scan.scope.kind !== 'workspace' ||
+      !!scan.droppedFindings ||
+      tools.some((tool) => tool.status !== 'complete'),
     tools,
   };
 }

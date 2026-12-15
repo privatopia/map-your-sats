@@ -633,7 +633,7 @@ export function WalletReviewPanel(
                       ? 'Skipped'
                       : tool?.status === 'error'
                         ? 'Analysis failed. Refresh to retry.'
-                        : `Last scan: ${currentAnalysis ? revealText(currentAnalysis.scope.label) : 'selection unavailable'}.`;
+                        : `Last scan: ${currentAnalysis ? revealText(currentAnalysis.scope.label) : 'selection unavailable'}.${currentAnalysis?.droppedFindings ? ' Finding limit reached; some findings were not saved.' : ''}`;
               return { ...category, note };
             }),
           })),
