@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { counterpartySelectionLinks } from '../../../../../Core/Workspace/Counterparties/counterparties';
-import { fiatPaymentsOf } from '../../../../../Core/Workspace/FiatPayments/fiatPaymentEdits';
+import {
+  fiatPaymentsOf,
+  updateFiatPayment,
+} from '../../../../../Core/Workspace/FiatPayments/fiatPaymentEdits';
+import { saveCounterparty } from '../../../../../Core/Workspace/Counterparties/counterparties';
 import {
   collectMatchCandidates,
   matchFiatPayments,
@@ -9,12 +13,16 @@ import {
 import { computeProvenance } from '../../../../../Core/Workspace/Provenance/provenance';
 import { countsForTax } from '../../../../../Core/Workspace/Trades/pooledFifo';
 import type { LedgerRow } from '../../../../../Core/Workspace/Trades/ledger';
+import type { FiatPayment } from '../../../../../Core/Workspace/FiatPayments/fiatPayments';
 import type { Workspace } from '../../../../../Core/Workspace/workspace';
 import {
+  addTickedFiatPayments,
   confirmFiatPaymentMatch,
+  editFiatPayments,
   rejectFiatPaymentMatch,
   undoFiatPaymentMatch,
 } from './OutsidePaymentsEdits';
+import { parseTypedAmount } from './OutsidePaymentsForm';
 import {
   ARRIVED_AT,
   INFLOW,
@@ -183,6 +191,19 @@ describe('undoing a match', () => {
     expect(best(undone.workspace).match.candidate.key).toBe(`btc:${INFLOW}`);
   });
 
+  it('takes back the sender the match set even after the payment names someone else', () => {
+    let workspace = outsidePaymentsWorkspace();
+    const { match, result } = best(workspace);
+    workspace = confirmFiatPaymentMatch(workspace, PAYMENT_ID, match, result, TRADE_ID);
+    workspace = saveCounterparty(workspace, { id: uuid(40), name: 'Other seller' });
+    workspace = editFiatPayments(workspace, (list) =>
+      updateFiatPayment(list, PAYMENT_ID, { counterpartyId: uuid(40) }),
+    );
+    const undone = undoFiatPaymentMatch(workspace, PAYMENT_ID, computeProvenance(workspace));
+    expect(undone.senderRemoved).toBe(true);
+    expect(senderLinks(undone.workspace)).toHaveLength(0);
+  });
+
   it('refuses a payment that is not matched', () => {
     const workspace = outsidePaymentsWorkspace();
     expect(() => undoFiatPaymentMatch(workspace, PAYMENT_ID, computeProvenance(workspace))).toThrow(
@@ -202,5 +223,51 @@ describe('rejecting a candidate', () => {
       `btc:${INFLOW}`,
     );
     expect(next.trades!.entries).toEqual([]);
+  });
+});
+
+describe('adding ticked statement rows', () => {
+  const row = (n: number, overrides: Partial<FiatPayment> = {}): FiatPayment => ({
+    id: uuid(200 + n),
+    date: '2024-03-15',
+    amount: 100,
+    currency: 'EUR',
+    direction: 'paid',
+    source: 'paste',
+    status: 'open',
+    ...overrides,
+  });
+
+  it('keeps two alike rows of one statement and leaves out rows saved before', () => {
+    const workspace = outsidePaymentsWorkspace([]);
+    const first = addTickedFiatPayments(workspace, [row(1), row(2)]);
+    expect(first.added).toHaveLength(2);
+    expect(fiatPaymentsOf(first.workspace)).toHaveLength(2);
+    const again = addTickedFiatPayments(first.workspace, [row(3), row(4), row(5, { amount: 7 })]);
+    expect(again.alreadySaved).toBe(2);
+    expect(again.added.map((payment) => payment.amount)).toEqual([7]);
+  });
+
+  it('refuses an invalid row', () => {
+    expect(() =>
+      addTickedFiatPayments(outsidePaymentsWorkspace([]), [row(1, { amount: -1 })]),
+    ).toThrow('Enter a positive amount with at most two decimals.');
+  });
+});
+
+describe('typed amounts', () => {
+  it.each([
+    ['500', 500],
+    ['500.5', 500.5],
+    ['1.250,50', 1250.5],
+    ['1,250.50', 1250.5],
+    ['1.250', 1250],
+    ['1,000', 1000],
+    ['1.250.000', 1_250_000],
+    ['1,000,000', 1_000_000],
+    ['12,5', 12.5],
+    ['abc', Number.NaN],
+  ])('reads %s', (text, expected) => {
+    expect(parseTypedAmount(text)).toEqual(expected);
   });
 });

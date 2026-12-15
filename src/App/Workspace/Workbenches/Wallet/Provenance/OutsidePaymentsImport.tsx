@@ -168,6 +168,11 @@ export function OutsidePaymentsImport({
     const format = detectBankFormat(text);
     setSource({ name: file.name, text, format });
     setMapping(format ? undefined : suggestBankMapping(bankCsvHeaders(text)));
+    resetPicks();
+  }
+
+  /** Ticks and kept notes belong to the rows of one reading; a new reading starts empty. */
+  function resetPicks() {
     setTicked(new Set());
     setNotes(new Set());
   }
@@ -237,7 +242,7 @@ export function OutsidePaymentsImport({
                 placeholder={'2026-03-15\t-500.00\tEUR\tRoboSats seller'}
                 onChange={(event) => {
                   setPasted(event.target.value);
-                  setTicked(new Set());
+                  resetPicks();
                 }}
               />
             </label>
@@ -288,7 +293,7 @@ export function OutsidePaymentsImport({
                         ? source.format.mapping
                         : suggestBankMapping(bankCsvHeaders(source.text)),
                     );
-                  setTicked(new Set());
+                  resetPicks();
                 }}
               >
                 {mapping && source.format ? t('Use the detected format') : t('Map columns')}
@@ -318,7 +323,7 @@ export function OutsidePaymentsImport({
                   value={mapping[field] ?? ''}
                   onChange={(event) => {
                     setField(field, event.target.value);
-                    setTicked(new Set());
+                    resetPicks();
                   }}
                 >
                   <option value="">{required ? t('Choose…') : t('None')}</option>

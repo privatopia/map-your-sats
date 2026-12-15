@@ -4,7 +4,9 @@ import {
 } from '../../../../../Core/Workspace/Annotations/fiat';
 import { setCounterpartySelection } from '../../../../../Core/Workspace/Counterparties/counterparties';
 import {
+  checkFiatPayment,
   fiatPaymentsOf,
+  isSavedBankRow,
   markFiatPaymentMatched,
   rejectFiatPaymentCandidate,
   unmatchFiatPayment,
@@ -12,6 +14,7 @@ import {
 } from '../../../../../Core/Workspace/FiatPayments/fiatPaymentEdits';
 import {
   fiatPaymentCandidateKey,
+  MAX_FIAT_PAYMENTS,
   type FiatPayment,
 } from '../../../../../Core/Workspace/FiatPayments/fiatPayments';
 import type { MatchCandidate } from '../../../../../Core/Workspace/FiatPayments/matching';
@@ -156,7 +159,8 @@ export function undoFiatPaymentMatch(
     fiatPayments: unmatchFiatPayment(fiatPaymentsOf(workspace), paymentId),
   });
   let senderRemoved = false;
-  const partyId = payment.counterpartyId;
+  // The sender the match set is the trade's counterparty; the payment's may have changed since.
+  const partyId = trade?.counterpartyId;
   if (
     trade?.source === BANK_MATCH_SOURCE &&
     trade.txid &&
@@ -187,4 +191,28 @@ export function editFiatPayments(
   edit: (list: readonly FiatPayment[]) => readonly FiatPayment[],
 ): Workspace {
   return withFiatPayments(workspace, edit(fiatPaymentsOf(workspace)));
+}
+
+/**
+ * Adds the payments of ticked statement rows. A row already saved before this import is left
+ * out and counted; two alike rows of one statement (two transfers of the same amount on one day
+ * without a bank reference) stay two payments.
+ */
+export function addTickedFiatPayments(
+  workspace: Workspace,
+  payments: readonly FiatPayment[],
+): { workspace: Workspace; added: FiatPayment[]; alreadySaved: number } {
+  const before = fiatPaymentsOf(workspace);
+  const added = payments.filter((payment) => !isSavedBankRow(before, payment, payment.source));
+  for (const payment of added) checkFiatPayment(payment);
+  if (before.length + added.length > MAX_FIAT_PAYMENTS)
+    throw new Error(
+      `A workspace keeps at most ${MAX_FIAT_PAYMENTS.toLocaleString('en')} outside payments.`,
+    );
+  const fresh = added.map((payment): FiatPayment => ({ ...payment, status: 'open' }));
+  return {
+    workspace: withFiatPayments(workspace, [...before, ...fresh]),
+    added: fresh,
+    alreadySaved: payments.length - added.length,
+  };
 }

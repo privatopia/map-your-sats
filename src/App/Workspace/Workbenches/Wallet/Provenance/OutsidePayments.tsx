@@ -3,7 +3,6 @@ import { Check, ClipboardPaste, Pencil, Plus, Trash2, Undo2, Upload, X } from 'l
 import { short } from '../../../../../Core/Formatting';
 import {
   addFiatPayment,
-  addImportedFiatPayments,
   clearRejectedCandidates,
   dismissFiatPayment,
   fiatPaymentsOf,
@@ -25,6 +24,7 @@ import { useTranslation } from '../../../../i18n';
 import { usePrivate } from '../../../../privacyMode';
 import { fiat } from '../../Trades/tradesView';
 import {
+  addTickedFiatPayments,
   confirmFiatPaymentMatch,
   editFiatPayments,
   matchedTrade,
@@ -134,21 +134,20 @@ export function OutsidePayments({ editing }: { editing: ProvenanceEditing }) {
     editing.onNotice(t('Payment changed.'));
   };
   const importPayments = (imported: FiatPayment[]) => {
-    const preview = addImportedFiatPayments(fiatPaymentsOf(workspace), imported);
-    editing.onChange((current) =>
-      editFiatPayments(current, (list) => addImportedFiatPayments(list, imported).list),
-    );
+    const preview = addTickedFiatPayments(workspace, imported);
+    editing.onChange((current) => addTickedFiatPayments(current, imported).workspace);
+    const added = preview.added.length;
     editing.onNotice(
       preview.alreadySaved
         ? t('{added} payments saved, {saved} were already saved.', {
-            added: preview.added,
+            added,
             saved: preview.alreadySaved,
           })
-        : preview.added === 1
+        : added === 1
           ? t('1 payment saved.')
-          : t('{added} payments saved.', { added: preview.added }),
+          : t('{added} payments saved.', { added }),
     );
-    if (imported[0]) setSelectedId(imported[0].id);
+    if (preview.added[0]) setSelectedId(preview.added[0].id);
   };
 
   return (
@@ -298,11 +297,11 @@ function PaymentDetail({
     }
     editing.onChange((current) => undoFiatPaymentMatch(current, payment.id, result).workspace);
     editing.onNotice(
-      t(
-        senderRemoved
-          ? 'Match undone. The trade and the sender it set were removed.'
-          : 'Match undone. The trade was removed.',
-      ),
+      senderRemoved && trade?.counterpartyId
+        ? t('Match undone. The trade was removed and {name} is no longer the sender.', {
+            name: counterpartyName(workspace, trade.counterpartyId),
+          })
+        : t('Match undone. The trade was removed.'),
     );
   };
 

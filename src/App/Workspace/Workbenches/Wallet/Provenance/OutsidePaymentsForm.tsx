@@ -18,23 +18,33 @@ import { useTranslation } from '../../../../i18n';
 import { counterpartyName } from './provenanceView';
 import { readerMessage } from './OutsidePaymentsText';
 
-const today = () => new Date().toISOString().slice(0, 10);
+/** Today's calendar date on this device. */
+function today() {
+  const now = new Date();
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
 
 /** Platform names offered while typing; any other name is allowed. */
 export const PLATFORM_SUGGESTIONS = [...P2P_PLATFORMS, 'Bisq Easy', 'Bisq 1'];
 
-/** Reads an amount typed with a decimal point or comma ("1.250,50", "1,250.50", "500"). */
+/**
+ * Reads an amount typed with a decimal point or comma ("1.250,50", "1,250.50", "500"). With both
+ * marks the last one is the decimal mark. With one kind only, a mark used several times, or once
+ * before exactly three digits, groups thousands ("1.250.000", "1,000").
+ */
 export function parseTypedAmount(text: string): number {
-  const cleaned = text.replace(/[\s' ]/g, '');
+  const cleaned = text.replace(/[\s'\u00a0]/g, '');
   if (!/^\d[\d.,]*$/.test(cleaned)) return Number.NaN;
-  const lastComma = cleaned.lastIndexOf(',');
-  const lastDot = cleaned.lastIndexOf('.');
-  const decimalAt = Math.max(lastComma, lastDot);
-  const decimals = decimalAt < 0 ? 0 : cleaned.length - decimalAt - 1;
-  // A single separator followed by exactly three digits is a thousands separator.
-  const separators = (cleaned.match(/[.,]/g) ?? []).length;
-  if (decimalAt < 0 || (separators === 1 && decimals === 3))
-    return Number(cleaned.replace(/[.,]/g, ''));
+  const commas = (cleaned.match(/,/g) ?? []).length;
+  const dots = (cleaned.match(/\./g) ?? []).length;
+  if (!commas && !dots) return Number(cleaned);
+  const decimalAt = Math.max(cleaned.lastIndexOf(','), cleaned.lastIndexOf('.'));
+  const decimals = cleaned.length - decimalAt - 1;
+  if (!commas || !dots) {
+    const count = commas || dots;
+    if (count > 1 || decimals === 3) return Number(cleaned.replace(/[.,]/g, ''));
+  }
   const whole = cleaned.slice(0, decimalAt).replace(/[.,]/g, '');
   return Number(`${whole}.${cleaned.slice(decimalAt + 1)}`);
 }

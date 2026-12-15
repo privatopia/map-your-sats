@@ -53,8 +53,8 @@ export const outsidePaymentsTranslations: Record<string, string> = {
   'Show transaction': 'Transaktion zeigen',
   'Undo match': 'Abgleich aufheben',
   'Match undone. The trade was removed.': 'Abgleich aufgehoben. Der Handel wurde entfernt.',
-  'Match undone. The trade and the sender it set were removed.':
-    'Abgleich aufgehoben. Der Handel und der dabei gesetzte Absender wurden entfernt.',
+  'Match undone. The trade was removed and {name} is no longer the sender.':
+    'Abgleich aufgehoben. Der Handel wurde entfernt und {name} ist nicht mehr Absender.',
   'Could not undo the match.': 'Der Abgleich konnte nicht aufgehoben werden.',
   // Candidates
   'Bitcoin that may have arrived for this payment':
@@ -251,4 +251,13 @@ export const outsidePaymentsTranslations: Record<string, string> = {
     'XML-Dokumenttyp-Deklarationen werden nicht angenommen.',
   'The XML file has too many elements.': 'Die XML-Datei hat zu viele Elemente.',
   'The XML file is nested too deeply.': 'Die XML-Datei ist zu tief verschachtelt.',
+  'Text outside the XML root element.': 'Text außerhalb des XML-Wurzelelements.',
+  'Unterminated XML comment.': 'Nicht abgeschlossener XML-Kommentar.',
+  'Misplaced XML CDATA section.': 'Falsch platzierter XML-CDATA-Abschnitt.',
+  'Unterminated XML declaration.': 'Nicht abgeschlossene XML-Deklaration.',
+  'Unterminated XML end tag.': 'Nicht abgeschlossenes XML-End-Tag.',
+  'XML tag without a name.': 'XML-Tag ohne Namen.',
+  'More than one XML root element.': 'Mehr als ein XML-Wurzelelement.',
+  'No XML root element.': 'Kein XML-Wurzelelement.',
+  'Unterminated XML tag.': 'Nicht abgeschlossenes XML-Tag.',
 };

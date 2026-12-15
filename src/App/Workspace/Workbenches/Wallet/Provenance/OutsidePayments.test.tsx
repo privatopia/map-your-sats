@@ -74,7 +74,9 @@ describe('Outside payments in Provenance', () => {
     expect(screen.getByText(/It counts for tax as a purchase at this amount/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Undo match/ }));
     expect(updates).toHaveLength(1);
-    expect(notices).toEqual(['Match undone. The trade and the sender it set were removed.']);
+    expect(notices).toEqual([
+      'Match undone. The trade was removed and RoboSats seller is no longer the sender.',
+    ]);
     const undone = updates[0](matched);
     expect(undone.trades!.entries).toEqual([]);
     expect(fiatPaymentsOf(undone)[0].status).toBe('open');
@@ -140,7 +142,8 @@ describe('Outside payments in Provenance', () => {
     });
     expect(within(dialog).getByText(/2 rows/)).toBeTruthy();
     // The IBAN never reaches the preview.
-    expect(dialog.textContent).not.toContain('DE89370400440532013000');
+    expect(dialog.querySelector('table')!.textContent).not.toContain('DE89370400440532013000');
+    expect(dialog.querySelector('table')!.textContent).toContain('RoboSats seller [IBAN]');
     const save = within(dialog).getByRole('button', { name: /ticked/ });
     expect((save as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(dialog).getByRole('checkbox', { name: /Paid €500.00 on 2024-03-15/ }));
@@ -158,6 +161,20 @@ describe('Outside payments in Provenance', () => {
       }),
     ]);
     expect(saved[0].note).toBeUndefined();
+  });
+
+  it('saves two alike ticked rows of one paste as two payments', () => {
+    const workspace = outsidePaymentsWorkspace([]);
+    const { updates, notices } = renderSection(workspace);
+    fireEvent.click(screen.getByRole('button', { name: /Paste rows/ }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Rows from online banking/ }), {
+      target: { value: '2024-03-15\t-100.00\tEUR\n2024-03-15\t-100.00\tEUR' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tick all' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /2 ticked/ }));
+    expect(notices).toEqual(['2 payments saved.']);
+    expect(fiatPaymentsOf(updates[0](workspace))).toHaveLength(2);
   });
 
   it('keeps the statement text as note when asked', () => {
@@ -207,7 +224,11 @@ describe('Outside payments in Provenance', () => {
       import('../../../../germanTranslations'),
       import('../../../../taxTranslations'),
       import('../../../../workspaceTranslations'),
+      import('../../../../liquidTranslations'),
       import('../../../../lightningTranslations'),
+      import('../../../../lightningImporterTranslations'),
+      import('../../../../publicChainTranslations'),
+      import('../../../../importedNotesTranslations'),
       import('../../../../bisqTranslations'),
       import('../../../../outsidePaymentsTranslations'),
     ]);
