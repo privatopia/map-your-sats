@@ -3,6 +3,7 @@ import { germanTranslations } from './germanTranslations';
 import { workspaceTranslations } from './workspaceTranslations';
 import { taxTranslations } from './taxTranslations';
 import { liquidTranslations } from './liquidTranslations';
+import { lightningImporterTranslations } from './lightningImporterTranslations';
 import { lightningTranslations } from './lightningTranslations';
 import { publicChainTranslations } from './publicChainTranslations';
 
@@ -43,6 +44,7 @@ function translate(language: Locale, source: string, values?: Values): string {
         workspaceTranslations[source] ??
         liquidTranslations[source] ??
         lightningTranslations[source] ??
+        lightningImporterTranslations[source] ??
         publicChainTranslations[source] ??
         source)
       : source;

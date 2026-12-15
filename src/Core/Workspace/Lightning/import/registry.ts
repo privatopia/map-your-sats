@@ -1,16 +1,26 @@
 // Lightning file importers in detection order, and duplicate checks for re-imports.
 
+import { albyHubImporter } from './albyHub';
+import { blinkImporter } from './blink';
+import { bullBitcoinImporter } from './bullBitcoin';
 import { clnBkprImporter } from './clnBkpr';
 import type { LightningImporter } from './importer';
 import { lndJsonImporter } from './lndJson';
 import { phoenixImporter } from './phoenix';
+import { zeusImporter } from './zeus';
 
 /** Every Lightning importer. Their layouts do not overlap: JSON, Phoenix's snake_case columns,
- * and the bookkeeper's harmony preamble or exact koinly header. */
+ * the bookkeeper's harmony preamble or exact koinly header, and each wallet's own column set
+ * (Blink's ledger columns, Zeus's titled columns, Alby Hub's camelCase keys with `state`, Bull
+ * Bitcoin's swap columns). */
 export const LIGHTNING_IMPORTERS: readonly LightningImporter[] = [
   lndJsonImporter,
   phoenixImporter,
   clnBkprImporter,
+  blinkImporter,
+  zeusImporter,
+  albyHubImporter,
+  bullBitcoinImporter,
 ];
 
 /** The importer whose layout `text` has, or undefined. */
