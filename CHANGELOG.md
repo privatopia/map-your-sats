@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-15
+## [0.1.0] - 2026-12-17
 
 Map Your Sats by Privatopia is a hard fork of chaingraph by Remco Ros. It keeps
 chaingraph's watch-only wallets, encrypted workspaces and local analysis, and
